@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useMutation } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import type { Id, Doc } from "@/convex/_generated/dataModel";
@@ -11,78 +11,158 @@ import {
   SheetContent,
   SheetHeader,
   SheetTitle,
+  SheetDescription,
 } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
-import { Badge } from "@/components/ui/badge";
+import { StatusBadge, type StatusKind } from "@/components/ui/status-badge";
+import { ErrorState, SkeletonRow } from "@/components/common/states";
+import { useIsMobile } from "@/hooks/use-media-query";
+import { useLiveFlash } from "@/hooks/use-live-flash";
+import { announce } from "@/lib/announce";
 import { cn } from "@/lib/utils";
-import { Send, Loader2, Bot, Zap } from "lucide-react";
+import { Send, Loader2, Zap, Wrench, MessageSquarePlus } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
+import {
+  fadeRise,
+  listContainer,
+  listItem,
+  SPRING_SETTLE,
+  TAP,
+} from "@/lib/motion";
 
 // ---------------------------------------------------------------------------
 // Types
 // ---------------------------------------------------------------------------
 
 type ChatMessage = Doc<"chatMessages">;
+type Agent = Doc<"agents">;
+
+/** Map the live agent `currentState` onto the canonical StatusBadge set (§2.5). */
+const STATE_TO_STATUS: Record<Agent["currentState"], StatusKind> = {
+  idle: "idle",
+  queued: "queued",
+  routing: "working",
+  working: "working",
+  collaborating: "working",
+  waiting_approval: "pending",
+  blocked: "blocked",
+  resting: "paused",
+  completed: "completed",
+  failed: "failed",
+  paused: "paused",
+};
+
+/** Normalize the loosely-typed `toolCalls` blob into chip-friendly rows. */
+type ToolCallChip = { name: string; status?: string };
+function readToolCalls(raw: unknown): ToolCallChip[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .map((tc): ToolCallChip | null => {
+      if (!tc || typeof tc !== "object") return null;
+      const o = tc as Record<string, unknown>;
+      const name =
+        (typeof o.toolName === "string" && o.toolName) ||
+        (typeof o.name === "string" && o.name) ||
+        (typeof o.tool === "string" && o.tool) ||
+        null;
+      if (!name) return null;
+      const status = typeof o.status === "string" ? o.status : undefined;
+      return { name, status };
+    })
+    .filter((x): x is ToolCallChip => x !== null);
+}
+
+function formatTime(ms: number): string {
+  return new Date(ms).toLocaleTimeString([], {
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
 
 // ---------------------------------------------------------------------------
 // Sub-components
 // ---------------------------------------------------------------------------
 
+/**
+ * Procedural agent sprite badge. The crew IS the color in the grayscale world,
+ * so the sprite hex is intentional content (data-viz-adjacent), not chrome.
+ */
 function AgentAvatar({
   agent,
   size = "sm",
 }: {
-  agent: Doc<"agents">;
-  size?: "sm" | "md";
+  agent: Agent;
+  size?: "sm" | "md" | "lg";
 }) {
   const sprite = spriteForRole(agent.roleKey);
-  const dim = size === "md" ? "h-10 w-10" : "h-7 w-7";
-  const textSize = size === "md" ? "text-sm" : "text-xs";
-
+  const dim =
+    size === "lg" ? "size-16 text-3xl" : size === "md" ? "size-10 text-sm" : "size-7 text-xs";
   return (
     <div
+      aria-hidden
       className={cn(
         dim,
-        "rounded-2xl flex items-center justify-center shrink-0 font-bold ring-1",
-        textSize,
+        "flex shrink-0 items-center justify-center rounded-2xl font-bold ring-1 ring-white/[0.06]",
       )}
       style={{
-        background: `radial-gradient(circle at 35% 35%, ${sprite.body}55, ${sprite.body}22)`,
+        background: `radial-gradient(circle at 35% 35%, ${sprite.body}55, ${sprite.body}1f)`,
         border: `1.5px solid ${sprite.body}55`,
         color: sprite.accent,
       }}
     >
-      <span style={{ textShadow: `0 0 8px ${sprite.accent}` }}>
-        {sprite.glyph}
-      </span>
+      <span style={{ textShadow: `0 0 10px ${sprite.accent}` }}>{sprite.glyph}</span>
     </div>
+  );
+}
+
+/** Tool-call chips rendered under an agent bubble (§7 badges/chips). */
+function ToolCallChips({ calls }: { calls: ToolCallChip[] }) {
+  if (calls.length === 0) return null;
+  return (
+    <ul className="mt-2 flex flex-wrap gap-1.5" aria-label="Tools used">
+      {calls.map((tc, i) => {
+        const errored = tc.status === "error" || tc.status === "failed";
+        return (
+          <li
+            key={`${tc.name}-${i}`}
+            className={cn(
+              "inline-flex items-center gap-1 rounded-[6px] border px-1.5 py-0.5",
+              "font-mono text-[10px] tracking-tight tabular-nums",
+              errored
+                ? "border-destructive/30 bg-destructive/12 text-destructive"
+                : "border-primary/25 bg-primary/10 text-primary",
+            )}
+          >
+            <Wrench aria-hidden className="size-2.5" />
+            <span className="max-w-[160px] truncate">{tc.name}</span>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 
 function MessageBubble({
   message,
   agent,
-  index,
 }: {
   message: ChatMessage;
-  agent: Doc<"agents">;
-  index: number;
+  agent: Agent;
 }) {
   const isUser = message.role === "user";
   const isSystem = message.role === "system";
   const sprite = spriteForRole(agent.roleKey);
+  const toolCalls = useMemo(() => readToolCalls(message.toolCalls), [message.toolCalls]);
 
   if (isSystem) {
     return (
       <motion.div
-        initial={{ opacity: 0, scale: 0.95 }}
-        animate={{ opacity: 1, scale: 1 }}
-        transition={{ delay: index * 0.03, duration: 0.2 }}
-        className="flex justify-center my-3"
+        variants={listItem}
+        className="my-1 flex justify-center"
+        role="listitem"
       >
-        <span className="text-[11px] text-muted-foreground/60 italic px-3 py-1 rounded-full bg-muted/20 border border-border/25">
+        <span className="rounded-full border border-white/[0.06] bg-muted/40 px-3 py-1 text-[11px] italic text-muted-foreground">
           {message.content}
         </span>
       </motion.div>
@@ -91,71 +171,66 @@ function MessageBubble({
 
   return (
     <motion.div
-      initial={{ opacity: 0, y: 10 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ delay: index * 0.03, duration: 0.22 }}
+      variants={listItem}
+      role="listitem"
       className={cn(
-        "flex gap-2.5 items-end",
+        "flex items-end gap-2.5",
         isUser ? "flex-row-reverse" : "flex-row",
       )}
     >
-      {/* Avatar — agent side only */}
-      {!isUser && <AgentAvatar agent={agent} size="sm" />}
+      {/* Avatar — agent side only; user side gets a balance spacer */}
+      {!isUser ? <AgentAvatar agent={agent} size="sm" /> : <div className="w-7 shrink-0" />}
 
-      <div
-        className={cn(
-          "max-w-[75%] rounded-2xl px-4 py-2.5 text-sm leading-relaxed",
-          isUser
-            ? "rounded-br-md bg-primary/15 border border-primary/30 text-foreground"
-            : "rounded-bl-md glass-inset border text-foreground",
-        )}
-        style={
-          !isUser
-            ? { borderColor: `${sprite.body}30` }
-            : undefined
-        }
-      >
-        <p className="whitespace-pre-wrap break-words">{message.content}</p>
+      <div className="max-w-[78%] @sm/chat:max-w-[72%]">
+        {/* Bubbles are SOLID surfaces (§3: rows/bubbles never glass) */}
+        <div
+          className={cn(
+            "rounded-2xl px-4 py-2.5 text-sm leading-relaxed",
+            isUser
+              ? "rounded-br-md border border-primary/25 bg-primary/15 text-foreground"
+              : "rounded-bl-md border bg-card text-foreground",
+          )}
+          style={!isUser ? { borderColor: `${sprite.body}33` } : undefined}
+        >
+          <p className="break-words whitespace-pre-wrap">{message.content}</p>
+          {!isUser && <ToolCallChips calls={toolCalls} />}
+        </div>
         <p
           className={cn(
-            "text-[10px] mt-1.5 select-none tabular-nums",
-            isUser
-              ? "text-primary/50 text-right"
-              : "text-muted-foreground/50",
+            "mt-1 select-none px-1 font-mono text-[10px] tabular-nums text-muted-foreground/55",
+            isUser ? "text-right" : "text-left",
           )}
         >
-          {new Date(message.createdAt).toLocaleTimeString([], {
-            hour: "2-digit",
-            minute: "2-digit",
-          })}
+          {formatTime(message.createdAt)}
         </p>
       </div>
-
-      {/* Balance spacer on user side */}
-      {isUser && <div className="w-7 shrink-0" />}
     </motion.div>
   );
 }
 
-function TypingIndicator({ agent }: { agent: Doc<"agents"> }) {
+/** Animated "agent is composing" indicator (§4.4 dot bounce). */
+function TypingIndicator({ agent }: { agent: Agent }) {
   const sprite = spriteForRole(agent.roleKey);
   return (
     <motion.div
       initial={{ opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0, y: 8 }}
-      transition={{ duration: 0.2 }}
-      className="flex gap-2.5 items-end"
+      exit={{ opacity: 0, y: 8, transition: { duration: 0.12 } }}
+      transition={SPRING_SETTLE}
+      className="flex items-end gap-2.5"
+      role="status"
+      aria-label={`${agent.name} is composing a reply`}
     >
       <AgentAvatar agent={agent} size="sm" />
       <div
-        className="glass-inset rounded-2xl rounded-bl-md border px-4 py-3 flex gap-1.5 items-center"
-        style={{ borderColor: `${sprite.body}30` }}
+        className="flex items-center gap-1.5 rounded-2xl rounded-bl-md border bg-card px-4 py-3"
+        style={{ borderColor: `${sprite.body}33` }}
       >
         {[0, 1, 2].map((i) => (
           <motion.span
             key={i}
-            className="w-1.5 h-1.5 rounded-full bg-primary/50"
+            aria-hidden
+            className="size-1.5 rounded-full bg-primary/60"
             animate={{ y: [0, -5, 0] }}
             transition={{
               duration: 0.72,
@@ -170,58 +245,81 @@ function TypingIndicator({ agent }: { agent: Doc<"agents"> }) {
   );
 }
 
-function EmptyState({ agent }: { agent: Doc<"agents"> }) {
-  const sprite = spriteForRole(agent.roleKey);
-  const prompts = [
-    "What are you working on right now?",
-    "Give me a status update on your tasks.",
-    "Any blockers I should know about?",
-    "What's your read on the current situation?",
-  ];
+const SUGGESTED_PROMPTS = [
+  "What are you working on right now?",
+  "Give me a status update on your tasks.",
+  "Any blockers I should know about?",
+  "What's your read on the current situation?",
+];
 
+/** On-theme empty conversation surface with one-tap suggested prompts (§8). */
+function ChatEmptyState({
+  agent,
+  onPick,
+}: {
+  agent: Agent;
+  onPick: (prompt: string) => void;
+}) {
   return (
-    <div className="flex flex-col items-center justify-center h-full gap-5 px-6 py-8 text-center">
-      {/* Large avatar ring */}
-      <div
-        className="w-18 h-18 rounded-3xl flex items-center justify-center text-3xl ring-2 shadow-lg"
-        style={{
-          background: `radial-gradient(circle at 35% 35%, ${sprite.body}55, ${sprite.body}22)`,
-          border: `2px solid ${sprite.body}55`,
-          color: sprite.accent,
-          width: 72,
-          height: 72,
-          boxShadow: `0 0 24px ${sprite.body}30`,
-        }}
-      >
-        <span style={{ textShadow: `0 0 14px ${sprite.accent}` }}>
-          {sprite.glyph}
-        </span>
-      </div>
+    <motion.div
+      variants={fadeRise}
+      initial="initial"
+      animate="animate"
+      className="flex h-full flex-col items-center justify-center gap-5 px-6 py-10 text-center"
+    >
+      <AgentAvatar agent={agent} size="lg" />
       <div className="space-y-1.5">
-        <p className="font-heading text-base font-bold tracking-tight text-foreground">
-          Open channel with {agent.name}
-        </p>
-        <p className="text-sm text-muted-foreground max-w-[240px] leading-relaxed">
-          Brief this agent, request updates, or issue direct orders.
+        <h3 className="font-heading text-base font-bold tracking-[-0.01em] text-foreground">
+          Start a conversation
+        </h3>
+        <p className="mx-auto max-w-[240px] text-sm leading-relaxed text-muted-foreground">
+          Brief {agent.name}, request updates, or issue direct orders.
         </p>
       </div>
       <div className="w-full space-y-2">
-        <p className="text-[10px] uppercase tracking-widest text-muted-foreground/60 font-semibold">
-          Suggested
-        </p>
-        <div className="flex flex-col gap-1.5">
-          {prompts.map((p) => (
-            <button
-              key={p}
-              className="text-left text-xs px-3 py-2.5 rounded-xl glass-inset border border-border/40 text-muted-foreground hover:border-primary/40 hover:text-foreground hover:bg-primary/5 transition-colors"
-              onClick={() => { /* handled by parent */ }}
-              aria-label={`Suggested prompt: ${p}`}
-            >
-              {p}
-            </button>
+        <p className="hud-meta text-left text-muted-foreground/70">Suggested</p>
+        <ul className="flex flex-col gap-1.5">
+          {SUGGESTED_PROMPTS.map((p) => (
+            <li key={p}>
+              <motion.button
+                type="button"
+                whileTap={TAP}
+                onClick={() => onPick(p)}
+                aria-label={`Send suggested message: ${p}`}
+                className={cn(
+                  "glass-inset tactile flex min-h-[44px] w-full items-center rounded-xl border border-white/[0.06] px-3.5 py-2.5",
+                  "text-left text-xs text-muted-foreground transition-colors",
+                  "hover:border-primary/40 hover:bg-primary/[0.06] hover:text-foreground",
+                )}
+              >
+                {p}
+              </motion.button>
+            </li>
           ))}
-        </div>
+        </ul>
       </div>
+    </motion.div>
+  );
+}
+
+/** Skeleton conversation that preserves the bubble layout (no shift, §8). */
+function ChatLoadingSkeleton() {
+  return (
+    <div
+      role="status"
+      aria-busy="true"
+      aria-live="polite"
+      className="space-y-5 px-1"
+    >
+      <span className="sr-only">Loading conversation…</span>
+      {[0, 1, 2, 3].map((i) => (
+        <div
+          key={i}
+          className={cn("flex", i % 2 === 0 ? "justify-start" : "justify-end")}
+        >
+          <SkeletonRow className="w-3/5" />
+        </div>
+      ))}
     </div>
   );
 }
@@ -233,10 +331,12 @@ function EmptyState({ agent }: { agent: Doc<"agents"> }) {
 export function AgentChat() {
   const { chatAgentId, closeChat } = useUIStore();
   const open = chatAgentId !== null;
+  const isMobile = useIsMobile();
 
   const [input, setInput] = useState("");
   const [isTyping, setIsTyping] = useState(false);
-  const scrollRef = useRef<HTMLDivElement>(null);
+  const [sendError, setSendError] = useState(false);
+  const viewportRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const typingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -249,44 +349,68 @@ export function AgentChat() {
   );
   const sendMessage = useMutation(api.chat.send);
 
-  const sprite = agent ? spriteForRole(agent.roleKey) : null;
+  const agentLoading = agentId !== null && agent === undefined;
+  const messagesLoading = agentId !== null && messages === undefined;
 
-  // Auto-scroll to bottom on new messages
+  // Flash the transcript when a new message arrives (§4.4 live-data flash).
+  const flash = useLiveFlash(messages?.length ?? 0);
+
+  // Auto-scroll to bottom on new messages / typing (transform-free; native scroll).
   useEffect(() => {
-    if (!scrollRef.current) return;
-    const el = scrollRef.current.querySelector("[data-radix-scroll-area-viewport]");
+    const el = viewportRef.current?.querySelector<HTMLElement>(
+      "[data-radix-scroll-area-viewport]",
+    );
     if (el) el.scrollTop = el.scrollHeight;
   }, [messages, isTyping]);
 
-  // Focus input when sheet opens
+  // Focus the composer shortly after the sheet opens.
   useEffect(() => {
-    if (open) {
-      const t = setTimeout(() => inputRef.current?.focus(), 120);
-      return () => clearTimeout(t);
-    }
+    if (!open) return;
+    const t = setTimeout(() => inputRef.current?.focus(), 140);
+    return () => clearTimeout(t);
   }, [open]);
 
-  // Clear typing hint when agent replies
+  // Reset transient UI when the target agent changes / sheet closes.
   useEffect(() => {
-    if (!messages) return;
+    setInput("");
+    setIsTyping(false);
+    setSendError(false);
+    if (typingTimerRef.current) clearTimeout(typingTimerRef.current);
+  }, [chatAgentId]);
+
+  // Clear the typing hint + announce when the agent replies.
+  useEffect(() => {
+    if (!messages || messages.length === 0) return;
     const last = messages[messages.length - 1];
-    if (last?.role === "agent") {
+    if (last.role === "agent") {
       setIsTyping(false);
       if (typingTimerRef.current) clearTimeout(typingTimerRef.current);
+      announce(`${agent?.name ?? "Agent"} replied.`);
     }
-  }, [messages]);
+  }, [messages, agent?.name]);
 
-  async function handleSend() {
-    const content = input.trim();
-    if (!content || !agentId) return;
+  // Clean up the typing timer on unmount.
+  useEffect(() => {
+    return () => {
+      if (typingTimerRef.current) clearTimeout(typingTimerRef.current);
+    };
+  }, []);
+
+  async function submit(content: string) {
+    const text = content.trim();
+    if (!text || !agentId) return;
     setInput("");
+    setSendError(false);
     setIsTyping(true);
     if (typingTimerRef.current) clearTimeout(typingTimerRef.current);
     typingTimerRef.current = setTimeout(() => setIsTyping(false), 30_000);
     try {
-      await sendMessage({ agentId, content });
+      await sendMessage({ agentId, content: text });
     } catch {
       setIsTyping(false);
+      setSendError(true);
+      setInput(text); // restore so the operator can retry
+      announce("Message failed to send.", "assertive");
       if (typingTimerRef.current) clearTimeout(typingTimerRef.current);
     }
   }
@@ -294,131 +418,184 @@ export function AgentChat() {
   function handleKeyDown(e: React.KeyboardEvent<HTMLTextAreaElement>) {
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
-      handleSend();
+      void submit(input);
     }
   }
+
+  const canSend = Boolean(input.trim()) && Boolean(agent) && !isTyping;
+  const status: StatusKind | null = agent
+    ? STATE_TO_STATUS[agent.currentState] ?? "idle"
+    : null;
 
   return (
     <Sheet open={open} onOpenChange={(v) => !v && closeChat()}>
       <SheetContent
-        side="right"
-        className="w-[420px] max-w-full p-0 flex flex-col gap-0 bg-background/80 backdrop-blur-xl border-l border-border/40"
-        aria-label="Agent chat"
+        side={isMobile ? "bottom" : "right"}
+        showCloseButton={false}
+        aria-label={agent ? `Chat with ${agent.name}` : "Agent chat"}
+        className={cn(
+          "@container/chat flex flex-col gap-0 p-0",
+          isMobile
+            ? "h-[88dvh] max-h-[88dvh] w-full max-w-full rounded-t-3xl"
+            : "h-full w-[420px] max-w-full sm:max-w-[420px]",
+        )}
       >
-        {/* ── Header — glass-panel chrome ── */}
-        <SheetHeader className="shrink-0 px-5 py-3.5 border-b border-border/30 glass-panel rounded-none">
+        {/* ── Header — brushed chrome, agent identity ── */}
+        <SheetHeader className="hud-sheen relative shrink-0 gap-0 border-b border-white/[0.06] px-5 py-3.5">
           <div className="flex items-center gap-3">
-            {agent ? (
+            {agentLoading ? (
+              <div className="size-10 shrink-0 animate-pulse rounded-2xl bg-muted/60" />
+            ) : agent ? (
               <AgentAvatar agent={agent} size="md" />
-            ) : (
-              <div className="h-10 w-10 rounded-2xl bg-muted/50 animate-pulse" />
-            )}
-            <div className="flex-1 min-w-0">
-              <SheetTitle className="font-heading text-sm font-bold truncate leading-tight">
-                {agent?.name ?? <span className="opacity-40">Loading…</span>}
+            ) : null}
+
+            <div className="min-w-0 flex-1">
+              <SheetTitle className="truncate font-heading text-sm font-bold leading-tight">
+                {agent?.name ?? (
+                  <span className="text-muted-foreground/50">Loading agent…</span>
+                )}
               </SheetTitle>
-              {agent && sprite && (
-                <div className="flex items-center gap-2 mt-0.5">
-                  <Badge
-                    variant="outline"
-                    className="text-[10px] px-1.5 py-0 uppercase tracking-widest h-4 font-semibold rounded-full"
-                    style={{
-                      borderColor: `${sprite.body}55`,
-                      color: sprite.body,
-                      backgroundColor: `${sprite.body}14`,
-                    }}
-                  >
+              <SheetDescription className="sr-only">
+                Direct comms channel. Send messages, request updates, and issue
+                orders to this agent.
+              </SheetDescription>
+              {agent && (
+                <div className="mt-1 flex flex-wrap items-center gap-2">
+                  <span className="hud-meta text-muted-foreground/80">
                     {agent.role}
-                  </Badge>
-                  <span className="text-[10px] text-muted-foreground/60 flex items-center gap-1">
-                    <Zap className="w-2.5 h-2.5 text-primary/60" />
+                  </span>
+                  <span className="inline-flex items-center gap-1 font-mono text-[10px] tabular-nums text-muted-foreground/70">
+                    <Zap aria-hidden className="size-2.5 text-primary/70" />
                     Lv {agent.level}
                   </span>
                 </div>
               )}
             </div>
-            <div className="rounded-xl bg-muted/40 ring-1 ring-border/30 p-1.5">
-              <Bot className="w-3.5 h-3.5 text-muted-foreground/50" />
-            </div>
+
+            {status && (
+              <StatusBadge status={status} size="sm" className="shrink-0" />
+            )}
           </div>
         </SheetHeader>
 
         {/* ── Messages ── */}
-        <ScrollArea ref={scrollRef} className="flex-1 min-h-0">
+        <ScrollArea ref={viewportRef} className={cn("min-h-0 flex-1", flash.className)}>
           <div className="px-4 py-4">
-            {messages === undefined ? (
-              <div className="space-y-4">
-                {[1, 2, 3].map((i) => (
-                  <div key={i} className={cn("flex gap-2.5", i % 2 === 0 ? "flex-row-reverse" : "flex-row")}>
-                    <div className="w-7 h-7 rounded-2xl bg-muted/50 animate-pulse shrink-0" />
-                    <div
-                      className="h-10 rounded-2xl bg-muted/40 animate-pulse"
-                      style={{ width: `${45 + i * 15}%` }}
-                    />
-                  </div>
-                ))}
-              </div>
-            ) : messages.length === 0 && agent ? (
-              <EmptyState agent={agent} />
-            ) : (
-              <div className="space-y-3">
-                {messages.map((msg, i) =>
-                  agent ? (
-                    <MessageBubble
-                      key={msg._id}
-                      message={msg}
-                      agent={agent}
-                      index={i}
-                    />
-                  ) : null,
-                )}
-                <AnimatePresence>
-                  {isTyping && agent && <TypingIndicator agent={agent} />}
-                </AnimatePresence>
-              </div>
-            )}
+            <AnimatePresence mode="wait" initial={false}>
+              {messagesLoading ? (
+                <motion.div
+                  key="loading"
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0, transition: { duration: 0.12 } }}
+                >
+                  <ChatLoadingSkeleton />
+                </motion.div>
+              ) : messages && messages.length === 0 && agent ? (
+                <motion.div
+                  key="empty"
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0, transition: { duration: 0.12 } }}
+                  className="h-full"
+                >
+                  <ChatEmptyState agent={agent} onPick={(p) => void submit(p)} />
+                </motion.div>
+              ) : messages && agent ? (
+                <motion.ul
+                  key="thread"
+                  variants={listContainer}
+                  initial="initial"
+                  animate="animate"
+                  className="flex flex-col gap-3"
+                  role="log"
+                  aria-label="Conversation"
+                  aria-live="polite"
+                  aria-relevant="additions"
+                >
+                  {messages.map((msg) => (
+                    <MessageBubble key={msg._id} message={msg} agent={agent} />
+                  ))}
+                  <AnimatePresence>
+                    {isTyping && <TypingIndicator agent={agent} />}
+                  </AnimatePresence>
+                </motion.ul>
+              ) : null}
+            </AnimatePresence>
           </div>
         </ScrollArea>
 
-        {/* ── Composer — glass-inset bar ── */}
-        <div className="shrink-0 px-4 py-3.5 border-t border-border/30 bg-card/30 backdrop-blur-sm">
+        {/* ── Send-error banner (recoverable, §8) ── */}
+        <AnimatePresence>
+          {sendError && (
+            <motion.div
+              initial={{ opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: "auto" }}
+              exit={{ opacity: 0, height: 0, transition: { duration: 0.12 } }}
+              className="shrink-0 overflow-hidden px-4"
+            >
+              <ErrorState
+                title="Message failed to send"
+                description="Your message wasn’t delivered. Check the channel and try again."
+                onRetry={() => void submit(input)}
+                retryLabel="Resend"
+                className="my-3 px-4 py-5"
+              />
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* ── Composer — recessed glass-inset bar, 44px controls ── */}
+        <div className="shrink-0 border-t border-white/[0.06] bg-card px-4 py-3.5">
           <div className="flex items-end gap-2">
-            <div className="flex-1 glass-inset rounded-2xl overflow-hidden border border-border/40 focus-within:border-primary/40 focus-within:ring-1 focus-within:ring-primary/30 transition-all">
+            <div
+              className={cn(
+                "glass-inset flex-1 overflow-hidden rounded-2xl border border-white/[0.06] transition-colors",
+                "focus-within:border-primary/40 focus-within:ring-1 focus-within:ring-primary/30",
+              )}
+            >
+              <label htmlFor="agent-chat-input" className="sr-only">
+                Message {agent?.name ?? "agent"}
+              </label>
               <textarea
+                id="agent-chat-input"
                 ref={inputRef}
                 value={input}
-                onChange={(e) => setInput(e.target.value)}
+                onChange={(e) => {
+                  setInput(e.target.value);
+                  if (sendError) setSendError(false);
+                }}
                 onKeyDown={handleKeyDown}
                 placeholder={agent ? `Message ${agent.name}…` : "Loading agent…"}
                 disabled={!agent}
                 rows={1}
-                aria-label="Message input"
                 className={cn(
-                  "w-full resize-none bg-transparent px-4 py-2.5",
-                  "text-sm placeholder:text-muted-foreground/40 text-foreground",
-                  "focus:outline-none",
-                  "disabled:opacity-40 disabled:cursor-not-allowed",
-                  "min-h-[42px] max-h-[120px] leading-relaxed",
+                  "min-h-[44px] max-h-[140px] w-full resize-none bg-transparent px-4 py-3 leading-relaxed",
+                  "text-sm text-foreground placeholder:text-muted-foreground/45",
+                  "focus:outline-none disabled:cursor-not-allowed disabled:opacity-40",
                 )}
                 style={{ fieldSizing: "content" } as React.CSSProperties}
               />
             </div>
-            <Button
-              size="icon"
-              onClick={handleSend}
-              disabled={!input.trim() || !agent || isTyping}
-              aria-label="Send message"
-              className="h-[42px] w-[42px] rounded-2xl shrink-0 bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-40 ring-glow"
-            >
-              {isTyping ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : (
-                <Send className="w-4 h-4" />
-              )}
-            </Button>
+            <motion.div whileTap={canSend ? TAP : undefined}>
+              <Button
+                size="icon"
+                onClick={() => void submit(input)}
+                disabled={!canSend}
+                aria-label={isTyping ? "Awaiting reply" : "Send message"}
+                className="ring-glow size-11 shrink-0 rounded-2xl"
+              >
+                {isTyping ? (
+                  <Loader2 aria-hidden className="size-4 animate-spin" />
+                ) : (
+                  <Send aria-hidden className="size-4" />
+                )}
+              </Button>
+            </motion.div>
           </div>
-          <p className="text-[10px] text-muted-foreground/35 mt-1.5 text-center select-none tracking-wide">
-            Enter to send · Shift+Enter for newline
+          <p className="mt-1.5 flex items-center justify-center gap-1.5 text-center text-[10px] tracking-wide text-muted-foreground/45">
+            <MessageSquarePlus aria-hidden className="size-2.5" />
+            <span>Enter to send · Shift + Enter for newline</span>
           </p>
         </div>
       </SheetContent>

@@ -1,116 +1,227 @@
 "use client";
 
+/**
+ * <AgentProfilePanel> — the AGENT inspector profile (DESIGN_BIBLE §10 "Agent
+ * panels"). An Apex kill-screen scoreboard: a `tone="focus"` HudPanel hero with
+ * the active agent name in starlight `--primary`, a `StatusBadge` for state, one
+ * big mono primary value + a 3-col secondary stat grid (stagger-reveal), morale
+ * rendered through <SegmentedMeter>, and Overview/Logs/Runs tabs. Chat + New task
+ * (openCreateTask) + pause/resume actions are preserved verbatim.
+ *
+ * Layout-agnostic: the Inspector host supplies the floating-glass (desktop) /
+ * bottom-sheet (mobile) chrome — this component only owns its internal scroll.
+ */
+import * as React from "react";
 import { useQuery, useMutation } from "convex/react";
-import { api } from "@/convex/_generated/api";
-import type { Id, Doc } from "@/convex/_generated/dataModel";
-import { motion } from "motion/react";
+import { motion, useReducedMotion } from "motion/react";
 import { toast } from "sonner";
 import * as Lucide from "lucide-react";
+
+import { api } from "@/convex/_generated/api";
+import type { Id } from "@/convex/_generated/dataModel";
 
 import { cn } from "@/lib/utils";
 import { useUIStore } from "@/lib/store";
 import { spriteForRole } from "@/lib/sprites";
 import { roleTemplateByKey } from "@/lib/catalog";
-import { STATE_LABEL, STATE_COLOR, type AgentState, type TaskStatus } from "@/lib/types";
+import { STATE_LABEL, type AgentState, type TaskStatus } from "@/lib/types";
+import { announce } from "@/lib/announce";
+import {
+  STAGGER,
+  SPRING_SETTLE,
+  TAP,
+  fadeRise,
+} from "@/lib/motion";
 
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Progress } from "@/components/ui/progress";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { Separator } from "@/components/ui/separator";
-import { Skeleton } from "@/components/ui/skeleton";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
+
+import {
+  HudPanel,
+  HudMeta,
+  HudStat,
+  HudValue,
+} from "@/components/ui/hud-panel";
+import { NumberRoll, DeltaPill } from "@/components/ui/stat";
+import { StatusBadge, type StatusKind } from "@/components/ui/status-badge";
+import { SegmentedMeter } from "@/components/ui/segmented-meter";
+import { formatCents } from "@/components/common/Money";
+import {
+  EmptyState,
+  ErrorState,
+  SkeletonRow,
+} from "@/components/common/states";
+import { useLiveFlash } from "@/hooks/use-live-flash";
 
 // ---------------------------------------------------------------------------
-// Helpers
+// Mappers — agent/task domain states → canonical StatusBadge kinds (§2.5/§6)
 // ---------------------------------------------------------------------------
 
-function formatCents(cents: number): string {
-  if (cents >= 100_000_00) return `$${(cents / 100_000_00).toFixed(1)}M`;
-  if (cents >= 100_000) return `$${(cents / 100_000).toFixed(1)}k`;
-  return `$${(cents / 100).toFixed(2)}`;
+/** Map an {@link AgentState} onto a color+shape+icon StatusBadge kind. */
+const AGENT_STATUS: Record<AgentState, StatusKind> = {
+  idle: "idle",
+  queued: "queued",
+  routing: "working",
+  working: "working",
+  collaborating: "running",
+  waiting_approval: "pending",
+  blocked: "blocked",
+  resting: "idle",
+  completed: "completed",
+  failed: "failed",
+  paused: "paused",
+};
+
+/** Map a {@link TaskStatus} onto a StatusBadge kind. */
+const TASK_STATUS: Record<TaskStatus, StatusKind> = {
+  draft: "idle",
+  queued: "queued",
+  running: "running",
+  waiting_approval: "pending",
+  blocked: "blocked",
+  completed: "completed",
+  failed: "failed",
+  cancelled: "offline",
+};
+
+const ARTIFACT_ICON: Record<string, keyof typeof Lucide> = {
+  text: "FileText",
+  json: "Braces",
+  image: "Image",
+  markdown: "FileText",
+  listing: "Tags",
+  design: "Palette",
+  report: "BarChart2",
+  url: "Link",
+  file: "Paperclip",
+};
+
+function artifactIcon(kind: string): React.ComponentType<{ className?: string }> {
+  const name = ARTIFACT_ICON[kind] ?? "File";
+  return ((Lucide as Record<string, unknown>)[name] as
+    | React.ComponentType<{ className?: string }>
+    | undefined) ?? Lucide.File;
+}
+
+/** Compact latency string from ms, or em-dash when absent. */
+function formatLatency(ms: number): string {
+  if (ms <= 0) return "—";
+  if (ms >= 60_000) return `${(ms / 60_000).toFixed(1)}m`;
+  return `${(ms / 1_000).toFixed(1)}s`;
 }
 
 function xpForLevel(level: number): number {
-  return level * 100;
-}
-
-function StatePill({ state }: { state: AgentState }) {
-  const color = STATE_COLOR[state] ?? "#94a3b8";
-  const label = STATE_LABEL[state] ?? state;
-  return (
-    <span
-      className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider border"
-      style={{ color, borderColor: `${color}40`, backgroundColor: `${color}18` }}
-    >
-      <span
-        className="h-1.5 w-1.5 rounded-full animate-pulse"
-        style={{ backgroundColor: color }}
-      />
-      {label}
-    </span>
-  );
-}
-
-function TaskStatusBadge({ status }: { status: TaskStatus }) {
-  const map: Record<TaskStatus, { label: string; className: string }> = {
-    draft:            { label: "Draft",    className: "bg-muted/60 text-muted-foreground border-border" },
-    queued:           { label: "Queued",   className: "bg-primary/15 text-primary border-primary/30" },
-    running:          { label: "Running",  className: "bg-primary/15 text-primary border-primary/30" },
-    waiting_approval: { label: "Approval", className: "bg-accent/15 text-accent border-accent/30" },
-    blocked:          { label: "Blocked",  className: "bg-destructive/15 text-destructive border-destructive/30" },
-    completed:        { label: "Done",     className: "bg-emerald-500/15 text-emerald-300 border-emerald-500/30" },
-    failed:           { label: "Failed",   className: "bg-destructive/15 text-destructive border-destructive/30" },
-    cancelled:        { label: "Cancelled",className: "bg-muted/60 text-muted-foreground border-border" },
-  };
-  const { label, className } = map[status] ?? map.draft;
-  return (
-    <span className={cn("text-[10px] font-medium rounded px-1.5 py-0.5 border uppercase tracking-wide", className)}>
-      {label}
-    </span>
-  );
-}
-
-function ArtifactKindIcon({ kind }: { kind: string }) {
-  const icons: Record<string, string> = {
-    text: "FileText", json: "Braces", image: "Image", markdown: "FileText",
-    listing: "Tags", design: "Palette", report: "BarChart2", url: "Link", file: "Paperclip",
-  };
-  const name = icons[kind] ?? "File";
-  const Icon = (Lucide as any)[name] ?? Lucide.File;
-  return <Icon className="h-3 w-3 shrink-0" />;
+  return Math.max(1, level) * 100;
 }
 
 // ---------------------------------------------------------------------------
-// Skeleton while loading
+// Loading skeleton — mirrors the live layout exactly (no shift, §8)
 // ---------------------------------------------------------------------------
 
 function AgentProfileSkeleton() {
   return (
-    <div className="flex flex-col gap-5 p-4 animate-pulse">
-      <div className="glass-panel rounded-2xl p-4 flex items-center gap-3">
-        <Skeleton className="h-14 w-14 rounded-full" />
-        <div className="flex-1 space-y-2">
-          <Skeleton className="h-4 w-32" />
-          <Skeleton className="h-3 w-20" />
+    <div
+      role="status"
+      aria-busy="true"
+      aria-live="polite"
+      className="flex h-full flex-col gap-4 p-3"
+    >
+      <span className="sr-only">Loading agent profile…</span>
+
+      {/* Hero scoreboard */}
+      <div className="neu space-y-4 rounded-2xl border border-white/[0.06] p-4">
+        <SkeletonRow />
+        <div className="grid grid-cols-3 gap-2">
+          {Array.from({ length: 3 }).map((_, i) => (
+            <div
+              key={i}
+              className="glass-inset h-16 rounded-[var(--radius-hud)] motion-safe:animate-[skeleton-shimmer_1.4s_linear_infinite]"
+            />
+          ))}
         </div>
-        <Skeleton className="h-5 w-16 rounded-full" />
       </div>
-      <div className="glass-inset rounded-xl p-3 space-y-2">
-        <Skeleton className="h-2 w-full rounded-full" />
-        <Skeleton className="h-2 w-3/4 rounded-full" />
+
+      {/* Morale + XP well */}
+      <div className="neu space-y-3 rounded-2xl border border-white/[0.06] p-4">
+        <div className="h-2.5 w-full rounded bg-muted/60" />
+        <div className="h-2.5 w-3/4 rounded bg-muted/60" />
       </div>
+
+      {/* Tabs strip */}
+      <div className="glass-inset h-9 rounded-xl" />
       <div className="grid grid-cols-2 gap-2">
-        {Array.from({ length: 6 }).map((_, i) => (
-          <Skeleton key={i} className="h-16 rounded-xl" />
-        ))}
-      </div>
-      <div className="flex flex-wrap gap-1.5">
         {Array.from({ length: 4 }).map((_, i) => (
-          <Skeleton key={i} className="h-5 w-16 rounded-full" />
+          <div
+            key={i}
+            className="neu h-[88px] rounded-2xl border border-white/[0.06]"
+          />
         ))}
       </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Section header — UPPER eyebrow with optional icon + trailing slot
+// ---------------------------------------------------------------------------
+
+function SectionLabel({
+  icon: Icon,
+  children,
+  trailing,
+}: {
+  icon?: React.ComponentType<{ className?: string }>;
+  children: React.ReactNode;
+  trailing?: React.ReactNode;
+}) {
+  return (
+    <div className="mb-2 flex items-center gap-1.5 px-0.5">
+      {Icon ? (
+        <Icon aria-hidden className="size-3 text-muted-foreground" />
+      ) : null}
+      <HudMeta>{children}</HudMeta>
+      {trailing ? <span className="ml-auto">{trailing}</span> : null}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Secondary stat cell — 3-col scoreboard tile (mono value, stagger child)
+// ---------------------------------------------------------------------------
+
+interface StatCellProps {
+  label: string;
+  icon: React.ComponentType<{ className?: string }>;
+  /** Numeric value rolls; node renders as-is. */
+  value: React.ReactNode;
+  /** Optional tone for the value text. */
+  tone?: "default" | "good" | "bad" | "primary";
+}
+
+function StatCell({ label, icon: Icon, value, tone = "default" }: StatCellProps) {
+  return (
+    <div className="neu flex flex-col gap-1.5 rounded-[var(--radius-hud)] border border-white/[0.06] px-2.5 py-2">
+      <div className="flex items-center gap-1 text-muted-foreground">
+        <Icon aria-hidden className="size-3 shrink-0" />
+        <span className="hud-meta truncate">{label}</span>
+      </div>
+      <HudStat
+        className={cn(
+          "text-base leading-none",
+          tone === "good" && "text-[var(--chart-4)]",
+          tone === "bad" && "text-destructive",
+          tone === "primary" && "text-primary",
+          tone === "default" && "text-foreground",
+        )}
+      >
+        {value}
+      </HudStat>
     </div>
   );
 }
@@ -126,396 +237,570 @@ export function AgentProfilePanel({ agentId }: { agentId: Id<"agents"> }) {
 
   const { openChat, selectTask, openCreateTask } = useUIStore();
 
+  const reduce = useReducedMotion();
+  const [tab, setTab] = React.useState("overview");
+  const [pending, setPending] = React.useState(false);
+  const [actionError, setActionError] = React.useState<string | null>(null);
+
+  // Live flash on the morale figure when the Convex subscription pushes a change.
+  const moraleValue = profile && profile !== null ? profile.agent.morale : 0;
+  const moraleFlash = useLiveFlash(moraleValue);
+
+  // ── Loading ───────────────────────────────────────────────────────────────
   if (profile === undefined) return <AgentProfileSkeleton />;
 
-  const { agent, currentTask, recentTasks, recentArtifacts, pendingApprovals } = profile;
+  // ── Empty / missing (query resolved without an agent) ──────────────────────
+  if (profile === null || !profile.agent) {
+    return (
+      <div className="flex h-full flex-col items-center justify-center p-4">
+        <EmptyState
+          icon={Lucide.UserX}
+          title="Agent not found"
+          description="This crew member may have been removed or is no longer part of the company."
+        />
+      </div>
+    );
+  }
+
+  const { agent, currentTask, recentTasks, recentArtifacts, pendingApprovals } =
+    profile;
 
   const sprite = spriteForRole(agent.roleKey);
   const template = roleTemplateByKey(agent.roleKey);
-  const RoleIconName = template?.icon ?? "Bot";
-  const RoleIcon = (Lucide as any)[RoleIconName] ?? Lucide.Bot;
+  const RoleIconName = (template?.icon ?? "Bot") as keyof typeof Lucide;
+  const RoleIcon =
+    ((Lucide as Record<string, unknown>)[RoleIconName] as
+      | React.ComponentType<{ className?: string; style?: React.CSSProperties }>
+      | undefined) ?? Lucide.Bot;
 
   const xpToNext = xpForLevel(agent.level);
-  const xpProgress = Math.min(100, (agent.xp % xpToNext) / xpToNext * 100);
+  const xpInLevel = agent.xp % xpToNext;
 
   const isPaused = agent.status === "paused";
 
   async function handlePauseResume() {
+    if (pending) return;
+    setActionError(null);
+    setPending(true);
     try {
       if (isPaused) {
         await resumeAgent({ agentId });
         toast.success(`${agent.name} resumed`);
+        announce(`${agent.name} resumed`);
       } else {
         await pauseAgent({ agentId });
         toast.success(`${agent.name} paused`);
+        announce(`${agent.name} paused`);
       }
-    } catch (err: any) {
-      toast.error(err?.message ?? "Action failed");
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Action failed";
+      setActionError(msg);
+      toast.error(msg);
+      announce(msg, "assertive");
+    } finally {
+      setPending(false);
     }
   }
 
   const stats = agent.stats;
   const successPct = Math.round(stats.successRate * 100);
-  const avgQuality = stats.avgQualityScore > 0 ? stats.avgQualityScore.toFixed(1) : "—";
+  const successTone =
+    successPct >= 80 ? "good" : successPct >= 50 ? "primary" : "bad";
+  const avgQuality =
+    stats.avgQualityScore > 0 ? stats.avgQualityScore.toFixed(1) : "—";
+
+  const agentStatus = AGENT_STATUS[agent.currentState as AgentState] ?? "idle";
+  const stateLabel = STATE_LABEL[agent.currentState as AgentState];
+
+  // Stagger preset for scoreboard reveal (cap 6 / ≤60ms, §4.4). MotionConfig
+  // reducedMotion="user" strips the transform when the user opts out.
+  const staggerParent = {
+    animate: { transition: { staggerChildren: STAGGER.fast } },
+  };
+  const staggerChild = fadeRise;
 
   return (
     <motion.div
-      initial={{ opacity: 0, y: 10 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.28, ease: "easeOut" }}
-      className="flex flex-col h-full"
+      variants={fadeRise}
+      initial="initial"
+      animate="animate"
+      className="@container/agent flex h-full flex-col"
     >
-      <ScrollArea className="flex-1">
+      <ScrollArea className="min-h-0 flex-1">
         <div className="flex flex-col gap-4 p-3 pb-6">
-
-          {/* ── Hero Header ──────────────────────────────────────────── */}
-          <div className="glass-panel specular relative rounded-2xl p-4 flex items-start gap-3 overflow-hidden">
-            {/* Subtle role-color wash behind avatar */}
-            <div
-              className="absolute inset-0 opacity-[0.06] pointer-events-none rounded-2xl"
-              style={{ background: `radial-gradient(ellipse at 20% 50%, ${sprite.body}, transparent 70%)` }}
-            />
-
-            {/* Avatar ring */}
-            <div className="relative shrink-0">
-              <div
-                className="relative flex h-14 w-14 items-center justify-center rounded-full text-xl font-bold ring-2 ring-offset-2 ring-offset-card"
-                style={{
-                  background: `radial-gradient(circle at 35% 35%, ${sprite.body}55, ${sprite.body}22)`,
-                  boxShadow: `0 0 0 2px ${sprite.body}66, 0 0 16px ${sprite.body}30`,
-                }}
-              >
-                <span style={{ textShadow: `0 0 10px ${sprite.accent}` }}>
-                  {sprite.glyph}
-                </span>
-              </div>
-              {agent.isCeo && (
+          {/* ── Scoreboard hero (the single "command focus" panel) ─────────── */}
+          <HudPanel tone="focus" size="sm" className="p-4">
+            <div className="relative z-10 flex items-start gap-3">
+              {/* Avatar — luminance ring, no warm chrome */}
+              <div className="relative shrink-0">
                 <div
-                  className="absolute -top-1 -right-1 h-5 w-5 rounded-full flex items-center justify-center ring-2 ring-card"
-                  style={{ backgroundColor: "hsl(var(--primary))" }}
-                  title="CEO"
+                  className="flex size-14 items-center justify-center rounded-full text-xl font-bold ring-1 ring-white/10"
+                  style={{
+                    background: `radial-gradient(circle at 35% 30%, color-mix(in oklch, ${sprite.body} 38%, transparent), color-mix(in oklch, ${sprite.body} 12%, transparent))`,
+                  }}
                 >
-                  <Lucide.Crown className="h-2.5 w-2.5 text-primary-foreground" />
+                  <span
+                    aria-hidden
+                    style={{ color: sprite.accent, textShadow: `0 0 12px ${sprite.body}` }}
+                  >
+                    {sprite.glyph}
+                  </span>
                 </div>
-              )}
-            </div>
-
-            <div className="flex-1 min-w-0 relative">
-              <div className="flex items-center gap-2 flex-wrap">
-                <h2 className="font-heading text-base font-bold truncate text-foreground">{agent.name}</h2>
                 {agent.isCeo && (
-                  <Badge variant="outline" className="text-[9px] px-1.5 py-0 border-primary/40 text-primary uppercase tracking-wider">
-                    CEO
-                  </Badge>
+                  <span
+                    className="absolute -top-1 -right-1 flex size-5 items-center justify-center rounded-full bg-primary ring-2 ring-card"
+                    title="Captain (CEO)"
+                  >
+                    <Lucide.Crown aria-hidden className="size-2.5 text-primary-foreground" />
+                  </span>
                 )}
               </div>
-              <div className="flex items-center gap-1.5 mt-0.5 text-muted-foreground text-xs">
-                <RoleIcon className="h-3 w-3 shrink-0" style={{ color: sprite.body }} />
-                <span className="truncate">{agent.role}</span>
-                <span className="text-muted-foreground/30">·</span>
-                <span className="uppercase tracking-wide text-[10px] text-primary/80 font-semibold">Lv {agent.level}</span>
-              </div>
-              <div className="mt-2">
-                <StatePill state={agent.currentState as AgentState} />
+
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                  {/* Active-agent name in starlight (§10) */}
+                  <h2 className="truncate font-heading text-base font-bold tracking-[-0.01em] text-primary text-glow">
+                    {agent.name}
+                  </h2>
+                  {agent.isCeo && (
+                    <span className="hud-meta rounded-[4px] border border-primary/35 bg-primary/10 px-1.5 py-0.5 text-primary">
+                      CEO
+                    </span>
+                  )}
+                </div>
+                <div className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">
+                  <RoleIcon
+                    aria-hidden
+                    className="size-3 shrink-0"
+                    style={{ color: sprite.body }}
+                  />
+                  <span className="truncate">{agent.role}</span>
+                </div>
+                <div className="mt-2 flex items-center gap-1.5">
+                  <StatusBadge status={agentStatus} label={stateLabel} />
+                  <span className="hud-meta text-primary/80">Lv {agent.level}</span>
+                </div>
               </div>
             </div>
-          </div>
 
-          {/* ── Morale + XP — glass-inset wells ──────────────────────── */}
-          <div className="glass-inset rounded-xl p-3 space-y-3">
-            <div className="space-y-1.5">
-              <div className="flex justify-between items-center">
-                <span className="text-[10px] uppercase tracking-widest text-muted-foreground font-medium">Morale</span>
-                <span
-                  className="text-xs font-bold tabular-nums"
-                  style={{ color: agent.morale >= 70 ? "#4ade80" : agent.morale >= 40 ? "hsl(var(--primary))" : "hsl(var(--destructive))" }}
-                >
-                  {agent.morale}%
-                </span>
+            {/* Hero metric: big mono primary value + 3-col secondary scoreboard */}
+            <motion.div
+              {...staggerParent}
+              initial="initial"
+              animate="animate"
+              className="relative z-10 mt-4 border-t border-white/[0.06] pt-4"
+            >
+              <motion.div variants={staggerChild} className="mb-3">
+                <HudMeta>Tasks Completed</HudMeta>
+                <HudValue className="mt-1 text-3xl text-foreground text-glow">
+                  <NumberRoll value={stats.tasksCompleted} />
+                </HudValue>
+              </motion.div>
+
+              <div className="grid grid-cols-3 gap-2">
+                <motion.div variants={staggerChild}>
+                  <StatCell
+                    label="Success"
+                    icon={Lucide.TrendingUp}
+                    tone={successTone}
+                    value={
+                      <span className="flex flex-col gap-1">
+                        <span>
+                          <NumberRoll value={successPct} />%
+                        </span>
+                        {stats.tasksCompleted > 0 ? (
+                          <DeltaPill
+                            value={successPct - 80}
+                            className="px-1 py-0 text-[10px]"
+                          />
+                        ) : null}
+                      </span>
+                    }
+                  />
+                </motion.div>
+                <motion.div variants={staggerChild}>
+                  <StatCell
+                    label="Quality"
+                    icon={Lucide.Star}
+                    tone="primary"
+                    value={avgQuality}
+                  />
+                </motion.div>
+                <motion.div variants={staggerChild}>
+                  <StatCell
+                    label="Latency"
+                    icon={Lucide.Timer}
+                    value={formatLatency(stats.avgLatencyMs)}
+                  />
+                </motion.div>
               </div>
-              <Progress
+            </motion.div>
+          </HudPanel>
+
+          {/* ── Morale + XP + Credits well ──────────────────────────────────── */}
+          <div className="neu space-y-3 rounded-2xl border border-white/[0.06] p-3.5">
+            <div className={moraleFlash.cx("rounded-md")}>
+              <SegmentedMeter
                 value={agent.morale}
-                className="h-2 rounded-full bg-muted/50"
-                style={
-                  {
-                    "--progress-foreground":
-                      agent.morale >= 70 ? "#4ade80" : agent.morale >= 40 ? "hsl(var(--primary))" : "hsl(var(--destructive))",
-                  } as React.CSSProperties
-                }
+                max={100}
+                segments={3}
+                label="Morale"
+                color={agent.morale >= 70 ? "var(--chart-4)" : "var(--primary)"}
               />
             </div>
 
+            {/* XP toward next level */}
             <div className="space-y-1.5">
-              <div className="flex justify-between items-center">
-                <span className="text-[10px] uppercase tracking-widest text-muted-foreground font-medium">
-                  XP — Level {agent.level}
-                </span>
-                <span className="text-xs font-semibold tabular-nums text-muted-foreground">
-                  {agent.xp % xpToNext}/{xpToNext}
+              <div className="flex items-baseline justify-between gap-2">
+                <HudMeta>XP — Level {agent.level}</HudMeta>
+                <span className="hud-stat text-xs text-muted-foreground">
+                  <NumberRoll value={xpInLevel} />
+                  <span className="opacity-50">/{xpToNext}</span>
                 </span>
               </div>
-              <Progress value={xpProgress} className="h-2 rounded-full bg-muted/50" />
+              <SegmentedMeter
+                value={xpInLevel}
+                max={xpToNext}
+                segments={5}
+                showValue={false}
+                color="var(--accent)"
+              />
             </div>
 
-            {/* Credits row */}
-            <div className="flex items-center justify-between pt-1 border-t border-border/30">
-              <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                <div className="rounded-lg bg-primary/10 ring-1 ring-primary/20 p-1">
-                  <Lucide.Coins className="h-3 w-3 text-primary" />
-                </div>
-                <span className="uppercase tracking-widest text-[10px] font-medium">Credits</span>
-              </div>
-              <span className="font-heading text-base font-bold text-primary tabular-nums text-glow">
-                {agent.internalCurrency.toLocaleString()}
+            {/* Credits */}
+            <div className="flex items-center justify-between border-t border-white/[0.06] pt-2.5">
+              <span className="flex items-center gap-1.5 text-muted-foreground">
+                <span className="rounded-md bg-primary/10 p-1 ring-1 ring-primary/20">
+                  <Lucide.Coins aria-hidden className="size-3 text-primary" />
+                </span>
+                <HudMeta>Credits</HudMeta>
               </span>
+              <HudValue className="text-lg text-primary text-glow">
+                <NumberRoll value={agent.internalCurrency} />
+              </HudValue>
             </div>
           </div>
 
-          {/* ── Stats Grid — .neu wells ───────────────────────────────── */}
-          <div>
-            <p className="text-[10px] uppercase tracking-widest text-muted-foreground font-medium mb-2 px-0.5">Performance</p>
-            <div className="grid grid-cols-2 gap-2">
-              {[
-                { label: "Tasks Done",  value: stats.tasksCompleted.toString(), icon: "CheckCircle2", color: "#4ade80" },
-                {
-                  label: "Success Rate", value: `${successPct}%`, icon: "TrendingUp",
-                  color: successPct >= 80 ? "#4ade80" : successPct >= 50 ? "hsl(var(--primary))" : "hsl(var(--destructive))",
-                },
-                { label: "Avg Quality", value: avgQuality,          icon: "Star",       color: "hsl(var(--accent))" },
-                {
-                  label: "Avg Latency",
-                  value: stats.avgLatencyMs > 0
-                    ? stats.avgLatencyMs >= 60_000
-                      ? `${(stats.avgLatencyMs / 60_000).toFixed(1)}m`
-                      : `${(stats.avgLatencyMs / 1_000).toFixed(1)}s`
-                    : "—",
-                  icon: "Timer",
-                  color: "hsl(var(--primary))",
-                },
-                { label: "Total Cost",  value: formatCents(stats.totalCostCents),           icon: "DollarSign", color: "hsl(var(--primary))" },
-                { label: "Revenue",     value: formatCents(stats.revenueAttributedCents),    icon: "Banknote",   color: "#34d399" },
-              ].map(({ label, value, icon, color }) => {
-                const Icon = (Lucide as any)[icon] ?? Lucide.Activity;
-                return (
-                  <div
-                    key={label}
-                    className="neu rounded-xl px-3 py-2.5 flex flex-col gap-1.5"
-                  >
-                    <div className="flex items-center gap-1.5">
-                      <div className="rounded-lg bg-muted/60 p-1 ring-1 ring-border/50">
-                        <Icon className="h-3 w-3 shrink-0" style={{ color }} />
-                      </div>
-                      <span className="text-[10px] uppercase tracking-widest font-medium text-muted-foreground truncate">{label}</span>
-                    </div>
-                    <span className="font-heading text-lg font-bold tabular-nums leading-none" style={{ color }}>
-                      {value}
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* ── Current Task ──────────────────────────────────────────── */}
+          {/* ── Current Task (always visible above the fold) ────────────────── */}
           {currentTask && (
             <div>
-              <p className="text-[10px] uppercase tracking-widest text-muted-foreground font-medium mb-2 px-0.5">Current Task</p>
-              <button
+              <SectionLabel icon={Lucide.Activity}>Current Task</SectionLabel>
+              <motion.button
+                type="button"
+                whileTap={reduce ? undefined : TAP}
+                transition={SPRING_SETTLE}
                 onClick={() => selectTask(currentTask._id)}
-                className="w-full text-left rounded-xl glass-panel specular border border-primary/25 px-3 py-2.5 hover:border-primary/55 hover:shadow-lg hover:-translate-y-0.5 transition-all duration-150 group"
+                aria-label={`Open task: ${currentTask.title}`}
+                className="group glass-inset w-full rounded-xl border border-primary/25 px-3 py-2.5 text-left transition-colors hover:border-primary/45"
               >
                 <div className="flex items-start justify-between gap-2">
-                  <div className="flex-1 min-w-0">
-                    <p className="text-xs font-semibold text-foreground truncate group-hover:text-primary transition-colors">
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-xs font-semibold text-foreground transition-colors group-hover:text-primary">
                       {currentTask.title}
                     </p>
-                    <p className="text-[10px] text-muted-foreground truncate mt-0.5">{currentTask.taskType}</p>
-                  </div>
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <TaskStatusBadge status={currentTask.status as TaskStatus} />
-                    <Lucide.ArrowRight className="h-3 w-3 text-muted-foreground group-hover:text-primary transition-colors" />
-                  </div>
-                </div>
-                {typeof currentTask.currentStep === "number" && typeof currentTask.totalSteps === "number" && currentTask.totalSteps > 0 && (
-                  <div className="mt-2 space-y-1">
-                    <Progress
-                      value={(currentTask.currentStep / currentTask.totalSteps) * 100}
-                      className="h-1.5 rounded-full bg-muted/50"
-                    />
-                    <p className="text-[10px] text-muted-foreground">
-                      Step {currentTask.currentStep} / {currentTask.totalSteps}
+                    <p className="mt-0.5 truncate text-[11px] text-muted-foreground">
+                      {currentTask.taskType}
                     </p>
                   </div>
-                )}
-              </button>
-            </div>
-          )}
-
-          {/* ── Pending Approvals ──────────────────────────────────────── */}
-          {pendingApprovals.length > 0 && (
-            <div>
-              <p className="text-[10px] uppercase tracking-widest text-muted-foreground font-medium mb-2 px-0.5 flex items-center gap-1.5">
-                <div className="rounded-lg bg-accent/10 ring-1 ring-accent/20 p-0.5">
-                  <Lucide.AlertCircle className="h-3 w-3 text-accent" />
-                </div>
-                Awaiting Approval
-                <Badge variant="outline" className="ml-auto text-[9px] px-1 py-0 border-accent/40 text-accent">
-                  {pendingApprovals.length}
-                </Badge>
-              </p>
-              <div className="flex flex-col gap-1.5">
-                {pendingApprovals.map((approval) => (
-                  <div
-                    key={approval._id}
-                    className="rounded-xl bg-accent/8 border border-accent/20 px-3 py-2.5"
-                  >
-                    <p className="text-xs font-semibold text-accent truncate">{approval.title}</p>
-                    <p className="text-[10px] text-muted-foreground truncate mt-0.5">{approval.description}</p>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <StatusBadge
+                      status={TASK_STATUS[currentTask.status as TaskStatus] ?? "idle"}
+                      size="sm"
+                    />
+                    <Lucide.ArrowRight
+                      aria-hidden
+                      className="size-3 text-muted-foreground transition-colors group-hover:text-primary"
+                    />
                   </div>
-                ))}
-              </div>
+                </div>
+                {typeof currentTask.currentStep === "number" &&
+                  typeof currentTask.totalSteps === "number" &&
+                  currentTask.totalSteps > 0 && (
+                    <div className="mt-2">
+                      <SegmentedMeter
+                        value={currentTask.currentStep}
+                        max={currentTask.totalSteps}
+                        segments={Math.min(8, currentTask.totalSteps)}
+                        showValue={false}
+                        label={`Step ${currentTask.currentStep} / ${currentTask.totalSteps}`}
+                      />
+                    </div>
+                  )}
+              </motion.button>
             </div>
           )}
 
-          {/* ── Recent Tasks ──────────────────────────────────────────── */}
-          {recentTasks.length > 0 && (
-            <div>
-              <p className="text-[10px] uppercase tracking-widest text-muted-foreground font-medium mb-2 px-0.5">Recent Tasks</p>
-              <div className="glass-inset rounded-xl overflow-hidden divide-y divide-border/20">
-                {recentTasks.slice(0, 6).map((task) => (
-                  <button
-                    key={task._id}
-                    onClick={() => selectTask(task._id)}
-                    className="flex items-center gap-2 w-full px-3 py-2 hover:bg-primary/8 transition-colors text-left group"
+          {/* ── Action error (recoverable) ──────────────────────────────────── */}
+          {actionError && (
+            <ErrorState
+              title="Action failed"
+              description={actionError}
+              onRetry={() => {
+                setActionError(null);
+                void handlePauseResume();
+              }}
+              retryLabel="Try again"
+            />
+          )}
+
+          {/* ── Tabs: Overview / Logs / Runs ────────────────────────────────── */}
+          <Tabs value={tab} onValueChange={setTab} className="gap-3">
+            <TabsList className="w-full" aria-label="Agent detail sections">
+              <TabsTrigger value="overview">Overview</TabsTrigger>
+              <TabsTrigger value="logs">Logs</TabsTrigger>
+              <TabsTrigger value="runs">
+                Runs
+                {recentTasks.length > 0 ? (
+                  <span className="hud-stat ml-1 text-[10px] text-muted-foreground">
+                    {recentTasks.length}
+                  </span>
+                ) : null}
+              </TabsTrigger>
+            </TabsList>
+
+            {/* OVERVIEW — economy stats, approvals, tools, model */}
+            <TabsContent value="overview" className="space-y-4">
+              {/* Economy KPIs */}
+              <div>
+                <SectionLabel icon={Lucide.LineChart}>Economy</SectionLabel>
+                <div className="grid grid-cols-2 gap-2 @sm/agent:grid-cols-2">
+                  <StatCell
+                    label="Total Cost"
+                    icon={Lucide.DollarSign}
+                    value={formatCents(stats.totalCostCents)}
+                  />
+                  <StatCell
+                    label="Revenue"
+                    icon={Lucide.Banknote}
+                    tone="good"
+                    value={formatCents(stats.revenueAttributedCents)}
+                  />
+                </div>
+              </div>
+
+              {/* Pending approvals */}
+              {pendingApprovals.length > 0 && (
+                <div>
+                  <SectionLabel
+                    icon={Lucide.AlertCircle}
+                    trailing={
+                      <StatusBadge
+                        status="pending"
+                        size="sm"
+                        label={`${pendingApprovals.length}`}
+                        hideIcon
+                      />
+                    }
                   >
-                    <div className="flex-1 min-w-0">
-                      <p className="text-xs text-foreground/80 truncate group-hover:text-foreground transition-colors">
+                    Awaiting Approval
+                  </SectionLabel>
+                  <div className="flex flex-col gap-1.5">
+                    {pendingApprovals.map((approval) => (
+                      <div
+                        key={approval._id}
+                        className="glass-inset rounded-xl border border-[var(--color-status-warning)]/25 px-3 py-2.5"
+                      >
+                        <p className="truncate text-xs font-semibold text-[var(--color-status-warning)]">
+                          {approval.title}
+                        </p>
+                        <p className="mt-0.5 truncate text-[11px] text-muted-foreground">
+                          {approval.description}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Tool access */}
+              {agent.toolsAllowed.length > 0 && (
+                <div>
+                  <SectionLabel icon={Lucide.Wrench}>Tool Access</SectionLabel>
+                  <div className="flex flex-wrap gap-1.5">
+                    {agent.toolsAllowed.map((tool) => (
+                      <span
+                        key={tool}
+                        className="rounded-[var(--radius-hud)] border border-white/[0.08] bg-white/[0.03] px-2 py-0.5 font-mono text-[11px] text-muted-foreground"
+                      >
+                        {tool}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Model */}
+              {agent.model && (
+                <div className="glass-inset flex items-center justify-between rounded-xl px-3 py-2.5">
+                  <span className="flex items-center gap-2 text-muted-foreground">
+                    <span className="rounded-md bg-white/[0.05] p-1 ring-1 ring-white/[0.08]">
+                      <Lucide.Cpu aria-hidden className="size-3" />
+                    </span>
+                    <HudMeta>Model</HudMeta>
+                  </span>
+                  <span
+                    className="hud-stat max-w-[150px] truncate text-[11px] text-foreground/80"
+                    title={agent.model}
+                  >
+                    {agent.model.split("/").pop()}
+                  </span>
+                </div>
+              )}
+            </TabsContent>
+
+            {/* LOGS — recent artifacts produced by this agent */}
+            <TabsContent value="logs">
+              {recentArtifacts.length > 0 ? (
+                <div className="glass-inset divide-y divide-white/[0.05] overflow-hidden rounded-xl">
+                  {recentArtifacts.map((artifact) => {
+                    const ArtIcon = artifactIcon(artifact.kind);
+                    return (
+                      <div
+                        key={artifact._id}
+                        className="flex items-center gap-2.5 px-3 py-2"
+                      >
+                        <span className="shrink-0 rounded-md bg-primary/10 p-1 text-primary ring-1 ring-primary/15">
+                          <ArtIcon className="size-3" />
+                        </span>
+                        <p className="min-w-0 flex-1 truncate text-xs text-foreground/80">
+                          {artifact.title}
+                        </p>
+                        <span className="hud-meta shrink-0">{artifact.kind}</span>
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                <EmptyState
+                  icon={Lucide.FileStack}
+                  title="No artifacts yet"
+                  description={`${agent.name} hasn’t produced any outputs. Assign a task to get started.`}
+                  action={
+                    <Button
+                      type="button"
+                      size="sm"
+                      onClick={() => openCreateTask(agentId)}
+                    >
+                      <Lucide.ClipboardList aria-hidden className="size-3.5" />
+                      New task
+                    </Button>
+                  }
+                />
+              )}
+            </TabsContent>
+
+            {/* RUNS — recent task history */}
+            <TabsContent value="runs">
+              {recentTasks.length > 0 ? (
+                <div className="glass-inset divide-y divide-white/[0.05] overflow-hidden rounded-xl">
+                  {recentTasks.slice(0, 8).map((task) => (
+                    <motion.button
+                      key={task._id}
+                      type="button"
+                      whileTap={reduce ? undefined : TAP}
+                      transition={SPRING_SETTLE}
+                      onClick={() => selectTask(task._id)}
+                      aria-label={`Open task: ${task.title}`}
+                      className="group flex w-full items-center gap-2 px-3 py-2 text-left transition-colors hover:bg-primary/[0.08]"
+                    >
+                      <p className="min-w-0 flex-1 truncate text-xs text-foreground/80 transition-colors group-hover:text-foreground">
                         {task.title}
                       </p>
-                    </div>
-                    <TaskStatusBadge status={task.status as TaskStatus} />
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* ── Recent Artifacts ──────────────────────────────────────── */}
-          {recentArtifacts.length > 0 && (
-            <div>
-              <p className="text-[10px] uppercase tracking-widest text-muted-foreground font-medium mb-2 px-0.5">Artifacts</p>
-              <div className="glass-inset rounded-xl overflow-hidden divide-y divide-border/20">
-                {recentArtifacts.map((artifact) => (
-                  <div
-                    key={artifact._id}
-                    className="flex items-center gap-2.5 px-3 py-2"
-                  >
-                    <div className="rounded-lg bg-primary/10 ring-1 ring-primary/15 p-1 shrink-0">
-                      <span className="text-primary">
-                        <ArtifactKindIcon kind={artifact.kind} />
-                      </span>
-                    </div>
-                    <p className="flex-1 text-xs text-foreground/80 truncate">{artifact.title}</p>
-                    <span className="text-[10px] uppercase tracking-widest text-muted-foreground shrink-0">
-                      {artifact.kind}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* ── Tool Permissions ──────────────────────────────────────── */}
-          {agent.toolsAllowed.length > 0 && (
-            <div>
-              <p className="text-[10px] uppercase tracking-widest text-muted-foreground font-medium mb-2 px-0.5">Tool Access</p>
-              <div className="flex flex-wrap gap-1.5">
-                {agent.toolsAllowed.map((tool) => (
-                  <Badge
-                    key={tool}
-                    variant="outline"
-                    className="text-[10px] px-2 py-0.5 border-border/50 text-muted-foreground font-mono bg-muted/30 rounded-lg"
-                  >
-                    {tool}
-                  </Badge>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* ── Model ─────────────────────────────────────────────────── */}
-          {agent.model && (
-            <div className="glass-inset rounded-xl flex items-center justify-between px-3 py-2.5">
-              <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                <div className="rounded-lg bg-muted/60 p-1 ring-1 ring-border/40">
-                  <Lucide.Cpu className="h-3 w-3" />
+                      <StatusBadge
+                        status={TASK_STATUS[task.status as TaskStatus] ?? "idle"}
+                        size="sm"
+                        className="shrink-0"
+                      />
+                    </motion.button>
+                  ))}
                 </div>
-                <span className="text-[10px] uppercase tracking-widest font-medium">Model</span>
-              </div>
-              <span className="text-[10px] font-mono text-muted-foreground truncate max-w-[150px]" title={agent.model}>
-                {agent.model.split("/").pop()}
-              </span>
-            </div>
-          )}
-
-          <div className="h-px bg-border/30 rounded-full mx-1" />
-
-          {/* ── Actions ───────────────────────────────────────────────── */}
-          <div className="flex gap-2">
-            <Button
-              size="sm"
-              variant="default"
-              className="flex-1 h-11 gap-1.5 rounded-xl font-semibold ring-glow sm:h-9"
-              onClick={() => openChat(agentId)}
-            >
-              <Lucide.MessageCircle className="h-3.5 w-3.5" />
-              Chat
-            </Button>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="flex-1 h-11 gap-1.5 rounded-xl border-border/50 text-muted-foreground hover:text-foreground sm:h-9"
-                  onClick={() => openCreateTask(agentId)}
-                  aria-label={`Create a new task for ${agent.name}`}
-                >
-                  <Lucide.ClipboardList className="h-3.5 w-3.5" />
-                  New task
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent side="bottom">
-                New task for {agent.name}
-              </TooltipContent>
-            </Tooltip>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className={cn(
-                    "flex-1 h-11 gap-1.5 rounded-xl border-border/50 sm:h-9",
-                    isPaused
-                      ? "text-emerald-400 hover:text-emerald-300 hover:border-emerald-500/40"
-                      : "text-muted-foreground hover:text-foreground",
-                  )}
-                  onClick={handlePauseResume}
-                >
-                  {isPaused ? (
-                    <><Lucide.Play className="h-3.5 w-3.5" />Resume</>
-                  ) : (
-                    <><Lucide.Pause className="h-3.5 w-3.5" />Pause</>
-                  )}
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent side="bottom">
-                {isPaused ? "Resume this agent" : "Pause this agent"}
-              </TooltipContent>
-            </Tooltip>
-          </div>
-
+              ) : (
+                <EmptyState
+                  icon={Lucide.ListChecks}
+                  title="No runs yet"
+                  description={`${agent.name} hasn’t taken on any tasks. Dispatch the first one.`}
+                  action={
+                    <Button
+                      type="button"
+                      size="sm"
+                      onClick={() => openCreateTask(agentId)}
+                    >
+                      <Lucide.ClipboardList aria-hidden className="size-3.5" />
+                      New task
+                    </Button>
+                  }
+                />
+              )}
+            </TabsContent>
+          </Tabs>
         </div>
       </ScrollArea>
+
+      {/* ── Sticky action bar (Chat / New task / Pause-Resume) ─────────────── */}
+      <div className="shrink-0 border-t border-white/[0.06] bg-card/80 p-3 backdrop-blur-sm">
+        <div className="flex gap-2">
+          <Button
+            type="button"
+            size="sm"
+            variant="default"
+            className="h-11 flex-1 gap-1.5 rounded-xl font-semibold sm:h-9"
+            onClick={() => openChat(agentId)}
+          >
+            <Lucide.MessageCircle aria-hidden className="size-3.5" />
+            Chat
+          </Button>
+
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="h-11 flex-1 gap-1.5 rounded-xl sm:h-9"
+                onClick={() => openCreateTask(agentId)}
+                aria-label={`Create a new task for ${agent.name}`}
+              >
+                <Lucide.ClipboardList aria-hidden className="size-3.5" />
+                New task
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent side="top">New task for {agent.name}</TooltipContent>
+          </Tooltip>
+
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={pending}
+                className={cn(
+                  "h-11 flex-1 gap-1.5 rounded-xl sm:h-9",
+                  isPaused &&
+                    "text-[var(--chart-4)] hover:border-[var(--chart-4)]/40 hover:text-[var(--chart-4)]",
+                )}
+                onClick={handlePauseResume}
+                aria-label={isPaused ? `Resume ${agent.name}` : `Pause ${agent.name}`}
+              >
+                {pending ? (
+                  <Lucide.Loader2
+                    aria-hidden
+                    className="size-3.5 motion-safe:animate-spin"
+                  />
+                ) : isPaused ? (
+                  <Lucide.Play aria-hidden className="size-3.5" />
+                ) : (
+                  <Lucide.Pause aria-hidden className="size-3.5" />
+                )}
+                {isPaused ? "Resume" : "Pause"}
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent side="top">
+              {isPaused ? "Resume this agent" : "Pause this agent"}
+            </TooltipContent>
+          </Tooltip>
+        </div>
+      </div>
     </motion.div>
   );
 }

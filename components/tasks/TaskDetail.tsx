@@ -1,23 +1,55 @@
 "use client";
 
-import { useState } from "react";
+/**
+ * <TaskDetail> — the task inspector (DESIGN_BIBLE §10 "Agent panels" / task board).
+ * Scoreboard-style: a StatusBadge header, a row of KPI tiles (agent · cost ·
+ * duration · type) on the stat primitives, segmented score meters, a step
+ * STEPPER (pending / active-ring / done / error) over taskSteps, tool calls,
+ * artifacts, and the user-rating control. Live cost beats on Convex push.
+ *
+ * Presentation/motion/states/a11y only — all Convex calls, props, exported names
+ * and data shapes are preserved exactly.
+ */
+
+import { useEffect, useRef, useState } from "react";
 import { useQuery, useMutation } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import type { Id, Doc } from "@/convex/_generated/dataModel";
-import { motion, AnimatePresence } from "motion/react";
+import { motion, AnimatePresence, useReducedMotion, animate } from "motion/react";
 import { toast } from "sonner";
-import { cn } from "@/lib/utils";
-import { STATE_COLOR } from "@/lib/types";
-import { spriteForRole } from "@/lib/sprites";
 
-import { Badge } from "@/components/ui/badge";
+import { cn } from "@/lib/utils";
+import { spriteForRole } from "@/lib/sprites";
+import {
+  TWEEN_EXIT,
+  fadeRise,
+  listContainer,
+  listItem,
+  TAP,
+} from "@/lib/motion";
+import { announce } from "@/lib/announce";
+import { useIsMobile } from "@/hooks/use-media-query";
+import { useLiveFlash } from "@/hooks/use-live-flash";
+
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader } from "@/components/ui/card";
-import { Progress } from "@/components/ui/progress";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { Separator } from "@/components/ui/separator";
-import { Skeleton } from "@/components/ui/skeleton";
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
+
+import { Money, formatCents } from "@/components/common/Money";
+import { StatusBadge, type StatusKind } from "@/components/ui/status-badge";
+import { KpiCard, NumberRoll } from "@/components/ui/stat";
+import { SegmentedMeter } from "@/components/ui/segmented-meter";
+import {
+  EmptyState,
+  ErrorState,
+  SkeletonRow,
+  SkeletonStat,
+} from "@/components/common/states";
 
 import {
   Star,
@@ -29,7 +61,6 @@ import {
   CheckCircle2,
   AlertTriangle,
   Loader2,
-  SkipForward,
   Brain,
   Handshake,
   FileOutput,
@@ -45,16 +76,12 @@ import {
   FileText,
   Code2,
   ExternalLink,
+  ListChecks,
 } from "lucide-react";
 
 // ---------------------------------------------------------------------------
-// Helpers
+// Helpers (formatting — formatCents comes from Money.tsx)
 // ---------------------------------------------------------------------------
-
-function formatCents(cents?: number): string {
-  if (cents == null) return "—";
-  return `$${(cents / 100).toFixed(2)}`;
-}
 
 function formatMs(ms?: number): string {
   if (ms == null) return "—";
@@ -80,22 +107,19 @@ function formatDuration(startedAt?: number, completedAt?: number): string {
   return `${Math.round(ms / 60_000)}m ${Math.round((ms % 60_000) / 1000)}s`;
 }
 
-// ---------------------------------------------------------------------------
-// Status badge
-// ---------------------------------------------------------------------------
-
-const STATUS_COLORS: Record<string, string> = {
-  draft: "bg-muted/60 text-muted-foreground border-border",
-  queued: "bg-primary/15 text-primary border-primary/30",
-  running: "bg-primary/20 text-primary border-primary/40",
-  waiting_approval: "bg-accent/15 text-accent border-accent/30",
-  blocked: "bg-destructive/15 text-destructive border-destructive/30",
-  completed: "bg-emerald-500/15 text-emerald-400 border-emerald-500/30",
-  failed: "bg-destructive/15 text-destructive border-destructive/30",
-  cancelled: "bg-muted/60 text-muted-foreground border-border",
+// Map task statuses onto the canonical StatusBadge set (§2.5 — color+shape+icon).
+const TASK_STATUS_KIND: Record<string, StatusKind> = {
+  draft: "idle",
+  queued: "queued",
+  running: "running",
+  waiting_approval: "pending",
+  blocked: "blocked",
+  completed: "completed",
+  failed: "failed",
+  cancelled: "offline",
 };
 
-const STATUS_LABELS: Record<string, string> = {
+const TASK_STATUS_LABEL: Record<string, string> = {
   draft: "Draft",
   queued: "Queued",
   running: "Running",
@@ -106,28 +130,12 @@ const STATUS_LABELS: Record<string, string> = {
   cancelled: "Cancelled",
 };
 
-function StatusBadge({ status }: { status: string }) {
-  return (
-    <span
-      className={cn(
-        "inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-bold border uppercase tracking-widest",
-        STATUS_COLORS[status] ?? "bg-muted/60 text-muted-foreground border-border",
-      )}
-    >
-      {status === "running" && (
-        <span className="inline-block w-1.5 h-1.5 rounded-full bg-primary animate-pulse" />
-      )}
-      {STATUS_LABELS[status] ?? status}
-    </span>
-  );
-}
-
 // ---------------------------------------------------------------------------
-// Priority badge
+// Priority badge (color + label; not color-alone since it carries text)
 // ---------------------------------------------------------------------------
 
 const PRIORITY_COLORS: Record<string, string> = {
-  low: "text-muted-foreground/60",
+  low: "text-muted-foreground/70",
   normal: "text-muted-foreground",
   high: "text-primary",
   urgent: "text-destructive",
@@ -138,7 +146,7 @@ function PriorityBadge({ priority }: { priority?: string }) {
   return (
     <span
       className={cn(
-        "text-[10px] font-bold uppercase tracking-widest",
+        "rounded-[4px] border border-white/[0.06] bg-white/[0.04] px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-[0.12em]",
         PRIORITY_COLORS[priority] ?? "text-muted-foreground",
       )}
     >
@@ -148,7 +156,34 @@ function PriorityBadge({ priority }: { priority?: string }) {
 }
 
 // ---------------------------------------------------------------------------
-// Step timeline icon
+// Section label — UPPER hud-meta with a starlight tick
+// ---------------------------------------------------------------------------
+
+function SectionLabel({
+  icon: Icon,
+  children,
+  count,
+}: {
+  icon?: React.ComponentType<{ className?: string }>;
+  children: React.ReactNode;
+  count?: number;
+}) {
+  return (
+    <div className="mb-2.5 flex items-center gap-1.5">
+      <span aria-hidden className="h-px w-3 bg-primary/45" />
+      {Icon ? <Icon className="size-3 text-primary/70" /> : null}
+      <span className="hud-meta text-muted-foreground">{children}</span>
+      {count != null ? (
+        <span className="hud-stat text-[11px] text-muted-foreground/70">
+          {count}
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Step stepper — pending / active-ring / done / error (DESIGN_BIBLE §10 traces)
 // ---------------------------------------------------------------------------
 
 const STEP_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
@@ -160,113 +195,241 @@ const STEP_ICONS: Record<string, React.ComponentType<{ className?: string }>> = 
   error: AlertCircle,
 };
 
-const STEP_STATUS_COLOR: Record<string, string> = {
-  running: "text-primary border-primary/50 bg-primary/10",
-  completed: "text-emerald-400 border-emerald-500/50 bg-emerald-500/10",
-  failed: "text-destructive border-destructive/50 bg-destructive/10",
-  skipped: "text-muted-foreground/50 border-border/40 bg-muted/20",
+// State chrome per step status. Color is paired with the spinner/icon shape.
+const STEP_NODE: Record<string, string> = {
+  running: "text-primary border-primary/55 bg-primary/12",
+  completed:
+    "text-[var(--chart-4)] border-[var(--chart-4)]/45 bg-[var(--chart-4)]/12",
+  failed: "text-destructive border-destructive/55 bg-destructive/12",
+  skipped: "text-muted-foreground/60 border-white/[0.06] bg-white/[0.03]",
 };
 
-function StepIcon({
-  type,
-  status,
-}: {
-  type: string;
-  status: string;
-}) {
+function StepNode({ type, status }: { type: string; status: string }) {
   const Icon = STEP_ICONS[type] ?? Cpu;
+  const active = status === "running";
   return (
-    <div
+    <span
+      aria-hidden
       className={cn(
-        "flex items-center justify-center w-7 h-7 rounded-full border flex-shrink-0 shadow-sm",
-        STEP_STATUS_COLOR[status] ?? "text-muted-foreground border-border bg-muted/30",
+        "relative z-10 flex size-7 shrink-0 items-center justify-center rounded-full border",
+        STEP_NODE[status] ?? "text-muted-foreground border-white/[0.06] bg-white/[0.03]",
       )}
     >
-      {status === "running" ? (
-        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+      {/* active-ring: a breathing halo on the running step */}
+      {active ? (
+        <span className="pointer-events-none absolute inset-0 rounded-full ring-1 ring-primary/40 motion-safe:animate-[status-pulse_2s_linear_infinite]" />
+      ) : null}
+      {active ? (
+        <Loader2 className="size-3.5 motion-safe:animate-spin" />
       ) : (
-        <Icon className="w-3.5 h-3.5" />
+        <Icon className="size-3.5" />
       )}
-    </div>
+    </span>
+  );
+}
+
+function StepRow({
+  step,
+  isLast,
+}: {
+  step: Doc<"taskSteps">;
+  isLast: boolean;
+}) {
+  const statusWord =
+    step.status === "running"
+      ? "active"
+      : step.status === "completed"
+        ? "done"
+        : step.status === "failed"
+          ? "failed"
+          : "skipped";
+  return (
+    <motion.li variants={listItem} className="relative flex gap-3">
+      {/* Vertical spine connecting consecutive nodes */}
+      {!isLast ? (
+        <span
+          aria-hidden
+          className="absolute left-[0.875rem] top-7 -bottom-1 w-px bg-white/[0.08]"
+        />
+      ) : null}
+
+      <StepNode type={step.type} status={step.status} />
+
+      <div className="min-w-0 flex-1 pb-3.5">
+        <div className="flex items-start justify-between gap-2">
+          <span className="truncate text-sm font-semibold leading-snug">
+            <span className="sr-only">{statusWord}: </span>
+            {step.title}
+          </span>
+          {step.latencyMs != null ? (
+            <span className="hud-stat shrink-0 text-[11px] text-muted-foreground">
+              {formatMs(step.latencyMs)}
+            </span>
+          ) : null}
+        </div>
+        <div className="mt-1 flex flex-wrap items-center gap-1.5">
+          {step.toolName ? (
+            <span className="rounded-[4px] border border-primary/20 bg-primary/10 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-[0.08em] text-primary">
+              {step.toolName}
+            </span>
+          ) : null}
+          {step.tokensIn != null || step.tokensOut != null ? (
+            <span className="hud-stat inline-flex items-center gap-0.5 text-[11px] text-muted-foreground">
+              <Zap aria-hidden className="size-2.5" />
+              {(step.tokensIn ?? 0) + (step.tokensOut ?? 0)} tok
+            </span>
+          ) : null}
+          {step.costCents != null && step.costCents > 0 ? (
+            <Money cents={step.costCents} className="text-[11px] text-muted-foreground" />
+          ) : null}
+        </div>
+      </div>
+    </motion.li>
   );
 }
 
 // ---------------------------------------------------------------------------
-// Artifact renderer
+// Tool-call row — solid recessed row (§3: rows are never glass-on-glass)
 // ---------------------------------------------------------------------------
+
+function ToolCallRow({ call }: { call: Doc<"toolCalls"> }) {
+  const ok = call.status === "success";
+  const err = call.status === "error";
+  return (
+    <motion.li
+      variants={listItem}
+      className="glass-inset flex items-center gap-2.5 rounded-xl border border-white/[0.06] px-3 py-2"
+    >
+      <span
+        aria-hidden
+        className={cn(
+          "size-1.5 shrink-0 rounded-full",
+          ok
+            ? "bg-[var(--chart-4)]"
+            : err
+              ? "bg-destructive"
+              : "bg-primary motion-safe:animate-pulse",
+        )}
+      />
+      <span className="sr-only">
+        {ok ? "Success" : err ? "Error" : "Pending"}:
+      </span>
+      <span className="shrink-0 font-mono text-xs font-bold text-primary">
+        {call.toolName}
+      </span>
+      {call.integrationKey ? (
+        <span className="shrink-0 text-[11px] text-muted-foreground">
+          via {call.integrationKey}
+        </span>
+      ) : null}
+      <span className="flex-1" />
+      {call.latencyMs != null ? (
+        <span className="hud-stat shrink-0 text-[11px] text-muted-foreground">
+          {formatMs(call.latencyMs)}
+        </span>
+      ) : null}
+      {call.costCents != null && call.costCents > 0 ? (
+        <Money cents={call.costCents} className="shrink-0 text-[11px] text-muted-foreground" />
+      ) : null}
+      {call.error ? (
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <button
+              type="button"
+              aria-label={`Tool error: ${call.error}`}
+              className="shrink-0 rounded-[4px] text-destructive"
+            >
+              <AlertCircle aria-hidden className="size-3.5" />
+            </button>
+          </TooltipTrigger>
+          <TooltipContent side="left" className="max-w-64 text-xs">
+            {call.error}
+          </TooltipContent>
+        </Tooltip>
+      ) : null}
+    </motion.li>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Artifact card — collapsible solid well (motion uses layout, not height anim)
+// ---------------------------------------------------------------------------
+
+const ARTIFACT_ICON: Record<string, React.ComponentType<{ className?: string }>> = {
+  image: ImageIcon,
+  text: FileText,
+  markdown: FileText,
+  json: Code2,
+  report: FileText,
+  url: ExternalLink,
+  listing: FileText,
+  design: ImageIcon,
+  file: FileText,
+};
 
 function ArtifactCard({ artifact }: { artifact: Doc<"artifacts"> }) {
   const [expanded, setExpanded] = useState(false);
-
-  const kindIcon: Record<string, React.ReactNode> = {
-    image: <ImageIcon className="w-3.5 h-3.5" />,
-    text: <FileText className="w-3.5 h-3.5" />,
-    markdown: <FileText className="w-3.5 h-3.5" />,
-    json: <Code2 className="w-3.5 h-3.5" />,
-    report: <FileText className="w-3.5 h-3.5" />,
-    url: <ExternalLink className="w-3.5 h-3.5" />,
-    listing: <FileText className="w-3.5 h-3.5" />,
-    design: <ImageIcon className="w-3.5 h-3.5" />,
-    file: <FileText className="w-3.5 h-3.5" />,
-  };
+  const Icon = ARTIFACT_ICON[artifact.kind] ?? FileText;
 
   return (
     <motion.div
-      initial={{ opacity: 0, y: 6 }}
-      animate={{ opacity: 1, y: 0 }}
-      className="rounded-2xl border border-primary/15 glass-panel overflow-hidden"
+      variants={listItem}
+      className="neu overflow-hidden rounded-2xl border border-white/[0.06]"
     >
-      {/* Header */}
       <button
-        className="w-full flex items-center gap-2.5 px-4 py-2.5 hover:bg-primary/5 transition-colors text-left"
+        type="button"
         onClick={() => setExpanded((v) => !v)}
         aria-expanded={expanded}
+        className="flex w-full items-center gap-2.5 px-3 py-2.5 text-left transition-colors hover:bg-white/[0.03]"
       >
-        <span className="flex items-center justify-center w-6 h-6 rounded-xl bg-primary/10 border border-primary/20 text-primary flex-shrink-0">
-          {kindIcon[artifact.kind] ?? <FileText className="w-3.5 h-3.5" />}
+        <span className="glass-inset flex size-7 shrink-0 items-center justify-center rounded-xl text-primary">
+          <Icon aria-hidden className="size-3.5" />
         </span>
-        <span className="flex-1 text-sm font-semibold truncate">{artifact.title}</span>
-        <span className="text-[10px] uppercase tracking-widest text-muted-foreground border border-border/40 rounded-lg px-1.5 py-0.5 flex-shrink-0">
+        <span className="flex-1 truncate text-sm font-semibold">{artifact.title}</span>
+        <span className="shrink-0 rounded-[4px] border border-white/[0.06] bg-white/[0.04] px-1.5 py-0.5 text-[10px] uppercase tracking-[0.1em] text-muted-foreground">
           {artifact.kind}
         </span>
         <ChevronRight
+          aria-hidden
           className={cn(
-            "w-3.5 h-3.5 text-muted-foreground transition-transform flex-shrink-0",
+            "size-3.5 shrink-0 text-muted-foreground transition-transform duration-200 [transition-timing-function:var(--ease-enter)]",
             expanded && "rotate-90",
           )}
         />
       </button>
 
-      {/* Expanded content */}
-      <AnimatePresence>
-        {expanded && (
+      <AnimatePresence initial={false}>
+        {expanded ? (
           <motion.div
-            initial={{ height: 0, opacity: 0 }}
-            animate={{ height: "auto", opacity: 1 }}
-            exit={{ height: 0, opacity: 0 }}
-            transition={{ duration: 0.2 }}
+            key="body"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1, transition: { duration: 0.18, ease: [0, 0, 0.2, 1] } }}
+            exit={{ opacity: 0, transition: TWEEN_EXIT }}
+            layout
+            className="border-t border-white/[0.06] p-2"
           >
-            <div className="border-t border-primary/10 px-4 py-3 glass-inset m-2 rounded-xl">
-              {artifact.kind === "image" && artifact.url && (
+            <div className="glass-inset rounded-xl px-3 py-3">
+              {artifact.kind === "image" && artifact.url ? (
+                // eslint-disable-next-line @next/next/no-img-element
                 <img
                   src={artifact.url}
                   alt={artifact.title}
-                  className="rounded-xl max-w-full max-h-64 object-contain border border-border/40"
+                  className="max-h-64 max-w-full rounded-xl border border-white/[0.06] object-contain"
                 />
-              )}
-              {artifact.kind === "url" && artifact.url && (
+              ) : null}
+              {artifact.kind === "url" && artifact.url ? (
                 <a
                   href={artifact.url}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="flex items-center gap-1.5 text-primary hover:underline text-sm"
+                  className="inline-flex items-center gap-1.5 rounded-[4px] text-sm text-primary hover:underline"
                 >
-                  <ExternalLink className="w-3.5 h-3.5" />
+                  <ExternalLink aria-hidden className="size-3.5" />
                   {artifact.url}
                 </a>
-              )}
-              {artifact.kind === "json" && artifact.content && (
-                <pre className="text-xs text-muted-foreground bg-muted/30 rounded-xl p-3 overflow-x-auto max-h-48 whitespace-pre-wrap font-mono leading-relaxed">
+              ) : null}
+              {artifact.kind === "json" && artifact.content ? (
+                <pre className="max-h-48 overflow-x-auto whitespace-pre-wrap rounded-xl bg-black/20 p-3 font-mono text-xs leading-relaxed text-muted-foreground">
                   {(() => {
                     try {
                       return JSON.stringify(JSON.parse(artifact.content), null, 2);
@@ -275,44 +438,45 @@ function ArtifactCard({ artifact }: { artifact: Doc<"artifacts"> }) {
                     }
                   })()}
                 </pre>
-              )}
+              ) : null}
               {(artifact.kind === "markdown" ||
                 artifact.kind === "report" ||
                 artifact.kind === "listing") &&
-                artifact.content && (
-                  <div className="text-sm text-muted-foreground bg-muted/20 rounded-xl p-3 max-h-64 overflow-y-auto whitespace-pre-wrap leading-relaxed font-mono text-xs">
-                    {artifact.content}
-                  </div>
-                )}
-              {artifact.kind === "text" && artifact.content && (
-                <p className="text-sm text-foreground/80 bg-muted/20 rounded-xl p-3 max-h-48 overflow-y-auto whitespace-pre-wrap leading-relaxed">
+              artifact.content ? (
+                <div className="max-h-64 overflow-y-auto whitespace-pre-wrap rounded-xl bg-black/15 p-3 font-mono text-xs leading-relaxed text-muted-foreground">
+                  {artifact.content}
+                </div>
+              ) : null}
+              {artifact.kind === "text" && artifact.content ? (
+                <p className="max-h-48 overflow-y-auto whitespace-pre-wrap rounded-xl bg-black/15 p-3 text-sm leading-relaxed text-foreground/80">
                   {artifact.content}
                 </p>
-              )}
-              {artifact.kind === "design" && (
+              ) : null}
+              {artifact.kind === "design" ? (
                 <div className="flex items-center gap-3">
-                  {artifact.url && (
+                  {artifact.url ? (
+                    // eslint-disable-next-line @next/next/no-img-element
                     <img
                       src={artifact.url}
                       alt={artifact.title}
-                      className="rounded-xl max-h-48 object-contain border border-border/40"
+                      className="max-h-48 rounded-xl border border-white/[0.06] object-contain"
                     />
-                  )}
-                  {artifact.content && (
+                  ) : null}
+                  {artifact.content ? (
                     <p className="text-xs text-muted-foreground">{artifact.content}</p>
-                  )}
+                  ) : null}
                 </div>
-              )}
+              ) : null}
             </div>
           </motion.div>
-        )}
+        ) : null}
       </AnimatePresence>
     </motion.div>
   );
 }
 
 // ---------------------------------------------------------------------------
-// Star rating — brass themed
+// Star rating — starlight, tactile press
 // ---------------------------------------------------------------------------
 
 function StarRating({
@@ -333,9 +497,12 @@ function StarRating({
     setPending(true);
     try {
       await rate({ taskId, rating });
-      toast.success(`Rated ${rating} star${rating !== 1 ? "s" : ""}`);
-    } catch (err) {
+      const label = `Rated ${rating} star${rating !== 1 ? "s" : ""}`;
+      toast.success(label);
+      announce(label);
+    } catch {
       toast.error("Failed to save rating");
+      announce("Failed to save rating", "assertive");
     } finally {
       setPending(false);
     }
@@ -344,78 +511,157 @@ function StarRating({
   return (
     <div
       className="flex items-center gap-0.5"
-      role="group"
+      role="radiogroup"
       aria-label="Rate this task"
       onMouseLeave={() => setHovered(null)}
     >
-      {[1, 2, 3, 4, 5].map((n) => (
-        <button
-          key={n}
-          aria-label={`Rate ${n} star${n !== 1 ? "s" : ""}`}
-          disabled={pending}
-          onClick={() => handleRate(n)}
-          onMouseEnter={() => setHovered(n)}
-          className="p-0.5 transition-transform hover:scale-110 active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed"
-        >
-          <Star
-            className={cn(
-              "w-5 h-5 transition-colors",
-              n <= display
-                ? "fill-primary text-primary drop-shadow-[0_0_4px_rgba(212,168,67,0.6)]"
-                : "fill-none text-muted-foreground/30",
-            )}
-          />
-        </button>
-      ))}
+      {[1, 2, 3, 4, 5].map((n) => {
+        const filled = n <= display;
+        return (
+          <motion.button
+            key={n}
+            type="button"
+            role="radio"
+            aria-checked={(current ?? 0) === n}
+            aria-label={`Rate ${n} star${n !== 1 ? "s" : ""}`}
+            disabled={pending}
+            onClick={() => handleRate(n)}
+            onMouseEnter={() => setHovered(n)}
+            onFocus={() => setHovered(n)}
+            whileTap={TAP}
+            className="flex size-11 items-center justify-center rounded-lg disabled:opacity-50"
+          >
+            <Star
+              aria-hidden
+              className={cn(
+                "size-5 transition-colors",
+                filled
+                  ? "fill-primary text-primary [filter:drop-shadow(0_0_4px_color-mix(in_oklch,var(--glow)_55%,transparent))]"
+                  : "fill-none text-muted-foreground/30",
+              )}
+            />
+          </motion.button>
+        );
+      })}
     </div>
   );
 }
 
 // ---------------------------------------------------------------------------
-// Skeleton
+// Score meter row — SegmentedMeter with leading icon
+// ---------------------------------------------------------------------------
+
+function ScoreMeter({
+  icon: Icon,
+  label,
+  pct,
+}: {
+  icon: React.ComponentType<{ className?: string }>;
+  label: string;
+  pct: number;
+}) {
+  return (
+    <div className="flex items-center gap-3">
+      <span className="glass-inset flex size-7 shrink-0 items-center justify-center rounded-xl text-primary">
+        <Icon aria-hidden className="size-3.5" />
+      </span>
+      <SegmentedMeter
+        value={pct}
+        max={100}
+        segments={5}
+        label={label}
+        showValue={false}
+        className="flex-1"
+      />
+      <span className="hud-stat w-10 shrink-0 text-right text-xs font-bold text-primary">
+        <NumberRoll value={pct} format={(n) => `${Math.round(n)}%`} />
+      </span>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Skeleton — preserves the live layout, no shift (§8)
 // ---------------------------------------------------------------------------
 
 function TaskDetailSkeleton() {
   return (
-    <div className="flex flex-col gap-5 p-5">
-      <div className="flex items-start justify-between gap-3">
-        <div className="flex flex-col gap-2 flex-1">
-          <Skeleton className="h-6 w-2/3 rounded-xl" />
-          <Skeleton className="h-4 w-full rounded-xl" />
-          <Skeleton className="h-4 w-4/5 rounded-xl" />
+    <ScrollArea className="h-full">
+      <div
+        role="status"
+        aria-busy="true"
+        aria-live="polite"
+        className="flex flex-col gap-5 p-4 pb-8 @container/task md:p-5"
+      >
+        <span className="sr-only">Loading task…</span>
+        <SkeletonRow />
+        <div className="grid grid-cols-1 gap-3 @sm/task:grid-cols-2">
+          {[0, 1, 2, 3].map((i) => (
+            <SkeletonStat key={i} />
+          ))}
         </div>
-        <Skeleton className="h-6 w-24 rounded-full" />
+        <div className="space-y-4">
+          {[0, 1, 2].map((i) => (
+            <SkeletonRow key={i} />
+          ))}
+        </div>
       </div>
-      <div className="grid grid-cols-2 gap-3">
-        {[0, 1, 2, 3].map((i) => (
-          <Skeleton key={i} className="h-16 rounded-2xl" />
-        ))}
-      </div>
-      <div className="flex flex-col gap-3">
-        {[0, 1, 2, 3].map((i) => (
-          <div key={i} className="flex items-start gap-3">
-            <Skeleton className="w-7 h-7 rounded-full flex-shrink-0" />
-            <div className="flex flex-col gap-1.5 flex-1 pt-1">
-              <Skeleton className="h-4 w-1/2 rounded-lg" />
-              <Skeleton className="h-3 w-1/4 rounded-lg" />
-            </div>
-          </div>
-        ))}
-      </div>
-    </div>
+    </ScrollArea>
   );
 }
 
 // ---------------------------------------------------------------------------
-// Section label
+// Live cost KPI — beats on Convex change (§4.4 number beat)
 // ---------------------------------------------------------------------------
 
-function SectionLabel({ children }: { children: React.ReactNode }) {
+function CostKpi({
+  actualCostCents,
+  estimatedCostCents,
+}: {
+  actualCostCents?: number;
+  estimatedCostCents?: number;
+}) {
+  const reduce = useReducedMotion();
+  const cents = actualCostCents ?? estimatedCostCents ?? 0;
+  const isEstimate = estimatedCostCents != null && actualCostCents == null;
+  const ref = useRef<HTMLDivElement | null>(null);
+  const flash = useLiveFlash(cents);
+
+  // Number beat on the changing cost (skip first paint via the ref guard).
+  const prev = useRef<number>(cents);
+  const mounted = useRef(false);
+  useEffect(() => {
+    if (!mounted.current) {
+      mounted.current = true;
+      prev.current = cents;
+      return;
+    }
+    if (prev.current === cents) return;
+    prev.current = cents;
+    if (reduce || !ref.current) return;
+    animate(
+      ref.current,
+      { scale: [1, 1.08, 1] },
+      { duration: 0.18, ease: [0.2, 0.7, 0.2, 1.3] },
+    );
+  }, [cents, reduce]);
+
   return (
-    <p className="text-[10px] uppercase tracking-widest text-muted-foreground font-bold mb-2 flex items-center gap-1.5">
-      <span className="w-3 h-px bg-primary/40 inline-block" />
-      {children}
-    </p>
+    <KpiCard
+      ref={ref}
+      icon={DollarSign}
+      label="Cost"
+      value={
+        <span className={flash.cx("inline-flex items-baseline gap-1 rounded-[4px]")}>
+          {formatCents(cents)}
+          {isEstimate ? (
+            <span className="text-[10px] font-normal tracking-normal text-muted-foreground">
+              est.
+            </span>
+          ) : null}
+        </span>
+      }
+    />
   );
 }
 
@@ -428,6 +674,22 @@ export function TaskDetail({ taskId }: { taskId: Id<"tasks"> }) {
   const cancelTask = useMutation(api.tasks.cancel);
   const retryTask = useMutation(api.tasks.retry);
   const [actionPending, setActionPending] = useState<"cancel" | "retry" | null>(null);
+  const isMobile = useIsMobile();
+
+  // Announce status transitions to AT users (§6 live regions).
+  const prevStatus = useRef<string | null>(null);
+  const status = data?.task.status;
+  useEffect(() => {
+    if (!status) return;
+    if (prevStatus.current && prevStatus.current !== status) {
+      const label = TASK_STATUS_LABEL[status] ?? status;
+      announce(
+        `Task ${label}`,
+        status === "failed" || status === "blocked" ? "assertive" : "polite",
+      );
+    }
+    prevStatus.current = status;
+  }, [status]);
 
   async function handleCancel() {
     if (actionPending) return;
@@ -446,7 +708,7 @@ export function TaskDetail({ taskId }: { taskId: Id<"tasks"> }) {
     if (actionPending) return;
     setActionPending("retry");
     try {
-      const result = await retryTask({ taskId });
+      await retryTask({ taskId });
       toast.success("Task queued for retry");
     } catch (err: any) {
       toast.error(err?.message ?? "Failed to retry task");
@@ -455,8 +717,22 @@ export function TaskDetail({ taskId }: { taskId: Id<"tasks"> }) {
     }
   }
 
+  // Loading (skeleton, no layout shift).
   if (data === undefined) {
     return <TaskDetailSkeleton />;
+  }
+
+  // Error / not-found guard (the query throws → Convex returns null on access
+  // errors in some paths; defend the render either way).
+  if (data === null) {
+    return (
+      <div className="flex h-full items-center justify-center p-5">
+        <ErrorState
+          title="Task unavailable"
+          description="This task could not be loaded. It may have been removed or you no longer have access."
+        />
+      </div>
+    );
   }
 
   const { task, steps, toolCalls, artifacts, agent } = data;
@@ -464,6 +740,8 @@ export function TaskDetail({ taskId }: { taskId: Id<"tasks"> }) {
   const qualityPct = task.qualityScore != null ? Math.round(task.qualityScore * 100) : null;
   const rewardPct = task.rewardScore != null ? Math.round(task.rewardScore * 100) : null;
   const sprite = agent ? spriteForRole(agent.roleKey) : null;
+  const statusKind = TASK_STATUS_KIND[task.status] ?? "idle";
+  const statusLabel = TASK_STATUS_LABEL[task.status] ?? task.status;
 
   const canCancel =
     task.status === "draft" ||
@@ -472,421 +750,344 @@ export function TaskDetail({ taskId }: { taskId: Id<"tasks"> }) {
     task.status === "blocked";
   const canRetry = task.status === "failed" || task.status === "cancelled";
 
+  const hasScores = qualityPct != null || rewardPct != null;
+  const showProgress =
+    task.totalSteps != null && task.totalSteps > 0 && task.status === "running";
+  const hasRevenue =
+    task.revenueAttributedCents != null && task.revenueAttributedCents > 0;
+
   return (
     <TooltipProvider delayDuration={300}>
       <ScrollArea className="h-full">
         <motion.div
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          transition={{ duration: 0.25 }}
-          className="flex flex-col gap-5 p-5 pb-8"
+          variants={listContainer}
+          initial="initial"
+          animate="animate"
+          className="@container/task flex flex-col gap-5 p-4 pb-8 md:p-5"
         >
           {/* ---------------------------------------------------------------- */}
-          {/* Header: title + status                                           */}
+          {/* Header: status + title + goal + fault banners                    */}
           {/* ---------------------------------------------------------------- */}
-          <div className="flex items-start gap-3">
-            <div className="flex flex-col gap-1.5 flex-1 min-w-0">
-              <div className="flex items-center gap-2 flex-wrap">
-                <StatusBadge status={task.status} />
-                <PriorityBadge priority={task.priority} />
-              </div>
-              <h2 className="font-heading text-lg font-bold leading-snug text-foreground text-glow">
-                {task.title}
-              </h2>
-              <p className="text-sm text-muted-foreground leading-relaxed">
-                {task.goal}
-              </p>
-              {task.blockedReason && (
-                <div className="flex items-start gap-2 mt-1 rounded-xl border border-destructive/30 bg-destructive/10 px-3 py-2">
-                  <AlertTriangle className="w-3.5 h-3.5 text-destructive mt-0.5 flex-shrink-0" />
-                  <p className="text-xs text-destructive/90">{task.blockedReason}</p>
-                </div>
-              )}
-              {task.error && task.status === "failed" && (
-                <div className="flex items-start gap-2 mt-1 rounded-xl border border-destructive/30 bg-destructive/10 px-3 py-2">
-                  <AlertCircle className="w-3.5 h-3.5 text-destructive mt-0.5 flex-shrink-0" />
-                  <p className="text-xs text-destructive/90 font-mono">{task.error}</p>
-                </div>
-              )}
+          <motion.header variants={fadeRise} className="flex flex-col gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <StatusBadge status={statusKind} label={statusLabel} size="lg" />
+              <PriorityBadge priority={task.priority} />
             </div>
-          </div>
+            <h2 className="font-heading text-lg font-bold leading-snug tracking-[-0.01em] text-foreground text-glow">
+              {task.title}
+            </h2>
+            <p className="text-sm leading-relaxed text-muted-foreground">{task.goal}</p>
 
-          <Separator className="opacity-30 bg-primary/20" />
+            {task.blockedReason ? (
+              <div
+                role="alert"
+                className="mt-1 flex items-start gap-2 rounded-xl border border-destructive/30 bg-destructive/10 px-3 py-2"
+              >
+                <AlertTriangle aria-hidden className="mt-0.5 size-3.5 shrink-0 text-destructive" />
+                <p className="text-xs text-destructive/90">{task.blockedReason}</p>
+              </div>
+            ) : null}
+            {task.error && task.status === "failed" ? (
+              <div
+                role="alert"
+                className="mt-1 flex items-start gap-2 rounded-xl border border-destructive/30 bg-destructive/10 px-3 py-2"
+              >
+                <AlertCircle aria-hidden className="mt-0.5 size-3.5 shrink-0 text-destructive" />
+                <p className="font-mono text-xs text-destructive/90">{task.error}</p>
+              </div>
+            ) : null}
+          </motion.header>
 
           {/* ---------------------------------------------------------------- */}
-          {/* Meta grid: agent, cost, duration, type                           */}
+          {/* KPI tiles: agent · cost · duration · type                        */}
           {/* ---------------------------------------------------------------- */}
-          <div className="grid grid-cols-2 gap-3">
+          <motion.div
+            variants={fadeRise}
+            className="grid grid-cols-1 gap-3 @sm/task:grid-cols-2"
+          >
             {/* Assigned agent */}
-            <div className="neu-inset rounded-2xl border border-border/30 px-3 py-2.5 flex items-center gap-2.5">
-              {sprite ? (
-                <div
-                  className="w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold flex-shrink-0 border border-white/10 shadow-sm"
-                  style={{ background: sprite.body, color: sprite.accent }}
-                >
-                  {sprite.glyph}
-                </div>
-              ) : (
-                <div className="w-7 h-7 rounded-full bg-muted/50 flex items-center justify-center flex-shrink-0 border border-border/30">
-                  <User className="w-3.5 h-3.5 text-muted-foreground" />
-                </div>
-              )}
-              <div className="flex flex-col min-w-0">
-                <span className="text-[10px] uppercase tracking-widest text-muted-foreground font-semibold">
-                  Agent
-                </span>
-                <span className="text-sm font-semibold truncate">
-                  {agent?.name ?? "Unassigned"}
-                </span>
-              </div>
-            </div>
-
-            {/* Cost */}
-            <div className="neu-inset rounded-2xl border border-border/30 px-3 py-2.5 flex items-center gap-2.5">
-              <div className="w-7 h-7 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center flex-shrink-0">
-                <DollarSign className="w-3.5 h-3.5 text-emerald-400" />
-              </div>
-              <div className="flex flex-col min-w-0">
-                <span className="text-[10px] uppercase tracking-widest text-muted-foreground font-semibold">
-                  Cost
-                </span>
-                <span className="text-sm font-semibold tabular-nums">
-                  {formatCents(task.actualCostCents ?? task.estimatedCostCents)}
-                  {task.estimatedCostCents != null && task.actualCostCents == null && (
-                    <span className="text-[10px] text-muted-foreground ml-1">est.</span>
+            <KpiCard
+              icon={User}
+              label="Agent"
+              value={
+                <span className="flex items-center gap-2 text-base">
+                  {sprite ? (
+                    <span
+                      aria-hidden
+                      className="flex size-7 shrink-0 items-center justify-center rounded-full border border-white/10 text-xs font-bold"
+                      style={{ background: sprite.body, color: sprite.accent }}
+                    >
+                      {sprite.glyph}
+                    </span>
+                  ) : (
+                    <span className="flex size-7 shrink-0 items-center justify-center rounded-full border border-white/[0.06] bg-white/[0.04]">
+                      <User aria-hidden className="size-3.5 text-muted-foreground" />
+                    </span>
                   )}
+                  <span className="truncate font-heading text-base font-semibold">
+                    {agent?.name ?? "Unassigned"}
+                  </span>
                 </span>
-              </div>
-            </div>
+              }
+            />
+
+            {/* Cost — live, beats on change */}
+            <CostKpi
+              actualCostCents={task.actualCostCents}
+              estimatedCostCents={task.estimatedCostCents}
+            />
 
             {/* Duration */}
-            <div className="neu-inset rounded-2xl border border-border/30 px-3 py-2.5 flex items-center gap-2.5">
-              <div className="w-7 h-7 rounded-xl bg-primary/10 border border-primary/20 flex items-center justify-center flex-shrink-0">
-                <Clock className="w-3.5 h-3.5 text-primary" />
-              </div>
-              <div className="flex flex-col min-w-0">
-                <span className="text-[10px] uppercase tracking-widest text-muted-foreground font-semibold">
-                  Duration
-                </span>
-                <span className="text-sm font-semibold tabular-nums">
+            <KpiCard
+              icon={Clock}
+              label="Duration"
+              value={
+                <span className="hud-value">
                   {formatDuration(task.startedAt, task.completedAt)}
                 </span>
-              </div>
-            </div>
+              }
+            />
 
             {/* Task type */}
-            <div className="neu-inset rounded-2xl border border-border/30 px-3 py-2.5 flex items-center gap-2.5">
-              <div className="w-7 h-7 rounded-xl bg-accent/10 border border-accent/20 flex items-center justify-center flex-shrink-0">
-                <GitBranch className="w-3.5 h-3.5 text-accent" />
-              </div>
-              <div className="flex flex-col min-w-0">
-                <span className="text-[10px] uppercase tracking-widest text-muted-foreground font-semibold">
-                  Type
-                </span>
-                <span className="text-sm font-semibold truncate capitalize">
+            <KpiCard
+              icon={GitBranch}
+              label="Type"
+              value={
+                <span className="truncate font-heading text-base font-semibold capitalize">
                   {task.taskType.replace(/_/g, " ")}
                 </span>
-              </div>
-            </div>
-          </div>
+              }
+            />
+          </motion.div>
 
           {/* ---------------------------------------------------------------- */}
-          {/* Scores: Quality + Reward — neumorphic meters                     */}
+          {/* Scores — segmented meters                                        */}
           {/* ---------------------------------------------------------------- */}
-          {(qualityPct != null || rewardPct != null) && (
-            <div className="flex flex-col gap-3">
-              <SectionLabel>Scores</SectionLabel>
-              <div className="neu-inset rounded-2xl border border-border/30 p-3.5 flex flex-col gap-3">
-                {qualityPct != null && (
-                  <div className="flex items-center gap-3">
-                    <div className="w-7 h-7 rounded-xl bg-primary/10 border border-primary/20 flex items-center justify-center flex-shrink-0">
-                      <Award className="w-3.5 h-3.5 text-primary" />
-                    </div>
-                    <div className="flex-1 flex flex-col gap-1.5">
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-medium text-muted-foreground">Quality</span>
-                        <span className="text-xs font-bold tabular-nums text-primary">
-                          {qualityPct}%
-                        </span>
-                      </div>
-                      <Progress
-                        value={qualityPct}
-                        className="h-2 bg-muted/40 rounded-full overflow-hidden"
-                      />
-                    </div>
-                  </div>
-                )}
-                {rewardPct != null && (
-                  <div className="flex items-center gap-3">
-                    <div className="w-7 h-7 rounded-xl bg-primary/10 border border-primary/20 flex items-center justify-center flex-shrink-0">
-                      <Trophy className="w-3.5 h-3.5 text-primary" />
-                    </div>
-                    <div className="flex-1 flex flex-col gap-1.5">
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-medium text-muted-foreground">Reward</span>
-                        <span className="text-xs font-bold tabular-nums text-primary">
-                          {rewardPct}%
-                        </span>
-                      </div>
-                      <Progress
-                        value={rewardPct}
-                        className="h-2 bg-muted/40 rounded-full overflow-hidden"
-                      />
-                    </div>
-                  </div>
-                )}
+          {hasScores ? (
+            <motion.section variants={fadeRise}>
+              <SectionLabel icon={Award}>Scores</SectionLabel>
+              <div className="neu flex flex-col gap-3.5 rounded-2xl border border-white/[0.06] p-4">
+                {qualityPct != null ? (
+                  <ScoreMeter icon={Award} label="Quality" pct={qualityPct} />
+                ) : null}
+                {rewardPct != null ? (
+                  <ScoreMeter icon={Trophy} label="Reward" pct={rewardPct} />
+                ) : null}
               </div>
-            </div>
-          )}
+            </motion.section>
+          ) : null}
 
-          {/* Progress bar (currentStep / totalSteps) */}
-          {task.totalSteps != null && task.totalSteps > 0 && task.status === "running" && (
-            <div className="neu-inset rounded-2xl border border-border/30 p-3 flex flex-col gap-1.5">
-              <div className="flex items-center justify-between">
-                <span className="text-xs text-muted-foreground font-medium">Progress</span>
-                <span className="text-xs tabular-nums font-semibold text-primary">
-                  {task.currentStep ?? 0} / {task.totalSteps} steps
-                </span>
-              </div>
-              <Progress
-                value={((task.currentStep ?? 0) / task.totalSteps) * 100}
-                className="h-2 bg-muted/40 rounded-full overflow-hidden"
+          {/* Live progress (running) */}
+          {showProgress ? (
+            <motion.div
+              variants={fadeRise}
+              className="neu rounded-2xl border border-white/[0.06] p-4"
+            >
+              <SegmentedMeter
+                value={task.currentStep ?? 0}
+                max={task.totalSteps ?? 1}
+                segments={Math.min(task.totalSteps ?? 1, 8)}
+                label="Progress"
+                color="var(--primary)"
               />
-            </div>
-          )}
-
-          <Separator className="opacity-30 bg-primary/20" />
+            </motion.div>
+          ) : null}
 
           {/* ---------------------------------------------------------------- */}
-          {/* Steps timeline — glass-inset rows                                */}
+          {/* Step stepper                                                     */}
           {/* ---------------------------------------------------------------- */}
-          {steps.length > 0 && (
-            <div className="flex flex-col gap-1">
-              <SectionLabel>Steps</SectionLabel>
-              <div className="relative flex flex-col gap-0">
+          {steps.length > 0 ? (
+            <motion.section variants={fadeRise}>
+              <SectionLabel icon={ListChecks} count={steps.length}>
+                Steps
+              </SectionLabel>
+              <motion.ol
+                variants={listContainer}
+                initial="initial"
+                animate="animate"
+                className="flex flex-col"
+              >
                 {steps.map((step, i) => (
-                  <motion.div
+                  <StepRow
                     key={step._id}
-                    initial={{ opacity: 0, x: -8 }}
-                    animate={{ opacity: 1, x: 0 }}
-                    transition={{ delay: i * 0.04 }}
-                    className={cn(
-                      "flex items-start gap-3 relative",
-                      "rounded-xl px-2 py-2 mb-0.5",
-                      "hover:bg-primary/5 transition-colors duration-100"
-                    )}
-                  >
-                    {/* Vertical connector line */}
-                    {i < steps.length - 1 && (
-                      <div className="absolute left-[1.125rem] top-7 bottom-0 w-px bg-border/40" />
-                    )}
-
-                    <StepIcon type={step.type} status={step.status} />
-
-                    <div className="flex-1 flex flex-col gap-0.5 pb-3 min-w-0">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-sm font-semibold leading-snug truncate">
-                          {step.title}
-                        </span>
-                        {step.latencyMs != null && (
-                          <span className="text-[10px] tabular-nums text-muted-foreground flex-shrink-0">
-                            {formatMs(step.latencyMs)}
-                          </span>
-                        )}
-                      </div>
-                      <div className="flex items-center gap-2 flex-wrap">
-                        {step.toolName && (
-                          <span className="text-[10px] uppercase tracking-wide text-accent font-bold px-1.5 py-0.5 rounded-lg bg-accent/10 border border-accent/20">
-                            {step.toolName}
-                          </span>
-                        )}
-                        {(step.tokensIn != null || step.tokensOut != null) && (
-                          <span className="text-[10px] text-muted-foreground tabular-nums">
-                            <Zap className="w-2.5 h-2.5 inline mr-0.5" />
-                            {(step.tokensIn ?? 0) + (step.tokensOut ?? 0)} tok
-                          </span>
-                        )}
-                        {step.costCents != null && step.costCents > 0 && (
-                          <span className="text-[10px] text-muted-foreground tabular-nums">
-                            {formatCents(step.costCents)}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                  </motion.div>
+                    step={step}
+                    isLast={i === steps.length - 1}
+                  />
                 ))}
-              </div>
-            </div>
-          )}
+              </motion.ol>
+            </motion.section>
+          ) : null}
 
           {/* ---------------------------------------------------------------- */}
           {/* Tool calls                                                       */}
           {/* ---------------------------------------------------------------- */}
-          {toolCalls.length > 0 && (
-            <>
-              <Separator className="opacity-30 bg-primary/20" />
-              <div className="flex flex-col gap-2">
-                <SectionLabel>Tool Calls</SectionLabel>
-                <div className="flex flex-col gap-1.5">
-                  {toolCalls.map((call) => (
-                    <div
-                      key={call._id}
-                      className={cn(
-                        "flex items-center gap-3 rounded-xl border px-3 py-2",
-                        "glass-inset border-border/25"
-                      )}
+          {toolCalls.length > 0 ? (
+            <motion.section variants={fadeRise}>
+              <SectionLabel icon={Wrench} count={toolCalls.length}>
+                Tool Calls
+              </SectionLabel>
+              <motion.ul
+                variants={listContainer}
+                initial="initial"
+                animate="animate"
+                className="flex flex-col gap-1.5"
+              >
+                {toolCalls.map((call) => (
+                  <ToolCallRow key={call._id} call={call} />
+                ))}
+              </motion.ul>
+            </motion.section>
+          ) : null}
+
+          {/* ---------------------------------------------------------------- */}
+          {/* Artifacts                                                        */}
+          {/* ---------------------------------------------------------------- */}
+          {artifacts.length > 0 ? (
+            <motion.section variants={fadeRise}>
+              <SectionLabel icon={FileOutput} count={artifacts.length}>
+                Artifacts
+              </SectionLabel>
+              <motion.div
+                variants={listContainer}
+                initial="initial"
+                animate="animate"
+                className="flex flex-col gap-2"
+              >
+                {artifacts.map((artifact) => (
+                  <ArtifactCard key={artifact._id} artifact={artifact} />
+                ))}
+              </motion.div>
+            </motion.section>
+          ) : null}
+
+          {/* Empty-output cue: completed task with nothing to show */}
+          {steps.length === 0 &&
+          toolCalls.length === 0 &&
+          artifacts.length === 0 ? (
+            <motion.div variants={fadeRise}>
+              <EmptyState
+                icon={Cpu}
+                title="No activity yet"
+                description="Steps, tool calls and artifacts will appear here once this task starts running."
+                action={
+                  canRetry ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={actionPending !== null}
+                      onClick={handleRetry}
                     >
-                      <div
-                        className={cn(
-                          "w-1.5 h-1.5 rounded-full flex-shrink-0",
-                          call.status === "success"
-                            ? "bg-emerald-400"
-                            : call.status === "error"
-                              ? "bg-destructive"
-                              : "bg-primary animate-pulse",
-                        )}
-                      />
-                      <span className="text-xs font-bold text-accent font-mono flex-shrink-0">
-                        {call.toolName}
-                      </span>
-                      {call.integrationKey && (
-                        <span className="text-[10px] text-muted-foreground flex-shrink-0">
-                          via {call.integrationKey}
-                        </span>
+                      {actionPending === "retry" ? (
+                        <Loader2 aria-hidden className="size-4 animate-spin" />
+                      ) : (
+                        <RefreshCw aria-hidden className="size-4" />
                       )}
-                      <div className="flex-1" />
-                      {call.latencyMs != null && (
-                        <span className="text-[10px] tabular-nums text-muted-foreground flex-shrink-0">
-                          {formatMs(call.latencyMs)}
-                        </span>
-                      )}
-                      {call.costCents != null && call.costCents > 0 && (
-                        <span className="text-[10px] tabular-nums text-muted-foreground flex-shrink-0">
-                          {formatCents(call.costCents)}
-                        </span>
-                      )}
-                      {call.error && (
-                        <Tooltip>
-                          <TooltipTrigger asChild>
-                            <AlertCircle className="w-3.5 h-3.5 text-destructive flex-shrink-0 cursor-help" />
-                          </TooltipTrigger>
-                          <TooltipContent side="left" className="max-w-64 text-xs">
-                            {call.error}
-                          </TooltipContent>
-                        </Tooltip>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </>
-          )}
+                      Retry task
+                    </Button>
+                  ) : undefined
+                }
+              />
+            </motion.div>
+          ) : null}
 
           {/* ---------------------------------------------------------------- */}
-          {/* Artifacts — framed glass wells                                   */}
+          {/* Timestamps + revenue                                             */}
           {/* ---------------------------------------------------------------- */}
-          {artifacts.length > 0 && (
-            <>
-              <Separator className="opacity-30 bg-primary/20" />
-              <div className="flex flex-col gap-2">
-                <SectionLabel>Artifacts ({artifacts.length})</SectionLabel>
-                <div className="flex flex-col gap-2">
-                  {artifacts.map((artifact) => (
-                    <ArtifactCard key={artifact._id} artifact={artifact} />
-                  ))}
-                </div>
-              </div>
-            </>
-          )}
-
-          {/* ---------------------------------------------------------------- */}
-          {/* Timestamps                                                       */}
-          {/* ---------------------------------------------------------------- */}
-          <Separator className="opacity-30 bg-primary/20" />
-          <div className="neu-inset rounded-2xl border border-border/25 p-3.5 grid grid-cols-2 gap-x-4 gap-y-2">
+          <motion.section
+            variants={fadeRise}
+            className="neu grid grid-cols-2 gap-x-4 gap-y-3 rounded-2xl border border-white/[0.06] p-4"
+          >
             <div className="flex flex-col gap-0.5">
-              <span className="text-[10px] uppercase tracking-widest text-muted-foreground font-semibold">
-                Created
+              <span className="hud-meta text-muted-foreground">Created</span>
+              <span className="hud-stat text-xs text-foreground/80">
+                {formatDate(task.createdAt)}
               </span>
-              <span className="text-xs text-foreground/70">{formatDate(task.createdAt)}</span>
             </div>
-            {task.startedAt && (
+            {task.startedAt ? (
               <div className="flex flex-col gap-0.5">
-                <span className="text-[10px] uppercase tracking-widest text-muted-foreground font-semibold">
-                  Started
-                </span>
-                <span className="text-xs text-foreground/70">{formatDate(task.startedAt)}</span>
-              </div>
-            )}
-            {task.completedAt && (
-              <div className="flex flex-col gap-0.5">
-                <span className="text-[10px] uppercase tracking-widest text-muted-foreground font-semibold">
-                  Completed
-                </span>
-                <span className="text-xs text-foreground/70">{formatDate(task.completedAt)}</span>
-              </div>
-            )}
-            {task.revenueAttributedCents != null && task.revenueAttributedCents > 0 && (
-              <div className="flex flex-col gap-0.5">
-                <span className="text-[10px] uppercase tracking-widest text-muted-foreground font-semibold">
-                  Revenue
-                </span>
-                <span className="text-xs text-emerald-400 font-bold tabular-nums">
-                  {formatCents(task.revenueAttributedCents)}
+                <span className="hud-meta text-muted-foreground">Started</span>
+                <span className="hud-stat text-xs text-foreground/80">
+                  {formatDate(task.startedAt)}
                 </span>
               </div>
-            )}
-          </div>
+            ) : null}
+            {task.completedAt ? (
+              <div className="flex flex-col gap-0.5">
+                <span className="hud-meta text-muted-foreground">Completed</span>
+                <span className="hud-stat text-xs text-foreground/80">
+                  {formatDate(task.completedAt)}
+                </span>
+              </div>
+            ) : null}
+            {hasRevenue ? (
+              <div className="flex flex-col gap-0.5">
+                <span className="hud-meta text-muted-foreground">Revenue</span>
+                <Money
+                  cents={task.revenueAttributedCents!}
+                  className="hud-stat text-xs font-bold text-[var(--chart-4)]"
+                />
+              </div>
+            ) : null}
+          </motion.section>
 
           {/* ---------------------------------------------------------------- */}
-          {/* Footer: brass star-rating + action buttons                       */}
+          {/* Footer: rating + actions                                         */}
           {/* ---------------------------------------------------------------- */}
-          <Separator className="opacity-30 bg-primary/20" />
-          <div className="flex items-center justify-between gap-4 flex-wrap">
-            {/* Brass star rating */}
+          <motion.footer
+            variants={fadeRise}
+            className={cn(
+              "flex flex-wrap items-end justify-between gap-4 border-t border-white/[0.06] pt-4",
+              isMobile && "flex-col items-stretch",
+            )}
+          >
             <div className="flex flex-col gap-1.5">
-              <span className="text-[10px] uppercase tracking-widest text-muted-foreground font-semibold">
-                Your Rating
-              </span>
+              <span className="hud-meta text-muted-foreground">Your Rating</span>
               <StarRating taskId={taskId} current={task.userRating} />
             </div>
 
-            {/* Action buttons */}
-            <div className="flex items-center gap-2">
-              {canRetry && (
+            <div
+              className={cn(
+                "flex items-center gap-2",
+                isMobile && "w-full justify-stretch [&>button]:flex-1",
+              )}
+            >
+              {canRetry ? (
                 <Button
+                  type="button"
                   size="sm"
                   variant="outline"
                   disabled={actionPending !== null}
                   onClick={handleRetry}
-                  className="gap-1.5 border-primary/40 text-primary hover:bg-primary/10 rounded-xl"
+                  className="min-h-11 gap-1.5 border-primary/40 text-primary hover:bg-primary/10"
                 >
                   {actionPending === "retry" ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <Loader2 aria-hidden className="size-3.5 animate-spin" />
                   ) : (
-                    <RefreshCw className="w-3.5 h-3.5" />
+                    <RefreshCw aria-hidden className="size-3.5" />
                   )}
                   Retry
                 </Button>
-              )}
-              {canCancel && (
+              ) : null}
+              {canCancel ? (
                 <Button
+                  type="button"
                   size="sm"
                   variant="outline"
                   disabled={actionPending !== null}
                   onClick={handleCancel}
-                  className="gap-1.5 border-destructive/40 text-destructive hover:bg-destructive/10 rounded-xl"
+                  className="min-h-11 gap-1.5 border-destructive/40 text-destructive hover:bg-destructive/10"
                 >
                   {actionPending === "cancel" ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <Loader2 aria-hidden className="size-3.5 animate-spin" />
                   ) : (
-                    <XCircle className="w-3.5 h-3.5" />
+                    <XCircle aria-hidden className="size-3.5" />
                   )}
                   Cancel
                 </Button>
-              )}
+              ) : null}
             </div>
-          </div>
+          </motion.footer>
         </motion.div>
       </ScrollArea>
     </TooltipProvider>

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo } from "react";
+import { useState, useMemo, useId } from "react";
 import { useQuery, useMutation } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
@@ -10,12 +10,15 @@ import { motion, AnimatePresence } from "motion/react";
 import { toast } from "sonner";
 import * as Lucide from "lucide-react";
 
+import { announce } from "@/lib/announce";
 import {
-  Card,
-  CardContent,
-  CardHeader,
-} from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
+  listContainer,
+  listItem,
+  fadeRise,
+  panelEnter,
+  TAP,
+} from "@/lib/motion";
+
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -32,8 +35,15 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { Separator } from "@/components/ui/separator";
-import { Skeleton } from "@/components/ui/skeleton";
 import { ScrollArea } from "@/components/ui/scroll-area";
+
+import { StatusBadge, type StatusKind } from "@/components/ui/status-badge";
+import { KpiCard, NumberRoll } from "@/components/ui/stat";
+import {
+  EmptyState,
+  ErrorState,
+  SkeletonCard,
+} from "@/components/common/states";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -84,9 +94,30 @@ const AUTH_METHOD_LABELS: Record<string, string> = {
   none: "None",
 };
 
-const RISK_COLOR: Record<string, string> = {
-  low: "text-emerald-400",
-  medium: "text-amber-400",
+/** Connection status → canonical StatusBadge kind (color + shape + icon + label). */
+const STATUS_KIND: Record<ConnectionStatus, StatusKind> = {
+  connected: "active", // verdigris circle + check — live in production
+  sandbox: "working", // starlight circle + spinner — simulated
+  not_connected: "idle", // muted square + minus — not connected
+};
+
+const STATUS_LABEL: Record<ConnectionStatus, string> = {
+  connected: "Live",
+  sandbox: "Sandbox",
+  not_connected: "Not connected",
+};
+
+/** Tool-risk → on-theme color (mint=low, amber-warning=medium, coral=high; §2.5). */
+const RISK_CHIP: Record<string, string> = {
+  low: "border-[var(--chart-4)]/30 bg-[var(--chart-4)]/12 text-[var(--chart-4)]",
+  medium:
+    "border-[var(--color-status-warning)]/35 bg-[var(--color-status-warning)]/12 text-[var(--color-status-warning)]",
+  high: "border-destructive/30 bg-destructive/12 text-destructive",
+};
+
+const RISK_TEXT: Record<string, string> = {
+  low: "text-[var(--chart-4)]",
+  medium: "text-[var(--color-status-warning)]",
   high: "text-destructive",
 };
 
@@ -95,33 +126,8 @@ const RISK_COLOR: Record<string, string> = {
 // ---------------------------------------------------------------------------
 
 function getIcon(name: string, className?: string) {
-  const Icon = (Lucide as any)[name] ?? Lucide.Plug;
-  return <Icon className={className} />;
-}
-
-function statusBadge(status: ConnectionStatus) {
-  if (status === "connected") {
-    return (
-      <Badge className="bg-accent/15 text-accent border border-accent/35 text-[10px] uppercase tracking-wide">
-        <Lucide.CheckCircle2 className="w-2.5 h-2.5 mr-1" />
-        Live
-      </Badge>
-    );
-  }
-  if (status === "sandbox") {
-    return (
-      <Badge className="bg-primary/15 text-primary border border-primary/35 text-[10px] uppercase tracking-wide">
-        <Lucide.FlaskConical className="w-2.5 h-2.5 mr-1" />
-        Sandbox
-      </Badge>
-    );
-  }
-  return (
-    <Badge className="bg-muted text-muted-foreground border border-border text-[10px] uppercase tracking-wide">
-      <Lucide.Minus className="w-2.5 h-2.5 mr-1" />
-      Not connected
-    </Badge>
-  );
+  const Icon = (Lucide as unknown as Record<string, React.ElementType>)[name] ?? Lucide.Plug;
+  return <Icon className={className} aria-hidden />;
 }
 
 // ---------------------------------------------------------------------------
@@ -137,25 +143,34 @@ interface ConnectDialogProps {
 function ConnectDialog({ integration, companyId, onClose }: ConnectDialogProps) {
   const [mode, setMode] = useState<IntegrationMode>("sandbox");
   const [busy, setBusy] = useState(false);
+  const groupId = useId();
 
   const connect = useMutation(api.integrations.connect);
   const disconnect = useMutation(api.integrations.disconnect);
 
   const isConnected = integration.status !== "not_connected";
+  const prodLocked = integration.approvalPolicy === "never";
 
   async function handleConnect() {
     setBusy(true);
     try {
       await connect({ companyId, key: integration.key, mode });
-      toast.success(
+      const msg =
         mode === "sandbox"
           ? `${integration.name} connected in sandbox mode.`
-          : `${integration.name} production connection submitted for approval.`,
-        { description: mode === "prod" ? "A human operator must approve before live access is granted." : undefined }
-      );
+          : `${integration.name} production connection submitted for approval.`;
+      toast.success(msg, {
+        description:
+          mode === "prod"
+            ? "A human operator must approve before live access is granted."
+            : undefined,
+      });
+      announce(msg);
       onClose();
-    } catch (err: any) {
-      toast.error("Connection failed", { description: err?.message });
+    } catch (err) {
+      const detail = err instanceof Error ? err.message : undefined;
+      toast.error("Connection failed", { description: detail });
+      announce(`Connection failed for ${integration.name}.`, "assertive");
     } finally {
       setBusy(false);
     }
@@ -166,9 +181,12 @@ function ConnectDialog({ integration, companyId, onClose }: ConnectDialogProps) 
     try {
       await disconnect({ companyId, key: integration.key });
       toast.success(`${integration.name} disconnected.`);
+      announce(`${integration.name} disconnected.`);
       onClose();
-    } catch (err: any) {
-      toast.error("Disconnect failed", { description: err?.message });
+    } catch (err) {
+      const detail = err instanceof Error ? err.message : undefined;
+      toast.error("Disconnect failed", { description: detail });
+      announce(`Disconnect failed for ${integration.name}.`, "assertive");
     } finally {
       setBusy(false);
     }
@@ -176,147 +194,203 @@ function ConnectDialog({ integration, companyId, onClose }: ConnectDialogProps) 
 
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-w-md glass-panel border-border/60">
+      <DialogContent className="max-w-md">
         <DialogHeader>
-          <DialogTitle className="flex items-center gap-2.5 font-heading">
-            <span className="flex items-center justify-center w-9 h-9 rounded-xl bg-primary/10 border border-primary/30 text-primary ring-1 ring-primary/10">
-              {getIcon(integration.icon, "w-4 h-4")}
+          <DialogTitle className="flex items-center gap-3 font-heading">
+            <span className="flex size-10 shrink-0 items-center justify-center rounded-xl border border-primary/30 bg-primary/10 text-primary ring-1 ring-primary/10 [&>svg]:size-4">
+              {getIcon(integration.icon)}
             </span>
-            {integration.name}
+            <span className="min-w-0 truncate">{integration.name}</span>
           </DialogTitle>
-          <DialogDescription className="text-muted-foreground text-sm">
+          <DialogDescription className="text-sm text-muted-foreground">
             {integration.description}
           </DialogDescription>
         </DialogHeader>
 
         {/* Current status */}
-        <div className="glass-inset flex items-center gap-2 px-3 py-2 rounded-xl border border-border/50">
-          <span className="text-[10px] text-muted-foreground uppercase tracking-widest font-medium">Status</span>
-          <div className="ml-auto">{statusBadge(integration.status)}</div>
+        <div className="glass-inset flex items-center gap-2 rounded-xl border border-white/[0.06] px-3 py-2">
+          <span className="hud-meta text-muted-foreground">Status</span>
+          <div className="ml-auto">
+            <StatusBadge
+              status={STATUS_KIND[integration.status]}
+              label={STATUS_LABEL[integration.status]}
+            />
+          </div>
         </div>
 
-        {/* Mode selector */}
+        {/* Mode selector — radiogroup (color + icon + label, keyboard-reachable) */}
         {!isConnected && (
           <div className="space-y-2">
-            <p className="text-[10px] uppercase tracking-widest text-muted-foreground font-medium pl-0.5">Connection mode</p>
-            <div className="grid grid-cols-2 gap-2">
+            <p id={groupId} className="hud-meta pl-0.5 text-muted-foreground">
+              Connection mode
+            </p>
+            <div
+              role="radiogroup"
+              aria-labelledby={groupId}
+              className="grid grid-cols-2 gap-2"
+            >
               {/* Sandbox */}
-              <button
+              <motion.button
+                type="button"
+                role="radio"
+                aria-checked={mode === "sandbox"}
+                whileTap={TAP}
                 onClick={() => setMode("sandbox")}
                 className={cn(
-                  "flex flex-col gap-1.5 p-3 rounded-xl border text-left transition-all duration-200",
+                  "tactile flex min-h-[44px] flex-col gap-1.5 rounded-xl border p-3 text-left",
+                  "[transition:background-color_var(--dur-fast)_var(--ease-enter),border-color_var(--dur-fast)_var(--ease-enter)]",
                   mode === "sandbox"
                     ? "border-primary/55 bg-primary/10 ring-1 ring-primary/30 ring-glow"
-                    : "border-border bg-muted/20 hover:border-primary/30 hover:bg-primary/5"
+                    : "border-white/[0.08] bg-white/[0.03] hover:border-primary/30 hover:bg-primary/5",
                 )}
               >
-                <div className="flex items-center gap-1.5">
-                  <Lucide.FlaskConical className={cn("w-3.5 h-3.5", mode === "sandbox" ? "text-primary" : "text-muted-foreground")} />
-                  <span className={cn("text-xs font-semibold", mode === "sandbox" ? "text-primary" : "text-foreground")}>Sandbox</span>
-                </div>
-                <p className="text-[10px] text-muted-foreground leading-tight">
+                <span className="flex items-center gap-1.5">
+                  <Lucide.FlaskConical
+                    aria-hidden
+                    className={cn(
+                      "size-3.5",
+                      mode === "sandbox" ? "text-primary" : "text-muted-foreground",
+                    )}
+                  />
+                  <span
+                    className={cn(
+                      "text-xs font-semibold",
+                      mode === "sandbox" ? "text-primary" : "text-foreground",
+                    )}
+                  >
+                    Sandbox
+                  </span>
+                </span>
+                <span className="text-[11px] leading-tight text-muted-foreground">
                   Simulated — no real credentials or external calls. Instant access.
-                </p>
-              </button>
+                </span>
+              </motion.button>
 
               {/* Production */}
-              <button
+              <motion.button
+                type="button"
+                role="radio"
+                aria-checked={mode === "prod"}
+                whileTap={prodLocked ? undefined : TAP}
                 onClick={() => setMode("prod")}
-                disabled={integration.approvalPolicy === "never"}
+                disabled={prodLocked}
                 className={cn(
-                  "flex flex-col gap-1.5 p-3 rounded-xl border text-left transition-all duration-200",
-                  integration.approvalPolicy === "never" && "opacity-40 cursor-not-allowed",
+                  "tactile flex min-h-[44px] flex-col gap-1.5 rounded-xl border p-3 text-left",
+                  "[transition:background-color_var(--dur-fast)_var(--ease-enter),border-color_var(--dur-fast)_var(--ease-enter)]",
+                  prodLocked && "cursor-not-allowed opacity-40",
                   mode === "prod"
                     ? "border-accent/55 bg-accent/10 ring-1 ring-accent/30"
-                    : "border-border bg-muted/20 hover:border-accent/30 hover:bg-accent/5"
+                    : "border-white/[0.08] bg-white/[0.03] hover:border-accent/30 hover:bg-accent/5",
                 )}
               >
-                <div className="flex items-center gap-1.5">
-                  <Lucide.Zap className={cn("w-3.5 h-3.5", mode === "prod" ? "text-accent" : "text-muted-foreground")} />
-                  <span className={cn("text-xs font-semibold", mode === "prod" ? "text-accent" : "text-foreground")}>Production</span>
-                  <Badge className="ml-auto text-[9px] bg-primary/15 text-primary border border-primary/30 px-1 py-0 h-4">
-                    Approval required
-                  </Badge>
-                </div>
-                <p className="text-[10px] text-muted-foreground leading-tight">
-                  Real credentials. Requires human operator approval before agents gain live access.
-                </p>
-              </button>
+                <span className="flex items-center gap-1.5">
+                  <Lucide.Zap
+                    aria-hidden
+                    className={cn(
+                      "size-3.5",
+                      mode === "prod" ? "text-accent" : "text-muted-foreground",
+                    )}
+                  />
+                  <span
+                    className={cn(
+                      "text-xs font-semibold",
+                      mode === "prod" ? "text-accent" : "text-foreground",
+                    )}
+                  >
+                    Production
+                  </span>
+                  <span className="ml-auto inline-flex h-4 items-center rounded-[4px] border border-primary/30 bg-primary/12 px-1 text-[9px] font-semibold tracking-[0.06em] text-primary uppercase">
+                    Approval
+                  </span>
+                </span>
+                <span className="text-[11px] leading-tight text-muted-foreground">
+                  Real credentials. Requires human operator approval before agents gain live
+                  access.
+                </span>
+              </motion.button>
             </div>
           </div>
         )}
 
         {/* Production warning */}
-        {!isConnected && mode === "prod" && (
-          <div className="flex gap-2 px-3 py-2.5 rounded-xl bg-primary/8 border border-primary/25">
-            <Lucide.ShieldAlert className="w-4 h-4 text-primary shrink-0 mt-0.5" />
-            <p className="text-xs text-primary/80 leading-relaxed">
-              Production mode submits an approval request. No agent can use real credentials until a human operator explicitly approves. All agent actions remain sandboxed in the meantime.
-            </p>
-          </div>
-        )}
+        <AnimatePresence initial={false}>
+          {!isConnected && mode === "prod" && (
+            <motion.div
+              key="prod-warning"
+              variants={fadeRise}
+              initial="initial"
+              animate="animate"
+              exit="exit"
+              className="flex gap-2 rounded-xl border border-primary/25 bg-primary/[0.08] px-3 py-2.5"
+            >
+              <Lucide.ShieldAlert aria-hidden className="mt-0.5 size-4 shrink-0 text-primary" />
+              <p className="text-xs leading-relaxed text-primary/80">
+                Production mode submits an approval request. No agent can use real credentials
+                until a human operator explicitly approves. All agent actions remain sandboxed in
+                the meantime.
+              </p>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         {/* Reusable note */}
-        <div className="flex gap-2 px-3 py-2.5 rounded-xl bg-muted/30 border border-border/60">
-          <Lucide.Repeat2 className="w-4 h-4 text-primary/70 shrink-0 mt-0.5" />
-          <p className="text-xs text-muted-foreground leading-relaxed">
-            Once connected, this integration is <span className="text-foreground font-medium">reusable by all agents</span> in your company — no per-agent setup needed.
+        <div className="flex gap-2 rounded-xl border border-white/[0.06] bg-white/[0.02] px-3 py-2.5">
+          <Lucide.Repeat2 aria-hidden className="mt-0.5 size-4 shrink-0 text-primary/70" />
+          <p className="text-xs leading-relaxed text-muted-foreground">
+            Once connected, this integration is{" "}
+            <span className="font-medium text-foreground">reusable by all agents</span> in your
+            company — no per-agent setup needed.
           </p>
         </div>
 
         {/* Auth method */}
         <div className="flex items-center gap-2 text-xs text-muted-foreground">
-          <Lucide.KeyRound className="w-3 h-3" />
+          <Lucide.KeyRound aria-hidden className="size-3" />
           <span>Auth method:</span>
-          <span className="text-foreground font-medium">{AUTH_METHOD_LABELS[integration.authMethod] ?? integration.authMethod}</span>
+          <span className="font-medium text-foreground">
+            {AUTH_METHOD_LABELS[integration.authMethod] ?? integration.authMethod}
+          </span>
           {integration.docsUrl && (
             <a
               href={integration.docsUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="ml-auto flex items-center gap-1 text-primary/70 hover:text-primary transition-colors"
+              className="ml-auto inline-flex items-center gap-1 rounded-sm text-primary/70 transition-colors hover:text-primary"
             >
-              Docs <Lucide.ExternalLink className="w-2.5 h-2.5" />
+              Docs <Lucide.ExternalLink aria-hidden className="size-2.5" />
             </a>
           )}
         </div>
 
-        <Separator className="bg-border/50" />
+        <Separator className="bg-white/[0.06]" />
 
         <DialogFooter className="gap-2">
+          <Button type="button" variant="outline" onClick={onClose}>
+            Cancel
+          </Button>
           {isConnected ? (
-            <>
-              <Button variant="outline" onClick={onClose} className="border-border/60">
-                Cancel
-              </Button>
-              <Button
-                variant="destructive"
-                onClick={handleDisconnect}
-                disabled={busy}
-                className="gap-2"
-              >
-                {busy ? <Lucide.Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Lucide.Unplug className="w-3.5 h-3.5" />}
-                Disconnect
-              </Button>
-            </>
+            <Button
+              type="button"
+              variant="destructive"
+              onClick={handleDisconnect}
+              disabled={busy}
+            >
+              {busy ? (
+                <Lucide.Loader2 aria-hidden className="size-3.5 animate-spin" />
+              ) : (
+                <Lucide.Unplug aria-hidden className="size-3.5" />
+              )}
+              Disconnect
+            </Button>
           ) : (
-            <>
-              <Button variant="outline" onClick={onClose} className="border-border/60">
-                Cancel
-              </Button>
-              <Button
-                onClick={handleConnect}
-                disabled={busy}
-                className="gap-2 bg-primary hover:bg-primary/90 text-primary-foreground"
-              >
-                {busy ? (
-                  <Lucide.Loader2 className="w-3.5 h-3.5 animate-spin" />
-                ) : (
-                  <Lucide.Plug className="w-3.5 h-3.5" />
-                )}
-                {mode === "prod" ? "Submit for approval" : "Connect sandbox"}
-              </Button>
-            </>
+            <Button type="button" onClick={handleConnect} disabled={busy}>
+              {busy ? (
+                <Lucide.Loader2 aria-hidden className="size-3.5 animate-spin" />
+              ) : (
+                <Lucide.Plug aria-hidden className="size-3.5" />
+              )}
+              {mode === "prod" ? "Submit for approval" : "Connect sandbox"}
+            </Button>
           )}
         </DialogFooter>
       </DialogContent>
@@ -339,170 +413,173 @@ function IntegrationCard({ integration, companyId, onConnect }: IntegrationCardP
   const isConnected = integration.status !== "not_connected";
 
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 10 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.2, ease: "easeOut" }}
-    >
-      <Card
+    <motion.div variants={listItem} className="h-full">
+      {/* Solid card surface — luminance-ladder depth, not glass (glass is overlay-only §3). */}
+      <article
         className={cn(
-          "relative flex flex-col gap-0 rounded-2xl overflow-hidden transition-all duration-200 group",
-          "glass-panel border border-border/50",
-          "hover:-translate-y-0.5 hover:shadow-xl hover:border-primary/30",
-          isConnected && "border-l-2 border-l-accent/60",
-          isCore && !isConnected && "border-l-2 border-l-primary/50"
+          "group/card relative flex h-full flex-col overflow-hidden rounded-2xl",
+          "neu border border-white/[0.06]",
+          "[transition:transform_var(--dur-normal)_var(--ease-enter),border-color_var(--dur-normal)_var(--ease-enter)]",
+          "motion-safe:hover:-translate-y-0.5 hover:border-primary/30",
+          // Left luminance rail signals connection state (color + position, never color-alone).
+          isConnected && "border-l-2 border-l-[var(--color-status-running)]/60",
+          isCore && !isConnected && "border-l-2 border-l-primary/50",
         )}
       >
-        {/* Specular top edge */}
-        <div className="specular" />
+        {/* Specular top edge — the card's lit hairline. */}
+        <div className="specular" aria-hidden />
 
         {/* Header */}
-        <CardHeader className="p-4 pb-3 flex-row items-start gap-3 space-y-0">
-          {/* Brass icon chip */}
+        <div className="flex items-start gap-3 p-4 pb-3">
           <div
             className={cn(
-              "flex items-center justify-center w-10 h-10 rounded-xl border shrink-0 shadow-sm",
+              "flex size-10 shrink-0 items-center justify-center rounded-xl border [&>svg]:size-[18px]",
+              "[transition:color_var(--dur-normal)_var(--ease-enter),background-color_var(--dur-normal)_var(--ease-enter),border-color_var(--dur-normal)_var(--ease-enter)]",
               isConnected
-                ? "bg-accent/12 border-accent/35 text-accent"
+                ? "border-[var(--color-status-running)]/35 bg-[var(--color-status-running)]/12 text-[var(--color-status-running)]"
                 : isCore
-                  ? "bg-primary/12 border-primary/30 text-primary ring-1 ring-primary/10"
-                  : "bg-muted/60 border-border text-muted-foreground group-hover:text-primary group-hover:bg-primary/10 group-hover:border-primary/25 transition-all duration-200"
+                  ? "border-primary/30 bg-primary/12 text-primary ring-1 ring-primary/10"
+                  : "border-white/[0.08] bg-white/[0.04] text-muted-foreground group-hover/card:border-primary/25 group-hover/card:bg-primary/10 group-hover/card:text-primary",
             )}
           >
-            {getIcon(integration.icon, "w-4.5 h-4.5")}
+            {getIcon(integration.icon)}
           </div>
 
-          {/* Name + provider */}
-          <div className="flex-1 min-w-0">
-            <div className="flex items-center gap-2 flex-wrap">
-              <h3 className="text-sm font-semibold text-foreground leading-tight truncate">{integration.name}</h3>
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="truncate text-sm leading-tight font-semibold text-foreground">
+                {integration.name}
+              </h3>
               {isCore && (
-                <Badge className="text-[9px] bg-primary/10 text-primary border border-primary/25 px-1 py-0 h-4 uppercase tracking-wide">
+                <span className="inline-flex h-4 items-center rounded-[4px] border border-primary/25 bg-primary/10 px-1 text-[9px] font-semibold tracking-[0.08em] text-primary uppercase">
                   Core
-                </Badge>
+                </span>
               )}
             </div>
-            <p className="text-[11px] text-muted-foreground mt-0.5 truncate">{integration.provider}</p>
+            <p className="mt-0.5 truncate text-[11px] text-muted-foreground">
+              {integration.provider}
+            </p>
           </div>
 
-          {/* Status */}
-          <div className="shrink-0">{statusBadge(integration.status)}</div>
-        </CardHeader>
+          <div className="shrink-0">
+            <StatusBadge
+              size="sm"
+              status={STATUS_KIND[integration.status]}
+              label={STATUS_LABEL[integration.status]}
+            />
+          </div>
+        </div>
 
-        <CardContent className="px-4 pb-4 space-y-3">
-          {/* Description */}
-          <p className="text-xs text-muted-foreground leading-relaxed line-clamp-2">{integration.description}</p>
+        <div className="flex flex-1 flex-col gap-3 px-4 pb-4">
+          <p className="line-clamp-2 text-xs leading-relaxed text-muted-foreground">
+            {integration.description}
+          </p>
 
           {/* Scopes */}
           {integration.scopes.length > 0 && (
             <div className="space-y-1">
-              <p className="text-[10px] uppercase tracking-widest text-muted-foreground/70 font-medium">Scopes</p>
+              <p className="hud-meta text-muted-foreground/70">Scopes</p>
               <div className="flex flex-wrap gap-1">
                 {integration.scopes.map((s) => (
-                  <Badge
+                  <span
                     key={s}
-                    variant="outline"
-                    className="text-[10px] px-1.5 py-0 h-4 border-border/70 text-muted-foreground font-mono"
+                    className="inline-flex h-4 items-center rounded-[4px] border border-white/[0.08] bg-white/[0.03] px-1.5 font-mono text-[10px] text-muted-foreground"
                   >
                     {s}
-                  </Badge>
+                  </span>
                 ))}
               </div>
             </div>
           )}
 
-          {/* Tools */}
+          {/* Tools — risk color + tooltip detail */}
           {integration.toolDefinitions.length > 0 && (
             <div className="space-y-1">
-              <p className="text-[10px] uppercase tracking-widest text-muted-foreground/70 font-medium">Tools</p>
+              <p className="hud-meta text-muted-foreground/70">Tools</p>
               <div className="flex flex-wrap gap-1">
                 {integration.toolDefinitions.map((t) => (
-                  <TooltipProvider key={t.name} delayDuration={200}>
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        <Badge
-                          className={cn(
-                            "text-[10px] px-1.5 py-0 h-4 border cursor-default",
-                            t.risk === "high"
-                              ? "bg-destructive/10 text-destructive border-destructive/25"
-                              : t.risk === "medium"
-                                ? "bg-primary/10 text-primary border-primary/25"
-                                : "bg-emerald-500/10 text-emerald-400 border-emerald-500/25"
-                          )}
-                        >
-                          {t.name}
-                        </Badge>
-                      </TooltipTrigger>
-                      <TooltipContent side="top" className="text-xs max-w-[180px]">
-                        <p>{t.description}</p>
-                        <p className={cn("mt-0.5 font-medium", RISK_COLOR[t.risk])}>
-                          Risk: {t.risk}
-                        </p>
-                      </TooltipContent>
-                    </Tooltip>
-                  </TooltipProvider>
+                  <Tooltip key={t.name} delayDuration={200}>
+                    <TooltipTrigger asChild>
+                      <span
+                        tabIndex={0}
+                        className={cn(
+                          "inline-flex h-4 cursor-default items-center rounded-[4px] border px-1.5 text-[10px] font-medium",
+                          RISK_CHIP[t.risk] ?? RISK_CHIP.low,
+                        )}
+                      >
+                        {t.name}
+                      </span>
+                    </TooltipTrigger>
+                    <TooltipContent side="top" className="max-w-[200px] text-xs">
+                      <p>{t.description}</p>
+                      <p className={cn("mt-0.5 font-medium capitalize", RISK_TEXT[t.risk])}>
+                        Risk: {t.risk}
+                      </p>
+                    </TooltipContent>
+                  </Tooltip>
                 ))}
               </div>
             </div>
           )}
 
-          {/* Footer row: auth method + connect */}
-          <div className="flex items-center gap-2 pt-1">
-            <div className="flex items-center gap-1.5 text-[10px] text-muted-foreground/60 bg-muted/30 rounded-lg px-2 py-1 border border-border/40">
-              <Lucide.KeyRound className="w-3 h-3" />
+          {/* Footer row: auth method + connect / manage */}
+          <div className="mt-auto flex items-center gap-2 pt-1">
+            <span className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.06] bg-white/[0.03] px-2 py-1 text-[10px] text-muted-foreground">
+              <Lucide.KeyRound aria-hidden className="size-3" />
               {AUTH_METHOD_LABELS[integration.authMethod] ?? integration.authMethod}
-            </div>
+            </span>
             <div className="ml-auto">
               {companyId ? (
                 <Button
+                  type="button"
                   size="sm"
                   variant={isConnected ? "outline" : "default"}
-                  className={cn(
-                    "h-7 text-xs gap-1.5 rounded-xl tactile",
-                    isConnected
-                      ? "border-border/60 text-muted-foreground hover:text-foreground hover:border-primary/30"
-                      : "bg-primary hover:bg-primary/90 text-primary-foreground shadow-sm"
-                  )}
+                  className="h-8 gap-1.5 text-xs"
                   onClick={() => onConnect(integration)}
+                  aria-label={
+                    isConnected
+                      ? `Manage ${integration.name} integration`
+                      : `Connect ${integration.name} integration`
+                  }
                 >
                   {isConnected ? (
                     <>
-                      <Lucide.Settings2 className="w-3 h-3" />
+                      <Lucide.Settings2 aria-hidden className="size-3" />
                       Manage
                     </>
                   ) : (
                     <>
-                      <Lucide.Plug className="w-3 h-3" />
+                      <Lucide.Plug aria-hidden className="size-3" />
                       Connect
                     </>
                   )}
                 </Button>
               ) : (
-                <TooltipProvider delayDuration={200}>
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <span>
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          className="h-7 text-xs gap-1.5 rounded-xl border-border/60 text-muted-foreground cursor-not-allowed opacity-50"
-                          disabled
-                        >
-                          <Lucide.Plug className="w-3 h-3" />
-                          Connect
-                        </Button>
-                      </span>
-                    </TooltipTrigger>
-                    <TooltipContent side="top" className="text-xs max-w-[160px] text-center">
-                      Open a company to connect integrations
-                    </TooltipContent>
-                  </Tooltip>
-                </TooltipProvider>
+                <Tooltip delayDuration={200}>
+                  <TooltipTrigger asChild>
+                    <span>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="h-8 gap-1.5 text-xs opacity-50"
+                        disabled
+                        aria-label="Open a company to connect this integration"
+                      >
+                        <Lucide.Plug aria-hidden className="size-3" />
+                        Connect
+                      </Button>
+                    </span>
+                  </TooltipTrigger>
+                  <TooltipContent side="top" className="max-w-[160px] text-center text-xs">
+                    Open a company to connect integrations
+                  </TooltipContent>
+                </Tooltip>
               )}
             </div>
           </div>
-        </CardContent>
-      </Card>
+        </div>
+      </article>
     </motion.div>
   );
 }
@@ -522,16 +599,24 @@ function CategoryGroup({
   companyId?: Id<"companies">;
   onConnect: (i: MergedIntegration) => void;
 }) {
+  const connected = integrations.filter((i) => i.status !== "not_connected").length;
   return (
     <section className="space-y-3">
       <div className="flex items-center gap-3">
-        <h2 className="text-[10px] uppercase tracking-widest font-semibold text-muted-foreground">
+        <h2 className="hud-meta text-foreground">
           {CATEGORY_LABELS[category] ?? category}
         </h2>
-        <div className="flex-1 h-px bg-border/50" />
-        <span className="text-[10px] text-muted-foreground/40 tabular-nums">{integrations.length}</span>
+        <div className="h-px flex-1 bg-white/[0.06]" />
+        <span className="text-[10px] tabular-nums text-muted-foreground/60">
+          {connected > 0 ? `${connected}/${integrations.length}` : integrations.length}
+        </span>
       </div>
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+      <motion.div
+        variants={listContainer}
+        initial="initial"
+        animate="animate"
+        className="grid grid-cols-1 gap-3 @sm/library:grid-cols-2 @2xl/library:grid-cols-3"
+      >
         {integrations.map((integration) => (
           <IntegrationCard
             key={integration.key}
@@ -540,27 +625,28 @@ function CategoryGroup({
             onConnect={onConnect}
           />
         ))}
-      </div>
+      </motion.div>
     </section>
   );
 }
 
 // ---------------------------------------------------------------------------
-// Loading skeleton
+// Loading skeleton (matches grid footprint — no layout shift)
 // ---------------------------------------------------------------------------
 
 function LoadingGrid() {
   return (
-    <div className="space-y-8">
+    <div className="space-y-8" role="status" aria-busy="true" aria-live="polite">
+      <span className="sr-only">Loading integrations…</span>
       {[3, 2, 4].map((count, i) => (
         <section key={i} className="space-y-3">
           <div className="flex items-center gap-3">
-            <Skeleton className="h-3 w-28 rounded-full" />
-            <div className="flex-1 h-px bg-border/40" />
+            <div className="h-2.5 w-28 rounded-full bg-white/[0.06]" />
+            <div className="h-px flex-1 bg-white/[0.06]" />
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 gap-3 @sm/library:grid-cols-2 @2xl/library:grid-cols-3">
             {Array.from({ length: count }).map((_, j) => (
-              <Skeleton key={j} className="h-52 rounded-2xl" />
+              <SkeletonCard key={j} className="min-h-[208px]" />
             ))}
           </div>
         </section>
@@ -577,19 +663,19 @@ export function IntegrationLibrary({ companyId }: { companyId?: Id<"companies"> 
   const [dialogTarget, setDialogTarget] = useState<MergedIntegration | null>(null);
   const [search, setSearch] = useState("");
 
-  // Fetch live instances only when we have a company
+  // Fetch live instances only when we have a company.
   const instances = useQuery(
     api.integrations.listForCompany,
-    companyId ? { companyId } : "skip"
+    companyId ? { companyId } : "skip",
   );
 
-  // Merge catalog with live data
+  // Merge catalog with live data.
   const mergedIntegrations = useMemo<MergedIntegration[]>(() => {
     return INTEGRATIONS.map((def) => {
       if (!instances) {
         return { ...def, status: "not_connected" as ConnectionStatus };
       }
-      const live = instances.find((i: any) => i.key === def.key);
+      const live = instances.find((i: { key: string }) => i.key === def.key);
       if (!live) return { ...def, status: "not_connected" as ConnectionStatus };
       const status: ConnectionStatus =
         live.status === "connected"
@@ -601,7 +687,7 @@ export function IntegrationLibrary({ companyId }: { companyId?: Id<"companies"> 
     });
   }, [instances]);
 
-  // Filter by search
+  // Filter by search.
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     if (!q) return mergedIntegrations;
@@ -610,18 +696,18 @@ export function IntegrationLibrary({ companyId }: { companyId?: Id<"companies"> 
         i.name.toLowerCase().includes(q) ||
         i.provider.toLowerCase().includes(q) ||
         i.description.toLowerCase().includes(q) ||
-        i.category.toLowerCase().includes(q)
+        i.category.toLowerCase().includes(q),
     );
   }, [mergedIntegrations, search]);
 
-  // Group by category
+  // Group by category.
   const grouped = useMemo(() => {
     const map = new Map<string, MergedIntegration[]>();
     for (const cat of CATEGORY_ORDER) {
       const items = filtered.filter((i) => i.category === cat);
       if (items.length) map.set(cat, items);
     }
-    // Catch any categories not in CATEGORY_ORDER
+    // Catch any categories not in CATEGORY_ORDER.
     for (const item of filtered) {
       if (!map.has(item.category)) {
         const existing = map.get(item.category) ?? [];
@@ -631,119 +717,190 @@ export function IntegrationLibrary({ companyId }: { companyId?: Id<"companies"> 
     return map;
   }, [filtered]);
 
-  // Stats
-  const connectedCount = mergedIntegrations.filter((i) => i.status !== "not_connected").length;
-  const isLoading = companyId && instances === undefined;
+  // Stats.
+  const connectedCount = mergedIntegrations.filter(
+    (i) => i.status !== "not_connected",
+  ).length;
+  const liveCount = mergedIntegrations.filter((i) => i.status === "connected").length;
+  const total = mergedIntegrations.length;
+  const isLoading = Boolean(companyId) && instances === undefined;
+  // `useQuery` returns `undefined` while loading and an array otherwise; a hard
+  // query failure surfaces as a non-array. Guard defensively so a broken read
+  // renders the recoverable ErrorState rather than an empty grid.
+  const isError =
+    Boolean(companyId) && instances !== undefined && !Array.isArray(instances);
 
   return (
     <TooltipProvider>
-      <div className="flex flex-col h-full min-h-0">
+      <div className="@container/library flex h-full min-h-0 flex-col">
         {/* ── Header ─────────────────────────────────────────────────────── */}
-        <div className="px-5 pt-5 pb-4 space-y-4 shrink-0">
+        <div className="shrink-0 space-y-4 px-5 pt-5 pb-4">
           <div className="flex items-start justify-between gap-4">
-            <div>
-              <h1 className="font-heading text-lg font-semibold text-foreground flex items-center gap-2.5">
-                <span className="w-7 h-7 rounded-xl bg-primary/10 border border-primary/25 flex items-center justify-center text-primary">
-                  <Lucide.Plug className="w-3.5 h-3.5" />
+            <div className="min-w-0">
+              <h1 className="flex items-center gap-2.5 font-heading text-lg font-semibold text-foreground">
+                <span className="flex size-7 items-center justify-center rounded-xl border border-primary/25 bg-primary/10 text-primary">
+                  <Lucide.Plug aria-hidden className="size-3.5" />
                 </span>
                 Integrations
               </h1>
-              <p className="text-xs text-muted-foreground mt-1 max-w-lg">
-                Connect APIs and services. Each integration is shared across all agents in your company — wire it once, deploy everywhere.
+              <p className="mt-1 max-w-lg text-xs text-muted-foreground">
+                Connect APIs and services. Each integration is shared across all agents in your
+                company — wire it once, deploy everywhere.
               </p>
             </div>
 
-            {/* Stats pill */}
-            {companyId && (
-              <div className="shrink-0 neu flex flex-col items-center gap-0.5 px-4 py-2 rounded-2xl">
-                {isLoading ? (
-                  <Skeleton className="h-6 w-16 rounded-lg" />
-                ) : (
-                  <>
-                    <p className="text-xl font-semibold font-heading text-foreground tabular-nums leading-none text-glow">
-                      {connectedCount}
-                      <span className="text-muted-foreground font-normal text-sm">
-                        /{mergedIntegrations.length}
+            {/* Connected KPI — alive count, mono, beats on change */}
+            {companyId && !isError && (
+              <KpiCard
+                icon={Lucide.Plug}
+                label="Connected"
+                value={
+                  isLoading ? (
+                    <span className="inline-block h-7 w-16 animate-pulse rounded-lg bg-white/[0.06]" />
+                  ) : (
+                    <span className="inline-flex items-baseline gap-0.5">
+                      <NumberRoll value={connectedCount} />
+                      <span className="text-sm font-normal text-muted-foreground">
+                        /{total}
                       </span>
-                    </p>
-                    <p className="text-[10px] uppercase tracking-widest text-muted-foreground">Connected</p>
-                  </>
-                )}
-              </div>
+                    </span>
+                  )
+                }
+                sublabel={
+                  isLoading ? undefined : (
+                    <span className="tabular-nums">
+                      {liveCount} live · {connectedCount - liveCount} sandbox
+                    </span>
+                  )
+                }
+                className="hidden w-[168px] shrink-0 @md/library:flex"
+              />
             )}
           </div>
 
           {/* Search */}
           <div className="relative max-w-sm">
-            <Lucide.Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground/60 pointer-events-none" />
+            <Lucide.Search
+              aria-hidden
+              className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-muted-foreground/60"
+            />
             <input
+              type="search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search integrations…"
+              aria-label="Search integrations"
               className={cn(
-                "glass-inset w-full h-9 pl-8 pr-3 rounded-xl text-sm",
-                "border border-border/60",
+                "glass-inset h-11 w-full rounded-xl pr-3 pl-8 text-sm @sm/library:h-9",
+                "border border-white/[0.06]",
                 "text-foreground placeholder:text-muted-foreground/50",
-                "focus:outline-none focus:ring-1 focus:ring-primary/45 focus:border-primary/45 transition-all"
+                "focus:border-primary/45 focus:ring-1 focus:ring-primary/45 focus:outline-none",
+                "[transition:border-color_var(--dur-fast)_var(--ease-enter)]",
               )}
             />
           </div>
 
           {/* No-company notice */}
           {!companyId && (
-            <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-muted/30 border border-border/60 text-xs text-muted-foreground">
-              <Lucide.Info className="w-3.5 h-3.5 text-primary/60 shrink-0" />
+            <div className="flex items-center gap-2 rounded-xl border border-white/[0.06] bg-white/[0.02] px-3 py-2 text-xs text-muted-foreground">
+              <Lucide.Info aria-hidden className="size-3.5 shrink-0 text-primary/60" />
               Browsing in catalog mode — open a company to connect integrations.
             </div>
           )}
         </div>
 
-        <Separator className="bg-border/50 shrink-0" />
+        <Separator className="shrink-0 bg-white/[0.06]" />
 
         {/* ── Content ────────────────────────────────────────────────────── */}
-        <ScrollArea className="flex-1 min-h-0">
-          <div className="px-5 py-5 space-y-8">
-            {isLoading ? (
-              <LoadingGrid />
-            ) : grouped.size === 0 ? (
-              <motion.div
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                className="flex flex-col items-center justify-center py-20 gap-3 text-center"
-              >
-                <div className="w-14 h-14 rounded-2xl glass-panel flex items-center justify-center text-muted-foreground/40">
-                  <Lucide.SearchX className="w-7 h-7" />
-                </div>
-                <p className="text-sm text-muted-foreground">No integrations match &ldquo;{search}&rdquo;</p>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => setSearch("")}
-                  className="text-xs text-muted-foreground hover:text-foreground rounded-xl"
+        <ScrollArea className="min-h-0 flex-1">
+          <div className="space-y-8 px-5 py-5">
+            <AnimatePresence mode="wait" initial={false}>
+              {isLoading ? (
+                <motion.div
+                  key="loading"
+                  variants={fadeRise}
+                  initial="initial"
+                  animate="animate"
+                  exit="exit"
                 >
-                  Clear search
-                </Button>
-              </motion.div>
-            ) : (
-              <AnimatePresence mode="popLayout">
-                {Array.from(grouped.entries()).map(([cat, items]) => (
-                  <motion.div
-                    key={cat}
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: 1 }}
-                    exit={{ opacity: 0 }}
-                    transition={{ duration: 0.15 }}
-                  >
+                  <LoadingGrid />
+                </motion.div>
+              ) : isError ? (
+                <motion.div
+                  key="error"
+                  variants={panelEnter}
+                  initial="initial"
+                  animate="animate"
+                  exit="exit"
+                >
+                  <ErrorState
+                    title="Couldn’t load integrations"
+                    description="We hit a snag reading this company’s connections. Try again in a moment."
+                    onRetry={() => {
+                      if (typeof window !== "undefined") window.location.reload();
+                    }}
+                  />
+                </motion.div>
+              ) : grouped.size === 0 ? (
+                <motion.div
+                  key="empty"
+                  variants={panelEnter}
+                  initial="initial"
+                  animate="animate"
+                  exit="exit"
+                >
+                  {search.trim() ? (
+                    <EmptyState
+                      icon={Lucide.SearchX}
+                      title="No matching integrations"
+                      description={`Nothing matches “${search.trim()}”. Try a different provider, category, or capability.`}
+                      action={
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => setSearch("")}
+                        >
+                          <Lucide.X aria-hidden className="size-3.5" />
+                          Clear search
+                        </Button>
+                      }
+                    />
+                  ) : (
+                    <EmptyState
+                      icon={Lucide.Plug}
+                      title="Connect your first integration"
+                      description="Wire up an API or service and it becomes available to every agent in your company."
+                      action={
+                        <Button type="button" size="sm" disabled={!companyId}>
+                          <Lucide.Plug aria-hidden className="size-3.5" />
+                          {companyId ? "Browse providers" : "Open a company"}
+                        </Button>
+                      }
+                    />
+                  )}
+                </motion.div>
+              ) : (
+                <motion.div
+                  key="grid"
+                  variants={fadeRise}
+                  initial="initial"
+                  animate="animate"
+                  exit="exit"
+                  className="space-y-8"
+                >
+                  {Array.from(grouped.entries()).map(([cat, items]) => (
                     <CategoryGroup
+                      key={cat}
                       category={cat}
                       integrations={items}
                       companyId={companyId}
                       onConnect={setDialogTarget}
                     />
-                  </motion.div>
-                ))}
-              </AnimatePresence>
-            )}
+                  ))}
+                </motion.div>
+              )}
+            </AnimatePresence>
           </div>
         </ScrollArea>
       </div>

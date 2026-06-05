@@ -17,20 +17,33 @@ import {
   SheetDescription,
 } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
-import { Skeleton } from "@/components/ui/skeleton";
+import { Textarea } from "@/components/ui/textarea";
+import {
+  StatusBadge,
+  type StatusKind,
+} from "@/components/ui/status-badge";
+import { EmptyState, SkeletonCard } from "@/components/common/states";
+import { announce } from "@/lib/announce";
+import {
+  SPRING_BOUNCE,
+  SPRING_SETTLE,
+  TWEEN_EXIT,
+  listContainer,
+} from "@/lib/motion";
 
 import {
   CheckCircle2,
   XCircle,
-  AlertTriangle,
   ShieldAlert,
-  ShieldCheck,
+  AlertTriangle,
   Clock,
   Building2,
   Inbox,
+  Loader2,
+  CornerDownRight,
+  Tag,
 } from "lucide-react";
 
 // ---------------------------------------------------------------------------
@@ -54,54 +67,22 @@ type Approval = {
 };
 
 // ---------------------------------------------------------------------------
-// Helpers
+// Helpers — risk → color-independent status (color + shape + icon + label, §6)
 // ---------------------------------------------------------------------------
 
-const RISK_CONFIG: Record<
-  string,
-  { label: string; icon: React.ElementType; className: string }
-> = {
-  low: {
-    label: "Low Risk",
-    icon: ShieldCheck,
-    className: "bg-emerald-500/15 text-emerald-400 border-emerald-500/30",
-  },
-  medium: {
-    label: "Medium Risk",
-    icon: AlertTriangle,
-    className: "bg-primary/15 text-primary border-primary/35",
-  },
-  high: {
-    label: "High Risk",
-    icon: ShieldAlert,
-    className: "bg-destructive/15 text-destructive border-destructive/35",
-  },
+/** Maps an approval's risk level onto a canonical StatusBadge kind. */
+const RISK_STATUS: Record<string, { status: StatusKind; label: string }> = {
+  low: { status: "active", label: "Low Risk" },
+  medium: { status: "warning", label: "Medium Risk" },
+  high: { status: "error", label: "High Risk" },
 };
 
-function RiskBadge({ level }: { level: string }) {
-  const config = RISK_CONFIG[level] ?? RISK_CONFIG.medium;
-  const Icon = config.icon;
-  return (
-    <Badge
-      variant="outline"
-      className={cn("gap-1 text-[10px] uppercase tracking-wide font-semibold border", config.className)}
-    >
-      <Icon className="w-3 h-3" />
-      {config.label}
-    </Badge>
-  );
-}
-
-function TypeBadge({ type }: { type: string }) {
-  return (
-    <Badge
-      variant="outline"
-      className="text-[10px] uppercase tracking-wide font-medium border-border/60 text-muted-foreground bg-muted/30"
-    >
-      {type}
-    </Badge>
-  );
-}
+/** Left rail accent + ambient glow keyed off risk (luminance, not chrome hue). */
+const RISK_RAIL: Record<string, string> = {
+  low: "before:bg-[var(--color-status-running)]/55",
+  medium: "before:bg-[var(--color-status-warning)]/55",
+  high: "before:bg-destructive/60",
+};
 
 function timeAgo(ts: number): string {
   const diff = Date.now() - ts;
@@ -114,7 +95,9 @@ function timeAgo(ts: number): string {
 }
 
 // ---------------------------------------------------------------------------
-// ApprovalCard — shared card used in both components
+// ApprovalCard — SOLID row (never glass §3); risk/type as StatusBadge;
+// approve = primary tactile + confirm pulse + announce(); reject = destructive
+// with an inline reason. Success settles on SPRING_BOUNCE.
 // ---------------------------------------------------------------------------
 
 function ApprovalCard({
@@ -128,177 +111,343 @@ function ApprovalCard({
   const [pendingDecision, setPendingDecision] = useState<
     "approved" | "rejected" | null
   >(null);
+  const [rejecting, setRejecting] = useState(false);
+  const [reason, setReason] = useState("");
+  const [error, setError] = useState<string | null>(null);
 
-  async function handleDecide(decision: "approved" | "rejected") {
+  const risk = RISK_STATUS[approval.riskLevel] ?? RISK_STATUS.medium;
+  const busy = pendingDecision !== null;
+
+  async function handleDecide(
+    decision: "approved" | "rejected",
+    note?: string,
+  ) {
     if (pendingDecision) return;
+    setError(null);
     setPendingDecision(decision);
     try {
-      await decide({ approvalId: approval._id, decision });
+      await decide({
+        approvalId: approval._id,
+        decision,
+        ...(note && note.trim() ? { note: note.trim() } : {}),
+      });
+      const approved = decision === "approved";
+      announce(
+        approved
+          ? `Approved: ${approval.title}. The agent will proceed.`
+          : `Rejected: ${approval.title}. The task has been cancelled.`,
+        "assertive",
+      );
       toast.success(
-        decision === "approved"
-          ? `Approved: ${approval.title}`
-          : `Rejected: ${approval.title}`,
+        approved ? `Approved: ${approval.title}` : `Rejected: ${approval.title}`,
         {
-          description:
-            decision === "approved"
-              ? "The agent will proceed with the task."
-              : "The task has been cancelled.",
-          icon:
-            decision === "approved" ? (
-              <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-            ) : (
-              <XCircle className="w-4 h-4 text-destructive" />
-            ),
+          description: approved
+            ? "The agent will proceed with the task."
+            : "The task has been cancelled.",
+          icon: approved ? (
+            <CheckCircle2 className="size-4 text-[var(--chart-4)]" />
+          ) : (
+            <XCircle className="size-4 text-destructive" />
+          ),
         },
       );
+      // Row will animate out of the list (its query no longer returns it).
     } catch (err) {
-      toast.error("Decision failed", {
-        description: err instanceof Error ? err.message : "Unknown error",
-      });
+      const message = err instanceof Error ? err.message : "Unknown error";
+      setError(message);
+      announce(`Decision failed: ${message}`, "assertive");
+      toast.error("Decision failed", { description: message });
       setPendingDecision(null);
     }
   }
-
-  const busy = pendingDecision !== null;
 
   return (
     <motion.div
       layout
       initial={{ opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0, scale: 0.96 }}
-      transition={{ duration: 0.2 }}
+      exit={{ opacity: 0, scale: 0.97, transition: TWEEN_EXIT }}
+      transition={pendingDecision ? SPRING_BOUNCE : SPRING_SETTLE}
+      data-busy={busy || undefined}
       className={cn(
-        "relative glass-panel rounded-2xl border border-border/50 p-4 space-y-3",
-        "hover:border-primary/30 hover:-translate-y-0.5 hover:shadow-lg transition-all duration-200",
-        approval.riskLevel === "high" && "border-l-2 border-l-destructive/50",
-        approval.riskLevel === "medium" && "border-l-2 border-l-primary/50",
+        // SOLID surface — rows are NEVER glass (§3). Luminance-ladder depth.
+        "neu @container/approval group relative overflow-hidden rounded-2xl",
+        "border border-white/[0.06] p-4",
+        "transition-[border-color,transform] duration-200",
+        "[transition-timing-function:var(--ease-standard)]",
+        "motion-safe:hover:-translate-y-px hover:border-white/12",
+        // Risk-keyed left accent rail (color + position, paired w/ StatusBadge).
+        "before:absolute before:inset-y-3 before:left-0 before:w-[3px]",
+        "before:rounded-full before:content-['']",
+        RISK_RAIL[approval.riskLevel] ?? RISK_RAIL.medium,
       )}
     >
-      {/* Header row */}
-      <div className="flex items-start justify-between gap-2">
-        <div className="space-y-1 min-w-0">
-          <p className="text-sm font-semibold leading-tight truncate">
-            {approval.title}
-          </p>
-          {showCompany && approval.companyName && (
-            <div className="flex items-center gap-1 text-[11px] text-muted-foreground">
-              <Building2 className="w-3 h-3 shrink-0" />
-              <span className="truncate">{approval.companyName}</span>
-            </div>
-          )}
+      <div className="pl-2.5">
+        {/* Header row — title + risk status */}
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0 space-y-1">
+            <p className="truncate text-sm leading-tight font-semibold text-foreground">
+              {approval.title}
+            </p>
+            {showCompany && approval.companyName ? (
+              <span className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                <Building2 aria-hidden className="size-3 shrink-0" />
+                <span className="truncate">{approval.companyName}</span>
+              </span>
+            ) : null}
+          </div>
+          <StatusBadge
+            status={risk.status}
+            label={risk.label}
+            className="shrink-0"
+          />
         </div>
-        <RiskBadge level={approval.riskLevel} />
-      </div>
 
-      {/* Description */}
-      <p className="text-xs text-muted-foreground leading-relaxed line-clamp-3">
-        {approval.description}
-      </p>
+        {/* Description */}
+        <p className="mt-2.5 line-clamp-3 text-xs leading-relaxed text-muted-foreground">
+          {approval.description}
+        </p>
 
-      {/* Footer row */}
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2 flex-wrap">
-          <TypeBadge type={approval.type} />
-          <span className="flex items-center gap-1 text-[10px] text-muted-foreground/60">
-            <Clock className="w-3 h-3" />
+        {/* Meta row — request type + timestamp */}
+        <div className="mt-3 flex items-center gap-2">
+          <span className="inline-flex h-5 items-center gap-1 rounded-[4px] border border-white/12 bg-white/[0.05] px-2 text-[10px] font-semibold tracking-[0.08em] text-muted-foreground uppercase">
+            <Tag aria-hidden className="size-2.5" />
+            {approval.type}
+          </span>
+          <span className="flex items-center gap-1 font-mono text-[10px] tabular-nums text-muted-foreground/70">
+            <Clock aria-hidden className="size-3" />
             {timeAgo(approval.requestedAt)}
           </span>
         </div>
 
-        {/* Action buttons */}
-        <div className="flex items-center gap-2 shrink-0">
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => handleDecide("rejected")}
-            disabled={busy}
-            aria-label={`Reject: ${approval.title}`}
-            className={cn(
-              "h-7 px-2.5 text-xs gap-1 rounded-xl border-destructive/30 text-destructive hover:bg-destructive/10 hover:text-destructive hover:border-destructive/50 transition-colors",
-              pendingDecision === "rejected" && "opacity-50 cursor-not-allowed",
-            )}
-          >
-            <XCircle className="w-3.5 h-3.5" />
-            {pendingDecision === "rejected" ? "Rejecting…" : "Reject"}
-          </Button>
-          <Button
-            size="sm"
-            onClick={() => handleDecide("approved")}
-            disabled={busy}
-            aria-label={`Approve: ${approval.title}`}
-            className={cn(
-              "h-7 px-2.5 text-xs gap-1 rounded-xl bg-emerald-600/80 hover:bg-emerald-500 text-white border-0 transition-colors shadow-sm",
-              pendingDecision === "approved" && "opacity-50 cursor-not-allowed",
-            )}
-          >
-            <CheckCircle2 className="w-3.5 h-3.5" />
-            {pendingDecision === "approved" ? "Approving…" : "Approve"}
-          </Button>
-        </div>
+        {/* Inline error (decision failed) — coral, never color-alone.
+            Transform/opacity only; the row's `layout` prop handles reflow (§11). */}
+        <AnimatePresence>
+          {error ? (
+            <motion.p
+              key="card-error"
+              layout="position"
+              role="alert"
+              initial={{ opacity: 0, y: -4 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -4, transition: TWEEN_EXIT }}
+              className="mt-3 flex items-start gap-1.5 text-xs text-destructive"
+            >
+              <AlertTriangle aria-hidden className="mt-px size-3.5 shrink-0" />
+              <span>{error}</span>
+            </motion.p>
+          ) : null}
+        </AnimatePresence>
+
+        {/* Reject-with-reason composer — transform/opacity only (§11). */}
+        <AnimatePresence initial={false}>
+          {rejecting ? (
+            <motion.div
+              key="reject-reason"
+              layout="position"
+              initial={{ opacity: 0, y: -6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -6, transition: TWEEN_EXIT }}
+              className="mt-3"
+            >
+              <label
+                htmlFor={`reject-reason-${approval._id}`}
+                className="mb-1.5 flex items-center gap-1.5 text-[10px] font-semibold tracking-[0.12em] text-muted-foreground uppercase"
+              >
+                <CornerDownRight aria-hidden className="size-3" />
+                Reason for rejection
+              </label>
+              <Textarea
+                id={`reject-reason-${approval._id}`}
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
+                disabled={busy}
+                placeholder="Why is this being rejected? (optional)"
+                className="min-h-16 text-xs"
+                autoFocus
+              />
+              <div className="mt-2.5 flex items-center justify-end gap-2">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  disabled={busy}
+                  onClick={() => {
+                    setRejecting(false);
+                    setReason("");
+                  }}
+                  className="min-h-9"
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="button"
+                  variant="destructive"
+                  size="sm"
+                  disabled={busy}
+                  aria-label={`Confirm rejection of ${approval.title}`}
+                  onClick={() => handleDecide("rejected", reason)}
+                  className="min-h-9"
+                >
+                  {pendingDecision === "rejected" ? (
+                    <Loader2 aria-hidden className="size-3.5 animate-spin" />
+                  ) : (
+                    <XCircle aria-hidden className="size-3.5" />
+                  )}
+                  {pendingDecision === "rejected"
+                    ? "Rejecting…"
+                    : "Confirm reject"}
+                </Button>
+              </div>
+            </motion.div>
+          ) : null}
+        </AnimatePresence>
+
+        {/* Primary action row (hidden while composing a rejection) */}
+        {!rejecting ? (
+          <div className="mt-3.5 flex items-center justify-end gap-2 border-t border-white/[0.05] pt-3">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={busy}
+              aria-label={`Reject: ${approval.title}`}
+              onClick={() => {
+                setError(null);
+                setRejecting(true);
+              }}
+              className="min-h-9 border-destructive/30 text-destructive hover:border-destructive/50 hover:bg-destructive/12 hover:text-destructive"
+            >
+              <XCircle aria-hidden className="size-3.5" />
+              Reject
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              disabled={busy}
+              aria-label={`Approve: ${approval.title}`}
+              onClick={() => handleDecide("approved")}
+              className="min-h-9"
+            >
+              {pendingDecision === "approved" ? (
+                <Loader2 aria-hidden className="size-3.5 animate-spin" />
+              ) : (
+                <CheckCircle2 aria-hidden className="size-3.5" />
+              )}
+              {pendingDecision === "approved" ? "Approving…" : "Approve"}
+            </Button>
+          </div>
+        ) : null}
       </div>
     </motion.div>
   );
 }
 
 // ---------------------------------------------------------------------------
-// Empty state
+// Loading — skeleton cards matching the row footprint (no layout shift, §8)
 // ---------------------------------------------------------------------------
 
-function EmptyState({ label = "No pending approvals" }: { label?: string }) {
+function ApprovalsLoading({ count = 3 }: { count?: number }) {
   return (
-    <div className="flex flex-col items-center justify-center py-14 gap-3 text-center">
-      <div className="w-14 h-14 rounded-2xl glass-panel flex items-center justify-center">
-        <Inbox className="w-6 h-6 text-muted-foreground/40" />
-      </div>
-      <p className="text-sm text-muted-foreground">{label}</p>
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// LoadingState
-// ---------------------------------------------------------------------------
-
-function LoadingSkeleton({ count = 3 }: { count?: number }) {
-  return (
-    <div className="space-y-3">
+    <div
+      role="status"
+      aria-busy="true"
+      aria-live="polite"
+      className="space-y-3"
+    >
+      <span className="sr-only">Loading approvals…</span>
       {Array.from({ length: count }).map((_, i) => (
-        <div key={i} className="rounded-2xl border border-border/40 bg-card/50 p-4 space-y-3">
-          <div className="flex items-start justify-between gap-2">
-            <div className="space-y-2 flex-1">
-              <Skeleton className="h-4 w-3/4 rounded-lg" />
-              <Skeleton className="h-3 w-1/3 rounded-lg" />
-            </div>
-            <Skeleton className="h-5 w-20 rounded-full" />
-          </div>
-          <Skeleton className="h-3 w-full rounded-lg" />
-          <Skeleton className="h-3 w-4/5 rounded-lg" />
-          <div className="flex items-center justify-between">
-            <div className="flex gap-2">
-              <Skeleton className="h-5 w-16 rounded-full" />
-              <Skeleton className="h-5 w-14 rounded-full" />
-            </div>
-            <div className="flex gap-2">
-              <Skeleton className="h-7 w-16 rounded-xl" />
-              <Skeleton className="h-7 w-18 rounded-xl" />
-            </div>
-          </div>
-        </div>
+        <SkeletonCard key={i} />
       ))}
     </div>
   );
 }
 
 // ---------------------------------------------------------------------------
-// (1) ApprovalsInbox — global Sheet
+// List body — shared between the global Sheet and the inline company list.
+// Handles loading / empty / populated with cross-fade + capped stagger.
+// ---------------------------------------------------------------------------
+
+function ApprovalsListBody({
+  approvals,
+  showCompany,
+  emptyTitle,
+  emptyDescription,
+  loadingCount = 3,
+}: {
+  approvals: Approval[] | undefined;
+  showCompany: boolean;
+  emptyTitle: string;
+  emptyDescription: string;
+  loadingCount?: number;
+}) {
+  return (
+    <AnimatePresence mode="wait" initial={false}>
+      {approvals === undefined ? (
+        <motion.div
+          key="loading"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0, transition: TWEEN_EXIT }}
+        >
+          <ApprovalsLoading count={loadingCount} />
+        </motion.div>
+      ) : approvals.length === 0 ? (
+        <motion.div
+          key="empty"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0, transition: TWEEN_EXIT }}
+        >
+          <EmptyState
+            icon={Inbox}
+            title={emptyTitle}
+            description={emptyDescription}
+          />
+        </motion.div>
+      ) : (
+        <motion.div
+          key="list"
+          variants={listContainer}
+          initial="initial"
+          animate="animate"
+          exit={{ opacity: 0, transition: TWEEN_EXIT }}
+          className="space-y-3"
+        >
+          <AnimatePresence initial={false} mode="popLayout">
+            {approvals.slice(0, 6).map((approval) => (
+              <ApprovalCard
+                key={approval._id}
+                approval={approval}
+                showCompany={showCompany}
+              />
+            ))}
+          </AnimatePresence>
+          {/* Cap stagger at 6 — render the remainder instantly (§4) */}
+          {approvals.slice(6).map((approval) => (
+            <ApprovalCard
+              key={approval._id}
+              approval={approval}
+              showCompany={showCompany}
+            />
+          ))}
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// (1) ApprovalsInbox — global Sheet (slides in from the right / bottom on mobile)
 // ---------------------------------------------------------------------------
 
 export function ApprovalsInbox() {
   const open = useUIStore((s) => s.approvalsOpen);
   const setOpen = useUIStore((s) => s.setApprovalsOpen);
 
-  const approvals = useQuery(api.approvals.listForViewer, {});
+  const approvals = useQuery(api.approvals.listForViewer, {}) as
+    | Approval[]
+    | undefined;
 
   const count = approvals?.length ?? 0;
 
@@ -306,49 +455,49 @@ export function ApprovalsInbox() {
     <Sheet open={open} onOpenChange={setOpen}>
       <SheetContent
         side="right"
-        className="w-full sm:w-[480px] sm:max-w-[480px] flex flex-col gap-0 p-0 glass-panel border-border/50"
+        className="w-full gap-0 p-0 sm:w-[480px] sm:max-w-[480px]"
+        aria-describedby={undefined}
       >
         {/* Header */}
-        <SheetHeader className="px-6 pt-6 pb-4 shrink-0">
-          <div className="flex items-center justify-between">
-            <SheetTitle className="font-heading text-base flex items-center gap-2.5">
-              <div className="w-8 h-8 rounded-xl bg-primary/10 flex items-center justify-center border border-primary/25 text-primary">
-                <ShieldAlert className="w-4 h-4" />
-              </div>
-              Approvals Inbox
-              {count > 0 && (
-                <Badge className="bg-primary/20 text-primary border-primary/35 text-[10px] px-1.5 font-mono tabular-nums">
+        <SheetHeader className="shrink-0 gap-1.5 px-5 pt-5 pb-4">
+          <SheetTitle className="flex items-center gap-2.5 font-heading text-base">
+            <span className="glass-inset flex size-8 shrink-0 items-center justify-center rounded-xl text-primary">
+              <ShieldAlert aria-hidden className="size-4 text-glow" />
+            </span>
+            <span className="flex-1">Approvals Inbox</span>
+            <AnimatePresence initial={false} mode="popLayout">
+              {count > 0 ? (
+                <motion.span
+                  key={count}
+                  initial={{ opacity: 0, scale: 0.6 }}
+                  animate={{ opacity: 1, scale: 1, transition: SPRING_BOUNCE }}
+                  exit={{ opacity: 0, scale: 0.6, transition: TWEEN_EXIT }}
+                  aria-label={`${count} pending approval${count === 1 ? "" : "s"}`}
+                  className="inline-flex h-5 min-w-5 items-center justify-center rounded-full border border-primary/35 bg-primary/15 px-1.5 font-mono text-[11px] tabular-nums text-primary"
+                >
                   {count}
-                </Badge>
-              )}
-            </SheetTitle>
-          </div>
-          <SheetDescription className="text-xs text-muted-foreground">
+                </motion.span>
+              ) : null}
+            </AnimatePresence>
+          </SheetTitle>
+          <SheetDescription className="text-xs">
             Review and decide on pending agent requests across all your
             companies.
           </SheetDescription>
         </SheetHeader>
 
-        <Separator className="bg-border/50" />
+        <Separator className="bg-white/[0.06]" />
 
-        {/* Content */}
-        <ScrollArea className="flex-1 min-h-0">
-          <div className="px-5 py-4 space-y-3">
-            {approvals === undefined ? (
-              <LoadingSkeleton count={3} />
-            ) : approvals.length === 0 ? (
-              <EmptyState label="All clear — no pending approvals." />
-            ) : (
-              <AnimatePresence initial={false} mode="popLayout">
-                {approvals.map((approval) => (
-                  <ApprovalCard
-                    key={approval._id}
-                    approval={approval as Approval}
-                    showCompany
-                  />
-                ))}
-              </AnimatePresence>
-            )}
+        {/* Content — proper scroll container in a flex column (overflow + min-h-0) */}
+        <ScrollArea className="min-h-0 flex-1">
+          <div className="px-4 py-4 [padding-bottom:calc(1rem+env(safe-area-inset-bottom))]">
+            <ApprovalsListBody
+              approvals={approvals}
+              showCompany
+              emptyTitle="No approvals pending — all clear"
+              emptyDescription="Agent requests that need your sign-off will appear here."
+              loadingCount={3}
+            />
           </div>
         </ScrollArea>
       </SheetContent>
@@ -361,27 +510,17 @@ export function ApprovalsInbox() {
 // ---------------------------------------------------------------------------
 
 export function ApprovalsList({ companyId }: { companyId: Id<"companies"> }) {
-  const approvals = useQuery(api.approvals.listPending, { companyId });
-
-  if (approvals === undefined) {
-    return <LoadingSkeleton count={2} />;
-  }
-
-  if (approvals.length === 0) {
-    return <EmptyState label="No pending approvals for this company." />;
-  }
+  const approvals = useQuery(api.approvals.listPending, { companyId }) as
+    | Approval[]
+    | undefined;
 
   return (
-    <AnimatePresence initial={false} mode="popLayout">
-      <div className="space-y-3">
-        {approvals.map((approval) => (
-          <ApprovalCard
-            key={approval._id}
-            approval={approval as Approval}
-            showCompany={false}
-          />
-        ))}
-      </div>
-    </AnimatePresence>
+    <ApprovalsListBody
+      approvals={approvals}
+      showCompany={false}
+      emptyTitle="No approvals pending — all clear"
+      emptyDescription="This company has no agent requests awaiting your decision."
+      loadingCount={2}
+    />
   );
 }
