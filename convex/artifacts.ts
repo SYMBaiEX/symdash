@@ -1,7 +1,7 @@
 import { query, mutation, internalMutation } from "./_generated/server";
 import { v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
-import { requireCompany, now } from "./lib/access";
+import { requireCompany, requireAdmin, now } from "./lib/access";
 
 // ---------------------------------------------------------------------------
 // Queries
@@ -59,6 +59,52 @@ export const fileUrl = query({
   },
   handler: async (ctx, args) => {
     return await ctx.storage.getUrl(args.storageId);
+  },
+});
+
+/**
+ * Content management (admin). Platform-wide artifact browser with per-company
+ * context and kind rollups for the admin content manager.
+ */
+export const adminListContent = query({
+  args: { limit: v.optional(v.number()) },
+  handler: async (ctx, args) => {
+    await requireAdmin(ctx);
+    const limit = Math.min(args.limit ?? 200, 500);
+
+    const recent = await ctx.db
+      .query("artifacts")
+      .order("desc")
+      .take(limit);
+
+    // Kind rollup over the full table (admin scale).
+    const all = await ctx.db.query("artifacts").collect();
+    const byKind: Record<string, number> = {};
+    for (const a of all) byKind[a.kind] = (byKind[a.kind] ?? 0) + 1;
+
+    // Resolve company names for the visible slice.
+    const companyIds = [...new Set(recent.map((a) => a.companyId))];
+    const companyName = new Map<Id<"companies">, string>();
+    for (const cid of companyIds) {
+      const c = await ctx.db.get(cid);
+      if (c) companyName.set(cid, c.name);
+    }
+
+    return {
+      total: all.length,
+      byKind,
+      artifacts: recent.map((a) => ({
+        id: a._id,
+        kind: a.kind,
+        title: a.title,
+        companyId: a.companyId,
+        companyName: companyName.get(a.companyId) ?? "—",
+        url: a.url ?? null,
+        preview: a.content ? a.content.slice(0, 240) : null,
+        mimeType: a.mimeType ?? null,
+        createdAt: a.createdAt,
+      })),
+    };
   },
 });
 

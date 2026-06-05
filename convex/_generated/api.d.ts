@@ -11,6 +11,7 @@
 import type * as admin from "../admin.js";
 import type * as agents from "../agents.js";
 import type * as ai from "../ai.js";
+import type * as analytics from "../analytics.js";
 import type * as approvals from "../approvals.js";
 import type * as artifacts from "../artifacts.js";
 import type * as assets from "../assets.js";
@@ -47,6 +48,7 @@ declare const fullApi: ApiFromModules<{
   admin: typeof admin;
   agents: typeof agents;
   ai: typeof ai;
+  analytics: typeof analytics;
   approvals: typeof approvals;
   artifacts: typeof artifacts;
   assets: typeof assets;
