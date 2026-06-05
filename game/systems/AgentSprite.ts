@@ -17,10 +17,13 @@ import { STATE_COLOR, STATE_TO_ANIMATION } from "@/lib/types";
 import {
   ensureAgentTexture,
   ensureShadowTexture,
+  ensureHatTexture,
+  realCharKey,
   ASSET_SS,
   AGENT_LOGICAL_W,
   AGENT_LOGICAL_H,
 } from "./AssetLoader";
+import { spriteForRole } from "@/lib/sprites";
 
 // Agent sprite logical dimensions (display size). Texture is baked at ×ASSET_SS.
 const SPRITE_W = AGENT_LOGICAL_W;
@@ -47,10 +50,16 @@ export class AgentSprite {
   private scene: Phaser.Scene;
   private shadow: Phaser.GameObjects.Image;
   private bodyImage: Phaser.GameObjects.Image;
+  private hatImage: Phaser.GameObjects.Image | null = null;
   private statusDot: Phaser.GameObjects.Arc;
   private statusRing: Phaser.GameObjects.Arc;
   private nameLabel: Phaser.GameObjects.Text;
   private labelPlate: Phaser.GameObjects.Rectangle;
+
+  private useReal = false;
+  private roleKey: string;
+  /** Base tint to restore after error/frozen states (role color for real bodies). */
+  private baseTint: number | null = null;
 
   /** Currently running tween (animation or walk) — stopped before switching. */
   private activeTween: Phaser.Tweens.Tween | null = null;
@@ -67,7 +76,12 @@ export class AgentSprite {
     this.scene = scene;
     this.id = String(view.id);
 
-    const textureKey = ensureAgentTexture(scene, view.roleKey);
+    this.roleKey = view.roleKey;
+    const realKey = realCharKey(view.roleKey);
+    this.useReal = scene.textures.exists(realKey);
+    const textureKey = this.useReal
+      ? realKey
+      : ensureAgentTexture(scene, view.roleKey);
 
     // ── Ground shadow (FIRST child → renders below everything) ──
     const shadowKey = ensureShadowTexture(scene);
@@ -93,10 +107,23 @@ export class AgentSprite {
     this.nameLabel.setOrigin(0.5, 0);
     this._fitLabelPlate();
 
-    // ── Body image (supersampled → display at 1/SS × display scale) ──
+    // ── Body image ──
     this.bodyImage = scene.add.image(0, 0, textureKey);
     this.bodyImage.setOrigin(0.5, 0.5);
-    this.bodyImage.setScale((1 / ASSET_SS) * BODY_DISPLAY_SCALE);
+    if (this.useReal) {
+      // Real CC0 character (66×92) tinted with the role color, hat on top.
+      const targetH = SPRITE_H * BODY_DISPLAY_SCALE;
+      this.bodyImage.setScale(targetH / 92);
+      this.baseTint = this._hexToNumber(spriteForRole(view.roleKey).body);
+      this.bodyImage.setTint(this.baseTint);
+      const hatKey = ensureHatTexture(scene, view.roleKey);
+      // Sit the hat on the upper third of the round head, sized to overlap it.
+      this.hatImage = scene.add.image(0, -targetH / 2 + 11, hatKey);
+      this.hatImage.setOrigin(0.5, 0.7);
+      this.hatImage.setScale(1.45 / ASSET_SS);
+    } else {
+      this.bodyImage.setScale((1 / ASSET_SS) * BODY_DISPLAY_SCALE);
+    }
 
     // ── Status dot + outline ring (top-right) ──
     const dotColor = this._hexToNumber(STATE_COLOR[view.state]);
@@ -104,14 +131,15 @@ export class AgentSprite {
     this.statusDot = scene.add.arc(DOT_OFFSET_X, DOT_OFFSET_Y, DOT_RADIUS, 0, 360, false, dotColor, 1);
 
     // Assemble container (order = back → front)
-    this.container = scene.add.container(0, 0, [
+    const children: Phaser.GameObjects.GameObject[] = [
       this.shadow,
       this.labelPlate,
       this.nameLabel,
       this.bodyImage,
-      this.statusRing,
-      this.statusDot,
-    ]);
+    ];
+    if (this.hatImage) children.push(this.hatImage);
+    children.push(this.statusRing, this.statusDot);
+    this.container = scene.add.container(0, 0, children);
     this.container.setSize(SPRITE_W * BODY_DISPLAY_SCALE, SPRITE_H * BODY_DISPLAY_SCALE + 16);
 
     // Position if provided
@@ -128,9 +156,11 @@ export class AgentSprite {
   // ---------------------------------------------------------------------------
 
   setView(view: AgentView): void {
-    // Refresh texture if role changed
-    const textureKey = ensureAgentTexture(this.scene, view.roleKey);
-    if (this.bodyImage.texture.key !== textureKey) {
+    // Refresh the procedural texture if the role changed. Real-art bodies keep
+    // their loaded texture + tint + hat (role is effectively immutable).
+    if (!this.useReal && view.roleKey !== this.roleKey) {
+      this.roleKey = view.roleKey;
+      const textureKey = ensureAgentTexture(this.scene, view.roleKey);
       this.bodyImage.setTexture(textureKey);
       this.bodyImage.setScale((1 / ASSET_SS) * BODY_DISPLAY_SCALE);
     }
@@ -244,7 +274,8 @@ export class AgentSprite {
     // Restore alpha/tint for non-rest/non-frozen states
     if (anim !== "rest" && anim !== "frozen") {
       this.container.setAlpha(1);
-      this.bodyImage.clearTint();
+      if (this.baseTint != null) this.bodyImage.setTint(this.baseTint);
+      else this.bodyImage.clearTint();
     }
   }
 

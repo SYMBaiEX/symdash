@@ -22,6 +22,7 @@ import {
   stationAccentColor,
   tileKey,
   ASSET_SS,
+  KENNEY_CHAR_FILES,
 } from "../systems/AssetLoader";
 import { AgentSprite } from "../systems/AgentSprite";
 import { STATION_GLYPH } from "@/lib/sprites";
@@ -97,6 +98,13 @@ export class OfficeScene extends Phaser.Scene {
 
   // ── Deferred snapshot (received before scene is ready) ────────────────────
   private _pendingSnapshot: WorldSnapshot | null = null;
+
+  preload(): void {
+    // Real CC0 character art (Kenney, public domain) loaded once for agent bodies.
+    for (const [key, path] of Object.entries(KENNEY_CHAR_FILES)) {
+      if (!this.textures.exists(key)) this.load.image(key, path);
+    }
+  }
 
   constructor() {
     super("office");

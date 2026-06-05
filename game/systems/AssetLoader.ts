@@ -30,6 +30,40 @@ export const STATION_LOGICAL_H = 52;
 export const ASSET_SS = SS;
 
 // ---------------------------------------------------------------------------
+// Real CC0 character art (Kenney, public domain) — used for agent bodies,
+// tinted per role and topped with a procedural space-cowboy/pirate hat.
+// ---------------------------------------------------------------------------
+
+export const KENNEY_CHAR_FILES: Record<string, string> = {
+  "char:0": "/assets/kenney/p1_front.png",
+  "char:1": "/assets/kenney/p2_front.png",
+  "char:2": "/assets/kenney/p3_front.png",
+};
+
+/** Deterministically map a role to one of the 3 base character textures. */
+export function realCharKey(roleKey: string): string {
+  let h = 0;
+  for (let i = 0; i < roleKey.length; i++) h = (h * 31 + roleKey.charCodeAt(i)) >>> 0;
+  // CEO always gets the distinctive captain body.
+  if (roleKey === "ceo") return "char:2";
+  return `char:${h % 3}`;
+}
+
+const HAT_W = 32;
+const HAT_H = 12;
+
+/** Bakes a standalone hat texture (themed by the role) for overlaying on a body. */
+export function ensureHatTexture(scene: Phaser.Scene, roleKey: string): string {
+  const key = `hat:${roleKey}`;
+  if (scene.textures.exists(key)) return key;
+  const d = spriteForRole(roleKey);
+  bakeTexture(scene, key, HAT_W * SS, HAT_H * SS, (g) => {
+    _drawHat(g, d.hat, hex(d.body), hex(d.accent), hex(d.skin), (n) => n * SS);
+  });
+  return key;
+}
+
+// ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
 

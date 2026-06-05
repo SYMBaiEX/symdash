@@ -68,40 +68,31 @@ export function BootstrapGate({ children }: { children: React.ReactNode }) {
 
   const bootstrapped = useRef(false);
   const bootstrap = useMutation(api.users.bootstrap);
+  const viewer = useQuery(api.users.viewer);
 
-  // Run bootstrap exactly once per mount
+  // Run bootstrap exactly once per mount.
   useEffect(() => {
     if (bootstrapped.current) return;
     bootstrapped.current = true;
     bootstrap({}).catch(() => {
-      // Silently ignore — bootstrap is idempotent; viewer query is the source of truth
+      // Idempotent — viewer query is the source of truth.
     });
   }, [bootstrap]);
 
-  const viewer = useQuery(api.users.viewer);
-
-  // While viewer is loading, show branded loader
-  if (viewer === undefined) {
-    return <SpaceCaseLoader />;
-  }
-
-  // Viewer could be null briefly after bootstrap (extremely rare), treat as loading
-  if (viewer === null) {
-    return <SpaceCaseLoader />;
-  }
-
-  // If profile exists but onboarding not completed, redirect to /onboarding
+  // Redirect new users to onboarding. Done in an effect (never during render).
   const needsOnboarding =
+    viewer != null &&
     viewer.profile != null &&
     !viewer.profile.onboardedAt &&
     pathname !== "/onboarding";
 
-  if (needsOnboarding) {
-    // Use replace so back button doesn't loop
-    router.replace("/onboarding");
-    // Render nothing while navigating
-    return <SpaceCaseLoader />;
-  }
+  useEffect(() => {
+    if (needsOnboarding) router.replace("/onboarding");
+  }, [needsOnboarding, router]);
+
+  // viewer === undefined → loading; null → brief post-bootstrap gap.
+  if (viewer === undefined || viewer === null) return <SpaceCaseLoader />;
+  if (needsOnboarding) return <SpaceCaseLoader />;
 
   return <>{children}</>;
 }
