@@ -50,6 +50,8 @@ export class AgentSprite {
   private scene: Phaser.Scene;
   private shadow: Phaser.GameObjects.Image;
   private bodyImage: Phaser.GameObjects.Image;
+  /** Thin bright copy of the body, masked to a left sliver → rim light. */
+  private rimImage: Phaser.GameObjects.Image | null = null;
   private hatImage: Phaser.GameObjects.Image | null = null;
   private statusDot: Phaser.GameObjects.Arc;
   private statusRing: Phaser.GameObjects.Arc;
@@ -84,11 +86,14 @@ export class AgentSprite {
       : ensureAgentTexture(scene, view.roleKey);
 
     // ── Ground shadow (FIRST child → renders below everything) ──
+    // Sits at the feet, slightly wider than the body, multiply-blended so the
+    // agent reads as standing IN the room rather than floating above it.
     const shadowKey = ensureShadowTexture(scene);
-    this.shadow = scene.add.image(0, (SPRITE_H * BODY_DISPLAY_SCALE) / 2 - 1, shadowKey);
+    this.shadow = scene.add.image(0, (SPRITE_H * BODY_DISPLAY_SCALE) / 2 + 1, shadowKey);
     this.shadow.setOrigin(0.5, 0.5);
-    this.shadow.setScale((1 / ASSET_SS) * 0.95, (1 / ASSET_SS) * 0.85);
-    this.shadow.setAlpha(0.45);
+    this.shadow.setScale((1 / ASSET_SS) * 1.1, (1 / ASSET_SS) * 0.95);
+    this.shadow.setAlpha(0.55);
+    this.shadow.setBlendMode(Phaser.BlendModes.MULTIPLY);
 
     // ── Name label backing plate ──
     this.labelPlate = scene.add.rectangle(0, LABEL_OFFSET_Y + 6, 10, 13, 0x0a0a14, 0.55);
@@ -114,8 +119,25 @@ export class AgentSprite {
       // Real CC0 character (66×92) tinted with the role color, hat on top.
       const targetH = SPRITE_H * BODY_DISPLAY_SCALE;
       this.bodyImage.setScale(targetH / 92);
-      this.baseTint = this._hexToNumber(spriteForRole(view.roleKey).body);
+      // Slightly darkened + desaturated role tone so the crew fits the gritty,
+      // lamplit charcoal-brass palette instead of reading as bright candy.
+      this.baseTint = this._gritTint(this._hexToNumber(spriteForRole(view.roleKey).body));
       this.bodyImage.setTint(this.baseTint);
+
+      // ── Rim light: a brighter, warm copy of the body offset up-left and
+      //    clipped to a thin left sliver via crop, giving a lit edge. ──
+      const rim = scene.add.image(-0.6, -0.6, textureKey);
+      rim.setOrigin(0.5, 0.5);
+      rim.setScale(this.bodyImage.scaleX, this.bodyImage.scaleY);
+      rim.setTint(0xfff0d0); // warm lamplight edge
+      rim.setAlpha(0.4);
+      rim.setBlendMode(Phaser.BlendModes.ADD);
+      // Crop to the left ~40% so only the lit side shows a rim.
+      const texW = this.bodyImage.width;
+      const texH = this.bodyImage.height;
+      rim.setCrop(0, 0, texW * 0.42, texH);
+      this.rimImage = rim;
+
       const hatKey = ensureHatTexture(scene, view.roleKey);
       // Sit the hat on the upper third of the round head, sized to overlap it.
       this.hatImage = scene.add.image(0, -targetH / 2 + 11, hatKey);
@@ -137,6 +159,7 @@ export class AgentSprite {
       this.nameLabel,
       this.bodyImage,
     ];
+    if (this.rimImage) children.push(this.rimImage);
     if (this.hatImage) children.push(this.hatImage);
     children.push(this.statusRing, this.statusDot);
     this.container = scene.add.container(0, 0, children);
@@ -338,11 +361,13 @@ export class AgentSprite {
         duration: MS_PER_TILE,
         ease: "Linear",
         onStart: () => {
-          // Flip body to face direction
+          // Flip body (and its rim-light copy) to face direction
           if (dx < 0) {
             this.bodyImage.setFlipX(true);
+            this.rimImage?.setFlipX(true);
           } else if (dx > 0) {
             this.bodyImage.setFlipX(false);
+            this.rimImage?.setFlipX(false);
           }
           this.baseY = dest.y;
         },
@@ -351,6 +376,7 @@ export class AgentSprite {
               this._isWalking = false;
               this._stopActiveTween();
               this.bodyImage.setFlipX(false);
+              this.rimImage?.setFlipX(false);
               this.setAnimation("idle");
               onArrive?.();
             }
@@ -457,5 +483,22 @@ export class AgentSprite {
   /** Convert a CSS hex string (#rrggbb) to a Phaser numeric color. */
   private _hexToNumber(hex: string): number {
     return parseInt(hex.replace("#", ""), 16);
+  }
+
+  /**
+   * Darken + desaturate a role color so the character reads as lamplit and
+   * gritty (fits the charcoal-iron/brass world) instead of bright and cute.
+   */
+  private _gritTint(color: number): number {
+    let r = (color >> 16) & 0xff;
+    let g = (color >> 8) & 0xff;
+    let b = color & 0xff;
+    const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+    const desat = 0.78; // pull 22% toward grey
+    const darken = 0.86; // overall dim
+    r = Math.round((r + (lum - r) * (1 - desat)) * darken);
+    g = Math.round((g + (lum - g) * (1 - desat)) * darken);
+    b = Math.round((b + (lum - b) * (1 - desat)) * darken);
+    return (r << 16) | (g << 8) | b;
   }
 }

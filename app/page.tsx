@@ -12,12 +12,13 @@ import {
   ChevronRight,
   Telescope,
   Sparkles,
+  Anchor,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 // ---------------------------------------------------------------------------
-// Feature data
+// Feature data — brass/verdigris palette only
 // ---------------------------------------------------------------------------
 
 const FEATURES = [
@@ -27,31 +28,35 @@ const FEATURES = [
     description:
       "Watch agents move between stations in real time — research desk, design board, listing terminal. It's not a chatbot; it's a company.",
     accent: "text-primary",
-    glow: "bg-primary/10",
+    glow: "bg-primary/15",
+    ring: "ring-primary/20",
   },
   {
     icon: Zap,
     title: "Real Agent Work",
     description:
       "Agents run actual tasks: market scans, product design, SEO, fulfillment. Every step logged, every artifact yours to inspect.",
-    accent: "text-cyan-400",
-    glow: "bg-cyan-500/10",
+    accent: "text-accent",
+    glow: "bg-accent/15",
+    ring: "ring-accent/20",
   },
   {
     icon: BadgeCheck,
     title: "Approval Gates",
     description:
       "Nothing publishes without your sign-off. Gate risky actions — listings, emails, payments — behind human approval queues.",
-    accent: "text-violet-400",
-    glow: "bg-violet-500/10",
+    accent: "text-primary",
+    glow: "bg-primary/10",
+    ring: "ring-primary/15",
   },
   {
     icon: Plug,
     title: "Integration Library",
     description:
       "Etsy, Shopify, Stripe, Google Drive, Gmail, Printful and more. Connect once; your agents use them safely in sandbox or live.",
-    accent: "text-emerald-400",
-    glow: "bg-emerald-500/10",
+    accent: "text-accent",
+    glow: "bg-accent/10",
+    ring: "ring-accent/15",
   },
 ] as const;
 
@@ -76,7 +81,7 @@ function HeroCTA() {
           <Button
             size="lg"
             asChild
-            className="gap-2 font-semibold tracking-wide px-8 text-base shadow-lg"
+            className="gap-2 font-semibold tracking-wide px-8 text-base shadow-lg rounded-2xl tactile ring-glow"
           >
             <Link href="/command-center">
               <Rocket className="w-5 h-5" />
@@ -96,7 +101,7 @@ function HeroCTA() {
           <Button
             size="lg"
             asChild
-            className="gap-2 font-semibold tracking-wide px-8 text-base shadow-lg"
+            className="gap-2 font-semibold tracking-wide px-8 text-base shadow-lg rounded-2xl tactile ring-glow"
           >
             <Link href="/signin">
               <Rocket className="w-5 h-5" />
@@ -108,9 +113,9 @@ function HeroCTA() {
             variant="outline"
             asChild
             className={cn(
-              "gap-2 font-semibold tracking-wide px-8 text-base",
-              "border-cyan-500/40 text-cyan-400",
-              "hover:bg-cyan-500/10 hover:border-cyan-400/60 hover:text-cyan-300",
+              "gap-2 font-semibold tracking-wide px-8 text-base rounded-2xl tactile",
+              "border-primary/40 text-primary bg-primary/8",
+              "hover:bg-primary/15 hover:border-primary/60",
             )}
           >
             <Link href="/signin">
@@ -131,17 +136,19 @@ function HeroCTA() {
 export default function LandingPage() {
   return (
     <div className="relative min-h-screen w-full bg-starfield overflow-hidden">
-      {/* Ambient glow blobs */}
+      {/* Ambient glow blobs — warm brass/verdigris only */}
       <div className="pointer-events-none absolute inset-0 overflow-hidden">
-        <div className="absolute -top-32 left-1/2 -translate-x-1/2 w-[800px] h-[500px] rounded-full bg-primary/8 blur-[140px]" />
-        <div className="absolute top-1/3 -right-32 w-[500px] h-[500px] rounded-full bg-cyan-500/6 blur-[120px]" />
-        <div className="absolute bottom-0 left-0 w-[400px] h-[400px] rounded-full bg-violet-500/6 blur-[120px]" />
+        <div className="absolute -top-32 left-1/2 -translate-x-1/2 w-[900px] h-[600px] rounded-full bg-primary/10 blur-[160px]" />
+        <div className="absolute top-1/3 -right-32 w-[500px] h-[500px] rounded-full bg-accent/6 blur-[120px]" />
+        <div className="absolute bottom-0 left-0 w-[500px] h-[400px] rounded-full bg-primary/6 blur-[120px]" />
       </div>
 
-      {/* Nav */}
+      {/* Nav — brushed chrome rail */}
       <nav className="relative z-10 flex items-center justify-between px-6 py-5 max-w-6xl mx-auto">
-        <div className="flex items-center gap-2">
-          <Rocket className="w-6 h-6 text-primary" strokeWidth={1.5} />
+        <div className="flex items-center gap-2.5">
+          <div className="flex items-center justify-center w-9 h-9 rounded-xl bg-primary/15 ring-1 ring-primary/30">
+            <Rocket className="w-4.5 h-4.5 text-primary" strokeWidth={1.5} />
+          </div>
           <span className="font-heading text-xl font-bold text-glow text-primary tracking-tight">
             Space Case
           </span>
@@ -155,11 +162,11 @@ export default function LandingPage() {
               variant="ghost"
               size="sm"
               asChild
-              className="text-muted-foreground hover:text-foreground"
+              className="text-muted-foreground hover:text-foreground hover:bg-muted/60 rounded-xl"
             >
               <Link href="/signin">Sign in</Link>
             </Button>
-            <Button size="sm" asChild className="gap-1.5 font-semibold">
+            <Button size="sm" asChild className="gap-1.5 font-semibold rounded-xl tactile">
               <Link href="/signin">
                 Get started
                 <ChevronRight className="w-3.5 h-3.5" />
@@ -167,7 +174,7 @@ export default function LandingPage() {
             </Button>
           </Unauthenticated>
           <Authenticated>
-            <Button size="sm" asChild className="gap-1.5 font-semibold">
+            <Button size="sm" asChild className="gap-1.5 font-semibold rounded-xl tactile ring-glow">
               <Link href="/command-center">
                 Command Center
                 <ChevronRight className="w-3.5 h-3.5" />
@@ -184,20 +191,20 @@ export default function LandingPage() {
           initial={{ opacity: 0, y: -8 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.4 }}
-          className="mb-6 inline-flex items-center gap-2 rounded-full border border-primary/30 bg-primary/10 px-4 py-1.5"
+          className="mb-6 inline-flex items-center gap-2 rounded-full border border-primary/35 bg-primary/12 px-4 py-1.5 ring-1 ring-primary/10"
         >
           <Sparkles className="w-3.5 h-3.5 text-primary" />
-          <span className="text-xs font-medium text-primary uppercase tracking-widest">
+          <span className="text-[11px] font-medium text-primary uppercase tracking-widest">
             AI Command Center
           </span>
         </motion.div>
 
-        {/* Wordmark */}
+        {/* Cinematic wordmark */}
         <motion.h1
           initial={{ opacity: 0, y: 16 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.1, duration: 0.5 }}
-          className="font-heading text-5xl sm:text-6xl lg:text-7xl font-bold text-glow tracking-tight leading-[1.05] mb-6"
+          transition={{ delay: 0.1, duration: 0.55 }}
+          className="font-heading text-6xl sm:text-7xl lg:text-8xl font-bold text-glow tracking-tight leading-[1.02] mb-6"
         >
           Space&nbsp;Case
         </motion.h1>
@@ -238,7 +245,7 @@ export default function LandingPage() {
         </motion.p>
       </section>
 
-      {/* Features grid */}
+      {/* Features grid — Liquid Glass panels */}
       <section className="relative z-10 px-6 pb-28 max-w-5xl mx-auto">
         <motion.div
           initial={{ opacity: 0, y: 20 }}
@@ -246,7 +253,7 @@ export default function LandingPage() {
           transition={{ delay: 0.45, duration: 0.5 }}
           className="mb-10 text-center"
         >
-          <p className="text-xs uppercase tracking-widest text-muted-foreground font-medium mb-2">
+          <p className="text-[10px] uppercase tracking-widest text-muted-foreground font-medium mb-2">
             What makes it different
           </p>
           <h2 className="font-heading text-2xl sm:text-3xl font-bold tracking-tight">
@@ -263,22 +270,23 @@ export default function LandingPage() {
                 initial={{ opacity: 0, y: 20 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ delay: 0.55 + i * 0.08, duration: 0.4 }}
-                className="rounded-2xl border border-border bg-card/60 backdrop-blur-sm p-5 hover:border-border/80 hover:bg-card/80 transition-all duration-200"
+                className={cn(
+                  "relative glass-panel specular rounded-2xl p-5",
+                  "hover:-translate-y-0.5 hover:shadow-xl hover:ring-1 hover:ring-primary/20",
+                  "transition-all duration-200 cursor-default",
+                )}
               >
+                {/* Icon chip */}
                 <div
                   className={cn(
-                    "mb-4 inline-flex items-center justify-center w-10 h-10 rounded-xl",
+                    "mb-4 inline-flex items-center justify-center w-10 h-10 rounded-xl ring-1",
                     feat.glow,
+                    feat.ring,
                   )}
                 >
                   <Icon className={cn("w-5 h-5", feat.accent)} />
                 </div>
-                <h3
-                  className={cn(
-                    "font-heading text-base font-semibold mb-1.5",
-                    feat.accent,
-                  )}
-                >
+                <h3 className={cn("font-heading text-base font-semibold mb-1.5", feat.accent)}>
                   {feat.title}
                 </h3>
                 <p className="text-sm text-muted-foreground leading-relaxed">
@@ -290,19 +298,22 @@ export default function LandingPage() {
         </div>
       </section>
 
-      {/* Bottom CTA strip */}
+      {/* Bottom CTA strip — glass panel with brass border */}
       <section className="relative z-10 px-6 pb-20 max-w-3xl mx-auto text-center">
         <motion.div
           initial={{ opacity: 0, y: 16 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ delay: 0.9, duration: 0.5 }}
-          className="rounded-2xl border border-primary/20 bg-primary/5 px-8 py-10"
+          className="relative glass-panel specular rounded-3xl border-primary/25 px-8 py-12"
         >
-          <Telescope className="w-8 h-8 text-primary mx-auto mb-4 opacity-80" />
-          <h2 className="font-heading text-2xl font-bold mb-2 tracking-tight">
+          {/* Brass anchor icon chip */}
+          <div className="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-primary/15 ring-1 ring-primary/30 mx-auto mb-5">
+            <Telescope className="w-7 h-7 text-primary" />
+          </div>
+          <h2 className="font-heading text-2xl sm:text-3xl font-bold mb-3 tracking-tight text-glow">
             Ready to launch your first company?
           </h2>
-          <p className="text-sm text-muted-foreground mb-6 max-w-sm mx-auto">
+          <p className="text-sm text-muted-foreground mb-7 max-w-sm mx-auto leading-relaxed">
             Pick an archetype, let the CEO agent draft your crew, and watch the
             operation come to life.
           </p>
@@ -310,7 +321,7 @@ export default function LandingPage() {
             <Button
               size="lg"
               asChild
-              className="gap-2 font-semibold tracking-wide px-8"
+              className="gap-2 font-semibold tracking-wide px-8 rounded-2xl tactile ring-glow shadow-lg"
             >
               <Link href="/signin">
                 <Rocket className="w-5 h-5" />
@@ -322,7 +333,7 @@ export default function LandingPage() {
             <Button
               size="lg"
               asChild
-              className="gap-2 font-semibold tracking-wide px-8"
+              className="gap-2 font-semibold tracking-wide px-8 rounded-2xl tactile ring-glow shadow-lg"
             >
               <Link href="/command-center">
                 <Rocket className="w-5 h-5" />
@@ -330,11 +341,16 @@ export default function LandingPage() {
               </Link>
             </Button>
           </Authenticated>
+
+          {/* Decorative anchor — flavor */}
+          <div className="absolute top-4 right-5 opacity-10">
+            <Anchor className="w-8 h-8 text-primary" strokeWidth={1} />
+          </div>
         </motion.div>
       </section>
 
       {/* Footer */}
-      <footer className="relative z-10 border-t border-border/30 py-6 px-6 text-center">
+      <footer className="relative z-10 border-t border-border/20 py-6 px-6 text-center">
         <p className="text-xs text-muted-foreground/40 tracking-wide">
           Space Case &copy; {new Date().getFullYear()} &mdash; AI Command Center
           &mdash; Space cowboys welcome.

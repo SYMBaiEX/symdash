@@ -26,7 +26,6 @@ import { TaskDetail } from "@/components/tasks/TaskDetail";
 // ---------------------------------------------------------------------------
 
 function StationCard({ stationId, companyId }: { stationId: string; companyId?: string | null }) {
-  // We need the companyId to query stations — if we don't have it, show minimal info
   const stations = useQuery(
     api.world.listStations,
     companyId ? { companyId: companyId as Id<"companies"> } : "skip",
@@ -37,7 +36,7 @@ function StationCard({ stationId, companyId }: { stationId: string; companyId?: 
   if (stations === undefined) {
     return (
       <div className="flex flex-col gap-3 p-4 animate-pulse">
-        <Skeleton className="h-10 w-10 rounded-xl" />
+        <Skeleton className="h-10 w-10 rounded-2xl" />
         <Skeleton className="h-5 w-2/3" />
         <Skeleton className="h-4 w-1/2" />
       </div>
@@ -47,7 +46,7 @@ function StationCard({ stationId, companyId }: { stationId: string; companyId?: 
   if (!station) {
     return (
       <div className="flex flex-col items-center justify-center h-40 text-center px-4">
-        <Lucide.Building2 className="h-8 w-8 text-muted-foreground/30 mb-2" />
+        <Lucide.Building2 className="h-8 w-8 text-muted-foreground/20 mb-2" />
         <p className="text-sm text-muted-foreground">Station not found</p>
         <p className="text-xs text-muted-foreground/50 mt-1 font-mono">{stationId}</p>
       </div>
@@ -60,7 +59,7 @@ function StationCard({ stationId, companyId }: { stationId: string; companyId?: 
   return (
     <div className="flex flex-col gap-4 p-4">
       <div className="flex items-center gap-3">
-        <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-muted/40 border border-border text-2xl">
+        <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-muted/30 border border-border/50 text-2xl ring-1 ring-border/20">
           {glyph}
         </div>
         <div className="flex-1 min-w-0">
@@ -72,7 +71,7 @@ function StationCard({ stationId, companyId }: { stationId: string; companyId?: 
         <Badge
           variant="outline"
           className={cn(
-            "text-[9px] px-1.5 py-0.5 uppercase tracking-wide border",
+            "text-[9px] px-1.5 py-0.5 uppercase tracking-wide border rounded-full",
             isActive
               ? "bg-emerald-500/15 text-emerald-400 border-emerald-500/30"
               : "bg-muted/60 text-muted-foreground border-border",
@@ -82,18 +81,18 @@ function StationCard({ stationId, companyId }: { stationId: string; companyId?: 
         </Badge>
       </div>
 
-      <Separator className="opacity-30" />
+      <Separator className="opacity-20" />
 
       <div className="grid grid-cols-2 gap-2">
         {station.upgradeLevel != null && (
-          <div className="rounded-lg bg-muted/30 border border-border px-3 py-2.5">
-            <p className="text-[10px] uppercase tracking-wide text-muted-foreground">Level</p>
+          <div className="neu rounded-xl px-3 py-2.5">
+            <p className="text-[10px] uppercase tracking-widest text-muted-foreground">Level</p>
             <p className="text-sm font-bold text-primary mt-0.5">{station.upgradeLevel}</p>
           </div>
         )}
         {station.x != null && station.y != null && (
-          <div className="rounded-lg bg-muted/30 border border-border px-3 py-2.5 col-span-2">
-            <p className="text-[10px] uppercase tracking-wide text-muted-foreground">Position</p>
+          <div className="neu rounded-xl px-3 py-2.5 col-span-2">
+            <p className="text-[10px] uppercase tracking-widest text-muted-foreground">Position</p>
             <p className="text-sm font-mono mt-0.5 text-muted-foreground">
               ({station.x}, {station.y})
             </p>
@@ -121,7 +120,7 @@ function CompanySummaryCard({ companyId }: { companyId: string }) {
         <Skeleton className="h-4 w-4/5" />
         <div className="grid grid-cols-2 gap-2 mt-2">
           {Array.from({ length: 4 }).map((_, i) => (
-            <Skeleton key={i} className="h-14 rounded-lg" />
+            <Skeleton key={i} className="h-14 rounded-xl" />
           ))}
         </div>
       </div>
@@ -130,42 +129,43 @@ function CompanySummaryCard({ companyId }: { companyId: string }) {
 
   if (!overview) return null;
 
-  // getOverview spreads the company doc and adds extra fields
   const archetype = archetypeByKey(overview.archetype);
   const ArchIcon = (Lucide as any)[archetype?.icon ?? "Building2"] ?? Lucide.Building2;
 
   return (
     <div className="flex flex-col gap-4 p-4">
       <div className="flex items-center gap-3">
-        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 border border-primary/20">
+        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-primary/15 border border-primary/25 ring-1 ring-primary/15">
           <ArchIcon className="h-5 w-5 text-primary" />
         </div>
         <div className="flex-1 min-w-0">
           <h3 className="font-heading text-sm font-semibold truncate">{overview.name}</h3>
-          <p className="text-[10px] text-muted-foreground truncate">{archetype?.tagline}</p>
+          <p className="text-[10px] text-muted-foreground truncate uppercase tracking-widest mt-0.5">{archetype?.tagline}</p>
         </div>
       </div>
 
       {overview.goal && (
-        <p className="text-xs text-muted-foreground leading-relaxed line-clamp-3 bg-muted/20 rounded-lg px-3 py-2 border border-border/40">
-          {overview.goal}
-        </p>
+        <div className="glass-inset rounded-xl px-3 py-2.5 border border-border/30">
+          <p className="text-xs text-muted-foreground leading-relaxed line-clamp-3">
+            {overview.goal}
+          </p>
+        </div>
       )}
 
       <div className="grid grid-cols-2 gap-2">
-        <div className="rounded-lg bg-muted/30 border border-border px-3 py-2.5">
+        <div className="neu rounded-xl px-3 py-2.5">
           <div className="flex items-center gap-1.5 text-muted-foreground mb-1">
             <Lucide.Users className="h-3 w-3" />
-            <span className="text-[10px] uppercase tracking-wide">Agents</span>
+            <span className="text-[10px] uppercase tracking-widest">Agents</span>
           </div>
-          <span className="text-lg font-bold">{overview.agentCount ?? 0}</span>
+          <span className="text-lg font-bold text-foreground">{overview.agentCount ?? 0}</span>
         </div>
-        <div className="rounded-lg bg-muted/30 border border-border px-3 py-2.5">
+        <div className="neu rounded-xl px-3 py-2.5">
           <div className="flex items-center gap-1.5 text-muted-foreground mb-1">
             <Lucide.ListTodo className="h-3 w-3" />
-            <span className="text-[10px] uppercase tracking-wide">Tasks</span>
+            <span className="text-[10px] uppercase tracking-widest">Tasks</span>
           </div>
-          <span className="text-lg font-bold">{overview.activeTaskCount ?? 0}</span>
+          <span className="text-lg font-bold text-foreground">{overview.activeTaskCount ?? 0}</span>
           <span className="text-[10px] text-muted-foreground ml-1">active</span>
         </div>
       </div>
@@ -212,8 +212,6 @@ function InspectorContent() {
     selectedStationId && "station",
   ].filter(Boolean) as string[];
 
-  // Derive a companyId from store if needed (station card needs it; not tracked
-  // directly in store, so we'll pass null and let the station card skip the query)
   const stationCompanyId = null;
 
   function handleClose() {
@@ -224,13 +222,15 @@ function InspectorContent() {
   return (
     <div className="flex flex-col h-full">
       {/* Header */}
-      <div className="flex items-center justify-between px-4 py-3 border-b border-border/50 shrink-0">
+      <div className="flex items-center justify-between px-4 py-3 border-b border-border/40 shrink-0 bg-muted/20">
         <div className="flex items-center gap-2">
-          {(() => {
-            const Icon = (Lucide as any)[TAB_ICONS[inspectorTab]] ?? Lucide.Info;
-            return <Icon className="h-4 w-4 text-primary" />;
-          })()}
-          <span className="font-heading text-sm font-semibold tracking-wide">
+          <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-primary/15 ring-1 ring-primary/25">
+            {(() => {
+              const Icon = (Lucide as any)[TAB_ICONS[inspectorTab]] ?? Lucide.Info;
+              return <Icon className="h-3.5 w-3.5 text-primary" />;
+            })()}
+          </span>
+          <span className="font-heading text-sm font-semibold tracking-wide text-foreground">
             {TAB_LABELS[inspectorTab] ?? "Inspector"}
           </span>
         </div>
@@ -239,7 +239,7 @@ function InspectorContent() {
           size="icon"
           aria-label="Close inspector"
           onClick={handleClose}
-          className="h-7 w-7 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted/60"
+          className="h-7 w-7 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-colors"
         >
           <Lucide.X className="h-3.5 w-3.5" />
         </Button>
@@ -247,7 +247,7 @@ function InspectorContent() {
 
       {/* Tab switcher (only when multiple selections exist) */}
       {availableTabs.length > 1 && (
-        <div className="flex gap-1 px-3 py-2 border-b border-border/30 shrink-0">
+        <div className="flex gap-1 px-3 py-2 border-b border-border/30 shrink-0 bg-muted/10">
           {availableTabs.map((tab) => {
             const Icon = (Lucide as any)[TAB_ICONS[tab]] ?? Lucide.Circle;
             return (
@@ -255,9 +255,9 @@ function InspectorContent() {
                 key={tab}
                 onClick={() => setInspectorTab(tab as any)}
                 className={cn(
-                  "flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs transition-colors",
+                  "flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs transition-all duration-150",
                   inspectorTab === tab
-                    ? "bg-primary/15 text-primary font-medium"
+                    ? "bg-primary/15 text-primary font-medium ring-1 ring-primary/25"
                     : "text-muted-foreground hover:text-foreground hover:bg-muted/50",
                 )}
               >
@@ -298,7 +298,9 @@ function InspectorContent() {
             ) : (
               // Fallback empty state
               <div className="flex flex-col items-center justify-center h-full text-center px-6">
-                <Lucide.ScanSearch className="h-10 w-10 text-muted-foreground/20 mb-3" />
+                <div className="flex h-16 w-16 items-center justify-center rounded-3xl bg-muted/20 border border-border/30 mb-4">
+                  <Lucide.ScanSearch className="h-7 w-7 text-muted-foreground/30" />
+                </div>
                 <p className="text-sm font-medium text-muted-foreground">Nothing selected</p>
                 <p className="text-xs text-muted-foreground/50 mt-1 leading-relaxed">
                   Click an agent, task, or station to inspect it here.
@@ -349,7 +351,7 @@ export function Inspector() {
             animate={{ opacity: 1, x: 0 }}
             exit={{ opacity: 0, x: 40 }}
             transition={{ duration: 0.22, ease: "easeOut" }}
-            className="hidden lg:flex w-96 shrink-0 flex-col h-full border-l border-border/60 bg-card"
+            className="hidden lg:flex w-96 shrink-0 flex-col h-full border-l border-border/40 glass-panel specular relative"
             aria-label="Inspector panel"
           >
             <InspectorContent />
@@ -367,7 +369,7 @@ export function Inspector() {
       >
         <SheetContent
           side="right"
-          className="w-full max-w-sm p-0 bg-card border-l border-border/60 lg:hidden flex flex-col"
+          className="w-full max-w-sm p-0 glass-panel border-l border-border/40 lg:hidden flex flex-col"
         >
           <SheetHeader className="sr-only">
             <SheetTitle>Inspector</SheetTitle>

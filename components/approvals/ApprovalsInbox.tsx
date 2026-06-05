@@ -69,12 +69,12 @@ const RISK_CONFIG: Record<
   medium: {
     label: "Medium Risk",
     icon: AlertTriangle,
-    className: "bg-amber-500/15 text-amber-400 border-amber-500/30",
+    className: "bg-primary/15 text-primary border-primary/35",
   },
   high: {
     label: "High Risk",
     icon: ShieldAlert,
-    className: "bg-red-500/15 text-red-400 border-red-500/30",
+    className: "bg-destructive/15 text-destructive border-destructive/35",
   },
 };
 
@@ -96,7 +96,7 @@ function TypeBadge({ type }: { type: string }) {
   return (
     <Badge
       variant="outline"
-      className="text-[10px] uppercase tracking-wide font-medium border-border text-muted-foreground"
+      className="text-[10px] uppercase tracking-wide font-medium border-border/60 text-muted-foreground bg-muted/30"
     >
       {type}
     </Badge>
@@ -147,7 +147,7 @@ function ApprovalCard({
             decision === "approved" ? (
               <CheckCircle2 className="w-4 h-4 text-emerald-400" />
             ) : (
-              <XCircle className="w-4 h-4 text-red-400" />
+              <XCircle className="w-4 h-4 text-destructive" />
             ),
         },
       );
@@ -168,7 +168,12 @@ function ApprovalCard({
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, scale: 0.96 }}
       transition={{ duration: 0.2 }}
-      className="rounded-xl border border-border bg-card p-4 space-y-3 hover:border-border/80 transition-colors"
+      className={cn(
+        "relative glass-panel rounded-2xl border border-border/50 p-4 space-y-3",
+        "hover:border-primary/30 hover:-translate-y-0.5 hover:shadow-lg transition-all duration-200",
+        approval.riskLevel === "high" && "border-l-2 border-l-destructive/50",
+        approval.riskLevel === "medium" && "border-l-2 border-l-primary/50",
+      )}
     >
       {/* Header row */}
       <div className="flex items-start justify-between gap-2">
@@ -195,7 +200,7 @@ function ApprovalCard({
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 flex-wrap">
           <TypeBadge type={approval.type} />
-          <span className="flex items-center gap-1 text-[10px] text-muted-foreground/70">
+          <span className="flex items-center gap-1 text-[10px] text-muted-foreground/60">
             <Clock className="w-3 h-3" />
             {timeAgo(approval.requestedAt)}
           </span>
@@ -210,7 +215,7 @@ function ApprovalCard({
             disabled={busy}
             aria-label={`Reject: ${approval.title}`}
             className={cn(
-              "h-7 px-2.5 text-xs gap-1 border-red-500/30 text-red-400 hover:bg-red-500/10 hover:text-red-300 hover:border-red-400/50 transition-colors",
+              "h-7 px-2.5 text-xs gap-1 rounded-xl border-destructive/30 text-destructive hover:bg-destructive/10 hover:text-destructive hover:border-destructive/50 transition-colors",
               pendingDecision === "rejected" && "opacity-50 cursor-not-allowed",
             )}
           >
@@ -223,7 +228,7 @@ function ApprovalCard({
             disabled={busy}
             aria-label={`Approve: ${approval.title}`}
             className={cn(
-              "h-7 px-2.5 text-xs gap-1 bg-emerald-600/80 hover:bg-emerald-500 text-white border-0 transition-colors",
+              "h-7 px-2.5 text-xs gap-1 rounded-xl bg-emerald-600/80 hover:bg-emerald-500 text-white border-0 transition-colors shadow-sm",
               pendingDecision === "approved" && "opacity-50 cursor-not-allowed",
             )}
           >
@@ -242,9 +247,9 @@ function ApprovalCard({
 
 function EmptyState({ label = "No pending approvals" }: { label?: string }) {
   return (
-    <div className="flex flex-col items-center justify-center py-12 gap-3 text-center">
-      <div className="w-12 h-12 rounded-full bg-muted/40 flex items-center justify-center">
-        <Inbox className="w-5 h-5 text-muted-foreground/50" />
+    <div className="flex flex-col items-center justify-center py-14 gap-3 text-center">
+      <div className="w-14 h-14 rounded-2xl glass-panel flex items-center justify-center">
+        <Inbox className="w-6 h-6 text-muted-foreground/40" />
       </div>
       <p className="text-sm text-muted-foreground">{label}</p>
     </div>
@@ -259,24 +264,24 @@ function LoadingSkeleton({ count = 3 }: { count?: number }) {
   return (
     <div className="space-y-3">
       {Array.from({ length: count }).map((_, i) => (
-        <div key={i} className="rounded-xl border border-border bg-card p-4 space-y-3">
+        <div key={i} className="rounded-2xl border border-border/40 bg-card/50 p-4 space-y-3">
           <div className="flex items-start justify-between gap-2">
             <div className="space-y-2 flex-1">
-              <Skeleton className="h-4 w-3/4" />
-              <Skeleton className="h-3 w-1/3" />
+              <Skeleton className="h-4 w-3/4 rounded-lg" />
+              <Skeleton className="h-3 w-1/3 rounded-lg" />
             </div>
             <Skeleton className="h-5 w-20 rounded-full" />
           </div>
-          <Skeleton className="h-3 w-full" />
-          <Skeleton className="h-3 w-4/5" />
+          <Skeleton className="h-3 w-full rounded-lg" />
+          <Skeleton className="h-3 w-4/5 rounded-lg" />
           <div className="flex items-center justify-between">
             <div className="flex gap-2">
               <Skeleton className="h-5 w-16 rounded-full" />
               <Skeleton className="h-5 w-14 rounded-full" />
             </div>
             <div className="flex gap-2">
-              <Skeleton className="h-7 w-16 rounded-md" />
-              <Skeleton className="h-7 w-18 rounded-md" />
+              <Skeleton className="h-7 w-16 rounded-xl" />
+              <Skeleton className="h-7 w-18 rounded-xl" />
             </div>
           </div>
         </div>
@@ -301,18 +306,18 @@ export function ApprovalsInbox() {
     <Sheet open={open} onOpenChange={setOpen}>
       <SheetContent
         side="right"
-        className="w-full sm:w-[480px] sm:max-w-[480px] flex flex-col gap-0 p-0 bg-background border-border"
+        className="w-full sm:w-[480px] sm:max-w-[480px] flex flex-col gap-0 p-0 glass-panel border-border/50"
       >
         {/* Header */}
         <SheetHeader className="px-6 pt-6 pb-4 shrink-0">
           <div className="flex items-center justify-between">
-            <SheetTitle className="font-heading text-base flex items-center gap-2">
-              <div className="w-7 h-7 rounded-lg bg-amber-500/15 flex items-center justify-center border border-amber-500/30">
-                <ShieldAlert className="w-3.5 h-3.5 text-amber-400" />
+            <SheetTitle className="font-heading text-base flex items-center gap-2.5">
+              <div className="w-8 h-8 rounded-xl bg-primary/10 flex items-center justify-center border border-primary/25 text-primary">
+                <ShieldAlert className="w-4 h-4" />
               </div>
               Approvals Inbox
               {count > 0 && (
-                <Badge className="bg-amber-500/20 text-amber-300 border-amber-500/30 text-[10px] px-1.5">
+                <Badge className="bg-primary/20 text-primary border-primary/35 text-[10px] px-1.5 font-mono tabular-nums">
                   {count}
                 </Badge>
               )}
@@ -324,26 +329,24 @@ export function ApprovalsInbox() {
           </SheetDescription>
         </SheetHeader>
 
-        <Separator />
+        <Separator className="bg-border/50" />
 
         {/* Content */}
         <ScrollArea className="flex-1 min-h-0">
-          <div className="px-6 py-4">
+          <div className="px-5 py-4 space-y-3">
             {approvals === undefined ? (
               <LoadingSkeleton count={3} />
             ) : approvals.length === 0 ? (
               <EmptyState label="All clear — no pending approvals." />
             ) : (
               <AnimatePresence initial={false} mode="popLayout">
-                <div className="space-y-3">
-                  {approvals.map((approval) => (
-                    <ApprovalCard
-                      key={approval._id}
-                      approval={approval as Approval}
-                      showCompany
-                    />
-                  ))}
-                </div>
+                {approvals.map((approval) => (
+                  <ApprovalCard
+                    key={approval._id}
+                    approval={approval as Approval}
+                    showCompany
+                  />
+                ))}
               </AnimatePresence>
             )}
           </div>

@@ -19,6 +19,7 @@ import {
   ensureStationTexture,
   ensureAgentTexture,
   ensureGlowTexture,
+  ensureShadowTexture,
   stationAccentColor,
   tileKey,
   ASSET_SS,
@@ -40,7 +41,9 @@ interface StationObject {
   image: Phaser.GameObjects.Image;
   label: Phaser.GameObjects.Text;
   labelPlate: Phaser.GameObjects.Rectangle;
+  labelEdge: Phaser.GameObjects.Rectangle;
   rug: Phaser.GameObjects.Rectangle;
+  contactShadow: Phaser.GameObjects.Image;
   glow: Phaser.GameObjects.Image;
   glyph: Phaser.GameObjects.Text;
   glowTween?: Phaser.Tweens.Tween;
@@ -67,14 +70,25 @@ export class OfficeScene extends Phaser.Scene {
   private _emit: (e: WorldEvent) => void = () => {};
 
   // ── Scene layers (depth-ordered containers) ───────────────────────────────
+  // shadows < floor < lightpool < floor-decor < walls < station-glow <
+  // stations < agents < labels < atmosphere(dust/shafts) < ui(vignette)
   private _floorLayer!: Phaser.GameObjects.Container;
+  private _shadowLayer!: Phaser.GameObjects.Container;
+  private _lightLayer!: Phaser.GameObjects.Container;
   private _wallLayer!: Phaser.GameObjects.Container;
   private _decorLayer!: Phaser.GameObjects.Container;
   private _glowLayer!: Phaser.GameObjects.Container;
   private _stationLayer!: Phaser.GameObjects.Container;
   private _agentLayer!: Phaser.GameObjects.Container;
+  private _labelLayer!: Phaser.GameObjects.Container;
+  private _atmosphereLayer!: Phaser.GameObjects.Container;
   private _uiLayer!: Phaser.GameObjects.Container;
   private _vignette: Phaser.GameObjects.Graphics | null = null;
+
+  // World-space cinematic light pool (warm center) + edge darkening.
+  private _lightPool: Phaser.GameObjects.Image | null = null;
+  private _floorEdgeShade: Phaser.GameObjects.Graphics | null = null;
+  private _dustMotes: Phaser.GameObjects.Arc[] = [];
 
   // ── Map state ─────────────────────────────────────────────────────────────
   private _currentMapId: string | null = null;
@@ -209,24 +223,33 @@ export class OfficeScene extends Phaser.Scene {
 
   private _buildLayers(): void {
     this._floorLayer = this.add.container(0, 0).setDepth(0);
-    this._wallLayer = this.add.container(0, 0).setDepth(1);
-    this._decorLayer = this.add.container(0, 0).setDepth(2);
+    this._shadowLayer = this.add.container(0, 0).setDepth(0.4);
+    this._lightLayer = this.add.container(0, 0).setDepth(0.5);
+    this._decorLayer = this.add.container(0, 0).setDepth(1);
+    this._wallLayer = this.add.container(0, 0).setDepth(1.5);
     this._glowLayer = this.add.container(0, 0).setDepth(2.5);
     this._stationLayer = this.add.container(0, 0).setDepth(3);
     this._agentLayer = this.add.container(0, 0).setDepth(4);
-    this._uiLayer = this.add.container(0, 0).setDepth(5);
+    this._labelLayer = this.add.container(0, 0).setDepth(5);
+    this._atmosphereLayer = this.add.container(0, 0).setDepth(5.5);
+    this._uiLayer = this.add.container(0, 0).setDepth(6);
   }
 
   private _buildTilemap(map: WorldSnapshot["map"]): void {
     // Clear previous tiles
     this._floorLayer.removeAll(true);
+    this._shadowLayer.removeAll(true);
+    this._lightLayer.removeAll(true);
     this._wallLayer.removeAll(true);
     this._decorLayer.removeAll(true);
     this._glowLayer.removeAll(true);
+    this._atmosphereLayer.removeAll(true);
+    this._dustMotes = [];
 
     // Ensure tile textures exist for this theme
     ensureWorldTextures(this, map.theme);
     ensureGlowTexture(this);
+    ensureShadowTexture(this);
 
     const T = TILE_SIZE;
     // Tile textures are baked at ×ASSET_SS, displayed at logical size.
@@ -302,6 +325,131 @@ export class OfficeScene extends Phaser.Scene {
     bg.on("pointerdown", () => {
       this._emit({ type: "background_click" });
     });
+
+    // Cinematic, world-space atmosphere keyed to the room size.
+    this._buildAtmosphere(map.width * T, map.height * T, map.theme);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Cinematic atmosphere — warm center light pool, edge darkening, contact
+  // shadows, drifting dust motes, and diagonal god-ray light shafts.
+  // ---------------------------------------------------------------------------
+
+  private _buildAtmosphere(worldW: number, worldH: number, _theme: string): void {
+    const cx = worldW / 2;
+    const cy = worldH / 2;
+
+    // ── Warm amber light pool in the center (radial, additive). ──
+    const pool = this.add.image(cx, cy * 0.92, ensureGlowTexture(this));
+    pool.setOrigin(0.5, 0.5);
+    pool.setTint(0xffb24a);
+    pool.setDisplaySize(worldW * 1.15, worldH * 1.25);
+    pool.setAlpha(0.16);
+    pool.setBlendMode(Phaser.BlendModes.ADD);
+    this._lightLayer.add(pool);
+    this._lightPool = pool;
+    // Slow breathing of the lamplight.
+    this.tweens.add({
+      targets: pool,
+      alpha: { from: 0.12, to: 0.2 },
+      duration: 4200,
+      yoyo: true,
+      repeat: -1,
+      ease: "Sine.easeInOut",
+    });
+
+    // ── Floor edge darkening (world-space vignette) → floor fades to near-black
+    //    at the edges, glows warm in the middle. Built from stacked rings. ──
+    const shade = this.add.graphics();
+    this._drawFloorEdgeShade(shade, worldW, worldH);
+    this._lightLayer.add(shade);
+    this._floorEdgeShade = shade;
+
+    // ── Diagonal god-ray light shafts from the top (very low alpha). ──
+    const rayColor = 0xffce7a;
+    const shaftDefs: Array<{ x: number; w: number; skew: number }> = [
+      { x: worldW * 0.28, w: worldW * 0.12, skew: worldW * 0.18 },
+      { x: worldW * 0.62, w: worldW * 0.09, skew: worldW * 0.13 },
+    ];
+    for (const def of shaftDefs) {
+      const ray = this.add.graphics();
+      ray.fillStyle(rayColor, 0.05);
+      ray.beginPath();
+      ray.moveTo(def.x, -10);
+      ray.lineTo(def.x + def.w, -10);
+      ray.lineTo(def.x + def.w + def.skew, worldH + 10);
+      ray.lineTo(def.x + def.skew, worldH + 10);
+      ray.closePath();
+      ray.fillPath();
+      ray.setBlendMode(Phaser.BlendModes.ADD);
+      this._atmosphereLayer.add(ray);
+      // Gently shimmer the shafts.
+      this.tweens.add({
+        targets: ray,
+        alpha: { from: 0.55, to: 1 },
+        duration: 5200 + def.w,
+        yoyo: true,
+        repeat: -1,
+        ease: "Sine.easeInOut",
+      });
+    }
+
+    // ── Drifting dust motes catching the warm light. ──
+    const moteCount = 34;
+    for (let i = 0; i < moteCount; i++) {
+      const mx = Math.random() * worldW;
+      const my = Math.random() * worldH;
+      const r = 0.5 + Math.random() * 1.1;
+      const mote = this.add.arc(mx, my, r, 0, 360, false, 0xffe2a8, 1);
+      mote.setAlpha(0.18 + Math.random() * 0.22);
+      mote.setBlendMode(Phaser.BlendModes.ADD);
+      this._atmosphereLayer.add(mote);
+      this._dustMotes.push(mote);
+      // Slow vertical drift + twinkle.
+      this.tweens.add({
+        targets: mote,
+        y: my - (12 + Math.random() * 26),
+        x: mx + (Math.random() - 0.5) * 20,
+        duration: 6000 + Math.random() * 6000,
+        yoyo: true,
+        repeat: -1,
+        ease: "Sine.easeInOut",
+        delay: Math.random() * 3000,
+      });
+      this.tweens.add({
+        targets: mote,
+        alpha: { from: mote.alpha, to: 0.05 },
+        duration: 2200 + Math.random() * 2600,
+        yoyo: true,
+        repeat: -1,
+        ease: "Sine.easeInOut",
+        delay: Math.random() * 2000,
+      });
+    }
+  }
+
+  /**
+   * World-space floor edge darkening: stacked translucent rounded rects shrinking
+   * inward, darkest at the very edge → the deck fades to near-black at the walls
+   * and stays warm in the middle.
+   */
+  private _drawFloorEdgeShade(g: Phaser.GameObjects.Graphics, w: number, h: number): void {
+    g.clear();
+    const bands = 22;
+    const reach = Math.min(w, h) * 0.5;
+    const maxAlpha = 0.62;
+    g.setBlendMode(Phaser.BlendModes.NORMAL);
+    for (let i = 0; i < bands; i++) {
+      const t = i / (bands - 1); // 0 outer edge → 1 inner
+      const alpha = maxAlpha * (1 - t) * (1 - t);
+      const inset = reach * t;
+      const band = reach / bands + 1;
+      g.fillStyle(0x040305, alpha);
+      g.fillRect(0, inset, w, band);                    // top
+      g.fillRect(0, h - inset - band, w, band);         // bottom
+      g.fillRect(inset, 0, band, h);                    // left
+      g.fillRect(w - inset - band, 0, band, h);         // right
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -320,7 +468,9 @@ export class OfficeScene extends Phaser.Scene {
         obj.image.destroy();
         obj.label.destroy();
         obj.labelPlate.destroy();
+        obj.labelEdge.destroy();
         obj.rug.destroy();
+        obj.contactShadow.destroy();
         obj.glow.destroy();
         obj.glyph.destroy();
         obj.statusRing?.destroy();
@@ -334,7 +484,12 @@ export class OfficeScene extends Phaser.Scene {
       const accent = stationAccentColor(sv.type);
       const px = sv.x * T + (sv.width * T) / 2;
       const py = sv.y * T + (sv.height * T) / 2;
-      const labelY = py + (sv.height * T) / 2 + 6;
+      // Name label sits ABOVE the console (over the monitor headroom) so an
+      // agent standing at the desk can never cover it.
+      const labelY = py - (sv.height * T) / 2 - 9;
+      // Console image is anchored so its base rests near the tile area; the
+      // contact shadow goes at the foot of the cabinet.
+      const shadowY = py + (sv.height * T) / 2 - 2;
 
       if (this._stations.has(id)) {
         // Update existing
@@ -342,18 +497,28 @@ export class OfficeScene extends Phaser.Scene {
         obj.image.setPosition(px, py);
         obj.label.setPosition(px, labelY);
         obj.labelPlate.setPosition(px, labelY + obj.label.height / 2);
+        obj.labelEdge.setPosition(px, labelY + obj.label.height / 2);
         obj.rug.setPosition(px, py + 2);
+        obj.contactShadow.setPosition(px, shadowY);
         obj.glow.setPosition(px, py + 4);
-        obj.glyph.setPosition(px, py - 8);
+        obj.glyph.setPosition(px, py - 10);
         this._applyStationStatusTint(obj.image, sv.status);
         this._updateStationGlow(obj, sv.status);
         obj.view = sv;
       } else {
-        // ── Grounding rug (under everything) ──
-        const rug = this.add.rectangle(px, py + 2, T * 2.2, T * 2.2, 0x05060a, 0.35);
+        // ── Grounding rug (subtle dark pool under the cabinet) ──
+        const rug = this.add.rectangle(px, py + 2, T * 2.2, T * 2.2, 0x05060a, 0.3);
         rug.setOrigin(0.5, 0.5);
-        // round-ish corners not supported on Rectangle; keep subtle alpha
-        this._decorLayer.add(rug);
+        this._shadowLayer.add(rug);
+
+        // ── Soft contact / ambient-occlusion shadow at the cabinet foot ──
+        const contactShadow = this.add.image(px, shadowY, ensureShadowTexture(this));
+        contactShadow.setOrigin(0.5, 0.5);
+        // Sized to the console footprint; multiply so it sinks into the deck.
+        contactShadow.setDisplaySize(sv.width * T * 1.15 + 18, T * 0.8 + 6);
+        contactShadow.setAlpha(0.6);
+        contactShadow.setBlendMode(Phaser.BlendModes.MULTIPLY);
+        this._shadowLayer.add(contactShadow);
 
         // ── Glow pool (tinted to accent, behind console) ──
         const glow = this.add.image(px, py + 4, ensureGlowTexture(this));
@@ -378,7 +543,7 @@ export class OfficeScene extends Phaser.Scene {
         img.on("pointerout", () => { img.setAlpha(1); });
 
         // ── Crisp glyph on the monitor ──
-        const glyph = this.add.text(px, py - 8, STATION_GLYPH[sv.type] ?? "", {
+        const glyph = this.add.text(px, py - 10, STATION_GLYPH[sv.type] ?? "", {
           fontSize: "13px",
           align: "center",
         });
@@ -386,36 +551,51 @@ export class OfficeScene extends Phaser.Scene {
         glyph.setOrigin(0.5, 0.5);
         glyph.setAlpha(0.92);
 
-        // ── Name label + backing plate ──
+        // ── Name label + solid backing plate (with brass hairline) ──
+        // Lives on the dedicated high-depth label layer ABOVE the agents so it
+        // is always legible and never covered by a station occupant.
         const label = this.add.text(px, labelY, sv.name, {
           fontFamily: "Geist, system-ui, sans-serif",
           fontSize: "11px",
-          color: "#f1f5f9",
-          stroke: "#0a0a14",
+          color: "#f4ead2",
+          stroke: "#0a0805",
           strokeThickness: 2,
           align: "center",
         });
         label.setResolution(3);
         label.setOrigin(0.5, 0);
 
+        const plateW = label.width + 12;
+        const plateH = label.height + 5;
+        const labelEdge = this.add.rectangle(
+          px,
+          labelY + label.height / 2,
+          plateW + 2,
+          plateH + 2,
+          0xb08d57,
+          0.85,
+        );
+        labelEdge.setOrigin(0.5, 0.5);
         const labelPlate = this.add.rectangle(
           px,
           labelY + label.height / 2,
-          label.width + 8,
-          label.height + 3,
-          0x0a0a14,
-          0.6
+          plateW,
+          plateH,
+          0x0a0805,
+          0.82,
         );
         labelPlate.setOrigin(0.5, 0.5);
 
         const stationObj: StationObject = {
-          image: img, label, labelPlate, rug, glow, glyph, view: sv,
+          image: img, label, labelPlate, labelEdge, rug, contactShadow, glow, glyph, view: sv,
         };
         this._stations.set(id, stationObj);
-        this._stationLayer.add(labelPlate);
         this._stationLayer.add(img);
         this._stationLayer.add(glyph);
-        this._stationLayer.add(label);
+        // Labels on the top layer so the agent can never hide them.
+        this._labelLayer.add(labelEdge);
+        this._labelLayer.add(labelPlate);
+        this._labelLayer.add(label);
 
         this._updateStationGlow(stationObj, sv.status);
       }
@@ -426,13 +606,13 @@ export class OfficeScene extends Phaser.Scene {
   private _updateStationGlow(obj: StationObject, status: StationView["status"]): void {
     const occupied = status === "occupied";
     if (occupied && !obj.glowTween) {
-      obj.glow.setAlpha(0.35);
+      obj.glow.setAlpha(0.4);
       obj.glowTween = this.tweens.add({
         targets: obj.glow,
-        alpha: { from: 0.22, to: 0.55 },
-        scaleX: { from: obj.glow.scaleX, to: obj.glow.scaleX * 1.06 },
-        scaleY: { from: obj.glow.scaleY, to: obj.glow.scaleY * 1.06 },
-        duration: 1600,
+        alpha: { from: 0.28, to: 0.68 },
+        scaleX: { from: obj.glow.scaleX, to: obj.glow.scaleX * 1.1 },
+        scaleY: { from: obj.glow.scaleY, to: obj.glow.scaleY * 1.1 },
+        duration: 1500,
         yoyo: true,
         repeat: -1,
         ease: "Sine.easeInOut",
@@ -657,7 +837,7 @@ export class OfficeScene extends Phaser.Scene {
   private _setupVignette(): void {
     const g = this.add.graphics();
     g.setScrollFactor(0);
-    g.setDepth(6);
+    g.setDepth(10);
     g.setName("vignette");
     this._drawVignette(g, this.scale.width, this.scale.height);
     this._vignette = g;
@@ -666,6 +846,46 @@ export class OfficeScene extends Phaser.Scene {
       if (!this._vignette) return;
       this._drawVignette(this._vignette, gameSize.width, gameSize.height);
     });
+
+    // Faint film-grain overlay (very low alpha), fixed to the camera.
+    this._ensureGrainTexture();
+    const grain = this.add.tileSprite(0, 0, this.scale.width, this.scale.height, "fx:grain");
+    grain.setOrigin(0, 0);
+    grain.setScrollFactor(0);
+    grain.setDepth(9.5);
+    grain.setAlpha(0.04);
+    grain.setBlendMode(Phaser.BlendModes.ADD);
+    grain.setName("grain");
+    // Cheap animated shimmer: nudge the tile offset each second.
+    this.time.addEvent({
+      delay: 90,
+      loop: true,
+      callback: () => {
+        grain.tilePositionX = Math.floor(Math.random() * 64);
+        grain.tilePositionY = Math.floor(Math.random() * 64);
+      },
+    });
+    this.scale.on("resize", (gameSize: Phaser.Structs.Size) => {
+      grain.setSize(gameSize.width, gameSize.height);
+    });
+  }
+
+  /** Bake a tiny tileable monochrome noise texture once for the grain overlay. */
+  private _ensureGrainTexture(): void {
+    if (this.textures.exists("fx:grain")) return;
+    const size = 64;
+    const g = this.add.graphics();
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        const v = Math.random();
+        if (v > 0.86) {
+          g.fillStyle(0xffffff, (v - 0.86) * 3.2);
+          g.fillRect(x, y, 1, 1);
+        }
+      }
+    }
+    g.generateTexture("fx:grain", size, size);
+    g.destroy();
   }
 
   /**

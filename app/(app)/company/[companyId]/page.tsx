@@ -46,9 +46,9 @@ function formatCredits(n: number): string {
 }
 
 const STATUS_COLORS: Record<string, string> = {
-  active:   "bg-emerald-500/20 text-emerald-400 border-emerald-500/30",
-  paused:   "bg-amber-500/20 text-amber-400 border-amber-500/30",
-  planning: "bg-violet-500/20 text-violet-400 border-violet-500/30",
+  active:   "bg-emerald-500/15 text-emerald-400 border-emerald-500/30",
+  paused:   "bg-primary/15 text-primary border-primary/30",
+  planning: "bg-accent/15 text-accent border-accent/30",
   archived: "bg-muted/60 text-muted-foreground border-border",
 };
 
@@ -60,6 +60,17 @@ type CompanyView =
   | "upgrades"
   | "integrations"
   | "traces";
+
+// View tab definitions
+const VIEWS: { id: CompanyView; icon: React.ReactNode; label: string }[] = [
+  { id: "office",       icon: <Lucide.Globe2 className="h-3.5 w-3.5" />,     label: "Office"       },
+  { id: "tasks",        icon: <Lucide.ListChecks className="h-3.5 w-3.5" />, label: "Tasks"        },
+  { id: "agents",       icon: <Lucide.Bot className="h-3.5 w-3.5" />,        label: "Agents"       },
+  { id: "ledger",       icon: <Lucide.BookOpen className="h-3.5 w-3.5" />,   label: "Ledger"       },
+  { id: "upgrades",     icon: <Lucide.Zap className="h-3.5 w-3.5" />,        label: "Upgrades"     },
+  { id: "integrations", icon: <Lucide.Plug className="h-3.5 w-3.5" />,       label: "Integrations" },
+  { id: "traces",       icon: <Lucide.Activity className="h-3.5 w-3.5" />,   label: "Traces"       },
+];
 
 // ---------------------------------------------------------------------------
 // Topbar
@@ -82,118 +93,166 @@ function Topbar({ companyId, view }: TopbarProps) {
   const statusClass =
     STATUS_COLORS[company?.status ?? "active"] ?? STATUS_COLORS.active;
 
+  function navigateTo(v: CompanyView) {
+    router.push(`/company/${companyId}?view=${v}`);
+  }
+
   return (
-    <header className="flex h-14 shrink-0 items-center gap-3 border-b border-border/60 bg-card/60 px-4 backdrop-blur-sm">
-      {/* Company info */}
-      <div className="flex items-center gap-2.5 min-w-0 flex-1">
-        {company === undefined ? (
-          <>
-            <Skeleton className="h-5 w-40" />
-            <Skeleton className="h-4 w-16 rounded-full" />
-          </>
-        ) : company === null ? null : (
-          <>
-            <h1 className="font-heading text-sm font-semibold truncate text-foreground">
-              {company.name}
-            </h1>
-            <Badge
-              variant="outline"
-              className={cn(
-                "text-[9px] px-2 py-0.5 uppercase tracking-wider border font-medium shrink-0",
-                statusClass,
-              )}
-            >
-              {company.status ?? "active"}
-            </Badge>
-          </>
-        )}
+    <header className="brushed flex h-auto shrink-0 flex-col border-b border-border/50 px-4 backdrop-blur-sm">
+      {/* Top row: company name + stats */}
+      <div className="flex h-13 items-center gap-3 py-2">
+        {/* Company info */}
+        <div className="flex items-center gap-2.5 min-w-0 flex-1">
+          {company === undefined ? (
+            <>
+              <Skeleton className="h-5 w-40" />
+              <Skeleton className="h-4 w-16 rounded-full" />
+            </>
+          ) : company === null ? null : (
+            <>
+              <h1 className="font-heading text-sm font-semibold truncate text-foreground tracking-tight">
+                {company.name}
+              </h1>
+              <Badge
+                variant="outline"
+                className={cn(
+                  "text-[9px] px-2 py-0.5 uppercase tracking-wider border font-medium shrink-0 rounded-full",
+                  statusClass,
+                )}
+              >
+                {company.status ?? "active"}
+              </Badge>
+            </>
+          )}
+        </div>
+
+        {/* Stats chips */}
+        <TooltipProvider delayDuration={200}>
+          <div className="flex items-center gap-2 shrink-0">
+            {/* Revenue */}
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <div className="neu flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs cursor-default select-none hover:-translate-y-px transition-transform">
+                  <span className="flex h-4 w-4 items-center justify-center rounded-md bg-emerald-500/15 ring-1 ring-emerald-500/25">
+                    <Lucide.DollarSign className="h-2.5 w-2.5 text-emerald-400 shrink-0" />
+                  </span>
+                  <span className="font-semibold tabular-nums text-emerald-400">
+                    {ledger === undefined ? (
+                      <span className="inline-block w-12 h-3 bg-muted rounded animate-pulse" />
+                    ) : (
+                      formatMoney(revenue)
+                    )}
+                  </span>
+                  <span className="text-[10px] uppercase tracking-widest text-muted-foreground hidden sm:inline">
+                    rev
+                  </span>
+                </div>
+              </TooltipTrigger>
+              <TooltipContent side="bottom">Revenue</TooltipContent>
+            </Tooltip>
+
+            {/* Credits */}
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <div className="neu flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs cursor-default select-none hover:-translate-y-px transition-transform">
+                  <span className="flex h-4 w-4 items-center justify-center rounded-md bg-primary/15 ring-1 ring-primary/25">
+                    <Lucide.Coins className="h-2.5 w-2.5 text-primary shrink-0" />
+                  </span>
+                  <span className="font-semibold tabular-nums text-primary">
+                    {ledger === undefined ? (
+                      <span className="inline-block w-10 h-3 bg-muted rounded animate-pulse" />
+                    ) : (
+                      formatCredits(cash)
+                    )}
+                  </span>
+                  <span className="text-[10px] uppercase tracking-widest text-muted-foreground hidden sm:inline">
+                    cr
+                  </span>
+                </div>
+              </TooltipTrigger>
+              <TooltipContent side="bottom">Credits (cash)</TooltipContent>
+            </Tooltip>
+
+            {/* Pause / Resume toggle */}
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  variant="outline"
+                  size="icon"
+                  onClick={togglePause}
+                  aria-label={worldPaused ? "Resume world" : "Pause world"}
+                  className={cn(
+                    "h-8 w-8 rounded-xl border transition-all",
+                    worldPaused
+                      ? "border-primary/50 bg-primary/15 text-primary hover:bg-primary/25 ring-glow"
+                      : "border-border/60 text-muted-foreground hover:text-foreground hover:bg-muted/60",
+                  )}
+                >
+                  {worldPaused ? (
+                    <Lucide.Play className="h-3.5 w-3.5" />
+                  ) : (
+                    <Lucide.Pause className="h-3.5 w-3.5" />
+                  )}
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent side="bottom">
+                {worldPaused ? "Resume world" : "Pause world"}
+              </TooltipContent>
+            </Tooltip>
+
+            {/* New task / command hint */}
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setCommandOpen(true)}
+                  aria-label="Open command palette to create task"
+                  className="h-8 gap-1.5 rounded-xl border-border/60 text-xs text-muted-foreground hover:text-foreground hover:bg-muted/60 hover:-translate-y-px transition-all"
+                >
+                  <Lucide.Plus className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">New task</span>
+                  <kbd className="hidden sm:inline-flex items-center gap-0.5 rounded-md bg-muted/80 px-1 py-0.5 text-[10px] font-mono text-muted-foreground/70">
+                    ⌘K
+                  </kbd>
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent side="bottom">New task (⌘K)</TooltipContent>
+            </Tooltip>
+          </div>
+        </TooltipProvider>
       </div>
 
-      {/* Stats chips */}
-      <TooltipProvider delayDuration={200}>
-        <div className="flex items-center gap-2 shrink-0">
-          {/* Revenue */}
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <div className="flex items-center gap-1.5 rounded-lg bg-muted/40 border border-border/60 px-2.5 py-1 text-xs">
-                <Lucide.DollarSign className="h-3 w-3 text-emerald-400 shrink-0" />
-                <span className="font-semibold tabular-nums text-emerald-300">
-                  {ledger === undefined ? (
-                    <span className="inline-block w-12 h-3 bg-muted rounded animate-pulse" />
-                  ) : (
-                    formatMoney(revenue)
-                  )}
-                </span>
-              </div>
-            </TooltipTrigger>
-            <TooltipContent side="bottom">Revenue</TooltipContent>
-          </Tooltip>
-
-          {/* Credits */}
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <div className="flex items-center gap-1.5 rounded-lg bg-muted/40 border border-border/60 px-2.5 py-1 text-xs">
-                <Lucide.Coins className="h-3 w-3 text-amber-400 shrink-0" />
-                <span className="font-semibold tabular-nums text-amber-300">
-                  {ledger === undefined ? (
-                    <span className="inline-block w-10 h-3 bg-muted rounded animate-pulse" />
-                  ) : (
-                    formatCredits(cash)
-                  )}
-                </span>
-              </div>
-            </TooltipTrigger>
-            <TooltipContent side="bottom">Credits (cash)</TooltipContent>
-          </Tooltip>
-
-          {/* Pause / Resume toggle */}
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
-                variant="outline"
-                size="icon"
-                onClick={togglePause}
-                aria-label={worldPaused ? "Resume world" : "Pause world"}
+      {/* View tabs row — neumorphic segmented control */}
+      <div className="flex items-center gap-1 pb-2 pt-0.5">
+        <div className="neu-inset flex items-center gap-0.5 rounded-2xl p-1">
+          {VIEWS.map((v) => {
+            const active = view === v.id;
+            return (
+              <button
+                key={v.id}
+                onClick={() => navigateTo(v.id)}
                 className={cn(
-                  "h-8 w-8 rounded-lg border transition-colors",
-                  worldPaused
-                    ? "border-amber-500/40 bg-amber-500/10 text-amber-400 hover:bg-amber-500/20"
-                    : "border-border/60 text-muted-foreground hover:text-foreground hover:bg-muted/60",
+                  "relative flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-[11px] font-medium transition-all select-none",
+                  active
+                    ? "neu text-primary ring-glow shadow-sm"
+                    : "text-muted-foreground hover:text-foreground hover:bg-muted/30",
                 )}
               >
-                {worldPaused ? (
-                  <Lucide.Play className="h-3.5 w-3.5" />
-                ) : (
-                  <Lucide.Pause className="h-3.5 w-3.5" />
+                {active && (
+                  <motion.span
+                    layoutId="tab-pill"
+                    className="absolute inset-0 rounded-xl bg-primary/10 ring-1 ring-primary/30"
+                    transition={{ type: "spring", stiffness: 420, damping: 36 }}
+                  />
                 )}
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent side="bottom">
-              {worldPaused ? "Resume world" : "Pause world"}
-            </TooltipContent>
-          </Tooltip>
-
-          {/* New task / command hint */}
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setCommandOpen(true)}
-                aria-label="Open command palette to create task"
-                className="h-8 gap-1.5 rounded-lg border-border/60 text-xs text-muted-foreground hover:text-foreground hover:bg-muted/60"
-              >
-                <Lucide.Plus className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">New task</span>
-                <kbd className="hidden sm:inline-flex items-center gap-0.5 rounded bg-muted/80 px-1 py-0.5 text-[10px] font-mono text-muted-foreground/70">
-                  ⌘K
-                </kbd>
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent side="bottom">New task (⌘K)</TooltipContent>
-          </Tooltip>
+                <span className="relative">{v.icon}</span>
+                <span className="relative hidden sm:inline">{v.label}</span>
+              </button>
+            );
+          })}
         </div>
-      </TooltipProvider>
+      </div>
     </header>
   );
 }
@@ -206,8 +265,8 @@ function CompanyNotFound() {
   const router = useRouter();
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-4 p-8 text-center">
-      <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-muted/40 border border-border">
-        <Lucide.AlertTriangle className="h-7 w-7 text-muted-foreground/50" />
+      <div className="glass-panel relative flex h-16 w-16 items-center justify-center rounded-2xl">
+        <Lucide.AlertTriangle className="h-7 w-7 text-muted-foreground/60" />
       </div>
       <div className="space-y-1">
         <h2 className="font-heading text-lg font-semibold">Company not found</h2>
@@ -218,7 +277,7 @@ function CompanyNotFound() {
       <Button
         variant="outline"
         onClick={() => router.push("/command-center")}
-        className="gap-2"
+        className="gap-2 rounded-xl hover:-translate-y-0.5 transition-transform"
       >
         <Lucide.ArrowLeft className="h-4 w-4" />
         Back to Command Center
@@ -240,10 +299,12 @@ function ViewContent({
 }) {
   switch (view) {
     case "office":
-      // Full-bleed canvas — no scroll wrapper
+      // Full-bleed canvas — inset frame for depth
       return (
-        <div className="flex flex-1 min-h-0 overflow-hidden">
-          <OfficeWorld companyId={companyId} />
+        <div className="flex flex-1 min-h-0 overflow-hidden p-2">
+          <div className="glass-inset flex flex-1 min-h-0 overflow-hidden rounded-2xl">
+            <OfficeWorld companyId={companyId} />
+          </div>
         </div>
       );
 
@@ -337,7 +398,7 @@ export default function CompanyPage() {
               <motion.div
                 animate={{ opacity: [0.4, 1, 0.4] }}
                 transition={{ duration: 1.8, repeat: Infinity, ease: "easeInOut" }}
-                className="flex h-14 w-14 items-center justify-center rounded-2xl bg-primary/10 border border-primary/20"
+                className="glass-panel relative flex h-14 w-14 items-center justify-center rounded-2xl"
               >
                 <Lucide.Rocket className="h-6 w-6 text-primary" />
               </motion.div>

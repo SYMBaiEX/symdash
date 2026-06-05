@@ -55,14 +55,14 @@ function StatePill({ state }: { state: AgentState }) {
 
 function TaskStatusBadge({ status }: { status: TaskStatus }) {
   const map: Record<TaskStatus, { label: string; className: string }> = {
-    draft: { label: "Draft", className: "bg-muted/60 text-muted-foreground border-border" },
-    queued: { label: "Queued", className: "bg-violet-500/15 text-violet-300 border-violet-500/30" },
-    running: { label: "Running", className: "bg-amber-500/15 text-amber-300 border-amber-500/30" },
-    waiting_approval: { label: "Approval", className: "bg-orange-500/15 text-orange-300 border-orange-500/30" },
-    blocked: { label: "Blocked", className: "bg-red-500/15 text-red-400 border-red-500/30" },
-    completed: { label: "Done", className: "bg-emerald-500/15 text-emerald-300 border-emerald-500/30" },
-    failed: { label: "Failed", className: "bg-red-500/15 text-red-400 border-red-500/30" },
-    cancelled: { label: "Cancelled", className: "bg-muted/60 text-muted-foreground border-border" },
+    draft:            { label: "Draft",    className: "bg-muted/60 text-muted-foreground border-border" },
+    queued:           { label: "Queued",   className: "bg-primary/15 text-primary border-primary/30" },
+    running:          { label: "Running",  className: "bg-primary/15 text-primary border-primary/30" },
+    waiting_approval: { label: "Approval", className: "bg-accent/15 text-accent border-accent/30" },
+    blocked:          { label: "Blocked",  className: "bg-destructive/15 text-destructive border-destructive/30" },
+    completed:        { label: "Done",     className: "bg-emerald-500/15 text-emerald-300 border-emerald-500/30" },
+    failed:           { label: "Failed",   className: "bg-destructive/15 text-destructive border-destructive/30" },
+    cancelled:        { label: "Cancelled",className: "bg-muted/60 text-muted-foreground border-border" },
   };
   const { label, className } = map[status] ?? map.draft;
   return (
@@ -74,15 +74,8 @@ function TaskStatusBadge({ status }: { status: TaskStatus }) {
 
 function ArtifactKindIcon({ kind }: { kind: string }) {
   const icons: Record<string, string> = {
-    text: "FileText",
-    json: "Braces",
-    image: "Image",
-    markdown: "FileText",
-    listing: "Tags",
-    design: "Palette",
-    report: "BarChart2",
-    url: "Link",
-    file: "Paperclip",
+    text: "FileText", json: "Braces", image: "Image", markdown: "FileText",
+    listing: "Tags", design: "Palette", report: "BarChart2", url: "Link", file: "Paperclip",
   };
   const name = icons[kind] ?? "File";
   const Icon = (Lucide as any)[name] ?? Lucide.File;
@@ -95,28 +88,24 @@ function ArtifactKindIcon({ kind }: { kind: string }) {
 
 function AgentProfileSkeleton() {
   return (
-    <div className="flex flex-col gap-4 p-4 animate-pulse">
-      {/* Header */}
-      <div className="flex items-center gap-3">
-        <Skeleton className="h-12 w-12 rounded-full" />
+    <div className="flex flex-col gap-5 p-4 animate-pulse">
+      <div className="glass-panel rounded-2xl p-4 flex items-center gap-3">
+        <Skeleton className="h-14 w-14 rounded-full" />
         <div className="flex-1 space-y-2">
           <Skeleton className="h-4 w-32" />
           <Skeleton className="h-3 w-20" />
         </div>
         <Skeleton className="h-5 w-16 rounded-full" />
       </div>
-      {/* Morale + XP */}
-      <div className="space-y-2">
+      <div className="glass-inset rounded-xl p-3 space-y-2">
         <Skeleton className="h-2 w-full rounded-full" />
         <Skeleton className="h-2 w-3/4 rounded-full" />
       </div>
-      {/* Stats */}
       <div className="grid grid-cols-2 gap-2">
         {Array.from({ length: 6 }).map((_, i) => (
-          <Skeleton key={i} className="h-14 rounded-lg" />
+          <Skeleton key={i} className="h-16 rounded-xl" />
         ))}
       </div>
-      {/* Tools */}
       <div className="flex flex-wrap gap-1.5">
         {Array.from({ length: 4 }).map((_, i) => (
           <Skeleton key={i} className="h-5 w-16 rounded-full" />
@@ -171,44 +160,51 @@ export function AgentProfilePanel({ agentId }: { agentId: Id<"agents"> }) {
 
   return (
     <motion.div
-      initial={{ opacity: 0, y: 8 }}
+      initial={{ opacity: 0, y: 10 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.25, ease: "easeOut" }}
+      transition={{ duration: 0.28, ease: "easeOut" }}
       className="flex flex-col h-full"
     >
       <ScrollArea className="flex-1">
-        <div className="flex flex-col gap-5 p-4 pb-6">
+        <div className="flex flex-col gap-4 p-3 pb-6">
 
-          {/* ── Header ──────────────────────────────────────────────── */}
-          <div className="flex items-start gap-3">
+          {/* ── Hero Header ──────────────────────────────────────────── */}
+          <div className="glass-panel specular relative rounded-2xl p-4 flex items-start gap-3 overflow-hidden">
+            {/* Subtle role-color wash behind avatar */}
+            <div
+              className="absolute inset-0 opacity-[0.06] pointer-events-none rounded-2xl"
+              style={{ background: `radial-gradient(ellipse at 20% 50%, ${sprite.body}, transparent 70%)` }}
+            />
+
+            {/* Avatar ring */}
             <div className="relative shrink-0">
-              <Avatar
-                className="h-12 w-12 ring-offset-2 ring-offset-background"
-                style={{ boxShadow: `0 0 0 2px ${sprite.body}` }}
+              <div
+                className="relative flex h-14 w-14 items-center justify-center rounded-full text-xl font-bold ring-2 ring-offset-2 ring-offset-card"
+                style={{
+                  background: `radial-gradient(circle at 35% 35%, ${sprite.body}55, ${sprite.body}22)`,
+                  boxShadow: `0 0 0 2px ${sprite.body}66, 0 0 16px ${sprite.body}30`,
+                }}
               >
-                <AvatarFallback
-                  className="text-sm font-bold"
-                  style={{ backgroundColor: `${sprite.body}30`, color: sprite.body }}
-                >
+                <span style={{ textShadow: `0 0 10px ${sprite.accent}` }}>
                   {sprite.glyph}
-                </AvatarFallback>
-              </Avatar>
+                </span>
+              </div>
               {agent.isCeo && (
                 <div
-                  className="absolute -top-1.5 -right-1.5 h-5 w-5 rounded-full flex items-center justify-center text-[10px] ring-2 ring-background"
-                  style={{ backgroundColor: "#fbbf24" }}
+                  className="absolute -top-1 -right-1 h-5 w-5 rounded-full flex items-center justify-center ring-2 ring-card"
+                  style={{ backgroundColor: "hsl(var(--primary))" }}
                   title="CEO"
                 >
-                  <Lucide.Crown className="h-2.5 w-2.5 text-amber-900" />
+                  <Lucide.Crown className="h-2.5 w-2.5 text-primary-foreground" />
                 </div>
               )}
             </div>
 
-            <div className="flex-1 min-w-0">
+            <div className="flex-1 min-w-0 relative">
               <div className="flex items-center gap-2 flex-wrap">
-                <h2 className="font-heading text-sm font-semibold truncate">{agent.name}</h2>
+                <h2 className="font-heading text-base font-bold truncate text-foreground">{agent.name}</h2>
                 {agent.isCeo && (
-                  <Badge variant="outline" className="text-[9px] px-1.5 py-0 border-amber-500/40 text-amber-400 uppercase tracking-wider">
+                  <Badge variant="outline" className="text-[9px] px-1.5 py-0 border-primary/40 text-primary uppercase tracking-wider">
                     CEO
                   </Badge>
                 )}
@@ -216,117 +212,102 @@ export function AgentProfilePanel({ agentId }: { agentId: Id<"agents"> }) {
               <div className="flex items-center gap-1.5 mt-0.5 text-muted-foreground text-xs">
                 <RoleIcon className="h-3 w-3 shrink-0" style={{ color: sprite.body }} />
                 <span className="truncate">{agent.role}</span>
-                <span className="text-muted-foreground/40">·</span>
-                <span className="uppercase tracking-wide text-[10px]">Lv {agent.level}</span>
+                <span className="text-muted-foreground/30">·</span>
+                <span className="uppercase tracking-wide text-[10px] text-primary/80 font-semibold">Lv {agent.level}</span>
+              </div>
+              <div className="mt-2">
+                <StatePill state={agent.currentState as AgentState} />
               </div>
             </div>
-
-            <StatePill state={agent.currentState as AgentState} />
           </div>
 
-          {/* ── Morale + XP ─────────────────────────────────────────── */}
-          <div className="space-y-2.5">
-            <div className="space-y-1">
+          {/* ── Morale + XP — glass-inset wells ──────────────────────── */}
+          <div className="glass-inset rounded-xl p-3 space-y-3">
+            <div className="space-y-1.5">
               <div className="flex justify-between items-center">
-                <span className="text-[10px] uppercase tracking-wider text-muted-foreground font-medium">Morale</span>
-                <span className="text-xs font-semibold tabular-nums" style={{ color: agent.morale >= 70 ? "#4ade80" : agent.morale >= 40 ? "#fbbf24" : "#f87171" }}>
+                <span className="text-[10px] uppercase tracking-widest text-muted-foreground font-medium">Morale</span>
+                <span
+                  className="text-xs font-bold tabular-nums"
+                  style={{ color: agent.morale >= 70 ? "#4ade80" : agent.morale >= 40 ? "hsl(var(--primary))" : "hsl(var(--destructive))" }}
+                >
                   {agent.morale}%
                 </span>
               </div>
               <Progress
                 value={agent.morale}
-                className="h-1.5 bg-muted/50"
+                className="h-2 rounded-full bg-muted/50"
                 style={
                   {
                     "--progress-foreground":
-                      agent.morale >= 70 ? "#4ade80" : agent.morale >= 40 ? "#fbbf24" : "#f87171",
+                      agent.morale >= 70 ? "#4ade80" : agent.morale >= 40 ? "hsl(var(--primary))" : "hsl(var(--destructive))",
                   } as React.CSSProperties
                 }
               />
             </div>
 
-            <div className="space-y-1">
+            <div className="space-y-1.5">
               <div className="flex justify-between items-center">
-                <span className="text-[10px] uppercase tracking-wider text-muted-foreground font-medium">
+                <span className="text-[10px] uppercase tracking-widest text-muted-foreground font-medium">
                   XP — Level {agent.level}
                 </span>
                 <span className="text-xs font-semibold tabular-nums text-muted-foreground">
                   {agent.xp % xpToNext}/{xpToNext}
                 </span>
               </div>
-              <Progress value={xpProgress} className="h-1.5 bg-muted/50" />
+              <Progress value={xpProgress} className="h-2 rounded-full bg-muted/50" />
             </div>
 
-            {/* Internal currency */}
-            <div className="flex items-center justify-between rounded-lg bg-muted/30 border border-border px-3 py-2">
+            {/* Credits row */}
+            <div className="flex items-center justify-between pt-1 border-t border-border/30">
               <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                <Lucide.Coins className="h-3.5 w-3.5 text-amber-400" />
-                <span className="uppercase tracking-wide text-[10px] font-medium">Credits</span>
+                <div className="rounded-lg bg-primary/10 ring-1 ring-primary/20 p-1">
+                  <Lucide.Coins className="h-3 w-3 text-primary" />
+                </div>
+                <span className="uppercase tracking-widest text-[10px] font-medium">Credits</span>
               </div>
-              <span className="text-sm font-bold text-amber-400 tabular-nums">
+              <span className="font-heading text-base font-bold text-primary tabular-nums text-glow">
                 {agent.internalCurrency.toLocaleString()}
               </span>
             </div>
           </div>
 
-          {/* ── Stats Grid ──────────────────────────────────────────── */}
+          {/* ── Stats Grid — .neu wells ───────────────────────────────── */}
           <div>
-            <p className="text-[10px] uppercase tracking-wider text-muted-foreground font-medium mb-2">Performance</p>
+            <p className="text-[10px] uppercase tracking-widest text-muted-foreground font-medium mb-2 px-0.5">Performance</p>
             <div className="grid grid-cols-2 gap-2">
               {[
+                { label: "Tasks Done",  value: stats.tasksCompleted.toString(), icon: "CheckCircle2", color: "#4ade80" },
                 {
-                  label: "Tasks Done",
-                  value: stats.tasksCompleted.toString(),
-                  icon: "CheckCircle2",
-                  color: "#4ade80",
+                  label: "Success Rate", value: `${successPct}%`, icon: "TrendingUp",
+                  color: successPct >= 80 ? "#4ade80" : successPct >= 50 ? "hsl(var(--primary))" : "hsl(var(--destructive))",
                 },
-                {
-                  label: "Success Rate",
-                  value: `${successPct}%`,
-                  icon: "TrendingUp",
-                  color: successPct >= 80 ? "#4ade80" : successPct >= 50 ? "#fbbf24" : "#f87171",
-                },
-                {
-                  label: "Avg Quality",
-                  value: avgQuality,
-                  icon: "Star",
-                  color: "#a78bfa",
-                },
+                { label: "Avg Quality", value: avgQuality,          icon: "Star",       color: "hsl(var(--accent))" },
                 {
                   label: "Avg Latency",
-                  value:
-                    stats.avgLatencyMs > 0
-                      ? stats.avgLatencyMs >= 60_000
-                        ? `${(stats.avgLatencyMs / 60_000).toFixed(1)}m`
-                        : `${(stats.avgLatencyMs / 1_000).toFixed(1)}s`
-                      : "—",
+                  value: stats.avgLatencyMs > 0
+                    ? stats.avgLatencyMs >= 60_000
+                      ? `${(stats.avgLatencyMs / 60_000).toFixed(1)}m`
+                      : `${(stats.avgLatencyMs / 1_000).toFixed(1)}s`
+                    : "—",
                   icon: "Timer",
-                  color: "#38bdf8",
+                  color: "hsl(var(--primary))",
                 },
-                {
-                  label: "Total Cost",
-                  value: formatCents(stats.totalCostCents),
-                  icon: "DollarSign",
-                  color: "#fb923c",
-                },
-                {
-                  label: "Revenue",
-                  value: formatCents(stats.revenueAttributedCents),
-                  icon: "Banknote",
-                  color: "#34d399",
-                },
+                { label: "Total Cost",  value: formatCents(stats.totalCostCents),           icon: "DollarSign", color: "hsl(var(--primary))" },
+                { label: "Revenue",     value: formatCents(stats.revenueAttributedCents),    icon: "Banknote",   color: "#34d399" },
               ].map(({ label, value, icon, color }) => {
                 const Icon = (Lucide as any)[icon] ?? Lucide.Activity;
                 return (
                   <div
                     key={label}
-                    className="flex flex-col gap-1 rounded-lg bg-muted/30 border border-border px-3 py-2.5"
+                    className="neu rounded-xl px-3 py-2.5 flex flex-col gap-1.5"
                   >
-                    <div className="flex items-center gap-1.5 text-muted-foreground">
-                      <Icon className="h-3 w-3 shrink-0" style={{ color }} />
-                      <span className="text-[10px] uppercase tracking-wide font-medium truncate">{label}</span>
+                    <div className="flex items-center gap-1.5">
+                      <div className="rounded-lg bg-muted/60 p-1 ring-1 ring-border/50">
+                        <Icon className="h-3 w-3 shrink-0" style={{ color }} />
+                      </div>
+                      <span className="text-[10px] uppercase tracking-widest font-medium text-muted-foreground truncate">{label}</span>
                     </div>
-                    <span className="text-sm font-bold tabular-nums" style={{ color }}>
+                    <span className="font-heading text-lg font-bold tabular-nums leading-none" style={{ color }}>
                       {value}
                     </span>
                   </div>
@@ -335,13 +316,13 @@ export function AgentProfilePanel({ agentId }: { agentId: Id<"agents"> }) {
             </div>
           </div>
 
-          {/* ── Current Task ─────────────────────────────────────────── */}
+          {/* ── Current Task ──────────────────────────────────────────── */}
           {currentTask && (
             <div>
-              <p className="text-[10px] uppercase tracking-wider text-muted-foreground font-medium mb-2">Current Task</p>
+              <p className="text-[10px] uppercase tracking-widest text-muted-foreground font-medium mb-2 px-0.5">Current Task</p>
               <button
                 onClick={() => selectTask(currentTask._id)}
-                className="w-full text-left rounded-lg bg-muted/30 border border-primary/25 px-3 py-2.5 hover:bg-muted/50 hover:border-primary/50 transition-colors group"
+                className="w-full text-left rounded-xl glass-panel specular border border-primary/25 px-3 py-2.5 hover:border-primary/55 hover:shadow-lg hover:-translate-y-0.5 transition-all duration-150 group"
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex-1 min-w-0">
@@ -359,7 +340,7 @@ export function AgentProfilePanel({ agentId }: { agentId: Id<"agents"> }) {
                   <div className="mt-2 space-y-1">
                     <Progress
                       value={(currentTask.currentStep / currentTask.totalSteps) * 100}
-                      className="h-1 bg-muted/50"
+                      className="h-1.5 rounded-full bg-muted/50"
                     />
                     <p className="text-[10px] text-muted-foreground">
                       Step {currentTask.currentStep} / {currentTask.totalSteps}
@@ -370,13 +351,15 @@ export function AgentProfilePanel({ agentId }: { agentId: Id<"agents"> }) {
             </div>
           )}
 
-          {/* ── Pending Approvals ───────────────────────────────────── */}
+          {/* ── Pending Approvals ──────────────────────────────────────── */}
           {pendingApprovals.length > 0 && (
             <div>
-              <p className="text-[10px] uppercase tracking-wider text-muted-foreground font-medium mb-2 flex items-center gap-1.5">
-                <Lucide.AlertCircle className="h-3 w-3 text-orange-400" />
+              <p className="text-[10px] uppercase tracking-widest text-muted-foreground font-medium mb-2 px-0.5 flex items-center gap-1.5">
+                <div className="rounded-lg bg-accent/10 ring-1 ring-accent/20 p-0.5">
+                  <Lucide.AlertCircle className="h-3 w-3 text-accent" />
+                </div>
                 Awaiting Approval
-                <Badge variant="outline" className="ml-1 text-[9px] px-1 py-0 border-orange-500/40 text-orange-400">
+                <Badge variant="outline" className="ml-auto text-[9px] px-1 py-0 border-accent/40 text-accent">
                   {pendingApprovals.length}
                 </Badge>
               </p>
@@ -384,9 +367,9 @@ export function AgentProfilePanel({ agentId }: { agentId: Id<"agents"> }) {
                 {pendingApprovals.map((approval) => (
                   <div
                     key={approval._id}
-                    className="rounded-lg bg-orange-500/8 border border-orange-500/20 px-3 py-2"
+                    className="rounded-xl bg-accent/8 border border-accent/20 px-3 py-2.5"
                   >
-                    <p className="text-xs font-medium text-orange-300 truncate">{approval.title}</p>
+                    <p className="text-xs font-semibold text-accent truncate">{approval.title}</p>
                     <p className="text-[10px] text-muted-foreground truncate mt-0.5">{approval.description}</p>
                   </div>
                 ))}
@@ -394,16 +377,16 @@ export function AgentProfilePanel({ agentId }: { agentId: Id<"agents"> }) {
             </div>
           )}
 
-          {/* ── Recent Tasks ─────────────────────────────────────────── */}
+          {/* ── Recent Tasks ──────────────────────────────────────────── */}
           {recentTasks.length > 0 && (
             <div>
-              <p className="text-[10px] uppercase tracking-wider text-muted-foreground font-medium mb-2">Recent Tasks</p>
-              <div className="flex flex-col gap-1">
+              <p className="text-[10px] uppercase tracking-widest text-muted-foreground font-medium mb-2 px-0.5">Recent Tasks</p>
+              <div className="glass-inset rounded-xl overflow-hidden divide-y divide-border/20">
                 {recentTasks.slice(0, 6).map((task) => (
                   <button
                     key={task._id}
                     onClick={() => selectTask(task._id)}
-                    className="flex items-center gap-2 rounded-md px-2.5 py-1.5 hover:bg-muted/50 transition-colors text-left group"
+                    className="flex items-center gap-2 w-full px-3 py-2 hover:bg-primary/8 transition-colors text-left group"
                   >
                     <div className="flex-1 min-w-0">
                       <p className="text-xs text-foreground/80 truncate group-hover:text-foreground transition-colors">
@@ -417,21 +400,23 @@ export function AgentProfilePanel({ agentId }: { agentId: Id<"agents"> }) {
             </div>
           )}
 
-          {/* ── Recent Artifacts ─────────────────────────────────────── */}
+          {/* ── Recent Artifacts ──────────────────────────────────────── */}
           {recentArtifacts.length > 0 && (
             <div>
-              <p className="text-[10px] uppercase tracking-wider text-muted-foreground font-medium mb-2">Artifacts</p>
-              <div className="flex flex-col gap-1">
+              <p className="text-[10px] uppercase tracking-widest text-muted-foreground font-medium mb-2 px-0.5">Artifacts</p>
+              <div className="glass-inset rounded-xl overflow-hidden divide-y divide-border/20">
                 {recentArtifacts.map((artifact) => (
                   <div
                     key={artifact._id}
-                    className="flex items-center gap-2 rounded-md px-2.5 py-1.5 bg-muted/20 border border-border/50"
+                    className="flex items-center gap-2.5 px-3 py-2"
                   >
-                    <span className="text-muted-foreground shrink-0">
-                      <ArtifactKindIcon kind={artifact.kind} />
-                    </span>
+                    <div className="rounded-lg bg-primary/10 ring-1 ring-primary/15 p-1 shrink-0">
+                      <span className="text-primary">
+                        <ArtifactKindIcon kind={artifact.kind} />
+                      </span>
+                    </div>
                     <p className="flex-1 text-xs text-foreground/80 truncate">{artifact.title}</p>
-                    <span className="text-[10px] uppercase tracking-wide text-muted-foreground shrink-0">
+                    <span className="text-[10px] uppercase tracking-widest text-muted-foreground shrink-0">
                       {artifact.kind}
                     </span>
                   </div>
@@ -440,16 +425,16 @@ export function AgentProfilePanel({ agentId }: { agentId: Id<"agents"> }) {
             </div>
           )}
 
-          {/* ── Tool Permissions ─────────────────────────────────────── */}
+          {/* ── Tool Permissions ──────────────────────────────────────── */}
           {agent.toolsAllowed.length > 0 && (
             <div>
-              <p className="text-[10px] uppercase tracking-wider text-muted-foreground font-medium mb-2">Tool Access</p>
+              <p className="text-[10px] uppercase tracking-widest text-muted-foreground font-medium mb-2 px-0.5">Tool Access</p>
               <div className="flex flex-wrap gap-1.5">
                 {agent.toolsAllowed.map((tool) => (
                   <Badge
                     key={tool}
                     variant="outline"
-                    className="text-[10px] px-2 py-0.5 border-border/60 text-muted-foreground font-mono"
+                    className="text-[10px] px-2 py-0.5 border-border/50 text-muted-foreground font-mono bg-muted/30 rounded-lg"
                   >
                     {tool}
                   </Badge>
@@ -458,27 +443,29 @@ export function AgentProfilePanel({ agentId }: { agentId: Id<"agents"> }) {
             </div>
           )}
 
-          {/* ── Model ───────────────────────────────────────────────── */}
+          {/* ── Model ─────────────────────────────────────────────────── */}
           {agent.model && (
-            <div className="flex items-center justify-between rounded-lg bg-muted/20 border border-border/50 px-3 py-2">
-              <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                <Lucide.Cpu className="h-3.5 w-3.5" />
-                <span className="text-[10px] uppercase tracking-wide font-medium">Model</span>
+            <div className="glass-inset rounded-xl flex items-center justify-between px-3 py-2.5">
+              <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                <div className="rounded-lg bg-muted/60 p-1 ring-1 ring-border/40">
+                  <Lucide.Cpu className="h-3 w-3" />
+                </div>
+                <span className="text-[10px] uppercase tracking-widest font-medium">Model</span>
               </div>
-              <span className="text-[10px] font-mono text-muted-foreground truncate max-w-[160px]" title={agent.model}>
+              <span className="text-[10px] font-mono text-muted-foreground truncate max-w-[150px]" title={agent.model}>
                 {agent.model.split("/").pop()}
               </span>
             </div>
           )}
 
-          <Separator className="opacity-30" />
+          <div className="h-px bg-border/30 rounded-full mx-1" />
 
-          {/* ── Actions ──────────────────────────────────────────────── */}
+          {/* ── Actions ───────────────────────────────────────────────── */}
           <div className="flex gap-2">
             <Button
               size="sm"
               variant="default"
-              className="flex-1 gap-1.5"
+              className="flex-1 gap-1.5 rounded-xl font-semibold ring-glow"
               onClick={() => openChat(agentId)}
             >
               <Lucide.MessageCircle className="h-3.5 w-3.5" />
@@ -490,7 +477,7 @@ export function AgentProfilePanel({ agentId }: { agentId: Id<"agents"> }) {
                   size="sm"
                   variant="outline"
                   className={cn(
-                    "flex-1 gap-1.5 border-border/60",
+                    "flex-1 gap-1.5 rounded-xl border-border/50",
                     isPaused
                       ? "text-emerald-400 hover:text-emerald-300 hover:border-emerald-500/40"
                       : "text-muted-foreground hover:text-foreground",
@@ -498,15 +485,9 @@ export function AgentProfilePanel({ agentId }: { agentId: Id<"agents"> }) {
                   onClick={handlePauseResume}
                 >
                   {isPaused ? (
-                    <>
-                      <Lucide.Play className="h-3.5 w-3.5" />
-                      Resume
-                    </>
+                    <><Lucide.Play className="h-3.5 w-3.5" />Resume</>
                   ) : (
-                    <>
-                      <Lucide.Pause className="h-3.5 w-3.5" />
-                      Pause
-                    </>
+                    <><Lucide.Pause className="h-3.5 w-3.5" />Pause</>
                   )}
                 </Button>
               </TooltipTrigger>
@@ -515,6 +496,7 @@ export function AgentProfilePanel({ agentId }: { agentId: Id<"agents"> }) {
               </TooltipContent>
             </Tooltip>
           </div>
+
         </div>
       </ScrollArea>
     </motion.div>

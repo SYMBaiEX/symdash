@@ -18,7 +18,7 @@ function AuthSkeleton() {
   return (
     <div className="fixed inset-0 flex bg-background">
       {/* Rail skeleton */}
-      <div className="w-16 border-r border-border/40 bg-sidebar flex flex-col items-center py-3 gap-3">
+      <div className="w-16 border-r border-border/40 brushed flex flex-col items-center py-3 gap-3">
         <Skeleton className="h-10 w-10 rounded-xl" />
         <Skeleton className="h-1 w-8 rounded" />
         {[0, 1, 2].map((i) => (
@@ -31,7 +31,7 @@ function AuthSkeleton() {
         <Skeleton className="h-4 w-96" />
         <div className="flex gap-4 mt-4">
           {[0, 1, 2].map((i) => (
-            <Skeleton key={i} className="h-48 w-72 rounded-xl" />
+            <Skeleton key={i} className="h-48 w-72 rounded-2xl" />
           ))}
         </div>
       </div>
@@ -44,9 +44,6 @@ function AuthSkeleton() {
 // ---------------------------------------------------------------------------
 
 function UnauthRedirect() {
-  // Redirect is called server-side but here we're in a client boundary.
-  // Use an effect-free approach: render nothing; the middleware handles it,
-  // but as a fallback we push to the sign-in page via window.location.
   if (typeof window !== "undefined") {
     window.location.replace("/");
   }
@@ -70,13 +67,31 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
 
       <Authenticated>
         <BootstrapGate>
-          {/* Root shell: full-viewport flex row */}
-          <div className="fixed inset-0 flex overflow-hidden bg-background">
+          {/*
+            Root shell: full-viewport flex row.
+            Warm radial ambiance — faint brass crown glow fading to deep charcoal.
+          */}
+          <div
+            className="fixed inset-0 flex overflow-hidden bg-background"
+            style={{
+              background:
+                "radial-gradient(ellipse 90% 45% at 50% -5%, hsl(var(--primary)/0.09) 0%, transparent 70%), hsl(var(--background))",
+            }}
+          >
+            {/* subtle vignette overlay */}
+            <div
+              className="pointer-events-none absolute inset-0 z-0"
+              style={{
+                background:
+                  "radial-gradient(ellipse 120% 100% at 50% 100%, hsl(var(--background)/0.55) 0%, transparent 65%)",
+              }}
+            />
+
             {/* ── Left rail (icon strip) ── */}
             <CompanyRail />
 
             {/* ── Main content column (offset for rail width) ── */}
-            <div className="flex flex-1 flex-col min-w-0 overflow-hidden pl-16">
+            <div className="relative z-10 flex flex-1 flex-col min-w-0 overflow-hidden pl-16">
               {/* Inner row: sidebar + page content + inspector */}
               <div className="flex flex-1 min-h-0 overflow-hidden">
                 {/* Page content — each page is responsible for its own sidebar */}

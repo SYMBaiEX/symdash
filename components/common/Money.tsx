@@ -44,7 +44,7 @@ interface MoneyProps {
 
 /**
  * Renders a formatted dollar amount with optional className override.
- * Negative values are tinted red; positive/zero use the inherited color.
+ * Negative values are tinted destructive/rust; positive/zero use inherited color.
  */
 export function Money({ cents, className }: MoneyProps) {
   return (
@@ -61,7 +61,7 @@ export function Money({ cents, className }: MoneyProps) {
 }
 
 // ---------------------------------------------------------------------------
-// Credits — internal currency with coin icon
+// Credits — brass coin neumorphic pill
 // ---------------------------------------------------------------------------
 
 interface CreditsProps {
@@ -70,20 +70,27 @@ interface CreditsProps {
 }
 
 /**
- * Renders an internal currency amount with a coin (CircleDollarSign) icon.
+ * Renders an internal currency amount as a premium brass-coin neumorphic pill.
  * Used for upgrade costs and internal economy values.
  */
 export function Credits({ amount, className }: CreditsProps) {
   return (
-    <span className={cn("inline-flex items-center gap-1 tabular-nums font-medium", className)}>
-      <Lucide.CircleDollarSign className="h-3.5 w-3.5 text-amber-400 shrink-0" aria-hidden />
+    <span
+      className={cn(
+        "inline-flex items-center gap-1.5 tabular-nums font-semibold",
+        "neu rounded-full px-2.5 py-0.5 text-xs",
+        "text-primary ring-1 ring-primary/25",
+        className
+      )}
+    >
+      <Lucide.Coins className="h-3.5 w-3.5 text-primary shrink-0" aria-hidden />
       <span>{amount.toLocaleString("en-US")}</span>
     </span>
   );
 }
 
 // ---------------------------------------------------------------------------
-// StatePill — agent state badge with colored dot
+// StatePill — agent state badge — neumorphic pill with colored dot
 // ---------------------------------------------------------------------------
 
 interface StatePillProps {
@@ -91,7 +98,7 @@ interface StatePillProps {
 }
 
 /**
- * A compact Badge with a colored dot reflecting the canonical agent state.
+ * A compact neumorphic pill with a colored dot reflecting the canonical agent state.
  * Color is sourced from STATE_COLOR; label from STATE_LABEL.
  */
 export function StatePill({ state }: StatePillProps) {
@@ -99,42 +106,45 @@ export function StatePill({ state }: StatePillProps) {
   const label = STATE_LABEL[state] ?? state;
 
   return (
-    <Badge
-      variant="outline"
-      className="inline-flex items-center gap-1.5 px-2 py-0.5 text-xs uppercase tracking-wide border-border"
+    <span
+      className={cn(
+        "inline-flex items-center gap-1.5 px-2.5 py-0.5",
+        "neu rounded-full text-[10px] uppercase tracking-widest font-semibold",
+        "border border-border/40",
+      )}
     >
       <span
-        className="h-1.5 w-1.5 rounded-full shrink-0"
-        style={{ backgroundColor: color }}
+        className="h-1.5 w-1.5 rounded-full shrink-0 shadow-[0_0_4px_currentColor]"
+        style={{ backgroundColor: color, color }}
         aria-hidden
       />
       <span style={{ color }}>{label}</span>
-    </Badge>
+    </span>
   );
 }
 
 // ---------------------------------------------------------------------------
-// RiskBadge — risk level indicator
+// RiskBadge — risk level indicator — neumorphic pill
 // ---------------------------------------------------------------------------
 
 const RISK_CONFIG: Record<
   RiskLevel,
-  { label: string; className: string }
+  { label: string; dotColor: string; className: string }
 > = {
   low: {
     label: "Low Risk",
-    className:
-      "border-emerald-500/40 text-emerald-400 bg-emerald-500/10",
+    dotColor: "#4ade80",
+    className: "border-emerald-500/30 text-emerald-400 bg-emerald-500/8",
   },
   medium: {
     label: "Medium Risk",
-    className:
-      "border-amber-500/40 text-amber-400 bg-amber-500/10",
+    dotColor: "#f59e0b",
+    className: "border-primary/40 text-primary bg-primary/10",
   },
   high: {
     label: "High Risk",
-    className:
-      "border-red-500/40 text-red-400 bg-red-500/10",
+    dotColor: "#f87171",
+    className: "border-destructive/40 text-destructive bg-destructive/8",
   },
 };
 
@@ -143,22 +153,22 @@ interface RiskBadgeProps {
 }
 
 /**
- * Compact badge indicating risk level (low / medium / high) with
- * appropriately themed color.
+ * Compact neumorphic pill indicating risk level (low / medium / high).
  */
 export function RiskBadge({ level }: RiskBadgeProps) {
   const config = RISK_CONFIG[level];
   return (
-    <Badge
-      variant="outline"
+    <span
       className={cn(
-        "inline-flex items-center gap-1 px-2 py-0.5 text-xs uppercase tracking-wide",
-        config.className
+        "inline-flex items-center gap-1.5 px-2.5 py-0.5",
+        "neu rounded-full text-[10px] uppercase tracking-widest font-semibold",
+        "border",
+        config.className,
       )}
     >
       <Lucide.ShieldAlert className="h-3 w-3 shrink-0" aria-hidden />
       {config.label}
-    </Badge>
+    </span>
   );
 }
 

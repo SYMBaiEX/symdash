@@ -68,24 +68,25 @@ const CATEGORY_LABEL: Record<string, string> = {
   cosmetic: "Cosmetic",
 };
 
+// All category chips use the brass/verdigris/charcoal system — no blue/cool colors
 const CATEGORY_COLOR: Record<string, string> = {
-  desk: "text-amber-400 border-amber-400/30 bg-amber-400/10",
-  station: "text-cyan-400 border-cyan-400/30 bg-cyan-400/10",
-  room: "text-violet-400 border-violet-400/30 bg-violet-400/10",
-  productivity: "text-emerald-400 border-emerald-400/30 bg-emerald-400/10",
-  cosmetic: "text-pink-400 border-pink-400/30 bg-pink-400/10",
+  desk:         "text-primary border-primary/30 bg-primary/10",
+  station:      "text-accent border-accent/30 bg-accent/10",
+  room:         "text-primary/70 border-primary/20 bg-primary/8",
+  productivity: "text-primary border-primary/30 bg-primary/10",
+  cosmetic:     "text-accent/80 border-accent/20 bg-accent/8",
 };
 
 const SALOON_FLAVOR: Record<string, string> = {
   desk: "Partner up your crew with some real iron.",
   station: "Kit out the workbench, outlaw.",
-  room: "Every good saloon needs proper quarters.",
+  room: "Every good galleon needs proper quarters.",
   productivity: "Run a tighter ship, earn more gold.",
   cosmetic: "Pure swagger. No further justification needed.",
 };
 
 // ---------------------------------------------------------------------------
-// Upgrade Card
+// Upgrade Card — .glass-panel tile with brass medallion + tactile purchase
 // ---------------------------------------------------------------------------
 
 function UpgradeCard({
@@ -100,7 +101,7 @@ function UpgradeCard({
   canAfford: boolean;
 }) {
   const Icon = ((Lucide as any)[upgrade.icon] ?? Lucide.Box) as React.ElementType;
-  const categoryClass = CATEGORY_COLOR[upgrade.category] ?? "text-slate-400 border-slate-400/30 bg-slate-400/10";
+  const categoryClass = CATEGORY_COLOR[upgrade.category] ?? "text-muted-foreground border-border/40 bg-muted/30";
 
   const isMaxed = upgrade.owned && upgrade.level >= 3;
   const effectEntries = Object.entries(upgrade.effects);
@@ -110,29 +111,34 @@ function UpgradeCard({
       initial={{ opacity: 0, y: 16 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.25 }}
+      whileHover={!isMaxed ? { y: -2, transition: { duration: 0.15 } } : {}}
     >
-      <Card
+      <div
         className={cn(
-          "relative flex flex-col gap-0 border rounded-xl overflow-hidden transition-all duration-200",
-          "bg-card/60 border-border hover:border-primary/40",
-          upgrade.owned && "border-primary/30 bg-primary/5",
-          isMaxed && "opacity-70",
+          "glass-panel relative flex flex-col gap-0 rounded-2xl overflow-hidden transition-all duration-200",
+          "hover:ring-1 hover:ring-primary/30",
+          upgrade.owned && "ring-1 ring-primary/25",
+          isMaxed && "opacity-60",
         )}
       >
-        {/* Owned glow strip */}
+        {/* specular rim */}
+        <div className="specular pointer-events-none absolute inset-0 rounded-2xl" />
+
+        {/* owned top glow strip */}
         {upgrade.owned && (
-          <div className="absolute top-0 left-0 right-0 h-[2px] bg-gradient-to-r from-transparent via-primary to-transparent opacity-60" />
+          <div className="absolute top-0 left-0 right-0 h-[2px] bg-gradient-to-r from-transparent via-primary to-transparent opacity-70" />
         )}
 
-        <CardHeader className="pb-2 pt-4 px-4">
+        {/* Card header */}
+        <div className="px-4 pt-4 pb-2">
           <div className="flex items-start gap-3">
-            {/* Icon */}
+            {/* Brass medallion icon */}
             <div
               className={cn(
-                "flex-shrink-0 flex items-center justify-center w-10 h-10 rounded-lg border",
+                "flex-shrink-0 flex items-center justify-center w-11 h-11 rounded-xl border-2 shadow-inner",
                 upgrade.owned
-                  ? "bg-primary/15 border-primary/40 text-primary"
-                  : "bg-muted/60 border-border text-muted-foreground",
+                  ? "bg-primary/20 border-primary/50 text-primary ring-glow"
+                  : "bg-muted/50 border-border/60 text-muted-foreground",
               )}
             >
               <Icon className="w-5 h-5" />
@@ -141,60 +147,63 @@ function UpgradeCard({
             {/* Name + badges */}
             <div className="flex-1 min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
-                <span className="font-semibold text-sm text-foreground leading-tight">
+                <span className="font-heading font-semibold text-sm text-foreground leading-tight">
                   {upgrade.name}
                 </span>
                 {upgrade.owned && (
-                  <Badge variant="outline" className="text-[10px] px-1.5 py-0 h-4 border-primary/40 text-primary bg-primary/10">
+                  <Badge
+                    variant="outline"
+                    className="text-[10px] px-1.5 py-0 h-4 rounded-full border-primary/40 text-primary bg-primary/10 ring-glow"
+                  >
                     {upgrade.level > 1 ? `Lvl ${upgrade.level}` : "Owned"}
                   </Badge>
                 )}
               </div>
               <Badge
                 variant="outline"
-                className={cn("text-[10px] px-1.5 py-0 h-4 mt-1 border", categoryClass)}
+                className={cn("text-[10px] px-1.5 py-0 h-4 mt-1 rounded-full border", categoryClass)}
               >
                 {CATEGORY_LABEL[upgrade.category] ?? upgrade.category}
               </Badge>
             </div>
           </div>
-        </CardHeader>
+        </div>
 
-        <CardContent className="px-4 pb-4 flex flex-col gap-3 flex-1">
+        <div className="px-4 pb-4 flex flex-col gap-3 flex-1">
           {/* Description */}
           <p className="text-xs text-muted-foreground leading-relaxed">
             {upgrade.description}
           </p>
 
-          {/* Effect chips */}
+          {/* Effect chips — brass/verdigris accent */}
           {effectEntries.length > 0 && (
             <div className="flex flex-wrap gap-1.5">
               {effectEntries.map(([key, val]) => (
                 <span
                   key={key}
-                  className="inline-flex items-center gap-1 text-[10px] font-medium uppercase tracking-wide px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20"
+                  className="glass-inset inline-flex items-center gap-1 text-[10px] font-medium uppercase tracking-wide px-2 py-0.5 rounded-lg text-primary border border-primary/25"
                 >
-                  <Lucide.TrendingUp className="w-2.5 h-2.5" />
+                  <Lucide.TrendingUp className="w-2.5 h-2.5 text-primary" />
                   {formatEffect(key, val)}
                 </span>
               ))}
             </div>
           )}
 
-          <Separator className="my-0.5 opacity-30" />
+          <div className="h-px bg-gradient-to-r from-transparent via-border/60 to-transparent" />
 
-          {/* Footer: cost + purchase */}
+          {/* Footer: cost pill + purchase button */}
           <div className="flex items-center justify-between gap-2 mt-auto">
             <Tooltip>
               <TooltipTrigger asChild>
-                <div className="flex items-center gap-1.5 select-none cursor-default">
+                <div className="neu-inset inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl select-none cursor-default border border-border/40">
                   {upgrade.costType === "internal" ? (
                     <>
-                      <Lucide.Coins className="w-3.5 h-3.5 text-amber-400" />
+                      <Lucide.Coins className="w-3.5 h-3.5 text-primary flex-shrink-0" />
                       <span
                         className={cn(
                           "text-sm font-bold tabular-nums",
-                          canAfford ? "text-amber-400" : "text-red-400",
+                          canAfford ? "text-primary" : "text-destructive",
                         )}
                       >
                         {upgrade.costAmount.toLocaleString()}
@@ -205,17 +214,17 @@ function UpgradeCard({
                     </>
                   ) : (
                     <>
-                      <Lucide.DollarSign className="w-3.5 h-3.5 text-emerald-400" />
+                      <Lucide.DollarSign className="w-3.5 h-3.5 text-accent flex-shrink-0" />
                       <span
                         className={cn(
                           "text-sm font-bold tabular-nums",
-                          canAfford ? "text-emerald-400" : "text-red-400",
+                          canAfford ? "text-accent" : "text-destructive",
                         )}
                       >
                         {formatCents(upgrade.costAmount)}
                       </span>
                       <span className="text-[10px] uppercase tracking-wide text-muted-foreground">
-                        Company Funds
+                        Funds
                       </span>
                     </>
                   )}
@@ -229,7 +238,7 @@ function UpgradeCard({
             </Tooltip>
 
             {isMaxed ? (
-              <Badge variant="outline" className="text-[10px] border-muted text-muted-foreground px-2">
+              <Badge variant="outline" className="text-[10px] border-border/50 text-muted-foreground px-2 rounded-full">
                 Max Level
               </Badge>
             ) : (
@@ -239,9 +248,9 @@ function UpgradeCard({
                 disabled={!canAfford || purchasing}
                 onClick={onPurchase}
                 className={cn(
-                  "h-7 px-3 text-xs font-semibold",
+                  "tactile h-7 px-4 text-xs font-semibold rounded-xl transition-all",
                   !upgrade.owned && canAfford && "ring-glow",
-                  upgrade.owned && "border-primary/40 text-primary hover:bg-primary/10",
+                  upgrade.owned && "border-primary/40 text-primary hover:bg-primary/15",
                 )}
                 aria-label={`Purchase upgrade: ${upgrade.name}`}
               >
@@ -255,8 +264,8 @@ function UpgradeCard({
               </Button>
             )}
           </div>
-        </CardContent>
-      </Card>
+        </div>
+      </div>
     </motion.div>
   );
 }
@@ -269,24 +278,24 @@ function UpgradesSkeleton() {
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
       {Array.from({ length: 6 }).map((_, i) => (
-        <Card key={i} className="border-border bg-card/60 rounded-xl p-4 flex flex-col gap-3">
+        <div key={i} className="glass-panel rounded-2xl p-4 flex flex-col gap-3 animate-pulse">
           <div className="flex items-start gap-3">
-            <Skeleton className="w-10 h-10 rounded-lg" />
+            <Skeleton className="w-11 h-11 rounded-xl" />
             <div className="flex-1 flex flex-col gap-1.5">
-              <Skeleton className="h-4 w-32" />
-              <Skeleton className="h-3 w-16" />
+              <Skeleton className="h-4 w-32 rounded-lg" />
+              <Skeleton className="h-3 w-16 rounded-full" />
             </div>
           </div>
-          <Skeleton className="h-8 w-full" />
+          <Skeleton className="h-8 w-full rounded-lg" />
           <div className="flex gap-1.5">
-            <Skeleton className="h-5 w-20" />
-            <Skeleton className="h-5 w-24" />
+            <Skeleton className="h-5 w-20 rounded-lg" />
+            <Skeleton className="h-5 w-24 rounded-lg" />
           </div>
           <div className="flex items-center justify-between">
-            <Skeleton className="h-4 w-20" />
-            <Skeleton className="h-7 w-20" />
+            <Skeleton className="h-7 w-24 rounded-xl" />
+            <Skeleton className="h-7 w-20 rounded-xl" />
           </div>
-        </Card>
+        </div>
       ))}
     </div>
   );
@@ -314,18 +323,18 @@ function CategoryTab({
     <button
       onClick={onClick}
       className={cn(
-        "flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium uppercase tracking-wide transition-all",
+        "tactile flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium uppercase tracking-wide transition-all",
         active
-          ? "bg-primary/15 text-primary border border-primary/30"
-          : "text-muted-foreground hover:text-foreground hover:bg-muted/60 border border-transparent",
+          ? "bg-primary/15 text-primary border border-primary/35 ring-1 ring-primary/20"
+          : "text-muted-foreground hover:text-foreground hover:bg-muted/60 border border-border/50",
       )}
       aria-pressed={active}
     >
       {value === "all" ? "All" : CATEGORY_LABEL[value] ?? value}
       <span
         className={cn(
-          "text-[10px] px-1 py-0 rounded-full",
-          active ? "bg-primary/20 text-primary" : "bg-muted text-muted-foreground",
+          "text-[10px] px-1.5 py-0 rounded-full font-semibold",
+          active ? "bg-primary/20 text-primary" : "bg-muted/60 text-muted-foreground",
         )}
       >
         {count}
@@ -352,7 +361,6 @@ export function UpgradeShop({ companyId }: { companyId: Id<"companies"> }) {
     (company?.realRevenueCents ?? 0) -
     (company?.realSpentCents ?? 0);
 
-  // Category counts
   const countForCategory = (cat: CategoryFilter) => {
     if (!upgrades) return 0;
     if (cat === "all") return upgrades.length;
@@ -395,27 +403,32 @@ export function UpgradeShop({ companyId }: { companyId: Id<"companies"> }) {
 
   return (
     <div className="flex flex-col gap-6">
-      {/* ── Header ── */}
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h2 className="font-heading text-xl font-bold text-foreground tracking-tight">
+
+      {/* ── Header — brushed foundry plate ── */}
+      <div className="brushed relative rounded-2xl overflow-hidden border border-border/50 px-5 py-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="specular pointer-events-none absolute inset-0 rounded-2xl" />
+        <div className="relative">
+          <h2 className="font-heading text-xl font-bold text-foreground tracking-tight flex items-center gap-2">
+            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-primary/20 border border-primary/40">
+              <Lucide.Wrench className="h-4 w-4 text-primary" />
+            </div>
             Upgrade Shop
           </h2>
-          <p className="text-sm text-muted-foreground mt-0.5">
+          <p className="text-sm text-muted-foreground mt-1">
             Outfit your operation, outlaw. Every mod is a force multiplier.
           </p>
         </div>
 
-        {/* Balances */}
-        <div className="flex items-center gap-3 flex-wrap">
+        {/* ── Balance pills — neumorphic ── */}
+        <div className="relative flex items-center gap-2.5 flex-wrap">
           <Tooltip>
             <TooltipTrigger asChild>
-              <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-500/10 border border-amber-500/25 cursor-default select-none">
-                <Lucide.Coins className="w-4 h-4 text-amber-400 flex-shrink-0" />
-                <span className="text-sm font-bold tabular-nums text-amber-400">
+              <div className="neu inline-flex items-center gap-2 px-3 py-2 rounded-2xl border border-primary/25 cursor-default select-none">
+                <Lucide.Coins className="w-4 h-4 text-primary flex-shrink-0" />
+                <span className="text-sm font-bold tabular-nums text-primary text-glow">
                   {creditsBalance.toLocaleString()}
                 </span>
-                <span className="text-[10px] uppercase tracking-wide text-amber-400/70">
+                <span className="text-[10px] uppercase tracking-wide text-muted-foreground">
                   Credits
                 </span>
               </div>
@@ -427,12 +440,12 @@ export function UpgradeShop({ companyId }: { companyId: Id<"companies"> }) {
 
           <Tooltip>
             <TooltipTrigger asChild>
-              <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-500/10 border border-emerald-500/25 cursor-default select-none">
-                <Lucide.DollarSign className="w-4 h-4 text-emerald-400 flex-shrink-0" />
-                <span className="text-sm font-bold tabular-nums text-emerald-400">
+              <div className="neu inline-flex items-center gap-2 px-3 py-2 rounded-2xl border border-accent/25 cursor-default select-none">
+                <Lucide.DollarSign className="w-4 h-4 text-accent flex-shrink-0" />
+                <span className="text-sm font-bold tabular-nums text-accent">
                   {formatCents(Math.max(0, cashCents))}
                 </span>
-                <span className="text-[10px] uppercase tracking-wide text-emerald-400/70">
+                <span className="text-[10px] uppercase tracking-wide text-muted-foreground">
                   Cash
                 </span>
               </div>
@@ -443,7 +456,7 @@ export function UpgradeShop({ companyId }: { companyId: Id<"companies"> }) {
           </Tooltip>
 
           {upgrades && (
-            <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-muted/40 border border-border cursor-default select-none">
+            <div className="neu inline-flex items-center gap-2 px-3 py-2 rounded-2xl border border-border/40 cursor-default select-none">
               <Lucide.PackageCheck className="w-4 h-4 text-muted-foreground flex-shrink-0" />
               <span className="text-sm font-bold tabular-nums text-foreground">
                 {ownedCount}
@@ -457,10 +470,8 @@ export function UpgradeShop({ companyId }: { companyId: Id<"companies"> }) {
         </div>
       </div>
 
-      <Separator className="opacity-30" />
-
       {/* ── Category filter ── */}
-      <div className="flex flex-wrap gap-1.5">
+      <div className="flex flex-wrap gap-2">
         {CATEGORIES.map((cat) => (
           <CategoryTab
             key={cat}
@@ -479,11 +490,11 @@ export function UpgradeShop({ companyId }: { companyId: Id<"companies"> }) {
         </p>
       )}
 
-      {/* ── Grid ── */}
+      {/* ── Upgrade grid ── */}
       {!upgrades || !company ? (
         <UpgradesSkeleton />
       ) : filtered.length === 0 ? (
-        <div className="flex flex-col items-center justify-center py-16 gap-3 text-center">
+        <div className="glass-inset flex flex-col items-center justify-center py-16 gap-3 text-center rounded-2xl border border-dashed border-border/50">
           <Lucide.PackageOpen className="w-10 h-10 text-muted-foreground/40" />
           <p className="text-sm text-muted-foreground">
             Nothing here, partner. Try a different category.

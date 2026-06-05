@@ -14,7 +14,7 @@ import { cn } from "@/lib/utils";
 import { CreateCompanyWizard } from "@/components/company/CreateCompanyWizard";
 
 // ---------------------------------------------------------------------------
-// Path card
+// Path card — big tactile glass/neu tile
 // ---------------------------------------------------------------------------
 
 interface PathCardProps {
@@ -24,6 +24,7 @@ interface PathCardProps {
   cta: string;
   accent: string;
   glowBg: string;
+  glowRing: string;
   borderAccent: string;
   onClick: () => void;
   disabled?: boolean;
@@ -36,29 +37,32 @@ function PathCard({
   cta,
   accent,
   glowBg,
+  glowRing,
   borderAccent,
   onClick,
   disabled,
 }: PathCardProps) {
   return (
     <motion.button
-      whileHover={{ scale: 1.015 }}
-      whileTap={{ scale: 0.985 }}
+      whileHover={{ scale: 1.018, y: -2 }}
+      whileTap={{ scale: 0.982 }}
       onClick={onClick}
       disabled={disabled}
       className={cn(
-        "group relative flex flex-col items-start gap-4 rounded-2xl border p-6 text-left",
+        "group relative flex flex-col items-start gap-4 rounded-2xl border p-6 text-left w-full",
         "transition-all duration-200 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed",
-        "bg-card/70 backdrop-blur-sm hover:bg-card/90",
+        "glass-panel specular",
+        "hover:shadow-xl hover:ring-1",
         borderAccent,
-        "hover:shadow-lg",
+        glowRing,
       )}
     >
-      {/* Icon */}
+      {/* Icon chip */}
       <div
         className={cn(
-          "flex h-12 w-12 items-center justify-center rounded-xl",
+          "flex h-12 w-12 items-center justify-center rounded-xl ring-1",
           glowBg,
+          glowRing,
         )}
       >
         {icon}
@@ -72,11 +76,12 @@ function PathCard({
         <p className="text-sm text-muted-foreground leading-relaxed">{description}</p>
       </div>
 
-      {/* CTA */}
+      {/* CTA pill */}
       <div
         className={cn(
-          "mt-auto inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold uppercase tracking-widest",
+          "mt-auto inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[11px] font-semibold uppercase tracking-widest ring-1",
           glowBg,
+          glowRing,
           accent,
         )}
       >
@@ -162,11 +167,11 @@ export default function OnboardingPage() {
 
   return (
     <div className="relative min-h-screen w-full bg-starfield flex flex-col items-center justify-center px-4 py-12 overflow-hidden">
-      {/* Ambient glow */}
+      {/* Ambient glow — warm brass only */}
       <div className="pointer-events-none absolute inset-0 overflow-hidden">
-        <div className="absolute -top-40 left-1/2 -translate-x-1/2 w-[700px] h-[500px] rounded-full bg-primary/8 blur-[140px]" />
-        <div className="absolute bottom-0 right-0 w-[400px] h-[350px] rounded-full bg-cyan-500/6 blur-[100px]" />
-        <div className="absolute top-1/2 left-0 w-[300px] h-[300px] rounded-full bg-violet-500/6 blur-[100px]" />
+        <div className="absolute -top-40 left-1/2 -translate-x-1/2 w-[700px] h-[500px] rounded-full bg-primary/10 blur-[140px]" />
+        <div className="absolute bottom-0 right-0 w-[400px] h-[350px] rounded-full bg-accent/6 blur-[100px]" />
+        <div className="absolute top-1/2 left-0 w-[300px] h-[300px] rounded-full bg-primary/5 blur-[100px]" />
       </div>
 
       <AnimatePresence mode="wait">
@@ -186,8 +191,8 @@ export default function OnboardingPage() {
               </span>
             </div>
             <div className="w-full flex flex-col gap-3">
-              <Skeleton className="h-40 w-full rounded-2xl" />
-              <Skeleton className="h-40 w-full rounded-2xl" />
+              <Skeleton className="h-44 w-full rounded-2xl" />
+              <Skeleton className="h-44 w-full rounded-2xl" />
             </div>
           </motion.div>
         ) : (
@@ -201,16 +206,18 @@ export default function OnboardingPage() {
           >
             {/* Header */}
             <div className="flex flex-col items-center gap-3 text-center">
-              <div className="flex items-center gap-2 mb-1">
-                <Rocket className="w-7 h-7 text-primary" strokeWidth={1.5} />
+              <div className="flex items-center gap-2.5 mb-1">
+                <div className="flex items-center justify-center w-10 h-10 rounded-xl bg-primary/15 ring-1 ring-primary/30">
+                  <Rocket className="w-5 h-5 text-primary" strokeWidth={1.5} />
+                </div>
                 <span className="font-heading text-2xl font-bold text-glow text-primary tracking-tight">
                   Space Case
                 </span>
               </div>
 
-              <div className="inline-flex items-center gap-2 rounded-full border border-primary/30 bg-primary/10 px-4 py-1.5 mb-1">
+              <div className="inline-flex items-center gap-2 rounded-full border border-primary/30 bg-primary/12 px-4 py-1.5 ring-1 ring-primary/10 mb-1">
                 <Sparkles className="w-3.5 h-3.5 text-primary" />
-                <span className="text-xs font-medium text-primary uppercase tracking-widest">
+                <span className="text-[11px] font-medium text-primary uppercase tracking-widest">
                   Welcome aboard, Commander
                 </span>
               </div>
@@ -224,7 +231,7 @@ export default function OnboardingPage() {
               </p>
             </div>
 
-            {/* Path cards */}
+            {/* Path cards — big tactile glass tiles */}
             <div className="w-full flex flex-col gap-3">
               <PathCard
                 icon={<Rocket className="w-6 h-6 text-primary" />}
@@ -232,20 +239,22 @@ export default function OnboardingPage() {
                 description="Pick an archetype, name your company, and let the CEO agent draft your crew. Missions spin up automatically."
                 cta="Launch the wizard"
                 accent="text-primary"
-                glowBg="bg-primary/10"
-                borderAccent="border-primary/30 hover:border-primary/60"
+                glowBg="bg-primary/15"
+                glowRing="ring-primary/25"
+                borderAccent="border-primary/30 hover:border-primary/55"
                 onClick={() => setWizardOpen(true)}
                 disabled={!activeWorkspaceId}
               />
 
               <PathCard
-                icon={<Compass className="w-6 h-6 text-cyan-400" />}
+                icon={<Compass className="w-6 h-6 text-accent" />}
                 title="Explore the command center"
                 description="Browse the UI, see what's possible, and create a company whenever you're ready."
                 cta="Explore first"
-                accent="text-cyan-400"
-                glowBg="bg-cyan-500/10"
-                borderAccent="border-cyan-500/20 hover:border-cyan-500/50"
+                accent="text-accent"
+                glowBg="bg-accent/15"
+                glowRing="ring-accent/25"
+                borderAccent="border-accent/25 hover:border-accent/50"
                 onClick={handleExplore}
                 disabled={exploring}
               />
@@ -254,11 +263,11 @@ export default function OnboardingPage() {
             {/* Flavor copy */}
             <div className="flex items-center gap-6 text-[11px] text-muted-foreground/50 uppercase tracking-widest">
               <span className="flex items-center gap-1.5">
-                <Star className="w-3 h-3" />
+                <Star className="w-3 h-3 text-primary/40" />
                 Space cowboys welcome
               </span>
               <span className="flex items-center gap-1.5">
-                <Zap className="w-3 h-3" />
+                <Zap className="w-3 h-3 text-primary/40" />
                 Agents do the work
               </span>
             </div>
@@ -266,7 +275,7 @@ export default function OnboardingPage() {
             {/* Loading spinner while exploring */}
             {exploring && (
               <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                <Loader2 className="w-4 h-4 animate-spin" />
+                <Loader2 className="w-4 h-4 animate-spin text-primary" />
                 Heading to the command deck&hellip;
               </div>
             )}

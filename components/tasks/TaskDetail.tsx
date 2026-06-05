@@ -86,12 +86,12 @@ function formatDuration(startedAt?: number, completedAt?: number): string {
 
 const STATUS_COLORS: Record<string, string> = {
   draft: "bg-muted/60 text-muted-foreground border-border",
-  queued: "bg-violet-500/15 text-violet-300 border-violet-500/30",
-  running: "bg-amber-500/15 text-amber-300 border-amber-500/30",
-  waiting_approval: "bg-orange-500/15 text-orange-300 border-orange-500/30",
-  blocked: "bg-red-500/15 text-red-300 border-red-500/30",
-  completed: "bg-green-500/15 text-green-300 border-green-500/30",
-  failed: "bg-red-500/15 text-red-400 border-red-500/30",
+  queued: "bg-primary/15 text-primary border-primary/30",
+  running: "bg-primary/20 text-primary border-primary/40",
+  waiting_approval: "bg-accent/15 text-accent border-accent/30",
+  blocked: "bg-destructive/15 text-destructive border-destructive/30",
+  completed: "bg-emerald-500/15 text-emerald-400 border-emerald-500/30",
+  failed: "bg-destructive/15 text-destructive border-destructive/30",
   cancelled: "bg-muted/60 text-muted-foreground border-border",
 };
 
@@ -110,12 +110,12 @@ function StatusBadge({ status }: { status: string }) {
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium border uppercase tracking-wide",
+        "inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-bold border uppercase tracking-widest",
         STATUS_COLORS[status] ?? "bg-muted/60 text-muted-foreground border-border",
       )}
     >
       {status === "running" && (
-        <span className="inline-block w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse" />
+        <span className="inline-block w-1.5 h-1.5 rounded-full bg-primary animate-pulse" />
       )}
       {STATUS_LABELS[status] ?? status}
     </span>
@@ -127,10 +127,10 @@ function StatusBadge({ status }: { status: string }) {
 // ---------------------------------------------------------------------------
 
 const PRIORITY_COLORS: Record<string, string> = {
-  low: "text-slate-400",
-  normal: "text-sky-400",
-  high: "text-amber-400",
-  urgent: "text-red-400",
+  low: "text-muted-foreground/60",
+  normal: "text-muted-foreground",
+  high: "text-primary",
+  urgent: "text-destructive",
 };
 
 function PriorityBadge({ priority }: { priority?: string }) {
@@ -138,7 +138,7 @@ function PriorityBadge({ priority }: { priority?: string }) {
   return (
     <span
       className={cn(
-        "text-xs font-semibold uppercase tracking-widest",
+        "text-[10px] font-bold uppercase tracking-widest",
         PRIORITY_COLORS[priority] ?? "text-muted-foreground",
       )}
     >
@@ -161,10 +161,10 @@ const STEP_ICONS: Record<string, React.ComponentType<{ className?: string }>> = 
 };
 
 const STEP_STATUS_COLOR: Record<string, string> = {
-  running: "text-amber-400 border-amber-500/50 bg-amber-500/10",
-  completed: "text-green-400 border-green-500/50 bg-green-500/10",
-  failed: "text-red-400 border-red-500/50 bg-red-500/10",
-  skipped: "text-slate-500 border-slate-600 bg-slate-700/30",
+  running: "text-primary border-primary/50 bg-primary/10",
+  completed: "text-emerald-400 border-emerald-500/50 bg-emerald-500/10",
+  failed: "text-destructive border-destructive/50 bg-destructive/10",
+  skipped: "text-muted-foreground/50 border-border/40 bg-muted/20",
 };
 
 function StepIcon({
@@ -178,7 +178,7 @@ function StepIcon({
   return (
     <div
       className={cn(
-        "flex items-center justify-center w-7 h-7 rounded-full border flex-shrink-0",
+        "flex items-center justify-center w-7 h-7 rounded-full border flex-shrink-0 shadow-sm",
         STEP_STATUS_COLOR[status] ?? "text-muted-foreground border-border bg-muted/30",
       )}
     >
@@ -214,17 +214,19 @@ function ArtifactCard({ artifact }: { artifact: Doc<"artifacts"> }) {
     <motion.div
       initial={{ opacity: 0, y: 6 }}
       animate={{ opacity: 1, y: 0 }}
-      className="rounded-xl border border-border bg-card overflow-hidden"
+      className="rounded-2xl border border-primary/15 glass-panel overflow-hidden"
     >
       {/* Header */}
       <button
-        className="w-full flex items-center gap-2.5 px-4 py-2.5 hover:bg-muted/30 transition-colors text-left"
+        className="w-full flex items-center gap-2.5 px-4 py-2.5 hover:bg-primary/5 transition-colors text-left"
         onClick={() => setExpanded((v) => !v)}
         aria-expanded={expanded}
       >
-        <span className="text-primary">{kindIcon[artifact.kind] ?? <FileText className="w-3.5 h-3.5" />}</span>
-        <span className="flex-1 text-sm font-medium truncate">{artifact.title}</span>
-        <span className="text-[10px] uppercase tracking-widest text-muted-foreground border border-border rounded px-1.5 py-0.5 flex-shrink-0">
+        <span className="flex items-center justify-center w-6 h-6 rounded-xl bg-primary/10 border border-primary/20 text-primary flex-shrink-0">
+          {kindIcon[artifact.kind] ?? <FileText className="w-3.5 h-3.5" />}
+        </span>
+        <span className="flex-1 text-sm font-semibold truncate">{artifact.title}</span>
+        <span className="text-[10px] uppercase tracking-widest text-muted-foreground border border-border/40 rounded-lg px-1.5 py-0.5 flex-shrink-0">
           {artifact.kind}
         </span>
         <ChevronRight
@@ -244,12 +246,12 @@ function ArtifactCard({ artifact }: { artifact: Doc<"artifacts"> }) {
             exit={{ height: 0, opacity: 0 }}
             transition={{ duration: 0.2 }}
           >
-            <div className="border-t border-border px-4 py-3">
+            <div className="border-t border-primary/10 px-4 py-3 glass-inset m-2 rounded-xl">
               {artifact.kind === "image" && artifact.url && (
                 <img
                   src={artifact.url}
                   alt={artifact.title}
-                  className="rounded-lg max-w-full max-h-64 object-contain border border-border"
+                  className="rounded-xl max-w-full max-h-64 object-contain border border-border/40"
                 />
               )}
               {artifact.kind === "url" && artifact.url && (
@@ -264,7 +266,7 @@ function ArtifactCard({ artifact }: { artifact: Doc<"artifacts"> }) {
                 </a>
               )}
               {artifact.kind === "json" && artifact.content && (
-                <pre className="text-xs text-muted-foreground bg-muted/40 rounded-lg p-3 overflow-x-auto max-h-48 whitespace-pre-wrap font-mono leading-relaxed">
+                <pre className="text-xs text-muted-foreground bg-muted/30 rounded-xl p-3 overflow-x-auto max-h-48 whitespace-pre-wrap font-mono leading-relaxed">
                   {(() => {
                     try {
                       return JSON.stringify(JSON.parse(artifact.content), null, 2);
@@ -278,12 +280,12 @@ function ArtifactCard({ artifact }: { artifact: Doc<"artifacts"> }) {
                 artifact.kind === "report" ||
                 artifact.kind === "listing") &&
                 artifact.content && (
-                  <div className="text-sm text-muted-foreground bg-muted/30 rounded-lg p-3 max-h-64 overflow-y-auto whitespace-pre-wrap leading-relaxed font-mono text-xs">
+                  <div className="text-sm text-muted-foreground bg-muted/20 rounded-xl p-3 max-h-64 overflow-y-auto whitespace-pre-wrap leading-relaxed font-mono text-xs">
                     {artifact.content}
                   </div>
                 )}
               {artifact.kind === "text" && artifact.content && (
-                <p className="text-sm text-foreground/80 bg-muted/30 rounded-lg p-3 max-h-48 overflow-y-auto whitespace-pre-wrap leading-relaxed">
+                <p className="text-sm text-foreground/80 bg-muted/20 rounded-xl p-3 max-h-48 overflow-y-auto whitespace-pre-wrap leading-relaxed">
                   {artifact.content}
                 </p>
               )}
@@ -293,7 +295,7 @@ function ArtifactCard({ artifact }: { artifact: Doc<"artifacts"> }) {
                     <img
                       src={artifact.url}
                       alt={artifact.title}
-                      className="rounded-lg max-h-48 object-contain border border-border"
+                      className="rounded-xl max-h-48 object-contain border border-border/40"
                     />
                   )}
                   {artifact.content && (
@@ -310,7 +312,7 @@ function ArtifactCard({ artifact }: { artifact: Doc<"artifacts"> }) {
 }
 
 // ---------------------------------------------------------------------------
-// Star rating
+// Star rating — brass themed
 // ---------------------------------------------------------------------------
 
 function StarRating({
@@ -359,8 +361,8 @@ function StarRating({
             className={cn(
               "w-5 h-5 transition-colors",
               n <= display
-                ? "fill-amber-400 text-amber-400"
-                : "fill-none text-muted-foreground/40",
+                ? "fill-primary text-primary drop-shadow-[0_0_4px_rgba(212,168,67,0.6)]"
+                : "fill-none text-muted-foreground/30",
             )}
           />
         </button>
@@ -378,15 +380,15 @@ function TaskDetailSkeleton() {
     <div className="flex flex-col gap-5 p-5">
       <div className="flex items-start justify-between gap-3">
         <div className="flex flex-col gap-2 flex-1">
-          <Skeleton className="h-6 w-2/3" />
-          <Skeleton className="h-4 w-full" />
-          <Skeleton className="h-4 w-4/5" />
+          <Skeleton className="h-6 w-2/3 rounded-xl" />
+          <Skeleton className="h-4 w-full rounded-xl" />
+          <Skeleton className="h-4 w-4/5 rounded-xl" />
         </div>
         <Skeleton className="h-6 w-24 rounded-full" />
       </div>
-      <div className="grid grid-cols-3 gap-3">
-        {[0, 1, 2].map((i) => (
-          <Skeleton key={i} className="h-16 rounded-xl" />
+      <div className="grid grid-cols-2 gap-3">
+        {[0, 1, 2, 3].map((i) => (
+          <Skeleton key={i} className="h-16 rounded-2xl" />
         ))}
       </div>
       <div className="flex flex-col gap-3">
@@ -394,8 +396,8 @@ function TaskDetailSkeleton() {
           <div key={i} className="flex items-start gap-3">
             <Skeleton className="w-7 h-7 rounded-full flex-shrink-0" />
             <div className="flex flex-col gap-1.5 flex-1 pt-1">
-              <Skeleton className="h-4 w-1/2" />
-              <Skeleton className="h-3 w-1/4" />
+              <Skeleton className="h-4 w-1/2 rounded-lg" />
+              <Skeleton className="h-3 w-1/4 rounded-lg" />
             </div>
           </div>
         ))}
@@ -410,7 +412,8 @@ function TaskDetailSkeleton() {
 
 function SectionLabel({ children }: { children: React.ReactNode }) {
   return (
-    <p className="text-[10px] uppercase tracking-widest text-muted-foreground font-semibold mb-2">
+    <p className="text-[10px] uppercase tracking-widest text-muted-foreground font-bold mb-2 flex items-center gap-1.5">
+      <span className="w-3 h-px bg-primary/40 inline-block" />
       {children}
     </p>
   );
@@ -481,73 +484,73 @@ export function TaskDetail({ taskId }: { taskId: Id<"tasks"> }) {
           {/* ---------------------------------------------------------------- */}
           {/* Header: title + status                                           */}
           {/* ---------------------------------------------------------------- */}
-          <div className="flex items-start justify-between gap-3">
+          <div className="flex items-start gap-3">
             <div className="flex flex-col gap-1.5 flex-1 min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
                 <StatusBadge status={task.status} />
                 <PriorityBadge priority={task.priority} />
               </div>
-              <h2 className="font-heading text-lg font-semibold leading-snug text-foreground">
+              <h2 className="font-heading text-lg font-bold leading-snug text-foreground text-glow">
                 {task.title}
               </h2>
               <p className="text-sm text-muted-foreground leading-relaxed">
                 {task.goal}
               </p>
               {task.blockedReason && (
-                <div className="flex items-start gap-2 mt-1 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2">
-                  <AlertTriangle className="w-3.5 h-3.5 text-red-400 mt-0.5 flex-shrink-0" />
-                  <p className="text-xs text-red-300">{task.blockedReason}</p>
+                <div className="flex items-start gap-2 mt-1 rounded-xl border border-destructive/30 bg-destructive/10 px-3 py-2">
+                  <AlertTriangle className="w-3.5 h-3.5 text-destructive mt-0.5 flex-shrink-0" />
+                  <p className="text-xs text-destructive/90">{task.blockedReason}</p>
                 </div>
               )}
               {task.error && task.status === "failed" && (
-                <div className="flex items-start gap-2 mt-1 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2">
-                  <AlertCircle className="w-3.5 h-3.5 text-red-400 mt-0.5 flex-shrink-0" />
-                  <p className="text-xs text-red-300 font-mono">{task.error}</p>
+                <div className="flex items-start gap-2 mt-1 rounded-xl border border-destructive/30 bg-destructive/10 px-3 py-2">
+                  <AlertCircle className="w-3.5 h-3.5 text-destructive mt-0.5 flex-shrink-0" />
+                  <p className="text-xs text-destructive/90 font-mono">{task.error}</p>
                 </div>
               )}
             </div>
           </div>
 
-          <Separator className="opacity-50" />
+          <Separator className="opacity-30 bg-primary/20" />
 
           {/* ---------------------------------------------------------------- */}
           {/* Meta grid: agent, cost, duration, type                           */}
           {/* ---------------------------------------------------------------- */}
           <div className="grid grid-cols-2 gap-3">
             {/* Assigned agent */}
-            <div className="rounded-xl border border-border bg-card px-3 py-2.5 flex items-center gap-2.5">
+            <div className="neu-inset rounded-2xl border border-border/30 px-3 py-2.5 flex items-center gap-2.5">
               {sprite ? (
                 <div
-                  className="w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold flex-shrink-0 border border-white/10"
+                  className="w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold flex-shrink-0 border border-white/10 shadow-sm"
                   style={{ background: sprite.body, color: sprite.accent }}
                 >
                   {sprite.glyph}
                 </div>
               ) : (
-                <div className="w-7 h-7 rounded-full bg-muted/60 flex items-center justify-center flex-shrink-0">
+                <div className="w-7 h-7 rounded-full bg-muted/50 flex items-center justify-center flex-shrink-0 border border-border/30">
                   <User className="w-3.5 h-3.5 text-muted-foreground" />
                 </div>
               )}
               <div className="flex flex-col min-w-0">
-                <span className="text-[10px] uppercase tracking-widest text-muted-foreground">
+                <span className="text-[10px] uppercase tracking-widest text-muted-foreground font-semibold">
                   Agent
                 </span>
-                <span className="text-sm font-medium truncate">
+                <span className="text-sm font-semibold truncate">
                   {agent?.name ?? "Unassigned"}
                 </span>
               </div>
             </div>
 
             {/* Cost */}
-            <div className="rounded-xl border border-border bg-card px-3 py-2.5 flex items-center gap-2.5">
-              <div className="w-7 h-7 rounded-full bg-green-500/10 flex items-center justify-center flex-shrink-0">
-                <DollarSign className="w-3.5 h-3.5 text-green-400" />
+            <div className="neu-inset rounded-2xl border border-border/30 px-3 py-2.5 flex items-center gap-2.5">
+              <div className="w-7 h-7 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center flex-shrink-0">
+                <DollarSign className="w-3.5 h-3.5 text-emerald-400" />
               </div>
               <div className="flex flex-col min-w-0">
-                <span className="text-[10px] uppercase tracking-widest text-muted-foreground">
+                <span className="text-[10px] uppercase tracking-widest text-muted-foreground font-semibold">
                   Cost
                 </span>
-                <span className="text-sm font-medium tabular-nums">
+                <span className="text-sm font-semibold tabular-nums">
                   {formatCents(task.actualCostCents ?? task.estimatedCostCents)}
                   {task.estimatedCostCents != null && task.actualCostCents == null && (
                     <span className="text-[10px] text-muted-foreground ml-1">est.</span>
@@ -557,30 +560,30 @@ export function TaskDetail({ taskId }: { taskId: Id<"tasks"> }) {
             </div>
 
             {/* Duration */}
-            <div className="rounded-xl border border-border bg-card px-3 py-2.5 flex items-center gap-2.5">
-              <div className="w-7 h-7 rounded-full bg-sky-500/10 flex items-center justify-center flex-shrink-0">
-                <Clock className="w-3.5 h-3.5 text-sky-400" />
+            <div className="neu-inset rounded-2xl border border-border/30 px-3 py-2.5 flex items-center gap-2.5">
+              <div className="w-7 h-7 rounded-xl bg-primary/10 border border-primary/20 flex items-center justify-center flex-shrink-0">
+                <Clock className="w-3.5 h-3.5 text-primary" />
               </div>
               <div className="flex flex-col min-w-0">
-                <span className="text-[10px] uppercase tracking-widest text-muted-foreground">
+                <span className="text-[10px] uppercase tracking-widest text-muted-foreground font-semibold">
                   Duration
                 </span>
-                <span className="text-sm font-medium tabular-nums">
+                <span className="text-sm font-semibold tabular-nums">
                   {formatDuration(task.startedAt, task.completedAt)}
                 </span>
               </div>
             </div>
 
             {/* Task type */}
-            <div className="rounded-xl border border-border bg-card px-3 py-2.5 flex items-center gap-2.5">
-              <div className="w-7 h-7 rounded-full bg-violet-500/10 flex items-center justify-center flex-shrink-0">
-                <GitBranch className="w-3.5 h-3.5 text-violet-400" />
+            <div className="neu-inset rounded-2xl border border-border/30 px-3 py-2.5 flex items-center gap-2.5">
+              <div className="w-7 h-7 rounded-xl bg-accent/10 border border-accent/20 flex items-center justify-center flex-shrink-0">
+                <GitBranch className="w-3.5 h-3.5 text-accent" />
               </div>
               <div className="flex flex-col min-w-0">
-                <span className="text-[10px] uppercase tracking-widest text-muted-foreground">
+                <span className="text-[10px] uppercase tracking-widest text-muted-foreground font-semibold">
                   Type
                 </span>
-                <span className="text-sm font-medium truncate capitalize">
+                <span className="text-sm font-semibold truncate capitalize">
                   {task.taskType.replace(/_/g, " ")}
                 </span>
               </div>
@@ -588,46 +591,46 @@ export function TaskDetail({ taskId }: { taskId: Id<"tasks"> }) {
           </div>
 
           {/* ---------------------------------------------------------------- */}
-          {/* Scores: Quality + Reward                                         */}
+          {/* Scores: Quality + Reward — neumorphic meters                     */}
           {/* ---------------------------------------------------------------- */}
           {(qualityPct != null || rewardPct != null) && (
             <div className="flex flex-col gap-3">
               <SectionLabel>Scores</SectionLabel>
-              <div className="flex flex-col gap-2.5">
+              <div className="neu-inset rounded-2xl border border-border/30 p-3.5 flex flex-col gap-3">
                 {qualityPct != null && (
                   <div className="flex items-center gap-3">
-                    <div className="w-7 h-7 rounded-full bg-primary/10 flex items-center justify-center flex-shrink-0">
+                    <div className="w-7 h-7 rounded-xl bg-primary/10 border border-primary/20 flex items-center justify-center flex-shrink-0">
                       <Award className="w-3.5 h-3.5 text-primary" />
                     </div>
-                    <div className="flex-1 flex flex-col gap-1">
+                    <div className="flex-1 flex flex-col gap-1.5">
                       <div className="flex items-center justify-between">
-                        <span className="text-xs text-muted-foreground">Quality</span>
-                        <span className="text-xs font-semibold tabular-nums text-primary">
+                        <span className="text-xs font-medium text-muted-foreground">Quality</span>
+                        <span className="text-xs font-bold tabular-nums text-primary">
                           {qualityPct}%
                         </span>
                       </div>
                       <Progress
                         value={qualityPct}
-                        className="h-1.5 bg-muted/60"
+                        className="h-2 bg-muted/40 rounded-full overflow-hidden"
                       />
                     </div>
                   </div>
                 )}
                 {rewardPct != null && (
                   <div className="flex items-center gap-3">
-                    <div className="w-7 h-7 rounded-full bg-amber-500/10 flex items-center justify-center flex-shrink-0">
-                      <Trophy className="w-3.5 h-3.5 text-amber-400" />
+                    <div className="w-7 h-7 rounded-xl bg-primary/10 border border-primary/20 flex items-center justify-center flex-shrink-0">
+                      <Trophy className="w-3.5 h-3.5 text-primary" />
                     </div>
-                    <div className="flex-1 flex flex-col gap-1">
+                    <div className="flex-1 flex flex-col gap-1.5">
                       <div className="flex items-center justify-between">
-                        <span className="text-xs text-muted-foreground">Reward</span>
-                        <span className="text-xs font-semibold tabular-nums text-amber-400">
+                        <span className="text-xs font-medium text-muted-foreground">Reward</span>
+                        <span className="text-xs font-bold tabular-nums text-primary">
                           {rewardPct}%
                         </span>
                       </div>
                       <Progress
                         value={rewardPct}
-                        className="h-1.5 bg-muted/60 [&>div]:bg-amber-400"
+                        className="h-2 bg-muted/40 rounded-full overflow-hidden"
                       />
                     </div>
                   </div>
@@ -638,24 +641,24 @@ export function TaskDetail({ taskId }: { taskId: Id<"tasks"> }) {
 
           {/* Progress bar (currentStep / totalSteps) */}
           {task.totalSteps != null && task.totalSteps > 0 && task.status === "running" && (
-            <div className="flex flex-col gap-1.5">
+            <div className="neu-inset rounded-2xl border border-border/30 p-3 flex flex-col gap-1.5">
               <div className="flex items-center justify-between">
-                <span className="text-xs text-muted-foreground">Progress</span>
-                <span className="text-xs tabular-nums text-muted-foreground">
+                <span className="text-xs text-muted-foreground font-medium">Progress</span>
+                <span className="text-xs tabular-nums font-semibold text-primary">
                   {task.currentStep ?? 0} / {task.totalSteps} steps
                 </span>
               </div>
               <Progress
                 value={((task.currentStep ?? 0) / task.totalSteps) * 100}
-                className="h-1.5 bg-muted/60"
+                className="h-2 bg-muted/40 rounded-full overflow-hidden"
               />
             </div>
           )}
 
-          <Separator className="opacity-50" />
+          <Separator className="opacity-30 bg-primary/20" />
 
           {/* ---------------------------------------------------------------- */}
-          {/* Steps timeline                                                   */}
+          {/* Steps timeline — glass-inset rows                                */}
           {/* ---------------------------------------------------------------- */}
           {steps.length > 0 && (
             <div className="flex flex-col gap-1">
@@ -667,18 +670,22 @@ export function TaskDetail({ taskId }: { taskId: Id<"tasks"> }) {
                     initial={{ opacity: 0, x: -8 }}
                     animate={{ opacity: 1, x: 0 }}
                     transition={{ delay: i * 0.04 }}
-                    className="flex items-start gap-3 relative"
+                    className={cn(
+                      "flex items-start gap-3 relative",
+                      "rounded-xl px-2 py-2 mb-0.5",
+                      "hover:bg-primary/5 transition-colors duration-100"
+                    )}
                   >
                     {/* Vertical connector line */}
                     {i < steps.length - 1 && (
-                      <div className="absolute left-3.5 top-7 bottom-0 w-px bg-border/60" />
+                      <div className="absolute left-[1.125rem] top-7 bottom-0 w-px bg-border/40" />
                     )}
 
                     <StepIcon type={step.type} status={step.status} />
 
-                    <div className="flex-1 flex flex-col gap-0.5 pb-4 min-w-0">
+                    <div className="flex-1 flex flex-col gap-0.5 pb-3 min-w-0">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-sm font-medium leading-snug truncate">
+                        <span className="text-sm font-semibold leading-snug truncate">
                           {step.title}
                         </span>
                         {step.latencyMs != null && (
@@ -689,7 +696,7 @@ export function TaskDetail({ taskId }: { taskId: Id<"tasks"> }) {
                       </div>
                       <div className="flex items-center gap-2 flex-wrap">
                         {step.toolName && (
-                          <span className="text-[10px] uppercase tracking-wide text-cyan-400 font-medium">
+                          <span className="text-[10px] uppercase tracking-wide text-accent font-bold px-1.5 py-0.5 rounded-lg bg-accent/10 border border-accent/20">
                             {step.toolName}
                           </span>
                         )}
@@ -717,26 +724,29 @@ export function TaskDetail({ taskId }: { taskId: Id<"tasks"> }) {
           {/* ---------------------------------------------------------------- */}
           {toolCalls.length > 0 && (
             <>
-              <Separator className="opacity-50" />
+              <Separator className="opacity-30 bg-primary/20" />
               <div className="flex flex-col gap-2">
                 <SectionLabel>Tool Calls</SectionLabel>
-                <div className="flex flex-col gap-2">
+                <div className="flex flex-col gap-1.5">
                   {toolCalls.map((call) => (
                     <div
                       key={call._id}
-                      className="flex items-center gap-3 rounded-xl border border-border bg-muted/20 px-3 py-2"
+                      className={cn(
+                        "flex items-center gap-3 rounded-xl border px-3 py-2",
+                        "glass-inset border-border/25"
+                      )}
                     >
                       <div
                         className={cn(
                           "w-1.5 h-1.5 rounded-full flex-shrink-0",
                           call.status === "success"
-                            ? "bg-green-400"
+                            ? "bg-emerald-400"
                             : call.status === "error"
-                              ? "bg-red-400"
-                              : "bg-amber-400 animate-pulse",
+                              ? "bg-destructive"
+                              : "bg-primary animate-pulse",
                         )}
                       />
-                      <span className="text-xs font-medium text-cyan-400 font-mono flex-shrink-0">
+                      <span className="text-xs font-bold text-accent font-mono flex-shrink-0">
                         {call.toolName}
                       </span>
                       {call.integrationKey && (
@@ -758,7 +768,7 @@ export function TaskDetail({ taskId }: { taskId: Id<"tasks"> }) {
                       {call.error && (
                         <Tooltip>
                           <TooltipTrigger asChild>
-                            <AlertCircle className="w-3.5 h-3.5 text-red-400 flex-shrink-0 cursor-help" />
+                            <AlertCircle className="w-3.5 h-3.5 text-destructive flex-shrink-0 cursor-help" />
                           </TooltipTrigger>
                           <TooltipContent side="left" className="max-w-64 text-xs">
                             {call.error}
@@ -773,11 +783,11 @@ export function TaskDetail({ taskId }: { taskId: Id<"tasks"> }) {
           )}
 
           {/* ---------------------------------------------------------------- */}
-          {/* Artifacts                                                        */}
+          {/* Artifacts — framed glass wells                                   */}
           {/* ---------------------------------------------------------------- */}
           {artifacts.length > 0 && (
             <>
-              <Separator className="opacity-50" />
+              <Separator className="opacity-30 bg-primary/20" />
               <div className="flex flex-col gap-2">
                 <SectionLabel>Artifacts ({artifacts.length})</SectionLabel>
                 <div className="flex flex-col gap-2">
@@ -792,17 +802,17 @@ export function TaskDetail({ taskId }: { taskId: Id<"tasks"> }) {
           {/* ---------------------------------------------------------------- */}
           {/* Timestamps                                                       */}
           {/* ---------------------------------------------------------------- */}
-          <Separator className="opacity-50" />
-          <div className="grid grid-cols-2 gap-x-4 gap-y-1.5">
+          <Separator className="opacity-30 bg-primary/20" />
+          <div className="neu-inset rounded-2xl border border-border/25 p-3.5 grid grid-cols-2 gap-x-4 gap-y-2">
             <div className="flex flex-col gap-0.5">
-              <span className="text-[10px] uppercase tracking-widest text-muted-foreground">
+              <span className="text-[10px] uppercase tracking-widest text-muted-foreground font-semibold">
                 Created
               </span>
               <span className="text-xs text-foreground/70">{formatDate(task.createdAt)}</span>
             </div>
             {task.startedAt && (
               <div className="flex flex-col gap-0.5">
-                <span className="text-[10px] uppercase tracking-widest text-muted-foreground">
+                <span className="text-[10px] uppercase tracking-widest text-muted-foreground font-semibold">
                   Started
                 </span>
                 <span className="text-xs text-foreground/70">{formatDate(task.startedAt)}</span>
@@ -810,7 +820,7 @@ export function TaskDetail({ taskId }: { taskId: Id<"tasks"> }) {
             )}
             {task.completedAt && (
               <div className="flex flex-col gap-0.5">
-                <span className="text-[10px] uppercase tracking-widest text-muted-foreground">
+                <span className="text-[10px] uppercase tracking-widest text-muted-foreground font-semibold">
                   Completed
                 </span>
                 <span className="text-xs text-foreground/70">{formatDate(task.completedAt)}</span>
@@ -818,10 +828,10 @@ export function TaskDetail({ taskId }: { taskId: Id<"tasks"> }) {
             )}
             {task.revenueAttributedCents != null && task.revenueAttributedCents > 0 && (
               <div className="flex flex-col gap-0.5">
-                <span className="text-[10px] uppercase tracking-widest text-muted-foreground">
+                <span className="text-[10px] uppercase tracking-widest text-muted-foreground font-semibold">
                   Revenue
                 </span>
-                <span className="text-xs text-green-400 font-medium tabular-nums">
+                <span className="text-xs text-emerald-400 font-bold tabular-nums">
                   {formatCents(task.revenueAttributedCents)}
                 </span>
               </div>
@@ -829,13 +839,13 @@ export function TaskDetail({ taskId }: { taskId: Id<"tasks"> }) {
           </div>
 
           {/* ---------------------------------------------------------------- */}
-          {/* Footer: rating + actions                                         */}
+          {/* Footer: brass star-rating + action buttons                       */}
           {/* ---------------------------------------------------------------- */}
-          <Separator className="opacity-50" />
+          <Separator className="opacity-30 bg-primary/20" />
           <div className="flex items-center justify-between gap-4 flex-wrap">
-            {/* Star rating */}
-            <div className="flex flex-col gap-1">
-              <span className="text-[10px] uppercase tracking-widest text-muted-foreground">
+            {/* Brass star rating */}
+            <div className="flex flex-col gap-1.5">
+              <span className="text-[10px] uppercase tracking-widest text-muted-foreground font-semibold">
                 Your Rating
               </span>
               <StarRating taskId={taskId} current={task.userRating} />
@@ -849,7 +859,7 @@ export function TaskDetail({ taskId }: { taskId: Id<"tasks"> }) {
                   variant="outline"
                   disabled={actionPending !== null}
                   onClick={handleRetry}
-                  className="gap-1.5 border-primary/40 text-primary hover:bg-primary/10"
+                  className="gap-1.5 border-primary/40 text-primary hover:bg-primary/10 rounded-xl"
                 >
                   {actionPending === "retry" ? (
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -865,7 +875,7 @@ export function TaskDetail({ taskId }: { taskId: Id<"tasks"> }) {
                   variant="outline"
                   disabled={actionPending !== null}
                   onClick={handleCancel}
-                  className="gap-1.5 border-destructive/40 text-destructive hover:bg-destructive/10"
+                  className="gap-1.5 border-destructive/40 text-destructive hover:bg-destructive/10 rounded-xl"
                 >
                   {actionPending === "cancel" ? (
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />

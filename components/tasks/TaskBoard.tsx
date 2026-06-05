@@ -80,42 +80,42 @@ const COLUMNS: Column[] = [
     status: "queued",
     label: "Queued",
     icon: <Clock className="h-3.5 w-3.5" />,
-    accent: "#a78bfa",
+    accent: "#d4a843",
     emptyMsg: "No tasks queued",
   },
   {
     status: "running",
     label: "Running",
     icon: <Loader2 className="h-3.5 w-3.5 animate-spin" />,
-    accent: "#fbbf24",
+    accent: "#f59e0b",
     emptyMsg: "Nothing running",
   },
   {
     status: "waiting_approval",
     label: "Awaiting Approval",
     icon: <ShieldAlert className="h-3.5 w-3.5" />,
-    accent: "#fb923c",
+    accent: "#7fb4a0",
     emptyMsg: "No approvals pending",
   },
   {
     status: "blocked",
     label: "Blocked",
     icon: <AlertTriangle className="h-3.5 w-3.5" />,
-    accent: "#f87171",
+    accent: "#c0674a",
     emptyMsg: "Nothing blocked",
   },
   {
     status: "completed",
     label: "Completed",
     icon: <CheckCircle2 className="h-3.5 w-3.5" />,
-    accent: "#4ade80",
+    accent: "#6aaa80",
     emptyMsg: "No completed tasks yet",
   },
   {
     status: "failed",
     label: "Failed",
     icon: <XCircle className="h-3.5 w-3.5" />,
-    accent: "#ef4444",
+    accent: "#c0674a",
     emptyMsg: "No failures",
   },
 ];
@@ -125,16 +125,16 @@ const COLUMNS: Column[] = [
 // ---------------------------------------------------------------------------
 
 const PRIORITY_COLOR: Record<Priority, string> = {
-  urgent: "text-red-400 border-red-400/40 bg-red-400/10",
-  high: "text-orange-400 border-orange-400/40 bg-orange-400/10",
-  normal: "text-sky-400 border-sky-400/40 bg-sky-400/10",
-  low: "text-slate-400 border-slate-400/40 bg-slate-400/10",
+  urgent: "text-destructive border-destructive/40 bg-destructive/10",
+  high: "text-primary border-primary/40 bg-primary/10",
+  normal: "text-muted-foreground border-border/50 bg-muted/40",
+  low: "text-muted-foreground/60 border-border/30 bg-muted/20",
 };
 
 const RISK_COLOR: Record<RiskLevel, string> = {
-  high: "text-red-400",
-  medium: "text-amber-400",
-  low: "text-emerald-400",
+  high: "text-destructive",
+  medium: "text-primary",
+  low: "text-accent",
 };
 
 function priorityLabel(p: Priority) {
@@ -142,7 +142,7 @@ function priorityLabel(p: Priority) {
 }
 
 // ---------------------------------------------------------------------------
-// CreateTaskDialog
+// CreateTaskDialog (inline, kept for TaskBoard usage)
 // ---------------------------------------------------------------------------
 
 interface CreateTaskDialogProps {
@@ -204,41 +204,49 @@ function CreateTaskDialog({ companyId, open, onClose, agents }: CreateTaskDialog
 
   return (
     <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
-      <DialogContent className="max-w-lg bg-card border-border/60">
-        <DialogHeader>
-          <DialogTitle className="font-heading text-lg">New Task</DialogTitle>
-        </DialogHeader>
+      <DialogContent className="max-w-lg glass-panel border-primary/20 shadow-2xl p-0 overflow-hidden">
+        {/* Header */}
+        <div className="px-6 pt-6 pb-4 border-b border-primary/15 bg-primary/5">
+          <DialogHeader>
+            <DialogTitle className="font-heading text-lg flex items-center gap-2">
+              <span className="flex items-center justify-center w-7 h-7 rounded-xl bg-primary/15 border border-primary/30 ring-1 ring-primary/10">
+                <Plus className="w-4 h-4 text-primary" />
+              </span>
+              New Task
+            </DialogTitle>
+          </DialogHeader>
+        </div>
 
-        <div className="space-y-4 pt-1">
+        <div className="px-6 py-5 space-y-4">
           {/* Title */}
           <div className="space-y-1.5">
-            <Label className="text-xs uppercase tracking-wide text-muted-foreground">Title</Label>
+            <Label className="text-[10px] uppercase tracking-widest text-muted-foreground font-semibold">Title</Label>
             <Input
               placeholder="Brief task title…"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              className="bg-muted/40 border-border/60"
+              className="glass-inset border-border/40 focus-visible:border-primary/50 focus-visible:ring-primary/20"
             />
           </div>
 
           {/* Goal */}
           <div className="space-y-1.5">
-            <Label className="text-xs uppercase tracking-wide text-muted-foreground">Goal</Label>
+            <Label className="text-[10px] uppercase tracking-widest text-muted-foreground font-semibold">Goal</Label>
             <Textarea
               placeholder="Describe what the agent should accomplish…"
               value={goal}
               onChange={(e) => setGoal(e.target.value)}
               rows={3}
-              className="bg-muted/40 border-border/60 resize-none"
+              className="glass-inset border-border/40 focus-visible:border-primary/50 focus-visible:ring-primary/20 resize-none"
             />
           </div>
 
           {/* Type + Priority row */}
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1.5">
-              <Label className="text-xs uppercase tracking-wide text-muted-foreground">Type</Label>
+              <Label className="text-[10px] uppercase tracking-widest text-muted-foreground font-semibold">Type</Label>
               <Select value={taskType} onValueChange={setTaskType}>
-                <SelectTrigger className="bg-muted/40 border-border/60">
+                <SelectTrigger className="glass-inset border-border/40 focus:border-primary/50">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -255,9 +263,9 @@ function CreateTaskDialog({ companyId, open, onClose, agents }: CreateTaskDialog
             </div>
 
             <div className="space-y-1.5">
-              <Label className="text-xs uppercase tracking-wide text-muted-foreground">Priority</Label>
+              <Label className="text-[10px] uppercase tracking-widest text-muted-foreground font-semibold">Priority</Label>
               <Select value={priority} onValueChange={(v) => setPriority(v as Priority)}>
-                <SelectTrigger className="bg-muted/40 border-border/60">
+                <SelectTrigger className="glass-inset border-border/40 focus:border-primary/50">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -272,9 +280,9 @@ function CreateTaskDialog({ companyId, open, onClose, agents }: CreateTaskDialog
           {/* Risk + Agent row */}
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1.5">
-              <Label className="text-xs uppercase tracking-wide text-muted-foreground">Risk</Label>
+              <Label className="text-[10px] uppercase tracking-widest text-muted-foreground font-semibold">Risk</Label>
               <Select value={riskLevel} onValueChange={(v) => setRiskLevel(v as RiskLevel)}>
-                <SelectTrigger className="bg-muted/40 border-border/60">
+                <SelectTrigger className="glass-inset border-border/40 focus:border-primary/50">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -288,9 +296,9 @@ function CreateTaskDialog({ companyId, open, onClose, agents }: CreateTaskDialog
             </div>
 
             <div className="space-y-1.5">
-              <Label className="text-xs uppercase tracking-wide text-muted-foreground">Assign to</Label>
+              <Label className="text-[10px] uppercase tracking-widest text-muted-foreground font-semibold">Assign to</Label>
               <Select value={assignedAgentId} onValueChange={setAssignedAgentId}>
-                <SelectTrigger className="bg-muted/40 border-border/60">
+                <SelectTrigger className="glass-inset border-border/40 focus:border-primary/50">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -304,13 +312,13 @@ function CreateTaskDialog({ companyId, open, onClose, agents }: CreateTaskDialog
           </div>
 
           {/* Approval toggle */}
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2.5 rounded-xl glass-inset border border-border/30 px-3.5 py-2.5">
             <input
               type="checkbox"
               id="approvalRequired"
               checked={approvalRequired}
               onChange={(e) => setApprovalRequired(e.target.checked)}
-              className="rounded border-border/60 bg-muted/40 accent-amber-500"
+              className="rounded border-border/60 bg-muted/40 accent-amber-500 w-4 h-4"
             />
             <Label htmlFor="approvalRequired" className="text-sm cursor-pointer">
               Require approval before execution
@@ -319,10 +327,12 @@ function CreateTaskDialog({ companyId, open, onClose, agents }: CreateTaskDialog
 
           {/* Actions */}
           <div className="flex justify-end gap-2 pt-1">
-            <Button variant="outline" size="sm" onClick={onClose} disabled={saving}>
+            <Button variant="outline" size="sm" onClick={onClose} disabled={saving}
+              className="border-border/50 hover:bg-muted/40">
               Cancel
             </Button>
-            <Button size="sm" onClick={handleCreate} disabled={saving}>
+            <Button size="sm" onClick={handleCreate} disabled={saving}
+              className="gap-1.5 ring-glow">
               {saving && <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />}
               Create Task
             </Button>
@@ -388,53 +398,55 @@ function TaskCard({ task, agentName, onSelect }: TaskCardProps) {
   return (
     <motion.div
       layout
-      initial={{ opacity: 0, y: 6 }}
+      initial={{ opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0, scale: 0.97 }}
+      exit={{ opacity: 0, scale: 0.96 }}
       transition={{ duration: 0.18, ease: "easeOut" }}
       onClick={onSelect}
+      whileHover={{ y: -2 }}
       className={cn(
-        "group relative rounded-xl bg-card border border-border/50 p-3.5 cursor-pointer",
-        "hover:border-primary/40 hover:bg-card/80 transition-colors duration-150",
-        "shadow-sm hover:shadow-md"
+        "group relative neu rounded-2xl p-3.5 cursor-pointer",
+        "border border-border/40",
+        "hover:border-primary/35 hover:shadow-lg hover:ring-1 hover:ring-primary/20",
+        "transition-all duration-150 tactile"
       )}
     >
       {/* Top row: task type chip + priority */}
-      <div className="flex items-center justify-between gap-2 mb-2">
-        <span className="text-[10px] uppercase tracking-wider font-medium px-1.5 py-0.5 rounded bg-muted/60 text-muted-foreground border border-border/40">
+      <div className="flex items-center justify-between gap-2 mb-2.5">
+        <span className="text-[10px] uppercase tracking-widest font-semibold px-2 py-0.5 rounded-xl bg-muted/50 text-muted-foreground border border-border/40">
           {task.taskType}
         </span>
         <div className="flex items-center gap-1.5">
           <span
             className={cn(
-              "text-[10px] uppercase tracking-wider font-semibold px-1.5 py-0.5 rounded border",
+              "text-[10px] uppercase tracking-widest font-bold px-2 py-0.5 rounded-xl border",
               PRIORITY_COLOR[priority]
             )}
           >
             {priorityLabel(priority)}
           </span>
-          {/* Action overflow — stop propagation so clicks don't select the card */}
+          {/* Action overflow */}
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button
                 variant="ghost"
                 size="icon"
-                className="h-5 w-5 opacity-0 group-hover:opacity-100 transition-opacity"
+                className="h-5 w-5 opacity-0 group-hover:opacity-100 transition-opacity rounded-lg hover:bg-primary/10"
                 onClick={(e) => e.stopPropagation()}
                 aria-label="Task actions"
               >
                 <MoreHorizontal className="h-3.5 w-3.5" />
               </Button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-36">
+            <DropdownMenuContent align="end" className="w-36 glass-panel border-primary/20">
               {canStart && (
                 <DropdownMenuItem onClick={handleStart}>
-                  <Play className="h-3.5 w-3.5 mr-2" /> Start
+                  <Play className="h-3.5 w-3.5 mr-2 text-primary" /> Start
                 </DropdownMenuItem>
               )}
               {canRetry && (
                 <DropdownMenuItem onClick={handleRetry}>
-                  <RotateCcw className="h-3.5 w-3.5 mr-2" /> Retry
+                  <RotateCcw className="h-3.5 w-3.5 mr-2 text-primary" /> Retry
                 </DropdownMenuItem>
               )}
               {(canStart || canRetry) && canCancel && <DropdownMenuSeparator />}
@@ -455,18 +467,18 @@ function TaskCard({ task, agentName, onSelect }: TaskCardProps) {
       </div>
 
       {/* Title */}
-      <p className="text-sm font-medium leading-snug line-clamp-2 mb-2.5 pr-1">
+      <p className="text-sm font-semibold leading-snug line-clamp-2 mb-3 pr-1 text-foreground">
         {task.title}
       </p>
 
-      {/* Footer row: agent + risk */}
+      {/* Footer row: agent + risk + actions */}
       <div className="flex items-center justify-between gap-2">
         {agentName ? (
-          <span className="text-[11px] text-muted-foreground truncate max-w-[120px]">
+          <span className="text-[11px] text-muted-foreground truncate max-w-[120px] font-medium">
             {agentName}
           </span>
         ) : (
-          <span className="text-[11px] text-muted-foreground/50 italic">Unassigned</span>
+          <span className="text-[11px] text-muted-foreground/40 italic">Unassigned</span>
         )}
 
         <div className="flex items-center gap-1">
@@ -481,7 +493,7 @@ function TaskCard({ task, agentName, onSelect }: TaskCardProps) {
             </Tooltip>
           )}
 
-          {/* Quick action buttons shown on hover */}
+          {/* Quick action icon-buttons — visible on hover */}
           <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
             {canStart && (
               <Tooltip>
@@ -489,7 +501,7 @@ function TaskCard({ task, agentName, onSelect }: TaskCardProps) {
                   <Button
                     variant="ghost"
                     size="icon"
-                    className="h-5 w-5 hover:text-primary"
+                    className="h-6 w-6 rounded-xl bg-primary/10 hover:bg-primary/20 text-primary border border-primary/20 hover:border-primary/40"
                     onClick={handleStart}
                     aria-label="Start task"
                   >
@@ -505,7 +517,7 @@ function TaskCard({ task, agentName, onSelect }: TaskCardProps) {
                   <Button
                     variant="ghost"
                     size="icon"
-                    className="h-5 w-5 hover:text-primary"
+                    className="h-6 w-6 rounded-xl bg-primary/10 hover:bg-primary/20 text-primary border border-primary/20 hover:border-primary/40"
                     onClick={handleRetry}
                     aria-label="Retry task"
                   >
@@ -521,7 +533,7 @@ function TaskCard({ task, agentName, onSelect }: TaskCardProps) {
                   <Button
                     variant="ghost"
                     size="icon"
-                    className="h-5 w-5 hover:text-destructive"
+                    className="h-6 w-6 rounded-xl bg-destructive/10 hover:bg-destructive/20 text-destructive border border-destructive/20 hover:border-destructive/40"
                     onClick={handleCancel}
                     aria-label="Cancel task"
                   >
@@ -536,8 +548,8 @@ function TaskCard({ task, agentName, onSelect }: TaskCardProps) {
       </div>
 
       {/* Expand indicator */}
-      <div className="absolute right-2 bottom-2 opacity-0 group-hover:opacity-40 transition-opacity">
-        <ChevronRight className="h-3 w-3 text-muted-foreground" />
+      <div className="absolute right-2.5 bottom-2.5 opacity-0 group-hover:opacity-50 transition-opacity">
+        <ChevronRight className="h-3 w-3 text-primary" />
       </div>
     </motion.div>
   );
@@ -556,64 +568,77 @@ interface KanbanColumnProps {
 
 function KanbanColumn({ column, tasks, agentMap, onSelectTask }: KanbanColumnProps) {
   return (
-    <div className="flex flex-col min-w-[260px] max-w-[280px] flex-shrink-0">
-      {/* Column header */}
-      <div
-        className="flex items-center justify-between mb-3 px-1"
-        style={{ borderBottom: `1px solid ${column.accent}22` }}
-      >
-        <div className="flex items-center gap-2 pb-2">
-          <span style={{ color: column.accent }}>{column.icon}</span>
+    <div className="flex flex-col min-w-[264px] max-w-[284px] flex-shrink-0">
+      {/* Column header — neumorphic pill */}
+      <div className="mb-3">
+        <div
+          className="flex items-center justify-between px-3 py-2 rounded-2xl neu border border-border/30"
+          style={{ borderColor: `${column.accent}25` }}
+        >
+          <div className="flex items-center gap-2">
+            <span
+              className="flex items-center justify-center w-6 h-6 rounded-xl border"
+              style={{
+                background: `${column.accent}18`,
+                borderColor: `${column.accent}35`,
+                color: column.accent,
+              }}
+            >
+              {column.icon}
+            </span>
+            <span
+              className="text-[11px] font-bold uppercase tracking-widest"
+              style={{ color: column.accent }}
+            >
+              {column.label}
+            </span>
+          </div>
           <span
-            className="text-xs font-semibold uppercase tracking-wider"
-            style={{ color: column.accent }}
+            className="text-[11px] font-bold tabular-nums px-2 py-0.5 rounded-full"
+            style={{
+              background: `${column.accent}18`,
+              color: column.accent,
+              border: `1px solid ${column.accent}30`,
+            }}
           >
-            {column.label}
+            {tasks.length}
           </span>
         </div>
-        <span
-          className="text-xs font-bold tabular-nums px-1.5 py-0.5 rounded-full mb-2"
-          style={{
-            background: `${column.accent}18`,
-            color: column.accent,
-            border: `1px solid ${column.accent}30`,
-          }}
-        >
-          {tasks.length}
-        </span>
       </div>
 
-      {/* Cards scroll area */}
-      <ScrollArea className="flex-1 min-h-[120px] max-h-[calc(100vh-280px)]">
-        <div className="space-y-2.5 pr-1 pb-2">
-          <AnimatePresence initial={false} mode="popLayout">
-            {tasks.length === 0 ? (
-              <motion.div
-                key="empty"
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                className="text-[11px] text-muted-foreground/40 text-center py-8 italic"
-              >
-                {column.emptyMsg}
-              </motion.div>
-            ) : (
-              tasks.map((task) => (
-                <TaskCard
-                  key={task._id}
-                  task={task}
-                  agentName={
-                    task.assignedAgentId
-                      ? agentMap.get(task.assignedAgentId)
-                      : undefined
-                  }
-                  onSelect={() => onSelectTask(task._id)}
-                />
-              ))
-            )}
-          </AnimatePresence>
-        </div>
-      </ScrollArea>
+      {/* Lane — glass-inset trough */}
+      <div className="glass-inset rounded-2xl p-2 flex-1 min-h-[120px] max-h-[calc(100vh-300px)] overflow-hidden border border-border/20">
+        <ScrollArea className="h-full">
+          <div className="space-y-2.5 pr-0.5 pb-1">
+            <AnimatePresence initial={false} mode="popLayout">
+              {tasks.length === 0 ? (
+                <motion.div
+                  key="empty"
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  className="text-[11px] text-muted-foreground/35 text-center py-10 italic"
+                >
+                  {column.emptyMsg}
+                </motion.div>
+              ) : (
+                tasks.map((task) => (
+                  <TaskCard
+                    key={task._id}
+                    task={task}
+                    agentName={
+                      task.assignedAgentId
+                        ? agentMap.get(task.assignedAgentId)
+                        : undefined
+                    }
+                    onSelect={() => onSelectTask(task._id)}
+                  />
+                ))
+              )}
+            </AnimatePresence>
+          </div>
+        </ScrollArea>
+      </div>
     </div>
   );
 }
@@ -654,18 +679,18 @@ export function TaskBoard({ companyId }: { companyId: Id<"companies"> }) {
   return (
     <div className="flex flex-col h-full min-h-0">
       {/* Board header */}
-      <div className="flex items-center justify-between mb-4 flex-shrink-0">
+      <div className="flex items-center justify-between mb-5 flex-shrink-0">
         <div className="flex items-center gap-3">
-          <h2 className="font-heading text-lg font-semibold">Task Board</h2>
+          <h2 className="font-heading text-lg font-semibold text-glow">Task Board</h2>
           {!loading && (
-            <span className="text-xs text-muted-foreground bg-muted/40 border border-border/40 rounded-full px-2 py-0.5 tabular-nums">
+            <span className="neu text-[11px] text-primary font-bold border border-primary/25 rounded-full px-2.5 py-0.5 tabular-nums">
               {totalActive} active
             </span>
           )}
         </div>
         <Button
           size="sm"
-          className="gap-1.5"
+          className="gap-1.5 rounded-xl ring-glow"
           onClick={() => setCreateOpen(true)}
           aria-label="Create new task"
         >
@@ -678,10 +703,10 @@ export function TaskBoard({ companyId }: { companyId: Id<"companies"> }) {
       {loading ? (
         <div className="flex gap-4 overflow-x-auto pb-2">
           {COLUMNS.map((col) => (
-            <div key={col.status} className="flex flex-col min-w-[260px] flex-shrink-0 gap-2.5">
-              <Skeleton className="h-5 w-32 mb-1" />
+            <div key={col.status} className="flex flex-col min-w-[264px] flex-shrink-0 gap-2.5">
+              <Skeleton className="h-10 w-full rounded-2xl mb-1" />
               {[1, 2].map((i) => (
-                <Skeleton key={i} className="h-[88px] w-full rounded-xl" />
+                <Skeleton key={i} className="h-[90px] w-full rounded-2xl" />
               ))}
             </div>
           ))}

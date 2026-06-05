@@ -52,9 +52,9 @@ function timeAgo(ts: number): string {
 
 const STATUS_CHIP: Record<string, { label: string; color: string }> = {
   active:   { label: "Active",   color: "bg-emerald-500/15 text-emerald-400 border-emerald-500/30" },
-  paused:   { label: "Paused",   color: "bg-amber-500/15 text-amber-400 border-amber-500/30" },
-  archived: { label: "Archived", color: "bg-slate-500/15 text-slate-400 border-slate-500/30" },
-  draft:    { label: "Draft",    color: "bg-violet-500/15 text-violet-400 border-violet-500/30" },
+  paused:   { label: "Paused",   color: "bg-primary/15 text-primary border-primary/30" },
+  archived: { label: "Archived", color: "bg-muted/60 text-muted-foreground border-border/60" },
+  draft:    { label: "Draft",    color: "bg-accent/15 text-accent border-accent/30" },
 };
 
 // ---------------------------------------------------------------------------
@@ -74,20 +74,21 @@ function CompanyCard({ companyId }: CompanyCardProps) {
 
   if (!overview) {
     return (
-      <Card className="w-72 shrink-0 bg-card border-border rounded-xl">
-        <CardHeader className="pb-3">
-          <Skeleton className="h-5 w-36 mb-2" />
-          <Skeleton className="h-3 w-24" />
-        </CardHeader>
-        <CardContent className="space-y-2">
-          <Skeleton className="h-3 w-full" />
-          <Skeleton className="h-3 w-3/4" />
-          <div className="flex gap-2 pt-2">
-            <Skeleton className="h-7 w-20" />
-            <Skeleton className="h-7 w-20" />
+      <div className="glass-panel w-72 shrink-0 rounded-2xl p-4 space-y-3">
+        <div className="flex items-center gap-2.5">
+          <Skeleton className="w-9 h-9 rounded-xl" />
+          <div className="space-y-1.5 flex-1">
+            <Skeleton className="h-4 w-32" />
+            <Skeleton className="h-3 w-20" />
           </div>
-        </CardContent>
-      </Card>
+        </div>
+        <div className="grid grid-cols-3 gap-2">
+          <Skeleton className="h-12 rounded-xl" />
+          <Skeleton className="h-12 rounded-xl" />
+          <Skeleton className="h-12 rounded-xl" />
+        </div>
+        <Skeleton className="h-3 w-full" />
+      </div>
     );
   }
 
@@ -96,15 +97,18 @@ function CompanyCard({ companyId }: CompanyCardProps) {
 
   return (
     <motion.div
-      initial={{ opacity: 0, y: 12 }}
+      initial={{ opacity: 0, y: 16 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.3, ease: "easeOut" }}
+      transition={{ duration: 0.35, ease: "easeOut" }}
       className="w-72 shrink-0"
     >
-      <Card
+      <div
         className={cn(
-          "group relative w-full bg-card border-border rounded-xl cursor-pointer",
-          "hover:border-primary/40 hover:shadow-[0_0_18px_rgba(251,191,36,0.08)] transition-all duration-200"
+          "glass-panel specular group relative w-full rounded-2xl cursor-pointer",
+          "hover:-translate-y-1 hover:shadow-[0_8px_32px_rgba(0,0,0,0.45),0_0_20px_rgba(var(--primary-rgb,251,191,36),0.12)]",
+          "hover:ring-2 hover:ring-primary/35",
+          "transition-all duration-200 ease-out",
+          "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
         )}
         onClick={() => router.push(`/company/${companyId}`)}
         role="button"
@@ -112,34 +116,34 @@ function CompanyCard({ companyId }: CompanyCardProps) {
         tabIndex={0}
         onKeyDown={(e) => e.key === "Enter" && router.push(`/company/${companyId}`)}
       >
-        {/* Blocker/approval warning stripe */}
+        {/* Warm top-edge alert stripe */}
         {(blockers > 0 || pending > 0) && (
-          <div className="absolute top-0 left-0 right-0 h-0.5 rounded-t-xl bg-gradient-to-r from-amber-400/70 via-orange-400/70 to-amber-400/70" />
+          <div className="absolute top-0 left-0 right-0 h-0.5 rounded-t-2xl bg-gradient-to-r from-primary/60 via-primary to-primary/60" />
         )}
 
-        <CardHeader className="pb-2 pt-4 px-4">
+        <div className="p-4 pb-2">
           <div className="flex items-start justify-between gap-2">
+            {/* Archetype icon chip + name */}
             <div className="flex items-center gap-2.5 min-w-0">
-              <div
-                className="flex items-center justify-center w-8 h-8 rounded-lg shrink-0"
-                style={{ background: `${(archetype as any)?.accentColor ?? "#1e293b"}22`, border: "1px solid rgba(255,255,255,0.07)" }}
-              >
-                <ArchIcon className="w-4 h-4 text-primary" />
+              <div className="flex items-center justify-center w-9 h-9 rounded-xl bg-primary/10 ring-1 ring-primary/20 shrink-0">
+                <ArchIcon className="w-4.5 h-4.5 text-primary" />
               </div>
               <div className="min-w-0">
-                <p className="font-heading font-semibold text-sm text-foreground truncate leading-tight">
+                <p className="font-heading font-bold text-sm text-foreground truncate leading-tight">
                   {overview.name}
                 </p>
-                <p className="text-xs text-muted-foreground truncate">{archetype?.name ?? overview.archetype}</p>
+                <p className="text-[10px] uppercase tracking-widest text-muted-foreground truncate mt-0.5">
+                  {archetype?.name ?? overview.archetype}
+                </p>
               </div>
             </div>
-            <Badge className={cn("text-[10px] uppercase tracking-wide border shrink-0 px-1.5 py-0.5", chip.color)}>
+            <Badge className={cn("text-[10px] uppercase tracking-wide border shrink-0 px-1.5 py-0.5 rounded-full", chip.color)}>
               {chip.label}
             </Badge>
           </div>
-        </CardHeader>
+        </div>
 
-        <CardContent className="px-4 pb-4 space-y-3">
+        <div className="px-4 pb-4 space-y-3">
           {/* Stats row */}
           <div className="grid grid-cols-3 gap-2">
             <StatPill
@@ -161,17 +165,17 @@ function CompanyCard({ companyId }: CompanyCardProps) {
             />
           </div>
 
-          {/* Credits row */}
+          {/* Credits + alert row */}
           <div className="flex items-center justify-between text-xs text-muted-foreground">
             <span className="flex items-center gap-1">
               <Lucide.Coins className="w-3 h-3 text-primary/70" />
-              <span className="text-primary/80 font-medium">{formatCredits(overview.internalCurrency ?? 0)}</span>
-              <span>credits</span>
+              <span className="text-primary font-semibold">{formatCredits(overview.internalCurrency ?? 0)}</span>
+              <span className="text-muted-foreground/60">credits</span>
             </span>
             {pending > 0 && (
               <Tooltip>
                 <TooltipTrigger asChild>
-                  <span className="flex items-center gap-1 text-orange-400 font-medium cursor-default">
+                  <span className="flex items-center gap-1 text-primary font-medium cursor-default">
                     <Lucide.Clock className="w-3 h-3" />
                     {pending} pending
                   </span>
@@ -184,7 +188,7 @@ function CompanyCard({ companyId }: CompanyCardProps) {
             {blockers > 0 && pending === 0 && (
               <Tooltip>
                 <TooltipTrigger asChild>
-                  <span className="flex items-center gap-1 text-red-400 font-medium cursor-default">
+                  <span className="flex items-center gap-1 text-destructive font-medium cursor-default">
                     <Lucide.AlertTriangle className="w-3 h-3" />
                     {blockers} blocked
                   </span>
@@ -198,13 +202,13 @@ function CompanyCard({ companyId }: CompanyCardProps) {
 
           {/* Footer action hint */}
           <div className="flex items-center justify-between pt-0.5">
-            <span className="text-[10px] uppercase tracking-widest text-muted-foreground/50 font-medium">
+            <span className="text-[10px] uppercase tracking-widest text-muted-foreground/40 font-medium">
               Open command deck
             </span>
-            <Lucide.ChevronRight className="w-3.5 h-3.5 text-muted-foreground/40 group-hover:text-primary/60 transition-colors" />
+            <Lucide.ChevronRight className="w-3.5 h-3.5 text-muted-foreground/30 group-hover:text-primary/70 transition-colors" />
           </div>
-        </CardContent>
-      </Card>
+        </div>
+      </div>
     </motion.div>
   );
 }
@@ -218,11 +222,14 @@ function StatPill({
   highlight?: boolean;
 }) {
   return (
-    <div className="flex flex-col items-center gap-0.5 rounded-lg bg-muted/40 px-2 py-1.5 border border-border/60">
-      <span className={cn("text-xs font-semibold", highlight ? "text-primary" : "text-foreground/80")}>
+    <div className="glass-inset flex flex-col items-center gap-0.5 rounded-xl px-2 py-2">
+      <span className={cn(
+        "font-heading text-sm font-bold leading-none",
+        highlight ? "text-primary text-glow" : "text-foreground/90"
+      )}>
         {value}
       </span>
-      <span className="flex items-center gap-0.5 text-[9px] uppercase tracking-wide text-muted-foreground/70">
+      <span className="flex items-center gap-0.5 text-[9px] uppercase tracking-widest text-muted-foreground/60 mt-0.5">
         {icon}
         {label}
       </span>
@@ -264,8 +271,8 @@ function ApprovalRow({ approval }: ApprovalRowProps) {
   }
 
   const riskColor =
-    approval.riskLevel === "high"   ? "text-red-400"
-    : approval.riskLevel === "medium" ? "text-amber-400"
+    approval.riskLevel === "high"   ? "text-destructive"
+    : approval.riskLevel === "medium" ? "text-primary"
     : "text-emerald-400";
 
   return (
@@ -274,14 +281,18 @@ function ApprovalRow({ approval }: ApprovalRowProps) {
       animate={{ opacity: 1, x: 0 }}
       exit={{ opacity: 0, x: 8 }}
       transition={{ duration: 0.2 }}
-      className="flex items-start justify-between gap-3 p-3 rounded-lg bg-muted/30 border border-border/60 hover:border-border transition-colors"
+      className={cn(
+        "glass-panel flex items-start justify-between gap-3 p-3.5 rounded-xl",
+        "hover:ring-1 hover:ring-primary/25 transition-all duration-150"
+      )}
     >
       <div className="flex items-start gap-3 min-w-0">
-        <div className="mt-0.5 flex items-center justify-center w-7 h-7 rounded-md bg-orange-500/10 border border-orange-500/20 shrink-0">
-          <Lucide.BadgeCheck className="w-3.5 h-3.5 text-orange-400" />
+        {/* Badge icon chip */}
+        <div className="mt-0.5 flex items-center justify-center w-8 h-8 rounded-xl bg-primary/10 ring-1 ring-primary/20 shrink-0">
+          <Lucide.BadgeCheck className="w-4 h-4 text-primary" />
         </div>
         <div className="min-w-0">
-          <p className="text-sm font-medium text-foreground leading-tight truncate">
+          <p className="text-sm font-semibold text-foreground leading-tight truncate">
             {approval.title ?? "Approval request"}
           </p>
           <div className="flex items-center gap-2 mt-0.5 flex-wrap">
@@ -290,57 +301,70 @@ function ApprovalRow({ approval }: ApprovalRowProps) {
             )}
             {approval.agentName && (
               <>
-                <span className="text-muted-foreground/40">·</span>
+                <span className="text-muted-foreground/30">·</span>
                 <span className="text-xs text-muted-foreground">{approval.agentName}</span>
               </>
             )}
             {approval.riskLevel && (
               <>
-                <span className="text-muted-foreground/40">·</span>
-                <span className={cn("text-[10px] uppercase tracking-wide font-medium", riskColor)}>
+                <span className="text-muted-foreground/30">·</span>
+                <span className={cn("text-[10px] uppercase tracking-widest font-semibold", riskColor)}>
                   {approval.riskLevel} risk
                 </span>
               </>
             )}
-            <span className="text-muted-foreground/40">·</span>
-            <span className="text-xs text-muted-foreground/60">{timeAgo(approval._creationTime)}</span>
+            <span className="text-muted-foreground/30">·</span>
+            <span className="text-xs text-muted-foreground/50">{timeAgo(approval._creationTime)}</span>
           </div>
           {approval.description && (
-            <p className="text-xs text-muted-foreground/70 mt-1 line-clamp-2 leading-relaxed">
+            <p className="text-xs text-muted-foreground/60 mt-1 line-clamp-2 leading-relaxed">
               {approval.description}
             </p>
           )}
         </div>
       </div>
 
-      <div className="flex items-center gap-1.5 shrink-0 mt-0.5">
-        <Button
-          size="sm"
-          variant="outline"
-          className="h-7 px-2.5 text-xs border-red-500/30 text-red-400 hover:bg-red-500/10 hover:border-red-500/50 hover:text-red-300"
+      {/* Tactile Reject / Approve buttons */}
+      <div className="flex items-center gap-2 shrink-0 mt-0.5">
+        <button
+          className={cn(
+            "neu tactile h-8 w-8 rounded-xl flex items-center justify-center shrink-0",
+            "text-destructive hover:text-destructive/80 hover:bg-destructive/10",
+            "ring-1 ring-destructive/30 hover:ring-destructive/50",
+            "transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-destructive/50",
+            deciding !== null && "opacity-50 cursor-not-allowed"
+          )}
           onClick={() => handleDecide("rejected")}
           disabled={deciding !== null}
           aria-label="Reject approval"
         >
           {deciding === "rejected" ? (
-            <Lucide.Loader2 className="w-3 h-3 animate-spin" />
+            <Lucide.Loader2 className="w-3.5 h-3.5 animate-spin" />
           ) : (
-            <Lucide.X className="w-3 h-3" />
+            <Lucide.X className="w-3.5 h-3.5" />
           )}
-        </Button>
-        <Button
-          size="sm"
-          className="h-7 px-2.5 text-xs bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 hover:bg-emerald-500/25 hover:text-emerald-300"
+        </button>
+        <button
+          className={cn(
+            "neu tactile h-8 px-3 rounded-xl flex items-center gap-1.5 shrink-0",
+            "text-primary hover:text-primary/80 bg-primary/10 hover:bg-primary/15",
+            "ring-1 ring-primary/30 hover:ring-primary/50",
+            "transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60",
+            deciding !== null && "opacity-50 cursor-not-allowed"
+          )}
           onClick={() => handleDecide("approved")}
           disabled={deciding !== null}
           aria-label="Approve approval"
         >
           {deciding === "approved" ? (
-            <Lucide.Loader2 className="w-3 h-3 animate-spin" />
+            <Lucide.Loader2 className="w-3.5 h-3.5 animate-spin" />
           ) : (
-            <Lucide.Check className="w-3 h-3" />
+            <>
+              <Lucide.Check className="w-3.5 h-3.5" />
+              <span className="text-xs font-semibold">Approve</span>
+            </>
           )}
-        </Button>
+        </button>
       </div>
     </motion.div>
   );
@@ -352,12 +376,12 @@ function ApprovalRow({ approval }: ApprovalRowProps) {
 
 const NOTIF_ICON: Record<string, { icon: keyof typeof Lucide; color: string }> = {
   task_complete:    { icon: "CheckCircle2",   color: "text-emerald-400" },
-  task_failed:      { icon: "XCircle",        color: "text-red-400" },
-  agent_blocked:    { icon: "AlertTriangle",  color: "text-amber-400" },
-  approval_needed:  { icon: "Clock",          color: "text-orange-400" },
-  artifact_created: { icon: "FileText",       color: "text-sky-400" },
-  agent_hired:      { icon: "UserCheck",      color: "text-violet-400" },
-  budget_warning:   { icon: "TrendingDown",   color: "text-red-400" },
+  task_failed:      { icon: "XCircle",        color: "text-destructive" },
+  agent_blocked:    { icon: "AlertTriangle",  color: "text-primary" },
+  approval_needed:  { icon: "Clock",          color: "text-primary" },
+  artifact_created: { icon: "FileText",       color: "text-accent" },
+  agent_hired:      { icon: "UserCheck",      color: "text-accent" },
+  budget_warning:   { icon: "TrendingDown",   color: "text-destructive" },
   default:          { icon: "Bell",           color: "text-muted-foreground" },
 };
 
@@ -366,23 +390,29 @@ function NotificationRow({ notif }: { notif: any }) {
   const Icon = (Lucide as any)[meta.icon] ?? Lucide.Bell;
 
   return (
-    <div className="flex items-start gap-3 py-2.5 px-1 group">
-      <div className={cn("mt-0.5 shrink-0", meta.color)}>
-        <Icon className="w-3.5 h-3.5" />
-      </div>
+    <div className="flex items-start gap-3 py-3 px-1 group">
+      {/* Level dot */}
+      <div className={cn(
+        "mt-1.5 w-1.5 h-1.5 rounded-full shrink-0 ring-1",
+        meta.color === "text-emerald-400"   ? "bg-emerald-400/70 ring-emerald-400/30" :
+        meta.color === "text-destructive"   ? "bg-destructive/70 ring-destructive/30" :
+        meta.color === "text-primary"       ? "bg-primary/70 ring-primary/30" :
+        meta.color === "text-accent"        ? "bg-accent/70 ring-accent/30" :
+        "bg-muted-foreground/40 ring-muted-foreground/20"
+      )} />
       <div className="min-w-0 flex-1">
         <p className="text-sm text-foreground/80 leading-snug">{notif.message ?? notif.title ?? "Activity"}</p>
         <div className="flex items-center gap-2 mt-0.5">
           {notif.companyName && (
-            <span className="text-[10px] text-muted-foreground/60 uppercase tracking-wide">
+            <span className="text-[10px] text-muted-foreground/50 uppercase tracking-widest">
               {notif.companyName}
             </span>
           )}
-          <span className="text-xs text-muted-foreground/50">{timeAgo(notif._creationTime)}</span>
+          <span className="text-xs text-muted-foreground/40">{timeAgo(notif._creationTime)}</span>
         </div>
       </div>
       {!notif.read && (
-        <div className="mt-1.5 w-1.5 h-1.5 rounded-full bg-primary/70 shrink-0" aria-label="Unread" />
+        <div className="mt-2 w-1.5 h-1.5 rounded-full bg-primary ring-glow shrink-0" aria-label="Unread" />
       )}
     </div>
   );
@@ -401,14 +431,14 @@ function EmptyState({ onNew }: { onNew: () => void }) {
       className="flex flex-col items-center justify-center py-20 text-center"
     >
       <div className="relative mb-6">
-        <div className="w-20 h-20 rounded-2xl bg-primary/10 border border-primary/20 flex items-center justify-center">
-          <Lucide.Rocket className="w-9 h-9 text-primary/70" />
+        <div className="glass-panel specular w-20 h-20 rounded-2xl flex items-center justify-center">
+          <Lucide.Rocket className="w-9 h-9 text-primary text-glow" />
         </div>
-        <div className="absolute -top-1 -right-1 w-5 h-5 rounded-full bg-accent/20 border border-accent/30 flex items-center justify-center">
-          <Lucide.Sparkles className="w-2.5 h-2.5 text-accent" />
+        <div className="absolute -top-1 -right-1 w-6 h-6 rounded-full bg-accent/20 ring-1 ring-accent/30 flex items-center justify-center">
+          <Lucide.Sparkles className="w-3 h-3 text-accent" />
         </div>
       </div>
-      <h2 className="font-heading text-xl font-semibold text-foreground mb-2">
+      <h2 className="font-heading text-2xl font-bold text-foreground mb-2 text-glow">
         Your command deck is empty
       </h2>
       <p className="text-sm text-muted-foreground max-w-xs leading-relaxed mb-6">
@@ -416,7 +446,7 @@ function EmptyState({ onNew }: { onNew: () => void }) {
       </p>
       <Button
         onClick={onNew}
-        className="gap-2 bg-primary text-primary-foreground hover:bg-primary/90 ring-glow"
+        className="gap-2 bg-primary text-primary-foreground hover:bg-primary/90 ring-glow tactile"
       >
         <Lucide.Plus className="w-4 h-4" />
         Launch first company
@@ -426,39 +456,41 @@ function EmptyState({ onNew }: { onNew: () => void }) {
 }
 
 // ---------------------------------------------------------------------------
-// CreateCompanyWizard stub (inline dialog-based)
-// The real wizard can be imported once built; this stub opens the flow.
+// NewCompanyTile
 // ---------------------------------------------------------------------------
 
 function NewCompanyTile({ onClick }: { onClick: () => void }) {
   return (
     <motion.div
-      initial={{ opacity: 0, y: 12 }}
+      initial={{ opacity: 0, y: 16 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.3, delay: 0.05 }}
+      transition={{ duration: 0.35, delay: 0.06 }}
       className="w-72 shrink-0"
     >
       <button
         onClick={onClick}
         aria-label="Create new company"
         className={cn(
-          "w-full h-full min-h-[186px] rounded-xl border-2 border-dashed border-border/50",
+          "w-full min-h-[200px] rounded-2xl border-2 border-dashed border-border/40",
+          "neu-inset",
           "hover:border-primary/40 hover:bg-primary/5",
           "transition-all duration-200 cursor-pointer",
           "flex flex-col items-center justify-center gap-3 p-6",
           "group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
         )}
       >
-        <div className="w-10 h-10 rounded-lg border-2 border-dashed border-border/60 group-hover:border-primary/50 flex items-center justify-center transition-colors">
-          <span className="text-xl text-muted-foreground/60 group-hover:text-primary/70 transition-colors leading-none select-none">
-            ＋
-          </span>
+        <div className={cn(
+          "w-11 h-11 rounded-2xl border-2 border-dashed border-border/50",
+          "group-hover:border-primary/50 group-hover:bg-primary/10",
+          "flex items-center justify-center transition-all duration-200"
+        )}>
+          <Lucide.Plus className="w-5 h-5 text-muted-foreground/50 group-hover:text-primary transition-colors" />
         </div>
         <div className="text-center">
-          <p className="text-sm font-medium text-muted-foreground group-hover:text-foreground/80 transition-colors">
+          <p className="text-sm font-semibold text-muted-foreground group-hover:text-foreground/80 transition-colors">
             New company
           </p>
-          <p className="text-xs text-muted-foreground/50 mt-0.5">
+          <p className="text-[10px] uppercase tracking-widest text-muted-foreground/40 mt-1">
             Launch a new AI crew
           </p>
         </div>
@@ -488,7 +520,6 @@ export function CommandCenter() {
 
   const isLoading = viewer === undefined || companies === undefined;
 
-  // When wizard creates a company, navigate to it
   function handleCompanyCreated(companyId: Id<"companies">) {
     setWizardOpen(false);
     router.push(`/company/${companyId}`);
@@ -496,31 +527,38 @@ export function CommandCenter() {
 
   return (
     <div className="flex flex-col min-h-full">
-      {/* Hero header */}
-      <div className="relative px-8 pt-10 pb-6 overflow-hidden">
-        <div className="absolute inset-0 bg-starfield pointer-events-none opacity-30" />
+      {/* ── Hero header ── */}
+      <div className="relative px-8 pt-10 pb-8 overflow-hidden">
+        {/* Warm starfield ambiance */}
+        <div className="absolute inset-0 bg-starfield pointer-events-none opacity-40" />
+        {/* Brushed chrome underlay */}
+        <div className="absolute inset-0 brushed opacity-20 pointer-events-none" />
+
         <div className="relative">
           <div className="flex items-start justify-between gap-4">
             <div>
-              <div className="flex items-center gap-2.5 mb-1.5">
-                <div className="flex items-center justify-center w-8 h-8 rounded-lg bg-primary/10 border border-primary/20">
-                  <Lucide.Satellite className="w-4 h-4 text-primary" />
+              {/* Wordmark row */}
+              <div className="flex items-center gap-2.5 mb-2">
+                <div className="flex items-center justify-center w-9 h-9 rounded-xl bg-primary/10 ring-1 ring-primary/25">
+                  <Lucide.Satellite className="w-4.5 h-4.5 text-primary" />
                 </div>
-                <span className="text-xs uppercase tracking-widest text-primary/70 font-medium">
+                <span className="text-[10px] uppercase tracking-[0.2em] text-primary/60 font-semibold">
                   Space Case
                 </span>
               </div>
-              <h1 className="font-heading text-3xl font-bold text-foreground text-glow">
+              {/* Big title */}
+              <h1 className="font-heading text-4xl font-black text-foreground text-glow leading-none">
                 Command Center
               </h1>
-              <p className="text-sm text-muted-foreground mt-1.5 max-w-lg">
+              <p className="text-sm text-muted-foreground mt-2 max-w-lg leading-relaxed">
                 Your fleet of AI companies, live and in motion. Each crew has a mission — watch them work.
               </p>
             </div>
 
+            {/* New company CTA */}
             <Button
               onClick={() => setWizardOpen(true)}
-              className="gap-2 bg-primary text-primary-foreground hover:bg-primary/90 shrink-0"
+              className="gap-2 bg-primary text-primary-foreground hover:bg-primary/90 ring-glow tactile shrink-0"
             >
               <Lucide.Plus className="w-4 h-4" />
               New company
@@ -529,7 +567,7 @@ export function CommandCenter() {
 
           {/* Summary chips */}
           {!isLoading && companies && companies.length > 0 && (
-            <div className="flex items-center gap-3 mt-5 flex-wrap">
+            <div className="flex items-center gap-2.5 mt-6 flex-wrap">
               <SummaryChip
                 icon={<Lucide.Building2 className="w-3.5 h-3.5" />}
                 value={companies.length}
@@ -549,27 +587,32 @@ export function CommandCenter() {
       </div>
 
       <div className="flex-1 px-8 pb-12 space-y-10">
-        {/* Company tiles */}
+        {/* ── Company tiles ── */}
         <section aria-label="Your companies">
           {isLoading ? (
             <div className="flex gap-4 overflow-x-auto pb-2">
               {[0, 1, 2].map((i) => (
-                <Card key={i} className="w-72 shrink-0 bg-card border-border rounded-xl">
-                  <CardHeader className="pb-3">
-                    <Skeleton className="h-5 w-36 mb-2" />
-                    <Skeleton className="h-3 w-24" />
-                  </CardHeader>
-                  <CardContent className="space-y-2">
-                    <Skeleton className="h-3 w-full" />
-                    <Skeleton className="h-3 w-3/4" />
-                  </CardContent>
-                </Card>
+                <div key={i} className="glass-panel w-72 shrink-0 rounded-2xl p-4 space-y-3">
+                  <div className="flex items-center gap-2.5">
+                    <Skeleton className="w-9 h-9 rounded-xl" />
+                    <div className="space-y-1.5 flex-1">
+                      <Skeleton className="h-4 w-32" />
+                      <Skeleton className="h-3 w-20" />
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2">
+                    <Skeleton className="h-12 rounded-xl" />
+                    <Skeleton className="h-12 rounded-xl" />
+                    <Skeleton className="h-12 rounded-xl" />
+                  </div>
+                  <Skeleton className="h-3 w-full" />
+                </div>
               ))}
             </div>
           ) : companies && companies.length === 0 ? (
             <EmptyState onNew={() => setWizardOpen(true)} />
           ) : (
-            <div className="flex gap-4 overflow-x-auto pb-2 -mx-1 px-1">
+            <div className="flex gap-4 overflow-x-auto pb-3 -mx-1 px-1">
               {companies?.map((company) => (
                 <CompanyCard key={company._id} companyId={company._id} />
               ))}
@@ -578,14 +621,18 @@ export function CommandCenter() {
           )}
         </section>
 
-        {/* Needs your approval */}
+        {/* ── Needs your approval ── */}
         {approvals && approvals.length > 0 && (
           <section aria-label="Pending approvals">
             <SectionHeader
-              icon={<Lucide.BadgeCheck className="w-4 h-4 text-orange-400" />}
+              icon={
+                <div className="flex items-center justify-center w-6 h-6 rounded-lg bg-primary/10 ring-1 ring-primary/20">
+                  <Lucide.BadgeCheck className="w-3.5 h-3.5 text-primary" />
+                </div>
+              }
               title="Needs your approval"
               count={approvals.length}
-              countColor="bg-orange-500/15 text-orange-400 border-orange-500/30"
+              countColor="bg-primary/15 text-primary border-primary/30"
             />
             <div className="mt-3 space-y-2">
               <AnimatePresence initial={false}>
@@ -597,31 +644,35 @@ export function CommandCenter() {
           </section>
         )}
 
-        {/* Recent activity */}
+        {/* ── Recent activity ── */}
         <section aria-label="Recent activity">
           <SectionHeader
-            icon={<Lucide.Activity className="w-4 h-4 text-accent" />}
+            icon={
+              <div className="flex items-center justify-center w-6 h-6 rounded-lg bg-accent/10 ring-1 ring-accent/20">
+                <Lucide.Activity className="w-3.5 h-3.5 text-accent" />
+              </div>
+            }
             title="Recent activity"
           />
-          <div className="mt-3 rounded-xl bg-card border border-border overflow-hidden">
+          <div className="mt-3 glass-panel rounded-2xl overflow-hidden">
             {notifications === undefined ? (
               <div className="p-4 space-y-3">
                 {[0, 1, 2, 3].map((i) => (
                   <div key={i} className="flex items-center gap-3">
-                    <Skeleton className="w-3.5 h-3.5 rounded" />
+                    <Skeleton className="w-2 h-2 rounded-full" />
                     <Skeleton className="h-3 flex-1" />
                     <Skeleton className="h-3 w-12" />
                   </div>
                 ))}
               </div>
             ) : notifications.length === 0 ? (
-              <div className="flex flex-col items-center gap-2 py-10 text-center">
-                <Lucide.Inbox className="w-8 h-8 text-muted-foreground/30" />
-                <p className="text-sm text-muted-foreground/60">No activity yet — agents are standing by.</p>
+              <div className="flex flex-col items-center gap-2 py-12 text-center">
+                <Lucide.Inbox className="w-8 h-8 text-muted-foreground/20" />
+                <p className="text-sm text-muted-foreground/50">No activity yet — agents are standing by.</p>
               </div>
             ) : (
               <ScrollArea className="max-h-80">
-                <div className="divide-y divide-border/40 px-4">
+                <div className="divide-y divide-border/30 px-4">
                   {notifications.map((notif: any, idx: number) => (
                     <NotificationRow key={notif._id ?? idx} notif={notif} />
                   ))}
@@ -632,7 +683,7 @@ export function CommandCenter() {
         </section>
       </div>
 
-      {/* Real company creation wizard (archetype → details → CEO plan → launch) */}
+      {/* Company creation wizard */}
       {workspaceId && (
         <CreateCompanyWizard
           workspaceId={workspaceId}
@@ -663,15 +714,15 @@ function SectionHeader({
   return (
     <div className="flex items-center gap-2.5">
       {icon}
-      <h2 className="font-heading text-sm font-semibold text-foreground uppercase tracking-wide">
+      <h2 className="font-heading text-xs font-bold text-foreground uppercase tracking-[0.15em]">
         {title}
       </h2>
       {count !== undefined && (
-        <Badge className={cn("text-[10px] border px-1.5 py-0.5", countColor)}>
+        <Badge className={cn("text-[10px] border px-1.5 py-0.5 rounded-full", countColor)}>
           {count}
         </Badge>
       )}
-      <Separator className="flex-1 ml-1" />
+      <Separator className="flex-1 ml-1 opacity-40" />
     </div>
   );
 }
@@ -690,15 +741,15 @@ function SummaryChip({
   return (
     <div
       className={cn(
-        "flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-xs font-medium",
+        "flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-xs font-medium",
         highlight
-          ? "bg-orange-500/10 border-orange-500/25 text-orange-300"
-          : "bg-muted/50 border-border/60 text-muted-foreground"
+          ? "bg-primary/10 border-primary/25 text-primary ring-glow"
+          : "glass-inset border-border/40 text-muted-foreground"
       )}
     >
       {icon}
-      <span className="font-semibold">{value}</span>
-      <span>{label}</span>
+      <span className="font-bold">{value}</span>
+      <span className="opacity-70">{label}</span>
     </div>
   );
 }

@@ -60,16 +60,16 @@ const TASK_TYPES: { value: string; label: string; icon: string }[] = [
 ];
 
 const PRIORITY_OPTIONS = [
-  { value: "low",      label: "Low",      color: "text-muted-foreground" },
-  { value: "normal",   label: "Normal",   color: "text-blue-400" },
-  { value: "high",     label: "High",     color: "text-amber-400" },
-  { value: "critical", label: "Critical", color: "text-red-400" },
+  { value: "low",      label: "Low",      color: "text-muted-foreground/60" },
+  { value: "normal",   label: "Normal",   color: "text-muted-foreground" },
+  { value: "high",     label: "High",     color: "text-primary" },
+  { value: "critical", label: "Critical", color: "text-destructive" },
 ];
 
 const RISK_OPTIONS = [
-  { value: "low",    label: "Low",    color: "text-emerald-400" },
-  { value: "medium", label: "Medium", color: "text-amber-400" },
-  { value: "high",   label: "High",   color: "text-red-400" },
+  { value: "low",    label: "Low",    color: "text-accent" },
+  { value: "medium", label: "Medium", color: "text-primary" },
+  { value: "high",   label: "High",   color: "text-destructive" },
 ];
 
 // ── Component ─────────────────────────────────────────────────────────────────
@@ -161,17 +161,17 @@ export function CreateTaskDialog({
   // ── Render ───────────────────────────────────────────────────────────────
   return (
     <Dialog open={open} onOpenChange={handleClose}>
-      <DialogContent className="max-w-lg bg-card border-border/60 shadow-2xl p-0 overflow-hidden">
-        {/* Header */}
-        <div className="px-6 pt-6 pb-4 border-b border-border/40 bg-muted/20">
+      <DialogContent className="max-w-lg glass-panel border-primary/25 shadow-2xl p-0 overflow-hidden">
+        {/* Header — brushed-metal feel */}
+        <div className="px-6 pt-6 pb-4 border-b border-primary/15 brushed">
           <DialogHeader>
-            <DialogTitle className="flex items-center gap-2 font-heading text-lg">
-              <span className="flex items-center justify-center w-7 h-7 rounded-lg bg-primary/15 border border-primary/30">
+            <DialogTitle className="flex items-center gap-2.5 font-heading text-lg text-glow">
+              <span className="flex items-center justify-center w-8 h-8 rounded-xl bg-primary/15 border border-primary/30 ring-1 ring-primary/10 shadow-sm">
                 <ClipboardList className="w-4 h-4 text-primary" />
               </span>
               New Task
             </DialogTitle>
-            <DialogDescription className="text-muted-foreground text-sm mt-1">
+            <DialogDescription className="text-muted-foreground text-sm mt-1 ml-10">
               Define a task and assign it to an agent. Tasks run autonomously once started.
             </DialogDescription>
           </DialogHeader>
@@ -183,7 +183,7 @@ export function CreateTaskDialog({
 
             {/* Title */}
             <div className="space-y-1.5">
-              <Label htmlFor="task-title" className="text-xs uppercase tracking-wide text-muted-foreground">
+              <Label htmlFor="task-title" className="text-[10px] uppercase tracking-widest text-muted-foreground font-bold">
                 Title
               </Label>
               <Input
@@ -191,7 +191,7 @@ export function CreateTaskDialog({
                 placeholder="e.g. Competitor pricing analysis"
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
-                className="bg-muted/30 border-border/50 focus-visible:border-primary/60 focus-visible:ring-primary/20"
+                className="glass-inset border-border/40 focus-visible:border-primary/50 focus-visible:ring-primary/20 rounded-xl"
                 autoComplete="off"
                 required
               />
@@ -199,7 +199,7 @@ export function CreateTaskDialog({
 
             {/* Goal */}
             <div className="space-y-1.5">
-              <Label htmlFor="task-goal" className="text-xs uppercase tracking-wide text-muted-foreground">
+              <Label htmlFor="task-goal" className="text-[10px] uppercase tracking-widest text-muted-foreground font-bold">
                 Goal
               </Label>
               <Textarea
@@ -207,21 +207,21 @@ export function CreateTaskDialog({
                 placeholder="Describe what the agent should accomplish, output format, any constraints…"
                 value={goal}
                 onChange={(e) => setGoal(e.target.value)}
-                className="bg-muted/30 border-border/50 focus-visible:border-primary/60 focus-visible:ring-primary/20 min-h-[90px] resize-none"
+                className="glass-inset border-border/40 focus-visible:border-primary/50 focus-visible:ring-primary/20 min-h-[90px] resize-none rounded-xl"
                 required
               />
             </div>
 
             {/* Task type */}
             <div className="space-y-1.5">
-              <Label className="text-xs uppercase tracking-wide text-muted-foreground">
+              <Label className="text-[10px] uppercase tracking-widest text-muted-foreground font-bold">
                 Task Type
               </Label>
               <Select value={taskType} onValueChange={setTaskType}>
-                <SelectTrigger className="bg-muted/30 border-border/50 focus:border-primary/60 focus:ring-primary/20">
+                <SelectTrigger className="glass-inset border-border/40 focus:border-primary/50 focus:ring-primary/20 rounded-xl">
                   <SelectValue placeholder="Select a type…" />
                 </SelectTrigger>
-                <SelectContent className="bg-card border-border/60">
+                <SelectContent className="glass-panel border-primary/20">
                   {TASK_TYPES.map((t) => (
                     <SelectItem key={t.value} value={t.value}>
                       <span className="flex items-center gap-2">
@@ -236,14 +236,14 @@ export function CreateTaskDialog({
 
             {/* Assign agent */}
             <div className="space-y-1.5">
-              <Label className="text-xs uppercase tracking-wide text-muted-foreground flex items-center gap-1">
+              <Label className="text-[10px] uppercase tracking-widest text-muted-foreground font-bold flex items-center gap-1">
                 <UserCircle2 className="w-3 h-3" /> Assign Agent
               </Label>
               <Select value={assignedAgentId} onValueChange={setAssignedAgentId}>
-                <SelectTrigger className="bg-muted/30 border-border/50 focus:border-primary/60 focus:ring-primary/20">
+                <SelectTrigger className="glass-inset border-border/40 focus:border-primary/50 focus:ring-primary/20 rounded-xl">
                   <SelectValue placeholder="Unassigned (auto-pick)" />
                 </SelectTrigger>
-                <SelectContent className="bg-card border-border/60">
+                <SelectContent className="glass-panel border-primary/20">
                   <SelectItem value="__unassigned__">
                     <span className="text-muted-foreground italic">Unassigned</span>
                   </SelectItem>
@@ -274,22 +274,22 @@ export function CreateTaskDialog({
               </Select>
             </div>
 
-            <Separator className="border-border/30" />
+            <Separator className="border-primary/15" />
 
             {/* Priority + Risk row */}
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-1.5">
-                <Label className="text-xs uppercase tracking-wide text-muted-foreground flex items-center gap-1">
-                  <Zap className="w-3 h-3" /> Priority
+                <Label className="text-[10px] uppercase tracking-widest text-muted-foreground font-bold flex items-center gap-1">
+                  <Zap className="w-3 h-3 text-primary" /> Priority
                 </Label>
                 <Select value={priority} onValueChange={(v) => setPriority(v as "low" | "normal" | "high" | "urgent")}>
-                  <SelectTrigger className="bg-muted/30 border-border/50 focus:border-primary/60 focus:ring-primary/20">
+                  <SelectTrigger className="glass-inset border-border/40 focus:border-primary/50 focus:ring-primary/20 rounded-xl">
                     <SelectValue />
                   </SelectTrigger>
-                  <SelectContent className="bg-card border-border/60">
+                  <SelectContent className="glass-panel border-primary/20">
                     {PRIORITY_OPTIONS.map((p) => (
                       <SelectItem key={p.value} value={p.value}>
-                        <span className={cn("font-medium", p.color)}>{p.label}</span>
+                        <span className={cn("font-semibold", p.color)}>{p.label}</span>
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -297,17 +297,17 @@ export function CreateTaskDialog({
               </div>
 
               <div className="space-y-1.5">
-                <Label className="text-xs uppercase tracking-wide text-muted-foreground flex items-center gap-1">
-                  <ShieldAlert className="w-3 h-3" /> Risk Level
+                <Label className="text-[10px] uppercase tracking-widest text-muted-foreground font-bold flex items-center gap-1">
+                  <ShieldAlert className="w-3 h-3 text-accent" /> Risk Level
                 </Label>
                 <Select value={riskLevel} onValueChange={(v) => setRiskLevel(v as "low" | "medium" | "high")}>
-                  <SelectTrigger className="bg-muted/30 border-border/50 focus:border-primary/60 focus:ring-primary/20">
+                  <SelectTrigger className="glass-inset border-border/40 focus:border-primary/50 focus:ring-primary/20 rounded-xl">
                     <SelectValue />
                   </SelectTrigger>
-                  <SelectContent className="bg-card border-border/60">
+                  <SelectContent className="glass-panel border-primary/20">
                     {RISK_OPTIONS.map((r) => (
                       <SelectItem key={r.value} value={r.value}>
-                        <span className={cn("font-medium", r.color)}>{r.label}</span>
+                        <span className={cn("font-semibold", r.color)}>{r.label}</span>
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -315,12 +315,15 @@ export function CreateTaskDialog({
               </div>
             </div>
 
-            {/* Toggles */}
-            <div className="space-y-3 rounded-xl border border-border/30 bg-muted/10 p-4">
+            {/* Toggles — framed glass-inset well */}
+            <div className="space-y-0 rounded-2xl glass-inset border border-border/30 overflow-hidden">
               {/* Approval required */}
-              <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center justify-between gap-3 px-4 py-3">
                 <div className="space-y-0.5">
-                  <p className="text-sm font-medium">Require Approval</p>
+                  <p className="text-sm font-semibold flex items-center gap-1.5">
+                    <ShieldAlert className="w-3.5 h-3.5 text-accent" />
+                    Require Approval
+                  </p>
                   <p className="text-xs text-muted-foreground">
                     Pause before key actions and await your sign-off
                   </p>
@@ -330,23 +333,21 @@ export function CreateTaskDialog({
                   checked={approvalRequired}
                   onCheckedChange={setApprovalRequired}
                   aria-label="Require approval"
-                  className="data-[state=checked]:bg-amber-500"
+                  className="data-[state=checked]:bg-primary"
                 />
               </div>
 
-              <Separator className="border-border/20" />
+              <div className="mx-4 border-t border-border/20" />
 
               {/* Autostart */}
-              <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center justify-between gap-3 px-4 py-3">
                 <div className="space-y-0.5">
-                  <p className="text-sm font-medium flex items-center gap-1.5">
+                  <p className="text-sm font-semibold flex items-center gap-1.5">
+                    <Zap className="w-3.5 h-3.5 text-primary" />
                     Auto-start
-                    <Badge
-                      variant="outline"
-                      className="text-[10px] border-emerald-500/30 text-emerald-400 px-1.5 py-0"
-                    >
+                    <span className="inline-flex items-center text-[10px] border border-accent/30 text-accent rounded-full px-1.5 py-0 font-bold uppercase tracking-wide">
                       recommended
-                    </Badge>
+                    </span>
                   </p>
                   <p className="text-xs text-muted-foreground">
                     Agent begins immediately after creation
@@ -364,13 +365,13 @@ export function CreateTaskDialog({
           </div>
 
           {/* Footer */}
-          <div className="px-6 pb-6 pt-4 border-t border-border/40 bg-muted/10 flex items-center justify-between gap-3">
+          <div className="px-6 pb-6 pt-4 border-t border-primary/12 bg-primary/3 flex items-center justify-between gap-3">
             <Button
               type="button"
               variant="ghost"
               onClick={() => handleClose(false)}
               disabled={submitting}
-              className="text-muted-foreground hover:text-foreground"
+              className="text-muted-foreground hover:text-foreground hover:bg-muted/40 rounded-xl"
             >
               Cancel
             </Button>
@@ -380,9 +381,9 @@ export function CreateTaskDialog({
               form="create-task-form"
               disabled={!isValid || submitting}
               className={cn(
-                "gap-2 min-w-[130px]",
+                "gap-2 min-w-[130px] rounded-xl",
                 isValid && !submitting
-                  ? "bg-primary text-primary-foreground hover:bg-primary/90 ring-glow"
+                  ? "ring-glow"
                   : ""
               )}
             >

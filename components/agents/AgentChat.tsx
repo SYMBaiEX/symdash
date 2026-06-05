@@ -17,7 +17,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
-import { Send, Loader2, MessageSquare, Bot, Zap } from "lucide-react";
+import { Send, Loader2, Bot, Zap } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 
 // ---------------------------------------------------------------------------
@@ -38,18 +38,26 @@ function AgentAvatar({
   size?: "sm" | "md";
 }) {
   const sprite = spriteForRole(agent.roleKey);
-  const dim = size === "md" ? "h-9 w-9" : "h-7 w-7";
+  const dim = size === "md" ? "h-10 w-10" : "h-7 w-7";
   const textSize = size === "md" ? "text-sm" : "text-xs";
 
   return (
-    <Avatar className={cn(dim, "ring-1 ring-border shrink-0")}>
-      <AvatarFallback
-        className={cn(textSize, "font-bold")}
-        style={{ background: sprite.body, color: sprite.accent }}
-      >
+    <div
+      className={cn(
+        dim,
+        "rounded-2xl flex items-center justify-center shrink-0 font-bold ring-1",
+        textSize,
+      )}
+      style={{
+        background: `radial-gradient(circle at 35% 35%, ${sprite.body}55, ${sprite.body}22)`,
+        border: `1.5px solid ${sprite.body}55`,
+        color: sprite.accent,
+      }}
+    >
+      <span style={{ textShadow: `0 0 8px ${sprite.accent}` }}>
         {sprite.glyph}
-      </AvatarFallback>
-    </Avatar>
+      </span>
+    </div>
   );
 }
 
@@ -72,9 +80,9 @@ function MessageBubble({
         initial={{ opacity: 0, scale: 0.95 }}
         animate={{ opacity: 1, scale: 1 }}
         transition={{ delay: index * 0.03, duration: 0.2 }}
-        className="flex justify-center my-2"
+        className="flex justify-center my-3"
       >
-        <span className="text-xs text-muted-foreground/60 italic px-3 py-1 rounded-full bg-muted/20 border border-border/30">
+        <span className="text-[11px] text-muted-foreground/60 italic px-3 py-1 rounded-full bg-muted/20 border border-border/25">
           {message.content}
         </span>
       </motion.div>
@@ -83,37 +91,37 @@ function MessageBubble({
 
   return (
     <motion.div
-      initial={{ opacity: 0, y: 8 }}
+      initial={{ opacity: 0, y: 10 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={{ delay: index * 0.03, duration: 0.2 }}
+      transition={{ delay: index * 0.03, duration: 0.22 }}
       className={cn(
         "flex gap-2.5 items-end",
         isUser ? "flex-row-reverse" : "flex-row",
       )}
     >
-      {/* Avatar — only on agent side */}
+      {/* Avatar — agent side only */}
       {!isUser && <AgentAvatar agent={agent} size="sm" />}
 
       <div
         className={cn(
           "max-w-[75%] rounded-2xl px-4 py-2.5 text-sm leading-relaxed",
           isUser
-            ? "rounded-br-sm bg-primary text-primary-foreground"
-            : "rounded-bl-sm bg-card border border-border/60 text-foreground",
+            ? "rounded-br-md bg-primary/15 border border-primary/30 text-foreground"
+            : "rounded-bl-md glass-inset border text-foreground",
         )}
         style={
           !isUser
-            ? { borderColor: `${sprite.body}33` }
+            ? { borderColor: `${sprite.body}30` }
             : undefined
         }
       >
         <p className="whitespace-pre-wrap break-words">{message.content}</p>
         <p
           className={cn(
-            "text-[10px] mt-1 select-none",
+            "text-[10px] mt-1.5 select-none tabular-nums",
             isUser
-              ? "text-primary-foreground/60 text-right"
-              : "text-muted-foreground/60",
+              ? "text-primary/50 text-right"
+              : "text-muted-foreground/50",
           )}
         >
           {new Date(message.createdAt).toLocaleTimeString([], {
@@ -123,7 +131,7 @@ function MessageBubble({
         </p>
       </div>
 
-      {/* Spacer on agent side to balance */}
+      {/* Balance spacer on user side */}
       {isUser && <div className="w-7 shrink-0" />}
     </motion.div>
   );
@@ -133,26 +141,26 @@ function TypingIndicator({ agent }: { agent: Doc<"agents"> }) {
   const sprite = spriteForRole(agent.roleKey);
   return (
     <motion.div
-      initial={{ opacity: 0, y: 6 }}
+      initial={{ opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0, y: 6 }}
-      transition={{ duration: 0.18 }}
+      exit={{ opacity: 0, y: 8 }}
+      transition={{ duration: 0.2 }}
       className="flex gap-2.5 items-end"
     >
       <AgentAvatar agent={agent} size="sm" />
       <div
-        className="rounded-2xl rounded-bl-sm bg-card border border-border/60 px-4 py-3 flex gap-1 items-center"
-        style={{ borderColor: `${sprite.body}33` }}
+        className="glass-inset rounded-2xl rounded-bl-md border px-4 py-3 flex gap-1.5 items-center"
+        style={{ borderColor: `${sprite.body}30` }}
       >
         {[0, 1, 2].map((i) => (
           <motion.span
             key={i}
-            className="w-1.5 h-1.5 rounded-full bg-muted-foreground/50"
-            animate={{ y: [0, -4, 0] }}
+            className="w-1.5 h-1.5 rounded-full bg-primary/50"
+            animate={{ y: [0, -5, 0] }}
             transition={{
-              duration: 0.7,
+              duration: 0.72,
               repeat: Infinity,
-              delay: i * 0.15,
+              delay: i * 0.16,
               ease: "easeInOut",
             }}
           />
@@ -173,33 +181,40 @@ function EmptyState({ agent }: { agent: Doc<"agents"> }) {
 
   return (
     <div className="flex flex-col items-center justify-center h-full gap-5 px-6 py-8 text-center">
+      {/* Large avatar ring */}
       <div
-        className="w-16 h-16 rounded-2xl flex items-center justify-center text-2xl ring-2 ring-border"
-        style={{ background: sprite.body }}
+        className="w-18 h-18 rounded-3xl flex items-center justify-center text-3xl ring-2 shadow-lg"
+        style={{
+          background: `radial-gradient(circle at 35% 35%, ${sprite.body}55, ${sprite.body}22)`,
+          border: `2px solid ${sprite.body}55`,
+          color: sprite.accent,
+          width: 72,
+          height: 72,
+          boxShadow: `0 0 24px ${sprite.body}30`,
+        }}
       >
-        <span>{sprite.glyph}</span>
+        <span style={{ textShadow: `0 0 14px ${sprite.accent}` }}>
+          {sprite.glyph}
+        </span>
       </div>
       <div className="space-y-1.5">
-        <p className="font-heading text-base font-semibold tracking-tight">
+        <p className="font-heading text-base font-bold tracking-tight text-foreground">
           Open channel with {agent.name}
         </p>
-        <p className="text-sm text-muted-foreground max-w-[240px]">
-          Send a message to brief this agent, ask for updates, or give direct
-          orders.
+        <p className="text-sm text-muted-foreground max-w-[240px] leading-relaxed">
+          Brief this agent, request updates, or issue direct orders.
         </p>
       </div>
       <div className="w-full space-y-2">
-        <p className="text-[11px] uppercase tracking-wider text-muted-foreground/60 font-medium">
-          Try asking
+        <p className="text-[10px] uppercase tracking-widest text-muted-foreground/60 font-semibold">
+          Suggested
         </p>
         <div className="flex flex-col gap-1.5">
           {prompts.map((p) => (
             <button
               key={p}
-              className="text-left text-xs px-3 py-2 rounded-lg border border-border/50 bg-muted/30 text-muted-foreground hover:border-primary/40 hover:text-foreground hover:bg-muted/60 transition-colors"
-              onClick={() => {
-                /* handled by parent via custom event — not implemented here */
-              }}
+              className="text-left text-xs px-3 py-2.5 rounded-xl glass-inset border border-border/40 text-muted-foreground hover:border-primary/40 hover:text-foreground hover:bg-primary/5 transition-colors"
+              onClick={() => { /* handled by parent */ }}
               aria-label={`Suggested prompt: ${p}`}
             >
               {p}
@@ -227,25 +242,20 @@ export function AgentChat() {
 
   const agentId = chatAgentId as Id<"agents"> | null;
 
-  const agent = useQuery(
-    api.agents.get,
-    agentId ? { agentId } : "skip",
-  );
-
+  const agent = useQuery(api.agents.get, agentId ? { agentId } : "skip");
   const messages = useQuery(
     api.chat.listForAgent,
     agentId ? { agentId, limit: 100 } : "skip",
   );
-
   const sendMessage = useMutation(api.chat.send);
+
+  const sprite = agent ? spriteForRole(agent.roleKey) : null;
 
   // Auto-scroll to bottom on new messages
   useEffect(() => {
     if (!scrollRef.current) return;
     const el = scrollRef.current.querySelector("[data-radix-scroll-area-viewport]");
-    if (el) {
-      el.scrollTop = el.scrollHeight;
-    }
+    if (el) el.scrollTop = el.scrollHeight;
   }, [messages, isTyping]);
 
   // Focus input when sheet opens
@@ -269,16 +279,10 @@ export function AgentChat() {
   async function handleSend() {
     const content = input.trim();
     if (!content || !agentId) return;
-
     setInput("");
     setIsTyping(true);
-
-    // Clear any existing typing timeout
     if (typingTimerRef.current) clearTimeout(typingTimerRef.current);
-
-    // Fallback: clear typing after 30s if no reply arrives
     typingTimerRef.current = setTimeout(() => setIsTyping(false), 30_000);
-
     try {
       await sendMessage({ agentId, content });
     } catch {
@@ -294,59 +298,59 @@ export function AgentChat() {
     }
   }
 
-  const sprite = agent ? spriteForRole(agent.roleKey) : null;
-
   return (
     <Sheet open={open} onOpenChange={(v) => !v && closeChat()}>
       <SheetContent
         side="right"
-        className="w-[420px] max-w-full p-0 flex flex-col gap-0 bg-background border-l border-border/60"
+        className="w-[420px] max-w-full p-0 flex flex-col gap-0 bg-background/80 backdrop-blur-xl border-l border-border/40"
         aria-label="Agent chat"
       >
-        {/* Header */}
-        <SheetHeader className="shrink-0 px-5 py-4 border-b border-border/50 bg-card/60">
+        {/* ── Header — glass-panel chrome ── */}
+        <SheetHeader className="shrink-0 px-5 py-3.5 border-b border-border/30 glass-panel rounded-none">
           <div className="flex items-center gap-3">
             {agent ? (
               <AgentAvatar agent={agent} size="md" />
             ) : (
-              <div className="h-9 w-9 rounded-full bg-muted animate-pulse" />
+              <div className="h-10 w-10 rounded-2xl bg-muted/50 animate-pulse" />
             )}
             <div className="flex-1 min-w-0">
-              <SheetTitle className="font-heading text-sm font-semibold truncate leading-tight">
-                {agent?.name ?? <span className="opacity-50">Loading…</span>}
+              <SheetTitle className="font-heading text-sm font-bold truncate leading-tight">
+                {agent?.name ?? <span className="opacity-40">Loading…</span>}
               </SheetTitle>
-              {agent && (
-                <div className="flex items-center gap-1.5 mt-0.5">
+              {agent && sprite && (
+                <div className="flex items-center gap-2 mt-0.5">
                   <Badge
                     variant="outline"
-                    className="text-[10px] px-1.5 py-0 uppercase tracking-wide h-4 font-medium"
+                    className="text-[10px] px-1.5 py-0 uppercase tracking-widest h-4 font-semibold rounded-full"
                     style={{
-                      borderColor: `${sprite?.body}66`,
-                      color: sprite?.body,
+                      borderColor: `${sprite.body}55`,
+                      color: sprite.body,
+                      backgroundColor: `${sprite.body}14`,
                     }}
                   >
                     {agent.role}
                   </Badge>
                   <span className="text-[10px] text-muted-foreground/60 flex items-center gap-1">
-                    <Zap className="w-2.5 h-2.5" />
+                    <Zap className="w-2.5 h-2.5 text-primary/60" />
                     Lv {agent.level}
                   </span>
                 </div>
               )}
             </div>
-            <Bot className="w-4 h-4 text-muted-foreground/40 shrink-0" />
+            <div className="rounded-xl bg-muted/40 ring-1 ring-border/30 p-1.5">
+              <Bot className="w-3.5 h-3.5 text-muted-foreground/50" />
+            </div>
           </div>
         </SheetHeader>
 
-        {/* Messages */}
+        {/* ── Messages ── */}
         <ScrollArea ref={scrollRef} className="flex-1 min-h-0">
           <div className="px-4 py-4">
             {messages === undefined ? (
-              // Loading skeletons
               <div className="space-y-4">
                 {[1, 2, 3].map((i) => (
                   <div key={i} className={cn("flex gap-2.5", i % 2 === 0 ? "flex-row-reverse" : "flex-row")}>
-                    <div className="w-7 h-7 rounded-full bg-muted/50 animate-pulse shrink-0" />
+                    <div className="w-7 h-7 rounded-2xl bg-muted/50 animate-pulse shrink-0" />
                     <div
                       className="h-10 rounded-2xl bg-muted/40 animate-pulse"
                       style={{ width: `${45 + i * 15}%` }}
@@ -369,39 +373,32 @@ export function AgentChat() {
                   ) : null,
                 )}
                 <AnimatePresence>
-                  {isTyping && agent && (
-                    <TypingIndicator agent={agent} />
-                  )}
+                  {isTyping && agent && <TypingIndicator agent={agent} />}
                 </AnimatePresence>
               </div>
             )}
           </div>
         </ScrollArea>
 
-        {/* Input bar */}
-        <div className="shrink-0 px-4 py-3 border-t border-border/50 bg-card/40">
+        {/* ── Composer — glass-inset bar ── */}
+        <div className="shrink-0 px-4 py-3.5 border-t border-border/30 bg-card/30 backdrop-blur-sm">
           <div className="flex items-end gap-2">
-            <div className="flex-1 relative">
+            <div className="flex-1 glass-inset rounded-2xl overflow-hidden border border-border/40 focus-within:border-primary/40 focus-within:ring-1 focus-within:ring-primary/30 transition-all">
               <textarea
                 ref={inputRef}
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
                 onKeyDown={handleKeyDown}
-                placeholder={
-                  agent
-                    ? `Message ${agent.name}…`
-                    : "Loading agent…"
-                }
+                placeholder={agent ? `Message ${agent.name}…` : "Loading agent…"}
                 disabled={!agent}
                 rows={1}
                 aria-label="Message input"
                 className={cn(
-                  "w-full resize-none rounded-xl border border-border/60 bg-muted/40 px-4 py-2.5",
-                  "text-sm placeholder:text-muted-foreground/50 text-foreground",
-                  "focus:outline-none focus:ring-1 focus:ring-primary/40 focus:border-primary/40",
+                  "w-full resize-none bg-transparent px-4 py-2.5",
+                  "text-sm placeholder:text-muted-foreground/40 text-foreground",
+                  "focus:outline-none",
                   "disabled:opacity-40 disabled:cursor-not-allowed",
                   "min-h-[42px] max-h-[120px] leading-relaxed",
-                  "transition-colors",
                 )}
                 style={{ fieldSizing: "content" } as React.CSSProperties}
               />
@@ -411,11 +408,7 @@ export function AgentChat() {
               onClick={handleSend}
               disabled={!input.trim() || !agent || isTyping}
               aria-label="Send message"
-              className={cn(
-                "h-[42px] w-[42px] rounded-xl shrink-0",
-                "bg-primary hover:bg-primary/90 text-primary-foreground",
-                "disabled:opacity-40",
-              )}
+              className="h-[42px] w-[42px] rounded-2xl shrink-0 bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-40 ring-glow"
             >
               {isTyping ? (
                 <Loader2 className="w-4 h-4 animate-spin" />
@@ -424,7 +417,7 @@ export function AgentChat() {
               )}
             </Button>
           </div>
-          <p className="text-[10px] text-muted-foreground/40 mt-1.5 text-center select-none">
+          <p className="text-[10px] text-muted-foreground/35 mt-1.5 text-center select-none tracking-wide">
             Enter to send · Shift+Enter for newline
           </p>
         </div>

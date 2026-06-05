@@ -21,7 +21,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 
 // ---------------------------------------------------------------------------
-// Section wrapper
+// Section wrapper — glass-panel card
 // ---------------------------------------------------------------------------
 
 function SettingsSection({
@@ -39,31 +39,33 @@ function SettingsSection({
 }) {
   return (
     <motion.div
-      initial={{ opacity: 0, y: 12 }}
+      initial={{ opacity: 0, y: 14 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.25, delay, ease: "easeOut" }}
+      transition={{ duration: 0.28, delay, ease: "easeOut" }}
+      className="relative"
     >
-      <Card className="bg-card border-border rounded-xl">
-        <CardHeader className="pb-3 pt-5 px-6">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 border border-primary/20">
+      <div className="glass-panel specular relative rounded-2xl overflow-hidden">
+        {/* Header */}
+        <div className="px-6 pt-5 pb-3">
+          <div className="flex items-center gap-3">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary/15 border border-primary/25 ring-1 ring-primary/10">
               {icon}
             </div>
             <div>
-              <h2 className="font-heading text-sm font-semibold text-foreground">
+              <h2 className="font-heading text-sm font-semibold text-foreground tracking-tight">
                 {title}
               </h2>
               {description && (
-                <p className="text-xs text-muted-foreground mt-0.5">
+                <p className="text-[11px] text-muted-foreground mt-0.5 uppercase tracking-widest">
                   {description}
                 </p>
               )}
             </div>
           </div>
-        </CardHeader>
-        <Separator className="opacity-40 mx-6 w-auto" />
-        <CardContent className="px-6 py-5">{children}</CardContent>
-      </Card>
+        </div>
+        <Separator className="opacity-30 mx-6 w-auto" />
+        <div className="px-6 py-5">{children}</div>
+      </div>
     </motion.div>
   );
 }
@@ -80,7 +82,6 @@ function ProfileSection() {
   const [saving, setSaving] = useState(false);
   const [dirty, setDirty] = useState(false);
 
-  // Sync initial value from viewer
   useEffect(() => {
     if (viewer?.profile?.displayName) {
       setDisplayName(viewer.profile.displayName);
@@ -122,31 +123,38 @@ function ProfileSection() {
       {viewer === undefined ? (
         <div className="space-y-3">
           <Skeleton className="h-16 w-16 rounded-full" />
-          <Skeleton className="h-9 w-full rounded-lg" />
-          <Skeleton className="h-9 w-24 rounded-lg" />
+          <Skeleton className="h-9 w-full rounded-xl" />
+          <Skeleton className="h-9 w-24 rounded-xl" />
         </div>
       ) : (
         <div className="flex flex-col gap-5">
           {/* Avatar preview */}
           <div className="flex items-center gap-4">
-            <Avatar className="h-14 w-14 ring-2 ring-border">
+            <Avatar className="h-14 w-14 ring-2 ring-primary/30">
               <AvatarFallback className="bg-primary/15 text-primary font-bold text-lg">
                 {initials}
               </AvatarFallback>
             </Avatar>
             <div className="flex flex-col gap-0.5">
               <span className="text-sm font-medium text-foreground">
-                {displayName || <span className="text-muted-foreground italic">No name set</span>}
+                {displayName || (
+                  <span className="text-muted-foreground italic">No name set</span>
+                )}
               </span>
               {viewer?.user?.email && (
-                <span className="text-xs text-muted-foreground">{viewer.user.email}</span>
+                <span className="text-xs text-muted-foreground">
+                  {viewer.user.email}
+                </span>
               )}
             </div>
           </div>
 
           {/* Display name field */}
           <div className="grid gap-2">
-            <Label htmlFor="display-name" className="text-xs uppercase tracking-wide text-muted-foreground font-medium">
+            <Label
+              htmlFor="display-name"
+              className="text-[10px] uppercase tracking-widest text-muted-foreground font-medium"
+            >
               Display Name
             </Label>
             <Input
@@ -157,7 +165,7 @@ function ProfileSection() {
                 setDirty(true);
               }}
               placeholder="Your display name"
-              className="bg-muted/40 border-border/60 focus:border-primary/40 focus:ring-primary/20 h-9 text-sm"
+              className="glass-inset rounded-xl border-border/60 focus:border-primary/50 focus:ring-primary/25 h-9 text-sm"
             />
           </div>
 
@@ -166,7 +174,7 @@ function ProfileSection() {
               onClick={handleSave}
               disabled={!dirty || saving}
               size="sm"
-              className="gap-2 bg-primary text-primary-foreground hover:bg-primary/90 h-8 px-4 text-xs"
+              className="gap-2 bg-primary text-primary-foreground hover:bg-primary/90 h-8 px-4 text-xs rounded-xl hover:-translate-y-0.5 transition-transform"
             >
               {saving ? (
                 <Lucide.Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -203,14 +211,14 @@ function WorkspaceSection() {
       {workspaces === undefined ? (
         <div className="space-y-2">
           <Skeleton className="h-4 w-48" />
-          <Skeleton className="h-10 w-full rounded-lg" />
+          <Skeleton className="h-10 w-full rounded-xl" />
         </div>
       ) : !active ? (
         <p className="text-sm text-muted-foreground">No workspace selected.</p>
       ) : (
-        <div className="flex items-center justify-between gap-3 rounded-lg bg-muted/30 border border-border/60 px-4 py-3">
+        <div className="glass-inset flex items-center justify-between gap-3 rounded-xl px-4 py-3">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 border border-primary/20">
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-primary/15 border border-primary/25">
               <Lucide.Rocket className="h-4 w-4 text-primary" />
             </div>
             <div className="min-w-0">
@@ -224,7 +232,7 @@ function WorkspaceSection() {
           </div>
           <Badge
             variant="outline"
-            className="text-[10px] px-2 py-0.5 uppercase tracking-wide border-emerald-500/30 bg-emerald-500/10 text-emerald-400 font-medium shrink-0"
+            className="text-[10px] px-2 py-0.5 uppercase tracking-wide border-emerald-500/30 bg-emerald-500/10 text-emerald-400 font-medium shrink-0 rounded-full"
           >
             Active
           </Badge>
@@ -233,7 +241,8 @@ function WorkspaceSection() {
 
       {workspaces && workspaces.length > 1 && (
         <p className="text-xs text-muted-foreground mt-3">
-          You have {workspaces.length} workspaces. Multi-workspace switching coming soon.
+          You have {workspaces.length} workspaces. Multi-workspace switching coming
+          soon.
         </p>
       )}
     </SettingsSection>
@@ -241,7 +250,7 @@ function WorkspaceSection() {
 }
 
 // ---------------------------------------------------------------------------
-// Theme / appearance section
+// Appearance section
 // ---------------------------------------------------------------------------
 
 function AppearanceSection() {
@@ -252,10 +261,10 @@ function AppearanceSection() {
       description="Visual style and theming"
       delay={0.15}
     >
-      <div className="flex items-center justify-between rounded-lg bg-muted/30 border border-border/60 px-4 py-3">
+      <div className="glass-inset flex items-center justify-between rounded-xl px-4 py-3">
         <div className="flex items-center gap-3">
-          <div className="flex h-8 w-8 rounded-lg bg-background border border-border items-center justify-center">
-            <Lucide.Moon className="h-4 w-4 text-violet-400" />
+          <div className="flex h-8 w-8 rounded-xl bg-background border border-border items-center justify-center">
+            <Lucide.Moon className="h-4 w-4 text-primary" />
           </div>
           <div>
             <p className="text-sm font-medium text-foreground">Dark mode</p>
@@ -266,14 +275,14 @@ function AppearanceSection() {
         </div>
         <Badge
           variant="outline"
-          className="text-[10px] px-2 py-0.5 uppercase tracking-wide border-violet-500/30 bg-violet-500/10 text-violet-400 font-medium"
+          className="text-[10px] px-2 py-0.5 uppercase tracking-wide border-primary/30 bg-primary/10 text-primary font-medium rounded-full"
         >
           Default
         </Badge>
       </div>
 
       <p className="text-xs text-muted-foreground mt-3">
-        Warm amber primary · Neon cyan & violet accents · Space cowboy theme.
+        Warm brass primary · Verdigris accent · Charcoal-iron neutrals.
         Full theme customization coming soon.
       </p>
     </SettingsSection>
@@ -320,7 +329,7 @@ function DangerZoneSection() {
           onClick={handleSignOut}
           disabled={signing}
           aria-label="Sign out of Space Case"
-          className="gap-2 border-destructive/30 text-destructive hover:bg-destructive/10 hover:text-destructive hover:border-destructive/50 transition-colors h-8 px-4 text-xs shrink-0"
+          className="gap-2 border-destructive/30 text-destructive hover:bg-destructive/10 hover:text-destructive hover:border-destructive/50 transition-all rounded-xl h-8 px-4 text-xs shrink-0 hover:-translate-y-px"
         >
           {signing ? (
             <Lucide.Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -347,17 +356,17 @@ export default function SettingsPage() {
       {/* Main content */}
       <div className="flex flex-1 flex-col min-w-0 min-h-0 overflow-hidden">
         {/* Page header */}
-        <header className="flex h-14 shrink-0 items-center gap-3 border-b border-border/60 bg-card/60 px-6 backdrop-blur-sm">
+        <header className="brushed flex h-14 shrink-0 items-center gap-3 border-b border-border/50 px-6 backdrop-blur-sm">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-primary/10 border border-primary/20">
+            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-primary/15 border border-primary/25 ring-1 ring-primary/10">
               <Lucide.Settings className="h-3.5 w-3.5 text-primary" />
             </div>
             <div>
-              <h1 className="font-heading text-sm font-semibold text-foreground leading-none">
+              <h1 className="font-heading text-sm font-semibold text-foreground leading-none tracking-tight">
                 Settings
               </h1>
-              <p className="text-[11px] text-muted-foreground mt-0.5">
-                Profile, workspace, and preferences
+              <p className="text-[10px] text-muted-foreground mt-0.5 uppercase tracking-widest">
+                Profile, workspace &amp; preferences
               </p>
             </div>
           </div>

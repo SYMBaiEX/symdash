@@ -91,7 +91,7 @@ function getTypeConfig(type: string) {
 }
 
 // ---------------------------------------------------------------------------
-// Chart config
+// Chart config — brass/copper/verdigris/gold/rust palette
 // ---------------------------------------------------------------------------
 
 const chartConfig: ChartConfig = {
@@ -106,7 +106,7 @@ const chartConfig: ChartConfig = {
 };
 
 // ---------------------------------------------------------------------------
-// Stat card
+// Stat card — .neu well with dimensional brass/verdigris/rust accents
 // ---------------------------------------------------------------------------
 
 interface StatCardProps {
@@ -114,55 +114,49 @@ interface StatCardProps {
   value: number;
   icon: React.ElementType;
   trend?: "up" | "down" | "neutral";
-  colorClass?: string;
+  accentClass?: string;
+  iconBgClass?: string;
   delay?: number;
 }
 
-function StatCard({ title, value, icon: Icon, trend, colorClass, delay = 0 }: StatCardProps) {
+function StatCard({ title, value, icon: Icon, trend, accentClass, iconBgClass, delay = 0 }: StatCardProps) {
   return (
     <motion.div
       initial={{ opacity: 0, y: 12 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.35, delay }}
+      whileHover={{ y: -2, transition: { duration: 0.15 } }}
     >
-      <Card className="relative overflow-hidden border-border bg-card/60 backdrop-blur-sm">
-        <CardContent className="p-4">
-          <div className="flex items-start justify-between gap-2">
-            <div className="min-w-0 flex-1">
-              <p className="text-[10px] font-semibold uppercase tracking-widest text-muted-foreground">
-                {title}
-              </p>
-              <p
-                className={cn(
-                  "mt-1 truncate text-xl font-bold tabular-nums",
-                  colorClass ?? "text-foreground"
-                )}
-              >
-                {formatMoney(value)}
-              </p>
-            </div>
-            <div
-              className={cn(
-                "flex h-9 w-9 shrink-0 items-center justify-center rounded-lg",
-                colorClass
-                  ? `bg-current/10`
-                  : "bg-muted/50"
-              )}
-            >
-              <Icon
-                className={cn("h-4 w-4", colorClass ?? "text-muted-foreground")}
-              />
-            </div>
+      <div className="neu relative overflow-hidden rounded-2xl p-4 flex flex-col gap-1 group cursor-default select-none transition-all duration-200 hover:ring-1 hover:ring-primary/30">
+        {/* top-left specular catch */}
+        <div className="pointer-events-none absolute inset-0 rounded-2xl specular" />
+
+        <div className="flex items-start justify-between gap-2">
+          <p className="text-[10px] font-semibold uppercase tracking-widest text-muted-foreground">
+            {title}
+          </p>
+          <div
+            className={cn(
+              "flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border",
+              iconBgClass ?? "bg-muted/60 border-border text-muted-foreground"
+            )}
+          >
+            <Icon className={cn("h-3.5 w-3.5", accentClass ?? "text-muted-foreground")} />
           </div>
-          {trend && (
-            <div className="mt-2 flex items-center gap-1">
-              {trend === "up" && <TrendingUp className="h-3 w-3 text-emerald-400" />}
-              {trend === "down" && <TrendingDown className="h-3 w-3 text-rose-400" />}
-              {trend === "neutral" && <Minus className="h-3 w-3 text-muted-foreground" />}
-            </div>
-          )}
-        </CardContent>
-      </Card>
+        </div>
+
+        <p className={cn("text-xl font-bold tabular-nums font-heading leading-tight", accentClass ?? "text-foreground")}>
+          {formatMoney(value)}
+        </p>
+
+        {trend && (
+          <div className="mt-0.5 flex items-center gap-1">
+            {trend === "up"      && <TrendingUp  className="h-3 w-3 text-primary" />}
+            {trend === "down"    && <TrendingDown className="h-3 w-3 text-destructive" />}
+            {trend === "neutral" && <Minus        className="h-3 w-3 text-muted-foreground" />}
+          </div>
+        )}
+      </div>
     </motion.div>
   );
 }
@@ -174,7 +168,7 @@ function StatCard({ title, value, icon: Icon, trend, colorClass, delay = 0 }: St
 function CustomTooltip({ active, payload, label }: any) {
   if (!active || !payload?.length) return null;
   return (
-    <div className="rounded-lg border border-border bg-card px-3 py-2 shadow-lg">
+    <div className="glass-panel rounded-xl border border-border/60 px-3 py-2 shadow-xl">
       <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
         {typeof label === "number" ? formatDate(label) : label}
       </p>
@@ -216,21 +210,26 @@ export function CompanyLedger({ companyId }: { companyId: Id<"companies"> }) {
         title: "Revenue",
         value: summary.revenueCents,
         icon: TrendingUp,
-        colorClass: "text-emerald-400",
+        accentClass: "text-primary",
+        iconBgClass: "bg-primary/15 border-primary/30 text-primary",
         delay: 0,
       },
       {
         title: "Costs",
         value: summary.costCents,
         icon: TrendingDown,
-        colorClass: "text-rose-400",
+        accentClass: "text-destructive",
+        iconBgClass: "bg-destructive/15 border-destructive/30 text-destructive",
         delay: 0.05,
       },
       {
         title: "Profit",
         value: profit,
         icon: profit >= 0 ? TrendingUp : TrendingDown,
-        colorClass: profit >= 0 ? "text-emerald-400" : "text-rose-400",
+        accentClass: profit >= 0 ? "text-primary" : "text-destructive",
+        iconBgClass: profit >= 0
+          ? "bg-primary/15 border-primary/30 text-primary"
+          : "bg-destructive/15 border-destructive/30 text-destructive",
         trend: profit > 0 ? "up" : profit < 0 ? "down" : "neutral",
         delay: 0.1,
       },
@@ -238,28 +237,33 @@ export function CompanyLedger({ companyId }: { companyId: Id<"companies"> }) {
         title: "Budget",
         value: summary.budgetCents,
         icon: BarChart3,
-        colorClass: "text-primary",
+        accentClass: "text-accent",
+        iconBgClass: "bg-accent/15 border-accent/30 text-accent",
         delay: 0.15,
       },
       {
         title: "Spent",
         value: summary.spentCents,
         icon: DollarSign,
-        colorClass: "text-amber-400",
+        accentClass: "text-primary/80",
+        iconBgClass: "bg-primary/10 border-primary/20 text-primary/70",
         delay: 0.2,
       },
       {
         title: "Cash",
         value: summary.cashCents,
         icon: summary.cashCents >= 0 ? PiggyBank : Wallet,
-        colorClass: summary.cashCents >= 0 ? "text-cyan-400" : "text-rose-400",
+        accentClass: summary.cashCents >= 0 ? "text-accent" : "text-destructive",
+        iconBgClass: summary.cashCents >= 0
+          ? "bg-accent/15 border-accent/30 text-accent"
+          : "bg-destructive/15 border-destructive/30 text-destructive",
         delay: 0.25,
       },
     ];
   }, [summary]);
 
   // ---------------------------------------------------------------------------
-  // Chart data — day epoch → formatted label
+  // Chart data
   // ---------------------------------------------------------------------------
 
   const chartData = React.useMemo(() => {
@@ -277,20 +281,25 @@ export function CompanyLedger({ companyId }: { companyId: Id<"companies"> }) {
 
   return (
     <div className="flex flex-col gap-6 p-1">
-      {/* ---- Stat cards ---- */}
-      <section>
-        <p className="mb-3 text-[10px] font-semibold uppercase tracking-widest text-muted-foreground">
+
+      {/* ---- Section label ---- */}
+      <div className="flex items-center gap-2">
+        <div className="h-px flex-1 bg-gradient-to-r from-transparent via-border to-transparent opacity-60" />
+        <p className="text-[10px] font-semibold uppercase tracking-widest text-muted-foreground px-2">
           Financial Overview
         </p>
+        <div className="h-px flex-1 bg-gradient-to-l from-transparent via-border to-transparent opacity-60" />
+      </div>
+
+      {/* ---- Stat wells ---- */}
+      <section>
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
           {isLoading
             ? Array.from({ length: 6 }).map((_, i) => (
-                <Card key={i} className="border-border bg-card/60">
-                  <CardContent className="p-4">
-                    <Skeleton className="mb-2 h-3 w-16" />
-                    <Skeleton className="h-6 w-24" />
-                  </CardContent>
-                </Card>
+                <div key={i} className="neu rounded-2xl p-4 flex flex-col gap-2 animate-pulse">
+                  <Skeleton className="h-3 w-16 rounded-md" />
+                  <Skeleton className="h-6 w-24 rounded-md" />
+                </div>
               ))
             : stats.map((s) => <StatCard key={s.title} {...s} />)}
         </div>
@@ -302,20 +311,23 @@ export function CompanyLedger({ companyId }: { companyId: Id<"companies"> }) {
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.4, delay: 0.3 }}
       >
-        <Card className="border-border bg-card/60 backdrop-blur-sm">
-          <CardHeader className="pb-2 pt-4">
-            <CardTitle className="font-heading text-sm font-semibold tracking-wide">
+        <div className="glass-panel relative rounded-2xl overflow-hidden">
+          <div className="specular pointer-events-none absolute inset-0 rounded-2xl" />
+          {/* .brushed header strip */}
+          <div className="brushed px-5 py-3 flex items-center gap-3 border-b border-border/40">
+            <div className="flex h-7 w-7 items-center justify-center rounded-xl bg-primary/15 border border-primary/30">
+              <BarChart3 className="h-3.5 w-3.5 text-primary" />
+            </div>
+            <h3 className="font-heading text-sm font-semibold tracking-wide text-foreground">
               Revenue vs Costs
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="pb-4">
+            </h3>
+          </div>
+          <div className="p-4">
             {isLoading ? (
-              <Skeleton className="h-52 w-full rounded-lg" />
+              <Skeleton className="h-52 w-full rounded-xl" />
             ) : chartData.length === 0 ? (
-              <div className="flex h-52 items-center justify-center rounded-lg border border-dashed border-border">
-                <p className="text-xs text-muted-foreground">
-                  No time-series data yet
-                </p>
+              <div className="glass-inset flex h-52 items-center justify-center rounded-xl border border-dashed border-border/50">
+                <p className="text-xs text-muted-foreground">No time-series data yet</p>
               </div>
             ) : (
               <ChartContainer config={chartConfig} className="h-52 w-full">
@@ -325,18 +337,18 @@ export function CompanyLedger({ companyId }: { companyId: Id<"companies"> }) {
                 >
                   <defs>
                     <linearGradient id="gradRevenue" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="var(--chart-1)" stopOpacity={0.35} />
+                      <stop offset="5%"  stopColor="var(--chart-1)" stopOpacity={0.4} />
                       <stop offset="95%" stopColor="var(--chart-1)" stopOpacity={0} />
                     </linearGradient>
                     <linearGradient id="gradCost" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="var(--chart-5)" stopOpacity={0.3} />
+                      <stop offset="5%"  stopColor="var(--chart-5)" stopOpacity={0.35} />
                       <stop offset="95%" stopColor="var(--chart-5)" stopOpacity={0} />
                     </linearGradient>
                   </defs>
                   <CartesianGrid
                     strokeDasharray="3 3"
                     stroke="hsl(var(--border))"
-                    strokeOpacity={0.5}
+                    strokeOpacity={0.4}
                     vertical={false}
                   />
                   <XAxis
@@ -344,18 +356,16 @@ export function CompanyLedger({ companyId }: { companyId: Id<"companies"> }) {
                     tickLine={false}
                     axisLine={false}
                     tickFormatter={formatDate}
-                    tick={{ fontSize: 10 }}
+                    tick={{ fontSize: 10, fill: "hsl(var(--muted-foreground))" }}
                     tickMargin={6}
                   />
                   <YAxis
                     tickLine={false}
                     axisLine={false}
                     tickFormatter={(v) =>
-                      `$${(v / 100).toLocaleString("en-US", {
-                        maximumFractionDigits: 0,
-                      })}`
+                      `$${(v / 100).toLocaleString("en-US", { maximumFractionDigits: 0 })}`
                     }
-                    tick={{ fontSize: 10 }}
+                    tick={{ fontSize: 10, fill: "hsl(var(--muted-foreground))" }}
                     width={52}
                   />
                   <RechartsTooltip content={<CustomTooltip />} />
@@ -382,111 +392,113 @@ export function CompanyLedger({ companyId }: { companyId: Id<"companies"> }) {
                 </AreaChart>
               </ChartContainer>
             )}
-          </CardContent>
-        </Card>
+          </div>
+        </div>
       </motion.section>
 
-      {/* ---- Transaction table ---- */}
+      {/* ---- Transaction ledger ---- */}
       <motion.section
         initial={{ opacity: 0, y: 14 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.4, delay: 0.4 }}
       >
-        <Card className="border-border bg-card/60 backdrop-blur-sm">
-          <CardHeader className="pb-2 pt-4">
-            <CardTitle className="font-heading text-sm font-semibold tracking-wide">
+        <div className="glass-panel relative rounded-2xl overflow-hidden">
+          <div className="specular pointer-events-none absolute inset-0 rounded-2xl" />
+          {/* brushed ledger header */}
+          <div className="brushed px-5 py-3 flex items-center gap-3 border-b border-border/40">
+            <div className="flex h-7 w-7 items-center justify-center rounded-xl bg-primary/15 border border-primary/30">
+              <DollarSign className="h-3.5 w-3.5 text-primary" />
+            </div>
+            <h3 className="font-heading text-sm font-semibold tracking-wide text-foreground">
               Recent Transactions
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="p-0 pb-2">
-            {isLoading ? (
-              <div className="space-y-2 px-4 py-2">
-                {Array.from({ length: 6 }).map((_, i) => (
-                  <Skeleton key={i} className="h-8 w-full rounded" />
-                ))}
-              </div>
-            ) : !entries || entries.length === 0 ? (
-              <div className="flex h-32 items-center justify-center">
-                <p className="text-xs text-muted-foreground">
-                  No transactions recorded yet
-                </p>
-              </div>
-            ) : (
-              <ScrollArea className="h-80">
-                <Table>
-                  <TableHeader>
-                    <TableRow className="border-border hover:bg-transparent">
-                      <TableHead className="text-[10px] uppercase tracking-widest text-muted-foreground">
-                        Date
-                      </TableHead>
-                      <TableHead className="text-[10px] uppercase tracking-widest text-muted-foreground">
-                        Type
-                      </TableHead>
-                      <TableHead className="text-[10px] uppercase tracking-widest text-muted-foreground">
-                        Description
-                      </TableHead>
-                      <TableHead className="text-right text-[10px] uppercase tracking-widest text-muted-foreground">
-                        Amount
-                      </TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {entries.map((entry) => {
-                      const cfg = getTypeConfig(entry.type);
-                      const isRevenue = entry.type === "revenue";
-                      const isRefund = entry.type === "refund";
-                      const isCost =
-                        entry.type === "cost" ||
-                        entry.type === "model_cost" ||
-                        entry.type === "tool_cost" ||
-                        entry.type === "ad_spend" ||
-                        entry.type === "fee";
+            </h3>
+          </div>
 
-                      const amtColor = isRevenue || isRefund
-                        ? "text-emerald-400"
-                        : isCost
-                        ? "text-rose-400"
-                        : "text-foreground";
+          {isLoading ? (
+            <div className="space-y-2 px-5 py-3">
+              {Array.from({ length: 6 }).map((_, i) => (
+                <Skeleton key={i} className="h-8 w-full rounded-xl" />
+              ))}
+            </div>
+          ) : !entries || entries.length === 0 ? (
+            <div className="flex h-32 items-center justify-center">
+              <p className="text-xs text-muted-foreground">No transactions recorded yet</p>
+            </div>
+          ) : (
+            <ScrollArea className="h-80">
+              <Table>
+                <TableHeader>
+                  <TableRow className="border-border/40 hover:bg-transparent">
+                    <TableHead className="text-[10px] uppercase tracking-widest text-muted-foreground pl-5">
+                      Date
+                    </TableHead>
+                    <TableHead className="text-[10px] uppercase tracking-widest text-muted-foreground">
+                      Type
+                    </TableHead>
+                    <TableHead className="text-[10px] uppercase tracking-widest text-muted-foreground">
+                      Description
+                    </TableHead>
+                    <TableHead className="text-right text-[10px] uppercase tracking-widest text-muted-foreground pr-5">
+                      Amount
+                    </TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {entries.map((entry) => {
+                    const cfg = getTypeConfig(entry.type);
+                    const isRevenue = entry.type === "revenue";
+                    const isRefund  = entry.type === "refund";
+                    const isCost    =
+                      entry.type === "cost"       ||
+                      entry.type === "model_cost" ||
+                      entry.type === "tool_cost"  ||
+                      entry.type === "ad_spend"   ||
+                      entry.type === "fee";
 
-                      const displayAmt = isRevenue || isRefund
-                        ? `+${formatMoney(Math.abs(entry.amountCents))}`
-                        : isCost
-                        ? `-${formatMoney(Math.abs(entry.amountCents))}`
-                        : formatMoney(entry.amountCents);
+                    const amtColor = isRevenue || isRefund
+                      ? "text-primary"
+                      : isCost
+                      ? "text-destructive"
+                      : "text-foreground";
 
-                      return (
-                        <TableRow
-                          key={entry._id}
-                          className="border-border/50 transition-colors hover:bg-muted/30"
+                    const displayAmt = isRevenue || isRefund
+                      ? `+${formatMoney(Math.abs(entry.amountCents))}`
+                      : isCost
+                      ? `-${formatMoney(Math.abs(entry.amountCents))}`
+                      : formatMoney(entry.amountCents);
+
+                    return (
+                      <TableRow
+                        key={entry._id}
+                        className="glass-inset border-border/30 transition-colors hover:bg-primary/5"
+                      >
+                        <TableCell className="py-2.5 text-xs text-muted-foreground pl-5">
+                          {formatDate(entry.createdAt)}
+                        </TableCell>
+                        <TableCell className="py-2.5">
+                          <Badge variant={cfg.variant} className="text-[10px] rounded-lg">
+                            {cfg.label}
+                          </Badge>
+                        </TableCell>
+                        <TableCell className="max-w-[220px] truncate py-2.5 text-xs text-foreground/80">
+                          {entry.description}
+                        </TableCell>
+                        <TableCell
+                          className={cn(
+                            "py-2.5 text-right text-xs font-semibold tabular-nums pr-5",
+                            amtColor
+                          )}
                         >
-                          <TableCell className="py-2 text-xs text-muted-foreground">
-                            {formatDate(entry.createdAt)}
-                          </TableCell>
-                          <TableCell className="py-2">
-                            <Badge variant={cfg.variant} className="text-[10px]">
-                              {cfg.label}
-                            </Badge>
-                          </TableCell>
-                          <TableCell className="max-w-[220px] truncate py-2 text-xs text-foreground/80">
-                            {entry.description}
-                          </TableCell>
-                          <TableCell
-                            className={cn(
-                              "py-2 text-right text-xs font-semibold tabular-nums",
-                              amtColor
-                            )}
-                          >
-                            {displayAmt}
-                          </TableCell>
-                        </TableRow>
-                      );
-                    })}
-                  </TableBody>
-                </Table>
-              </ScrollArea>
-            )}
-          </CardContent>
-        </Card>
+                          {displayAmt}
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
+                </TableBody>
+              </Table>
+            </ScrollArea>
+          )}
+        </div>
       </motion.section>
     </div>
   );

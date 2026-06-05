@@ -37,7 +37,10 @@ function RailTooltip({
   return (
     <Tooltip>
       <TooltipTrigger asChild>{children}</TooltipTrigger>
-      <TooltipContent side="right" className="text-xs">
+      <TooltipContent
+        side="right"
+        className="text-xs glass-panel border-primary/20 text-foreground"
+      >
         {label}
       </TooltipContent>
     </Tooltip>
@@ -73,7 +76,7 @@ export function CompanyRail() {
   return (
     <TooltipProvider delayDuration={300}>
       <nav
-        className="fixed left-0 top-0 bottom-0 z-50 flex w-16 flex-col items-center border-r border-border/60 bg-sidebar py-3 gap-1"
+        className="brushed fixed left-0 top-0 bottom-0 z-50 flex w-16 flex-col items-center border-r border-border/40 py-3 gap-1 shadow-[2px_0_24px_0_rgba(0,0,0,0.35)]"
         aria-label="Main navigation rail"
       >
         {/* ── Logo ────────────────────────────────────────────────── */}
@@ -81,14 +84,18 @@ export function CompanyRail() {
           <Link
             href="/command-center"
             className={cn(
-              "flex h-10 w-10 items-center justify-center rounded-xl transition-colors mb-1",
+              "relative flex h-10 w-10 items-center justify-center rounded-2xl transition-all duration-200 mb-1",
               isCommandCenter
-                ? "bg-primary/20 text-primary ring-1 ring-primary/40"
-                : "text-muted-foreground hover:text-primary hover:bg-primary/10",
+                ? "neu ring-glow bg-primary/20 text-primary ring-2 ring-primary/55 shadow-[0_0_12px_2px_rgba(var(--primary)/0.25)]"
+                : "text-muted-foreground hover:text-primary hover:bg-primary/10 hover:-translate-y-0.5 active:translate-y-0",
             )}
             aria-label="Space Case — Command Center"
           >
             <Lucide.Rocket className="h-5 w-5" />
+            {/* brass indicator bar */}
+            {isCommandCenter && (
+              <span className="absolute left-0 top-1/2 -translate-y-1/2 w-[3px] h-5 rounded-r-full bg-primary shadow-[0_0_6px_1px_rgba(var(--primary)/0.6)]" />
+            )}
           </Link>
         </RailTooltip>
 
@@ -99,22 +106,21 @@ export function CompanyRail() {
             size="icon"
             aria-label="Open command palette"
             onClick={() => setCommandOpen(true)}
-            className="h-9 w-9 rounded-xl text-muted-foreground hover:text-foreground hover:bg-muted/60"
+            className="h-9 w-9 rounded-xl text-muted-foreground hover:text-primary hover:bg-primary/10 hover:-translate-y-0.5 active:translate-y-0 transition-all duration-150"
           >
             <Lucide.Search className="h-4 w-4" />
           </Button>
         </RailTooltip>
 
-        <Separator className="w-8 my-1 opacity-30" />
+        <Separator className="w-8 my-1 opacity-20 bg-border" />
 
         {/* ── Company buttons ──────────────────────────────────────── */}
-        <div className="flex flex-col items-center gap-1.5 flex-1 min-h-0 overflow-y-auto w-full px-2 py-1 scrollbar-none">
+        <div className="flex flex-col items-center gap-2 flex-1 min-h-0 overflow-y-auto w-full px-2 py-1 scrollbar-none">
           {companies === undefined
-            ? // Loading placeholders
-              Array.from({ length: 2 }).map((_, i) => (
+            ? Array.from({ length: 2 }).map((_, i) => (
                 <div
                   key={i}
-                  className="h-9 w-9 rounded-xl bg-muted/40 animate-pulse"
+                  className="h-10 w-10 rounded-2xl bg-muted/30 animate-pulse"
                 />
               ))
             : companies.map((company, idx) => {
@@ -135,30 +141,35 @@ export function CompanyRail() {
                     <motion.div
                       initial={{ opacity: 0, scale: 0.8 }}
                       animate={{ opacity: 1, scale: 1 }}
-                      transition={{ delay: idx * 0.05, duration: 0.2 }}
+                      transition={{ delay: idx * 0.05, duration: 0.2, type: "spring", stiffness: 300, damping: 22 }}
+                      className="relative"
                     >
                       <Link
                         href={`/company/${company._id}`}
                         aria-label={company.name}
                         className={cn(
-                          "flex h-9 w-9 items-center justify-center rounded-xl transition-all duration-150",
+                          "relative flex h-10 w-10 items-center justify-center rounded-2xl transition-all duration-200",
                           isActive
-                            ? "bg-primary/20 text-primary ring-1 ring-primary/40 text-glow"
-                            : "text-muted-foreground hover:text-foreground hover:bg-muted/60",
+                            ? "neu ring-glow ring-2 ring-primary/55 bg-primary/15 text-primary shadow-[0_0_10px_2px_rgba(var(--primary)/0.2)]"
+                            : "text-muted-foreground hover:text-primary hover:bg-primary/10 hover:-translate-y-0.5 active:translate-y-0",
                         )}
                       >
                         <Avatar className="h-8 w-8 rounded-xl">
                           <AvatarFallback
                             className={cn(
-                              "rounded-xl text-[10px] font-bold",
+                              "rounded-xl text-[10px] font-bold border-0",
                               isActive
                                 ? "bg-primary/20 text-primary"
-                                : "bg-muted/60 text-muted-foreground",
+                                : "bg-muted/50 text-muted-foreground",
                             )}
                           >
                             {initials || <Icon className="h-3.5 w-3.5" />}
                           </AvatarFallback>
                         </Avatar>
+                        {/* active brass bar */}
+                        {isActive && (
+                          <span className="absolute left-0 top-1/2 -translate-y-1/2 w-[3px] h-5 rounded-r-full bg-primary shadow-[0_0_6px_1px_rgba(var(--primary)/0.6)]" />
+                        )}
                       </Link>
                     </motion.div>
                   </RailTooltip>
@@ -170,7 +181,7 @@ export function CompanyRail() {
             <Link
               href="/onboarding"
               aria-label="Create new company"
-              className="flex h-9 w-9 items-center justify-center rounded-xl border border-dashed border-border/50 text-muted-foreground hover:text-primary hover:border-primary/40 hover:bg-primary/5 transition-all duration-150"
+              className="flex h-10 w-10 items-center justify-center rounded-2xl border border-dashed border-border/40 text-muted-foreground hover:text-primary hover:border-primary/40 hover:bg-primary/8 hover:-translate-y-0.5 active:translate-y-0 transition-all duration-150"
             >
               <Lucide.Plus className="h-4 w-4" />
             </Link>
@@ -185,7 +196,7 @@ export function CompanyRail() {
             <Link
               href="/settings"
               aria-label="Settings"
-              className="flex h-9 w-9 items-center justify-center rounded-xl text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-colors"
+              className="flex h-9 w-9 items-center justify-center rounded-xl text-muted-foreground hover:text-primary hover:bg-primary/10 hover:-translate-y-0.5 active:translate-y-0 transition-all duration-150"
             >
               <Lucide.Settings className="h-4 w-4" />
             </Link>
@@ -197,7 +208,7 @@ export function CompanyRail() {
               size="icon"
               aria-label="Sign out"
               onClick={handleSignOut}
-              className="h-9 w-9 rounded-xl text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors"
+              className="h-9 w-9 rounded-xl text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-all duration-150"
             >
               <Lucide.LogOut className="h-4 w-4" />
             </Button>

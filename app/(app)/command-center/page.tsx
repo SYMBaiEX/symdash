@@ -8,7 +8,7 @@ export default function CommandCenterPage() {
       {/* Sidebar — no companyId = command-center navigation */}
       <CompanySidebar />
 
-      {/* Scrollable main content */}
+      {/* Scrollable main content — no extra wrapper needed; CommandCenter owns its chrome */}
       <ScrollArea className="flex-1 min-w-0">
         <CommandCenter />
       </ScrollArea>

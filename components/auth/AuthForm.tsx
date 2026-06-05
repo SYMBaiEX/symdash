@@ -53,11 +53,11 @@ export function AuthForm() {
 
   return (
     <div className="relative min-h-screen w-full bg-starfield flex items-center justify-center px-4 py-12 overflow-hidden">
-      {/* Ambient glow blobs */}
+      {/* Ambient glow blobs — warm amber tones only */}
       <div className="pointer-events-none absolute inset-0 overflow-hidden">
-        <div className="absolute -top-40 left-1/2 -translate-x-1/2 w-[600px] h-[400px] rounded-full bg-primary/10 blur-[120px]" />
-        <div className="absolute bottom-0 right-0 w-[400px] h-[300px] rounded-full bg-cyan-500/8 blur-[100px]" />
-        <div className="absolute top-1/3 left-0 w-[300px] h-[300px] rounded-full bg-violet-500/8 blur-[100px]" />
+        <div className="absolute -top-40 left-1/2 -translate-x-1/2 w-[600px] h-[400px] rounded-full bg-primary/12 blur-[120px]" />
+        <div className="absolute bottom-0 right-0 w-[400px] h-[300px] rounded-full bg-primary/6 blur-[100px]" />
+        <div className="absolute top-1/3 left-0 w-[300px] h-[300px] rounded-full bg-accent/8 blur-[100px]" />
       </div>
 
       <motion.div
@@ -68,8 +68,10 @@ export function AuthForm() {
       >
         {/* Wordmark */}
         <div className="mb-8 text-center">
-          <div className="inline-flex items-center gap-2 mb-3">
-            <Rocket className="w-7 h-7 text-primary" strokeWidth={1.5} />
+          <div className="inline-flex items-center gap-2.5 mb-3">
+            <div className="flex items-center justify-center w-10 h-10 rounded-xl bg-primary/15 ring-1 ring-primary/30">
+              <Rocket className="w-5 h-5 text-primary" strokeWidth={1.5} />
+            </div>
             <h1 className="font-heading text-3xl font-bold text-glow tracking-tight text-primary">
               Space Case
             </h1>
@@ -79,17 +81,24 @@ export function AuthForm() {
           </p>
         </div>
 
-        {/* Card */}
-        <div className="rounded-2xl border border-border bg-card/80 backdrop-blur-md shadow-2xl p-6">
+        {/* Glass panel card */}
+        <div className="relative glass-panel specular rounded-3xl p-7">
           <Tabs
             value={tab}
             onValueChange={(v) => setTab(v as "signin" | "signup")}
           >
-            <TabsList className="w-full mb-5 bg-muted/50">
-              <TabsTrigger value="signin" className="flex-1 text-xs uppercase tracking-widest">
+            {/* Segmented tab bar */}
+            <TabsList className="w-full mb-6 bg-muted/60 rounded-xl ring-1 ring-border/40 p-1 h-auto">
+              <TabsTrigger
+                value="signin"
+                className="flex-1 text-[11px] uppercase tracking-widest rounded-lg data-[state=active]:bg-primary/15 data-[state=active]:text-primary data-[state=active]:ring-1 data-[state=active]:ring-primary/30 py-2 transition-all duration-200"
+              >
                 Sign in
               </TabsTrigger>
-              <TabsTrigger value="signup" className="flex-1 text-xs uppercase tracking-widest">
+              <TabsTrigger
+                value="signup"
+                className="flex-1 text-[11px] uppercase tracking-widest rounded-lg data-[state=active]:bg-primary/15 data-[state=active]:text-primary data-[state=active]:ring-1 data-[state=active]:ring-primary/30 py-2 transition-all duration-200"
+              >
                 Create account
               </TabsTrigger>
             </TabsList>
@@ -97,7 +106,7 @@ export function AuthForm() {
             <TabsContent value="signin" forceMount className={tab !== "signin" ? "hidden" : ""}>
               <form onSubmit={handleSubmit} className="space-y-4">
                 <div className="space-y-1.5">
-                  <Label htmlFor="signin-email" className="text-xs uppercase tracking-widest text-muted-foreground">
+                  <Label htmlFor="signin-email" className="text-[10px] uppercase tracking-widest text-muted-foreground">
                     Email
                   </Label>
                   <Input
@@ -108,12 +117,12 @@ export function AuthForm() {
                     placeholder="commander@fleet.io"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    className="bg-background/60 border-border/60 focus:border-primary/60 placeholder:text-muted-foreground/40"
+                    className="glass-inset rounded-xl border-border/50 focus:border-primary/60 focus:ring-primary/20 placeholder:text-muted-foreground/40 bg-transparent"
                     disabled={loading}
                   />
                 </div>
                 <div className="space-y-1.5">
-                  <Label htmlFor="signin-password" className="text-xs uppercase tracking-widest text-muted-foreground">
+                  <Label htmlFor="signin-password" className="text-[10px] uppercase tracking-widest text-muted-foreground">
                     Password
                   </Label>
                   <Input
@@ -124,13 +133,13 @@ export function AuthForm() {
                     placeholder="••••••••"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    className="bg-background/60 border-border/60 focus:border-primary/60 placeholder:text-muted-foreground/40"
+                    className="glass-inset rounded-xl border-border/50 focus:border-primary/60 focus:ring-primary/20 placeholder:text-muted-foreground/40 bg-transparent"
                     disabled={loading}
                   />
                 </div>
                 <Button
                   type="submit"
-                  className="w-full font-semibold tracking-wide"
+                  className="w-full font-semibold tracking-wide rounded-xl tactile ring-glow mt-1"
                   disabled={loading || demoLoading}
                 >
                   {loading ? (
@@ -146,7 +155,7 @@ export function AuthForm() {
             <TabsContent value="signup" forceMount className={tab !== "signup" ? "hidden" : ""}>
               <form onSubmit={handleSubmit} className="space-y-4">
                 <div className="space-y-1.5">
-                  <Label htmlFor="signup-email" className="text-xs uppercase tracking-widest text-muted-foreground">
+                  <Label htmlFor="signup-email" className="text-[10px] uppercase tracking-widest text-muted-foreground">
                     Email
                   </Label>
                   <Input
@@ -157,12 +166,12 @@ export function AuthForm() {
                     placeholder="commander@fleet.io"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    className="bg-background/60 border-border/60 focus:border-primary/60 placeholder:text-muted-foreground/40"
+                    className="glass-inset rounded-xl border-border/50 focus:border-primary/60 focus:ring-primary/20 placeholder:text-muted-foreground/40 bg-transparent"
                     disabled={loading}
                   />
                 </div>
                 <div className="space-y-1.5">
-                  <Label htmlFor="signup-password" className="text-xs uppercase tracking-widest text-muted-foreground">
+                  <Label htmlFor="signup-password" className="text-[10px] uppercase tracking-widest text-muted-foreground">
                     Password
                   </Label>
                   <Input
@@ -174,13 +183,13 @@ export function AuthForm() {
                     minLength={8}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    className="bg-background/60 border-border/60 focus:border-primary/60 placeholder:text-muted-foreground/40"
+                    className="glass-inset rounded-xl border-border/50 focus:border-primary/60 focus:ring-primary/20 placeholder:text-muted-foreground/40 bg-transparent"
                     disabled={loading}
                   />
                 </div>
                 <Button
                   type="submit"
-                  className="w-full font-semibold tracking-wide"
+                  className="w-full font-semibold tracking-wide rounded-xl tactile ring-glow mt-1"
                   disabled={loading || demoLoading}
                 >
                   {loading ? (
@@ -195,17 +204,18 @@ export function AuthForm() {
           </Tabs>
 
           <div className="my-5 flex items-center gap-3">
-            <Separator className="flex-1 bg-border/40" />
-            <span className="text-xs text-muted-foreground uppercase tracking-widest">or</span>
-            <Separator className="flex-1 bg-border/40" />
+            <Separator className="flex-1 bg-border/30" />
+            <span className="text-[10px] text-muted-foreground uppercase tracking-widest">or</span>
+            <Separator className="flex-1 bg-border/30" />
           </div>
 
-          {/* Demo button */}
+          {/* Demo button — brass accent, prominent */}
           <Button
             variant="outline"
             className={cn(
-              "w-full font-semibold tracking-wide border-cyan-500/40 text-cyan-400",
-              "hover:bg-cyan-500/10 hover:border-cyan-400/60 hover:text-cyan-300",
+              "w-full font-semibold tracking-wide rounded-xl tactile",
+              "border-primary/40 text-primary bg-primary/8",
+              "hover:bg-primary/15 hover:border-primary/60 ring-glow",
               "transition-all duration-200"
             )}
             onClick={handleDemo}
@@ -220,7 +230,7 @@ export function AuthForm() {
             {demoLoading ? "Launching demo…" : "Explore the demo"}
           </Button>
 
-          <p className="mt-3 text-center text-xs text-muted-foreground/50">
+          <p className="mt-3 text-center text-[11px] text-muted-foreground/50">
             No account needed — anonymous session
           </p>
         </div>

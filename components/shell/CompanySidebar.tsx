@@ -32,11 +32,11 @@ const VIEWS: { view: CompanyView; label: string; icon: string }[] = [
   { view: "traces",       label: "Traces",       icon: "Activity" },
 ];
 
-// Status color mapping
+// Status color mapping — keep semantic tokens where available, fallback to emerald for active
 const STATUS_COLORS: Record<string, string> = {
   active:   "bg-emerald-500/20 text-emerald-400 border-emerald-500/30",
-  paused:   "bg-amber-500/20 text-amber-400 border-amber-500/30",
-  planning: "bg-violet-500/20 text-violet-400 border-violet-500/30",
+  paused:   "bg-primary/15 text-primary border-primary/30",
+  planning: "bg-accent/15 text-accent border-accent/30",
   archived: "bg-muted/60 text-muted-foreground border-border",
 };
 
@@ -61,21 +61,26 @@ function CommandCenterSidebar() {
             <Link
               key={href}
               href={href}
-              className="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm text-muted-foreground hover:text-foreground hover:bg-muted/50 transition-colors group"
+              className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm text-muted-foreground hover:text-primary hover:bg-primary/10 transition-all duration-150 group"
             >
-              <Icon className="h-3.5 w-3.5 shrink-0 group-hover:text-primary transition-colors" />
+              <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-muted/40 ring-1 ring-border/40 group-hover:bg-primary/15 group-hover:ring-primary/25 transition-all duration-150">
+                <Icon className="h-3 w-3 shrink-0 group-hover:text-primary transition-colors" />
+              </span>
               {label}
             </Link>
           );
         })}
       </div>
 
-      <Separator className="opacity-30 my-1" />
+      <Separator className="opacity-20 my-1" />
 
-      <div className="px-2 py-2 rounded-lg bg-muted/20 border border-border/40 mx-1">
+      {/* Space Case info card */}
+      <div className="relative glass-panel specular mx-1 rounded-2xl px-3 py-3 border border-primary/20">
         <div className="flex items-center gap-2 mb-2">
-          <Lucide.Rocket className="h-3.5 w-3.5 text-primary shrink-0" />
-          <span className="text-xs font-semibold text-foreground">Space Case</span>
+          <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-primary/15 ring-1 ring-primary/25">
+            <Lucide.Rocket className="h-3.5 w-3.5 text-primary shrink-0" />
+          </span>
+          <span className="text-xs font-semibold text-foreground font-heading">Space Case</span>
         </div>
         <p className="text-[11px] text-muted-foreground leading-relaxed">
           Run AI companies. Watch agents do real work. Command the fleet from here.
@@ -101,10 +106,10 @@ function CompanySidebarContent({ companyId }: { companyId: Id<"companies"> }) {
       <div className="flex flex-col gap-3 p-3 animate-pulse">
         <Skeleton className="h-5 w-3/4" />
         <Skeleton className="h-4 w-1/2" />
-        <Skeleton className="h-8 w-full rounded-lg" />
+        <Skeleton className="h-8 w-full rounded-xl" />
         <div className="space-y-1 mt-2">
           {Array.from({ length: 7 }).map((_, i) => (
-            <Skeleton key={i} className="h-8 w-full rounded-lg" />
+            <Skeleton key={i} className="h-8 w-full rounded-xl" />
           ))}
         </div>
       </div>
@@ -120,41 +125,43 @@ function CompanySidebarContent({ companyId }: { companyId: Id<"companies"> }) {
 
   return (
     <div className="flex flex-col h-full">
-      {/* Company header */}
+      {/* Company header card */}
       <div className="px-3 pt-4 pb-3">
-        <div className="flex items-start gap-2.5 mb-3">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary/10 border border-primary/20">
-            <ArchIcon className="h-4 w-4 text-primary" />
+        <div className="relative glass-panel specular rounded-2xl px-3 py-3 border border-primary/20 mb-3">
+          <div className="flex items-start gap-2.5 mb-3">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary/15 border border-primary/25 ring-1 ring-primary/15">
+              <ArchIcon className="h-4 w-4 text-primary" />
+            </div>
+            <div className="flex-1 min-w-0">
+              <h2 className="font-heading text-sm font-semibold truncate leading-tight text-foreground">
+                {company.name}
+              </h2>
+              <p className="text-[10px] text-muted-foreground truncate mt-0.5 uppercase tracking-widest">
+                {archetype?.name ?? company.archetype}
+              </p>
+            </div>
           </div>
-          <div className="flex-1 min-w-0">
-            <h2 className="font-heading text-sm font-semibold truncate leading-tight">
-              {company.name}
-            </h2>
-            <p className="text-[10px] text-muted-foreground truncate mt-0.5">
-              {archetype?.name ?? company.archetype}
-            </p>
-          </div>
-        </div>
 
-        <div className="flex items-center gap-2">
-          <Badge
-            variant="outline"
-            className={cn("text-[9px] px-2 py-0.5 uppercase tracking-wider border font-medium", statusClass)}
-          >
-            {company.status ?? "active"}
-          </Badge>
+          <div className="flex items-center gap-2">
+            <Badge
+              variant="outline"
+              className={cn("text-[9px] px-2 py-0.5 uppercase tracking-wider border font-medium rounded-full", statusClass)}
+            >
+              {company.status ?? "active"}
+            </Badge>
 
-          {/* Internal currency */}
-          <div className="flex items-center gap-1 ml-auto text-amber-400">
-            <Lucide.Coins className="h-3 w-3 shrink-0" />
-            <span className="text-[11px] font-bold tabular-nums">
-              {(credits / 100).toLocaleString(undefined, { maximumFractionDigits: 0 })}
-            </span>
+            {/* Internal currency */}
+            <div className="flex items-center gap-1 ml-auto text-primary">
+              <Lucide.Coins className="h-3 w-3 shrink-0" />
+              <span className="text-[11px] font-bold tabular-nums text-glow">
+                {(credits / 100).toLocaleString(undefined, { maximumFractionDigits: 0 })}
+              </span>
+            </div>
           </div>
         </div>
       </div>
 
-      <Separator className="opacity-30" />
+      <Separator className="opacity-20" />
 
       {/* View nav */}
       <nav className="flex flex-col gap-0.5 px-2 py-2" aria-label="Company views">
@@ -171,21 +178,27 @@ function CompanySidebarContent({ companyId }: { companyId: Id<"companies"> }) {
                 href={`/company/${companyId}?view=${view}`}
                 aria-current={isActive ? "page" : undefined}
                 className={cn(
-                  "flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm transition-colors group",
+                  "relative flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm transition-all duration-150 group",
                   isActive
-                    ? "bg-primary/15 text-primary font-medium"
-                    : "text-muted-foreground hover:text-foreground hover:bg-muted/50",
+                    ? "bg-primary/12 text-primary font-medium ring-1 ring-primary/20"
+                    : "text-muted-foreground hover:text-foreground hover:bg-muted/40",
                 )}
               >
-                <Icon
-                  className={cn(
-                    "h-3.5 w-3.5 shrink-0 transition-colors",
-                    isActive ? "text-primary" : "group-hover:text-primary",
-                  )}
-                />
+                {/* brass left accent for active */}
+                {isActive && (
+                  <span className="absolute left-0 top-1/2 -translate-y-1/2 w-[2.5px] h-4 rounded-r-full bg-primary opacity-90" />
+                )}
+                <span className={cn(
+                  "flex h-6 w-6 items-center justify-center rounded-lg ring-1 transition-all duration-150 shrink-0",
+                  isActive
+                    ? "bg-primary/20 ring-primary/30 text-primary"
+                    : "bg-muted/30 ring-border/30 text-muted-foreground group-hover:bg-muted/50 group-hover:text-primary group-hover:ring-primary/20",
+                )}>
+                  <Icon className="h-3 w-3 shrink-0" />
+                </span>
                 {label}
                 {isActive && (
-                  <span className="ml-auto h-1.5 w-1.5 rounded-full bg-primary" />
+                  <span className="ml-auto h-1.5 w-1.5 rounded-full bg-primary ring-glow" />
                 )}
               </Link>
             </motion.div>
@@ -193,7 +206,7 @@ function CompanySidebarContent({ companyId }: { companyId: Id<"companies"> }) {
         })}
       </nav>
 
-      <Separator className="opacity-30" />
+      <Separator className="opacity-20" />
 
       {/* Agent roster */}
       <div className="flex-1 min-h-0 overflow-hidden">
@@ -210,7 +223,7 @@ function CompanySidebarContent({ companyId }: { companyId: Id<"companies"> }) {
 export function CompanySidebar({ companyId }: { companyId?: Id<"companies"> }) {
   return (
     <aside
-      className="hidden md:flex w-60 shrink-0 flex-col h-full border-r border-border/60 bg-card/40 overflow-y-auto"
+      className="hidden md:flex w-60 shrink-0 flex-col h-full border-r border-border/40 bg-card/60 backdrop-blur-sm overflow-y-auto"
       aria-label="Company sidebar"
     >
       {companyId ? (

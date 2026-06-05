@@ -11,18 +11,19 @@ export default function IntegrationsPage() {
 
       {/* Main content */}
       <div className="flex flex-1 flex-col min-w-0 min-h-0 overflow-hidden">
-        {/* Page header */}
-        <header className="flex h-14 shrink-0 items-center gap-3 border-b border-border/60 bg-card/60 px-6 backdrop-blur-sm">
+        {/* Page header — brushed machined bar */}
+        <header className="brushed flex h-14 shrink-0 items-center gap-3 border-b border-border/50 px-6 backdrop-blur-sm">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-cyan-500/10 border border-cyan-500/20">
-              <Plug className="h-3.5 w-3.5 text-cyan-400" />
+            {/* Icon chip */}
+            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-accent/15 border border-accent/25 ring-1 ring-accent/10">
+              <Plug className="h-3.5 w-3.5 text-accent" />
             </div>
             <div>
-              <h1 className="font-heading text-sm font-semibold text-foreground leading-none">
+              <h1 className="font-heading text-sm font-semibold text-foreground leading-none tracking-tight">
                 Integration Library
               </h1>
-              <p className="text-[11px] text-muted-foreground mt-0.5">
-                Connect services — reusable across all companies and agents
+              <p className="text-[11px] text-muted-foreground mt-0.5 uppercase tracking-widest">
+                Connect services — reusable across all companies
               </p>
             </div>
           </div>

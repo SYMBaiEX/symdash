@@ -28,21 +28,23 @@ export interface SpriteDescriptor {
 
 const SKIN = "#d9a066";
 
+// Warm, earthy crew palette — brass, copper, verdigris, olive, rust, iron.
+// No cold blues; cohesive with the pirate-galleon / brass-foundry world.
 export const AGENT_SPRITES: Record<string, SpriteDescriptor> = {
-  ceo: { assetId: "agent.ceo", replacementGroup: "agent-ceo", body: "#7c3aed", accent: "#fbbf24", skin: SKIN, hat: "captain", glyph: "★" },
-  research: { assetId: "agent.research", replacementGroup: "agent-research", body: "#0ea5e9", accent: "#e0f2fe", skin: SKIN, hat: "visor", glyph: "R" },
-  strategy: { assetId: "agent.strategy", replacementGroup: "agent-strategy", body: "#6366f1", accent: "#c7d2fe", skin: SKIN, hat: "captain", glyph: "S" },
-  design: { assetId: "agent.design", replacementGroup: "agent-design", body: "#ec4899", accent: "#fbcfe8", skin: SKIN, hat: "beanie", glyph: "D" },
-  listing: { assetId: "agent.listing", replacementGroup: "agent-listing", body: "#f59e0b", accent: "#fde68a", skin: SKIN, hat: "cowboy", glyph: "L" },
-  seo: { assetId: "agent.seo", replacementGroup: "agent-seo", body: "#10b981", accent: "#a7f3d0", skin: SKIN, hat: "visor", glyph: "K" },
-  marketing: { assetId: "agent.marketing", replacementGroup: "agent-marketing", body: "#f97316", accent: "#fed7aa", skin: SKIN, hat: "cowboy", glyph: "M" },
-  support: { assetId: "agent.support", replacementGroup: "agent-support", body: "#14b8a6", accent: "#99f6e4", skin: SKIN, hat: "beanie", glyph: "H" },
-  finance: { assetId: "agent.finance", replacementGroup: "agent-finance", body: "#22c55e", accent: "#bbf7d0", skin: SKIN, hat: "visor", glyph: "$" },
-  integration_builder: { assetId: "agent.integration", replacementGroup: "agent-integration", body: "#64748b", accent: "#cbd5e1", skin: SKIN, hat: "pirate", glyph: "⚙" },
-  qa: { assetId: "agent.qa", replacementGroup: "agent-qa", body: "#3b82f6", accent: "#bfdbfe", skin: SKIN, hat: "visor", glyph: "Q" },
-  fulfillment: { assetId: "agent.fulfillment", replacementGroup: "agent-fulfillment", body: "#a16207", accent: "#fef08a", skin: SKIN, hat: "cowboy", glyph: "F" },
-  analytics: { assetId: "agent.analytics", replacementGroup: "agent-analytics", body: "#8b5cf6", accent: "#ddd6fe", skin: SKIN, hat: "visor", glyph: "A" },
-  default: { assetId: "agent.default", replacementGroup: "agent-default", body: "#94a3b8", accent: "#e2e8f0", skin: SKIN, hat: "none", glyph: "?" },
+  ceo: { assetId: "agent.ceo", replacementGroup: "agent-ceo", body: "#caa23c", accent: "#f3d98a", skin: SKIN, hat: "captain", glyph: "★" },
+  research: { assetId: "agent.research", replacementGroup: "agent-research", body: "#4f9e88", accent: "#bfe6da", skin: SKIN, hat: "visor", glyph: "R" },
+  strategy: { assetId: "agent.strategy", replacementGroup: "agent-strategy", body: "#b8823a", accent: "#f0d6a4", skin: SKIN, hat: "captain", glyph: "S" },
+  design: { assetId: "agent.design", replacementGroup: "agent-design", body: "#c2604f", accent: "#f1bcae", skin: SKIN, hat: "beanie", glyph: "D" },
+  listing: { assetId: "agent.listing", replacementGroup: "agent-listing", body: "#d28a36", accent: "#f6dca0", skin: SKIN, hat: "cowboy", glyph: "L" },
+  seo: { assetId: "agent.seo", replacementGroup: "agent-seo", body: "#8a9a48", accent: "#dde6b0", skin: SKIN, hat: "visor", glyph: "K" },
+  marketing: { assetId: "agent.marketing", replacementGroup: "agent-marketing", body: "#cf7a3a", accent: "#f4cfa2", skin: SKIN, hat: "cowboy", glyph: "M" },
+  support: { assetId: "agent.support", replacementGroup: "agent-support", body: "#5aa494", accent: "#c6e8df", skin: SKIN, hat: "beanie", glyph: "H" },
+  finance: { assetId: "agent.finance", replacementGroup: "agent-finance", body: "#9aa84e", accent: "#e2e9b4", skin: SKIN, hat: "visor", glyph: "$" },
+  integration_builder: { assetId: "agent.integration", replacementGroup: "agent-integration", body: "#8b8a86", accent: "#d6d4ce", skin: SKIN, hat: "pirate", glyph: "⚙" },
+  qa: { assetId: "agent.qa", replacementGroup: "agent-qa", body: "#c0a046", accent: "#efdfa6", skin: SKIN, hat: "visor", glyph: "Q" },
+  fulfillment: { assetId: "agent.fulfillment", replacementGroup: "agent-fulfillment", body: "#bb7e44", accent: "#f0d2a4", skin: SKIN, hat: "cowboy", glyph: "F" },
+  analytics: { assetId: "agent.analytics", replacementGroup: "agent-analytics", body: "#5c9a8a", accent: "#c4e4db", skin: SKIN, hat: "visor", glyph: "A" },
+  default: { assetId: "agent.default", replacementGroup: "agent-default", body: "#9a958c", accent: "#ddd8cf", skin: SKIN, hat: "none", glyph: "?" },
 };
 
 export function spriteForRole(roleKey: string): SpriteDescriptor {
@@ -62,11 +64,17 @@ export interface ThemePalette {
   glow: string;
 }
 
+// Warm charcoal-iron decks with brass/copper/verdigris accents — pirate
+// galleon hold meets brass foundry. No blues.
 export const THEME_PALETTES: Record<CompanyTheme, ThemePalette> = {
-  saloon: { floor: "#3a2a22", floorAlt: "#2e211b", wall: "#5c3a2a", wallTop: "#7a4e38", accent: "#f59e0b", glow: "#fbbf24" },
-  starship: { floor: "#16213a", floorAlt: "#111a2e", wall: "#22304f", wallTop: "#2e4063", accent: "#38bdf8", glow: "#67e8f9" },
-  factory: { floor: "#23262d", floorAlt: "#1b1e24", wall: "#33373f", wallTop: "#454a54", accent: "#f97316", glow: "#fb923c" },
-  observatory: { floor: "#1c1633", floorAlt: "#150f28", wall: "#2c2350", wallTop: "#3b2f6b", accent: "#a78bfa", glow: "#c4b5fd" },
+  // Pirate galleon — dark oiled-wood deck + iron + brass.
+  saloon: { floor: "#2b2018", floorAlt: "#221913", wall: "#3a2c20", wallTop: "#4c3826", accent: "#caa23c", glow: "#e6b455" },
+  // Command deck — charcoal iron plating + brass lamplight.
+  starship: { floor: "#1f2023", floorAlt: "#181a1c", wall: "#2c2e33", wallTop: "#3b3e44", accent: "#caa23c", glow: "#e6b455" },
+  // Foundry — cold iron + glowing copper.
+  factory: { floor: "#242322", floorAlt: "#1b1b1a", wall: "#33322f", wallTop: "#45433d", accent: "#cd854f", glow: "#e09a5a" },
+  // Observatory — dark patinated bronze + verdigris.
+  observatory: { floor: "#20231f", floorAlt: "#191c18", wall: "#2d322c", wallTop: "#3c423a", accent: "#6fae9a", glow: "#cda24a" },
 };
 
 export function paletteForTheme(theme: string): ThemePalette {
