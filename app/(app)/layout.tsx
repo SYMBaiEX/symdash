@@ -11,6 +11,8 @@ import { MobileNavDrawer } from "@/components/shell/MobileNavDrawer";
 import { MobileTabBar } from "@/components/shell/MobileTabBar";
 import { ApprovalsInbox } from "@/components/approvals/ApprovalsInbox";
 import { AgentChat } from "@/components/agents/AgentChat";
+import { CreateCompanyDialog } from "@/components/shell/CreateCompanyDialog";
+import { GlobalCreateTaskDialog } from "@/components/tasks/GlobalCreateTaskDialog";
 import { Skeleton } from "@/components/ui/skeleton";
 
 // ---------------------------------------------------------------------------
@@ -79,7 +81,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
         <BootstrapGate>
           {/*
             Root shell: full-viewport flex row.
-            Warm radial ambiance — faint brass crown glow fading to deep charcoal.
+            Starlight ambiance — faint ice-blue crown glow fading to deep charcoal.
           */}
           <div
             className="fixed inset-0 flex overflow-hidden bg-background"
@@ -140,6 +142,8 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
           <CommandMenu />
           <ApprovalsInbox />
           <AgentChat />
+          <CreateCompanyDialog />
+          <GlobalCreateTaskDialog />
         </BootstrapGate>
       </Authenticated>
     </>

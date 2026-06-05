@@ -89,6 +89,18 @@ export const listStations = query({
   },
 });
 
+/** Return a single station by id (auth-scoped to its owning company). */
+export const getStation = query({
+  args: { stationId: v.id("stations") },
+  handler: async (ctx, args): Promise<StationView | null> => {
+    const station = await ctx.db.get(args.stationId);
+    if (!station) return null;
+    // Auth-scope: only return the station to a member of its company.
+    await requireCompany(ctx, station.companyId);
+    return toStationView(station);
+  },
+});
+
 /** Return all agents for a company as lightweight AgentView objects. */
 export const agentViews = query({
   args: { companyId: v.id("companies") },
