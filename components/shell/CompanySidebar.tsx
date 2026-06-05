@@ -47,17 +47,25 @@ const STATUS_COLORS: Record<string, string> = {
 // ---------------------------------------------------------------------------
 
 export function CommandCenterSidebar() {
+  const viewer = useQuery(api.users.viewer);
+  const isAdmin = viewer?.isAdmin ?? false;
+
+  const navItems = [
+    { href: "/command-center", icon: "LayoutDashboard", label: "Command Center" },
+    { href: "/integrations", icon: "Plug", label: "Integrations" },
+    ...(isAdmin
+      ? [{ href: "/admin", icon: "ShieldCheck", label: "Admin" }]
+      : []),
+    { href: "/settings", icon: "Settings", label: "Settings" },
+  ];
+
   return (
     <div className="flex flex-col gap-2 p-3">
       <div className="px-2 py-1">
         <p className="text-[10px] uppercase tracking-widest text-muted-foreground font-medium mb-3">
           Navigation
         </p>
-        {[
-          { href: "/command-center", icon: "LayoutDashboard", label: "Command Center" },
-          { href: "/integrations",   icon: "Plug",            label: "Integrations" },
-          { href: "/settings",       icon: "Settings",        label: "Settings" },
-        ].map(({ href, icon, label }) => {
+        {navItems.map(({ href, icon, label }) => {
           const Icon = (Lucide as any)[icon] ?? Lucide.Circle;
           return (
             <Link

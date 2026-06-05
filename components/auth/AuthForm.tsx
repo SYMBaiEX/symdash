@@ -3,9 +3,11 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useAuthActions } from "@convex-dev/auth/react";
+import { useQuery } from "convex/react";
+import { api } from "@/convex/_generated/api";
 import { motion } from "motion/react";
 import { toast } from "sonner";
-import { Loader2, Rocket, Zap } from "lucide-react";
+import { Loader2, Rocket, Zap, Lock } from "lucide-react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -22,8 +24,15 @@ export function AuthForm() {
   const [loading, setLoading] = useState(false);
   const [demoLoading, setDemoLoading] = useState(false);
 
+  const signupStatus = useQuery(api.users.signupStatus);
+  const signupsLocked = signupStatus?.signupsLocked ?? false;
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (tab === "signup" && signupsLocked) {
+      toast.error("Sign-ups are currently disabled.");
+      return;
+    }
     setLoading(true);
     try {
       await signIn("password", {
@@ -40,6 +49,10 @@ export function AuthForm() {
   }
 
   async function handleDemo() {
+    if (signupsLocked) {
+      toast.error("Demo access is currently disabled.");
+      return;
+    }
     setDemoLoading(true);
     try {
       await signIn("anonymous");
@@ -53,7 +66,7 @@ export function AuthForm() {
 
   return (
     <div className="relative min-h-screen w-full bg-starfield flex items-center justify-center px-4 py-12 overflow-hidden">
-      {/* Ambient glow blobs — warm amber tones only */}
+      {/* Ambient glow blobs — cool starlight tones */}
       <div className="pointer-events-none absolute inset-0 overflow-hidden">
         <div className="absolute -top-40 left-1/2 -translate-x-1/2 w-[600px] h-[400px] rounded-full bg-primary/12 blur-[120px]" />
         <div className="absolute bottom-0 right-0 w-[400px] h-[300px] rounded-full bg-primary/6 blur-[100px]" />
@@ -97,8 +110,10 @@ export function AuthForm() {
               </TabsTrigger>
               <TabsTrigger
                 value="signup"
-                className="flex-1 text-[11px] uppercase tracking-widest rounded-lg data-[state=active]:bg-primary/15 data-[state=active]:text-primary data-[state=active]:ring-1 data-[state=active]:ring-primary/30 py-2 transition-all duration-200"
+                disabled={signupsLocked}
+                className="flex-1 inline-flex items-center justify-center gap-1.5 text-[11px] uppercase tracking-widest rounded-lg data-[state=active]:bg-primary/15 data-[state=active]:text-primary data-[state=active]:ring-1 data-[state=active]:ring-primary/30 py-2 transition-all duration-200 disabled:opacity-40 disabled:cursor-not-allowed"
               >
+                {signupsLocked && <Lock className="h-3 w-3" aria-hidden />}
                 Create account
               </TabsTrigger>
             </TabsList>
@@ -154,6 +169,15 @@ export function AuthForm() {
 
             <TabsContent value="signup" forceMount className={tab !== "signup" ? "hidden" : ""}>
               <form onSubmit={handleSubmit} className="space-y-4">
+                {signupsLocked && (
+                  <div className="flex items-start gap-2 rounded-xl border border-border/50 bg-muted/30 px-3 py-2.5 text-[11px] leading-relaxed text-muted-foreground">
+                    <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" aria-hidden />
+                    <span>
+                      New sign-ups are currently disabled by an administrator.
+                      Ask an admin for an invite, then sign in.
+                    </span>
+                  </div>
+                )}
                 <div className="space-y-1.5">
                   <Label htmlFor="signup-email" className="text-[10px] uppercase tracking-widest text-muted-foreground">
                     Email
@@ -190,14 +214,20 @@ export function AuthForm() {
                 <Button
                   type="submit"
                   className="w-full font-semibold tracking-wide rounded-xl tactile ring-glow mt-1"
-                  disabled={loading || demoLoading}
+                  disabled={loading || demoLoading || signupsLocked}
                 >
                   {loading ? (
                     <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                  ) : signupsLocked ? (
+                    <Lock className="w-4 h-4 mr-2" />
                   ) : (
                     <Rocket className="w-4 h-4 mr-2" />
                   )}
-                  {loading ? "Creating account…" : "Create account"}
+                  {loading
+                    ? "Creating account…"
+                    : signupsLocked
+                      ? "Sign-ups disabled"
+                      : "Create account"}
                 </Button>
               </form>
             </TabsContent>
@@ -209,7 +239,7 @@ export function AuthForm() {
             <Separator className="flex-1 bg-border/30" />
           </div>
 
-          {/* Demo button — brass accent, prominent */}
+          {/* Demo button — starlight accent, prominent */}
           <Button
             variant="outline"
             className={cn(
@@ -219,19 +249,27 @@ export function AuthForm() {
               "transition-all duration-200"
             )}
             onClick={handleDemo}
-            disabled={loading || demoLoading}
+            disabled={loading || demoLoading || signupsLocked}
             aria-label="Explore the demo without an account"
           >
             {demoLoading ? (
               <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+            ) : signupsLocked ? (
+              <Lock className="w-4 h-4 mr-2" />
             ) : (
               <Zap className="w-4 h-4 mr-2" />
             )}
-            {demoLoading ? "Launching demo…" : "Explore the demo"}
+            {demoLoading
+              ? "Launching demo…"
+              : signupsLocked
+                ? "Demo disabled"
+                : "Explore the demo"}
           </Button>
 
           <p className="mt-3 text-center text-[11px] text-muted-foreground/50">
-            No account needed — anonymous session
+            {signupsLocked
+              ? "Sign-ups are currently disabled"
+              : "No account needed — anonymous session"}
           </p>
         </div>
 
