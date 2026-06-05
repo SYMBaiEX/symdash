@@ -1,10 +1,12 @@
 /**
  * AgentSprite — a Phaser Container representing one agent in the world.
  *
- * Holds:
- *   - body image (from ensureAgentTexture)
- *   - status dot (top-right, colored by STATE_COLOR[state])
+ * Holds (child order = depth within container):
+ *   - ground shadow (first child, at the feet → grounds the agent)
+ *   - name-label backing plate (low-alpha rounded rect)
  *   - name label (below body)
+ *   - body image (from ensureAgentTexture, supersampled → scaled to 1/SS)
+ *   - status dot (top-right, colored by STATE_COLOR[state]) + outline ring
  *
  * All animations are Phaser tween-based (no sprite sheets needed).
  */
@@ -12,19 +14,28 @@
 import Phaser from "phaser";
 import type { AgentView, AnimationState, Vec2 } from "@/lib/types";
 import { STATE_COLOR, STATE_TO_ANIMATION } from "@/lib/types";
-import { ensureAgentTexture } from "./AssetLoader";
+import {
+  ensureAgentTexture,
+  ensureShadowTexture,
+  ASSET_SS,
+  AGENT_LOGICAL_W,
+  AGENT_LOGICAL_H,
+} from "./AssetLoader";
 
-// Agent sprite dimensions (must match AssetLoader's generated texture)
-const SPRITE_W = 32;
-const SPRITE_H = 44;
+// Agent sprite logical dimensions (display size). Texture is baked at ×ASSET_SS.
+const SPRITE_W = AGENT_LOGICAL_W;
+const SPRITE_H = AGENT_LOGICAL_H;
+
+// Display the body slightly larger than logical so agents read clearly.
+const BODY_DISPLAY_SCALE = 1.15;
 
 // Status dot config
 const DOT_RADIUS = 5;
-const DOT_OFFSET_X = SPRITE_W / 2 + 2;
-const DOT_OFFSET_Y = -SPRITE_H / 2 + 2;
+const DOT_OFFSET_X = (SPRITE_W * BODY_DISPLAY_SCALE) / 2 - 1;
+const DOT_OFFSET_Y = -(SPRITE_H * BODY_DISPLAY_SCALE) / 2 + 3;
 
 // Name label config
-const LABEL_OFFSET_Y = SPRITE_H / 2 + 2;
+const LABEL_OFFSET_Y = (SPRITE_H * BODY_DISPLAY_SCALE) / 2 + 3;
 
 // Walk speed: approx 140ms per tile
 const MS_PER_TILE = 140;
@@ -34,9 +45,12 @@ export class AgentSprite {
   readonly container: Phaser.GameObjects.Container;
 
   private scene: Phaser.Scene;
+  private shadow: Phaser.GameObjects.Image;
   private bodyImage: Phaser.GameObjects.Image;
   private statusDot: Phaser.GameObjects.Arc;
+  private statusRing: Phaser.GameObjects.Arc;
   private nameLabel: Phaser.GameObjects.Text;
+  private labelPlate: Phaser.GameObjects.Rectangle;
 
   /** Currently running tween (animation or walk) — stopped before switching. */
   private activeTween: Phaser.Tweens.Tween | null = null;
@@ -55,27 +69,50 @@ export class AgentSprite {
 
     const textureKey = ensureAgentTexture(scene, view.roleKey);
 
-    // Body image — centered at container origin
-    this.bodyImage = scene.add.image(0, 0, textureKey);
-    this.bodyImage.setOrigin(0.5, 0.5);
+    // ── Ground shadow (FIRST child → renders below everything) ──
+    const shadowKey = ensureShadowTexture(scene);
+    this.shadow = scene.add.image(0, (SPRITE_H * BODY_DISPLAY_SCALE) / 2 - 1, shadowKey);
+    this.shadow.setOrigin(0.5, 0.5);
+    this.shadow.setScale((1 / ASSET_SS) * 0.95, (1 / ASSET_SS) * 0.85);
+    this.shadow.setAlpha(0.45);
 
-    // Status dot — top-right of body
-    const dotColor = this._hexToNumber(STATE_COLOR[view.state]);
-    this.statusDot = scene.add.arc(DOT_OFFSET_X, DOT_OFFSET_Y, DOT_RADIUS, 0, 360, false, dotColor, 1);
+    // ── Name label backing plate ──
+    this.labelPlate = scene.add.rectangle(0, LABEL_OFFSET_Y + 6, 10, 13, 0x0a0a14, 0.55);
+    this.labelPlate.setOrigin(0.5, 0.5);
 
-    // Name label — below body
+    // ── Name label ──
     this.nameLabel = scene.add.text(0, LABEL_OFFSET_Y, view.name, {
-      fontSize: "9px",
-      color: "#e2e8f0",
+      fontFamily: "Geist, system-ui, sans-serif",
+      fontSize: "10px",
+      color: "#f1f5f9",
       stroke: "#0a0a14",
       strokeThickness: 2,
       align: "center",
     });
+    this.nameLabel.setResolution(3);
     this.nameLabel.setOrigin(0.5, 0);
+    this._fitLabelPlate();
 
-    // Assemble container
-    this.container = scene.add.container(0, 0, [this.bodyImage, this.statusDot, this.nameLabel]);
-    this.container.setSize(SPRITE_W, SPRITE_H + 14); // include label area for input
+    // ── Body image (supersampled → display at 1/SS × display scale) ──
+    this.bodyImage = scene.add.image(0, 0, textureKey);
+    this.bodyImage.setOrigin(0.5, 0.5);
+    this.bodyImage.setScale((1 / ASSET_SS) * BODY_DISPLAY_SCALE);
+
+    // ── Status dot + outline ring (top-right) ──
+    const dotColor = this._hexToNumber(STATE_COLOR[view.state]);
+    this.statusRing = scene.add.arc(DOT_OFFSET_X, DOT_OFFSET_Y, DOT_RADIUS + 1.5, 0, 360, false, 0x0a0a14, 1);
+    this.statusDot = scene.add.arc(DOT_OFFSET_X, DOT_OFFSET_Y, DOT_RADIUS, 0, 360, false, dotColor, 1);
+
+    // Assemble container (order = back → front)
+    this.container = scene.add.container(0, 0, [
+      this.shadow,
+      this.labelPlate,
+      this.nameLabel,
+      this.bodyImage,
+      this.statusRing,
+      this.statusDot,
+    ]);
+    this.container.setSize(SPRITE_W * BODY_DISPLAY_SCALE, SPRITE_H * BODY_DISPLAY_SCALE + 16);
 
     // Position if provided
     if (view.position) {
@@ -95,6 +132,13 @@ export class AgentSprite {
     const textureKey = ensureAgentTexture(this.scene, view.roleKey);
     if (this.bodyImage.texture.key !== textureKey) {
       this.bodyImage.setTexture(textureKey);
+      this.bodyImage.setScale((1 / ASSET_SS) * BODY_DISPLAY_SCALE);
+    }
+
+    // Update name if changed
+    if (this.nameLabel.text !== view.name) {
+      this.nameLabel.setText(view.name);
+      this._fitLabelPlate();
     }
 
     // Update status dot color
@@ -133,8 +177,8 @@ export class AgentSprite {
         // Small forward/back pulse on the body
         this.activeTween = this.scene.tweens.add({
           targets: this.bodyImage,
-          scaleY: { from: 1, to: 0.95 },
-          scaleX: { from: 1, to: 1.03 },
+          scaleY: { from: this.bodyImage.scaleY, to: this.bodyImage.scaleY * 0.95 },
+          scaleX: { from: this.bodyImage.scaleX, to: this.bodyImage.scaleX * 1.03 },
           duration: 500,
           yoyo: true,
           repeat: -1,
@@ -305,6 +349,14 @@ export class AgentSprite {
   // ---------------------------------------------------------------------------
   // Private helpers
   // ---------------------------------------------------------------------------
+
+  /** Resize the label backing plate to fit the current label text. */
+  private _fitLabelPlate(): void {
+    const w = this.nameLabel.width + 6;
+    const h = this.nameLabel.height + 2;
+    this.labelPlate.setSize(w, h);
+    this.labelPlate.setPosition(0, LABEL_OFFSET_Y + h / 2);
+  }
 
   private _stopActiveTween(): void {
     if (this.activeTween) {

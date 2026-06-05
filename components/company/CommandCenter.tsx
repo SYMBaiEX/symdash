@@ -18,6 +18,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { archetypeByKey } from "@/lib/catalog";
+import { CreateCompanyWizard } from "@/components/company/CreateCompanyWizard";
 
 // ---------------------------------------------------------------------------
 // Money helpers
@@ -631,56 +632,15 @@ export function CommandCenter() {
         </section>
       </div>
 
-      {/* CreateCompanyWizard — render once the component exists */}
-      {/* <CreateCompanyWizard open={wizardOpen} onOpenChange={setWizardOpen} onCreated={handleCompanyCreated} /> */}
-
-      {/* Temporary: toast when wizard stub is opened */}
-      {wizardOpen && (
-        <WizardStubOverlay
-          onClose={() => setWizardOpen(false)}
+      {/* Real company creation wizard (archetype → details → CEO plan → launch) */}
+      {workspaceId && (
+        <CreateCompanyWizard
+          workspaceId={workspaceId}
+          open={wizardOpen}
+          onOpenChange={setWizardOpen}
           onCreated={handleCompanyCreated}
         />
       )}
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// WizardStubOverlay — placeholder until CreateCompanyWizard is built
-// ---------------------------------------------------------------------------
-
-function WizardStubOverlay({
-  onClose,
-  onCreated,
-}: {
-  onClose: () => void;
-  onCreated: (id: Id<"companies">) => void;
-}) {
-  return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 backdrop-blur-sm"
-      role="dialog"
-      aria-modal="true"
-      aria-label="Create company wizard"
-    >
-      <motion.div
-        initial={{ opacity: 0, scale: 0.96 }}
-        animate={{ opacity: 1, scale: 1 }}
-        exit={{ opacity: 0, scale: 0.96 }}
-        transition={{ duration: 0.2 }}
-        className="w-full max-w-sm mx-4 bg-card border border-border rounded-2xl p-8 text-center shadow-2xl"
-      >
-        <div className="w-12 h-12 rounded-xl bg-primary/10 border border-primary/20 flex items-center justify-center mx-auto mb-4">
-          <Lucide.Rocket className="w-6 h-6 text-primary" />
-        </div>
-        <h2 className="font-heading text-xl font-semibold mb-2">Create Company</h2>
-        <p className="text-sm text-muted-foreground mb-6 leading-relaxed">
-          The company creation wizard is being assembled by the crew. Check back soon.
-        </p>
-        <Button onClick={onClose} variant="outline" className="w-full">
-          Close
-        </Button>
-      </motion.div>
     </div>
   );
 }

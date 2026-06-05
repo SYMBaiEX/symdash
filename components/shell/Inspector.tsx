@@ -1,5 +1,6 @@
 "use client";
 
+import { useState, useEffect } from "react";
 import { useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
@@ -315,8 +316,22 @@ function InspectorContent() {
 // Inspector — desktop panel + mobile Sheet
 // ---------------------------------------------------------------------------
 
+/** True at the `lg` breakpoint (>=1024px), where the inline panel is shown. */
+function useIsDesktop() {
+  const [isDesktop, setIsDesktop] = useState(true);
+  useEffect(() => {
+    const mq = window.matchMedia("(min-width: 1024px)");
+    const update = () => setIsDesktop(mq.matches);
+    update();
+    mq.addEventListener("change", update);
+    return () => mq.removeEventListener("change", update);
+  }, []);
+  return isDesktop;
+}
+
 export function Inspector() {
   const { inspectorOpen, setInspectorOpen, clearSelection } = useUIStore();
+  const isDesktop = useIsDesktop();
 
   function handleSheetClose() {
     clearSelection();
@@ -342,9 +357,10 @@ export function Inspector() {
         )}
       </AnimatePresence>
 
-      {/* Mobile: Sheet drawer */}
+      {/* Mobile/tablet only: Sheet drawer. Never mounts on desktop, so its
+          backdrop overlay can't blur or block the rest of the app. */}
       <Sheet
-        open={inspectorOpen}
+        open={inspectorOpen && !isDesktop}
         onOpenChange={(open) => {
           if (!open) handleSheetClose();
         }}
