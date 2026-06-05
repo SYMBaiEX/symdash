@@ -10,7 +10,6 @@ import { motion } from "motion/react";
 import * as Lucide from "lucide-react";
 
 import { CompanySidebar } from "@/components/shell/CompanySidebar";
-import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -83,7 +82,9 @@ function ProfileSection() {
   const [dirty, setDirty] = useState(false);
 
   useEffect(() => {
+    // Hydrate the editable field from the async viewer query once it resolves.
     if (viewer?.profile?.displayName) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- syncing local edit state from an async Convex query value
       setDisplayName(viewer.profile.displayName);
     }
   }, [viewer?.profile?.displayName]);

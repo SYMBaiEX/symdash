@@ -6,6 +6,7 @@ import { useQuery } from "convex/react";
 import { useAuthActions } from "@convex-dev/auth/react";
 import { api } from "@/convex/_generated/api";
 import * as Lucide from "lucide-react";
+import type { LucideIcon } from "lucide-react";
 import { motion } from "motion/react";
 
 import { cn } from "@/lib/utils";
@@ -22,6 +23,8 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { NotificationsButton } from "@/components/shell/NotificationsButton";
+
+const LucideIcons = Lucide as unknown as Record<string, LucideIcon>;
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -128,7 +131,7 @@ export function CompanyRail() {
                 const archetype = archetypeByKey(company.archetype);
                 const IconName = archetype?.icon ?? "Building2";
                 const Icon =
-                  (Lucide as any)[IconName] ?? Lucide.Building2;
+                  LucideIcons[IconName] ?? Lucide.Building2;
                 const isActive = pathname.includes(`/company/${company._id}`);
                 const initials = company.name
                   .split(" ")

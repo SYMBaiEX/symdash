@@ -491,6 +491,7 @@ function TelemetryTab({ companyId }: { companyId: Id<"companies"> }) {
   const [focusIdx, setFocusIdx] = React.useState(0);
   const rowRefs = React.useRef<(HTMLDivElement | null)[]>([]);
   React.useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- clamp the roving keyboard focus index when the visible rows shrink
     if (focusIdx > rows.length - 1) setFocusIdx(Math.max(0, rows.length - 1));
   }, [rows.length, focusIdx]);
 

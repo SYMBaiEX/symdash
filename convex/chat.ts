@@ -1,7 +1,6 @@
 import { query, mutation, internalQuery, internalMutation } from "./_generated/server";
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
-import type { Id, Doc } from "./_generated/dataModel";
 import { requireAgent, now } from "./lib/access";
 
 // ---------------------------------------------------------------------------

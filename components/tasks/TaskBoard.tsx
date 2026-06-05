@@ -23,11 +23,9 @@ import {
 } from "lucide-react";
 
 import { cn } from "@/lib/utils";
-import { STATE_COLOR } from "@/lib/types";
 import type { TaskStatus, Priority, RiskLevel } from "@/lib/types";
 
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import {

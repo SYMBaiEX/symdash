@@ -372,6 +372,7 @@ export function AgentChat() {
 
   // Reset transient UI when the target agent changes / sheet closes.
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- reset transient compose UI when the target agent changes
     setInput("");
     setIsTyping(false);
     setSendError(false);
@@ -383,6 +384,7 @@ export function AgentChat() {
     if (!messages || messages.length === 0) return;
     const last = messages[messages.length - 1];
     if (last.role === "agent") {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- clear the typing hint when a new agent reply arrives from the live query
       setIsTyping(false);
       if (typingTimerRef.current) clearTimeout(typingTimerRef.current);
       announce(`${agent?.name ?? "Agent"} replied.`);

@@ -1,7 +1,6 @@
 "use client";
 
 import { Authenticated, AuthLoading, Unauthenticated } from "convex/react";
-import { redirect } from "next/navigation";
 import { BootstrapGate } from "@/components/shell/BootstrapGate";
 import { CompanyRail } from "@/components/shell/CompanyRail";
 import { Inspector } from "@/components/shell/Inspector";

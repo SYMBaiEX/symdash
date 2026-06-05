@@ -1,7 +1,6 @@
-import { query, mutation, internalQuery, internalMutation } from "./_generated/server";
+import { query, mutation, internalMutation } from "./_generated/server";
 import { v } from "convex/values";
-import type { Id } from "./_generated/dataModel";
-import { requireCompany, getViewerId, now } from "./lib/access";
+import { requireCompany, now } from "./lib/access";
 import { computeRewardScore } from "./lib/scoring";
 
 // ---------------------------------------------------------------------------

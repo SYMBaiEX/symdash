@@ -1,8 +1,6 @@
-import { query, mutation, internalQuery, internalMutation } from "./_generated/server";
+import { query, internalMutation } from "./_generated/server";
 import { v } from "convex/values";
-import { internal, api } from "./_generated/api";
-import type { Id, Doc } from "./_generated/dataModel";
-import { requireViewer, requireCompany, requireAgent, requireWorkspaceMember, getViewerId, getProfile, logEvent, now, generateAgentName } from "./lib/access";
+import { requireCompany, now } from "./lib/access";
 
 // ---------------------------------------------------------------------------
 // Cost-like entry types (positive magnitude = spend)

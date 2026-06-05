@@ -10,7 +10,6 @@ import type { Id } from "@/convex/_generated/dataModel";
 import * as Lucide from "lucide-react";
 
 import { cn } from "@/lib/utils";
-import { archetypeByKey } from "@/lib/catalog";
 import { useUIStore } from "@/lib/store";
 
 import {

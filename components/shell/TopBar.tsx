@@ -5,6 +5,7 @@ import { useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import * as Lucide from "lucide-react";
+import type { LucideIcon } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 import { archetypeByKey } from "@/lib/catalog";
@@ -13,6 +14,8 @@ import { useUIStore } from "@/lib/store";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { NotificationsButton } from "@/components/shell/NotificationsButton";
+
+const LucideIcons = Lucide as unknown as Record<string, LucideIcon>;
 
 /**
  * Mobile + tablet top app-bar (DESIGN_BIBLE §5.2).
@@ -39,7 +42,7 @@ export function TopBar() {
   const archetype = company ? archetypeByKey(company.archetype) : undefined;
   // Index the Lucide namespace directly (static-component safe) and fall back to
   // a module-level component — mirrors the accepted pattern in Inspector/Sidebar.
-  const ArchIcon = (Lucide as any)[archetype?.icon ?? "Rocket"] ?? Lucide.Rocket;
+  const ArchIcon = LucideIcons[archetype?.icon ?? "Rocket"] ?? Lucide.Rocket;
 
   return (
     <header

@@ -5,10 +5,11 @@ import { useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import * as Lucide from "lucide-react";
+import type { LucideIcon } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 
 import { cn } from "@/lib/utils";
-import { useUIStore } from "@/lib/store";
+import { useUIStore, type InspectorTab } from "@/lib/store";
 import { archetypeByKey } from "@/lib/catalog";
 import { STATION_GLYPH } from "@/lib/sprites";
 import { useIsMobile, useIsTablet } from "@/hooks/use-media-query";
@@ -21,6 +22,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { AgentProfilePanel } from "@/components/agents/AgentProfilePanel";
 import { TaskDetail } from "@/components/tasks/TaskDetail";
+
+const LucideIcons = Lucide as unknown as Record<string, LucideIcon>;
 
 // ---------------------------------------------------------------------------
 // Station card (simple)
@@ -128,7 +131,7 @@ function CompanySummaryCard({ companyId }: { companyId: string }) {
   if (!overview) return null;
 
   const archetype = archetypeByKey(overview.archetype);
-  const ArchIcon = (Lucide as any)[archetype?.icon ?? "Building2"] ?? Lucide.Building2;
+  const ArchIcon = LucideIcons[archetype?.icon ?? "Building2"] ?? Lucide.Building2;
 
   return (
     <div className="flex flex-col gap-4 p-4">
@@ -211,7 +214,7 @@ function InspectorContent() {
     selectedAgentId   && "agent",
     selectedTaskId    && "task",
     selectedStationId && "station",
-  ].filter(Boolean) as string[];
+  ].filter(Boolean) as InspectorTab[];
 
   function handleClose() {
     clearSelection();
@@ -225,7 +228,7 @@ function InspectorContent() {
         <div className="flex items-center gap-2">
           <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-primary/15 ring-1 ring-primary/25">
             {(() => {
-              const Icon = (Lucide as any)[TAB_ICONS[inspectorTab]] ?? Lucide.Info;
+              const Icon = LucideIcons[TAB_ICONS[inspectorTab]] ?? Lucide.Info;
               return <Icon className="h-3.5 w-3.5 text-primary" />;
             })()}
           </span>
@@ -248,11 +251,11 @@ function InspectorContent() {
       {availableTabs.length > 1 && (
         <div className="flex gap-1 px-3 py-2 border-b border-border/30 shrink-0 bg-muted/10">
           {availableTabs.map((tab) => {
-            const Icon = (Lucide as any)[TAB_ICONS[tab]] ?? Lucide.Circle;
+            const Icon = LucideIcons[TAB_ICONS[tab]] ?? Lucide.Circle;
             return (
               <button
                 key={tab}
-                onClick={() => setInspectorTab(tab as any)}
+                onClick={() => setInspectorTab(tab)}
                 className={cn(
                   "flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs transition-all duration-150",
                   inspectorTab === tab

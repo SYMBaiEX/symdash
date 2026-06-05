@@ -1,7 +1,7 @@
 import { query, mutation, internalMutation } from "./_generated/server";
 import { v } from "convex/values";
 import type { Id, Doc } from "./_generated/dataModel";
-import { requireCompany, getViewerId, now } from "./lib/access";
+import { requireCompany, now } from "./lib/access";
 import { INTEGRATIONS, integrationByKey } from "@/lib/catalog";
 
 // ---------------------------------------------------------------------------
@@ -191,7 +191,7 @@ export const setMode = mutation({
     mode: v.union(v.literal("sandbox"), v.literal("prod")),
   },
   handler: async (ctx, args) => {
-    const { userId } = await requireCompany(ctx, args.companyId);
+    await requireCompany(ctx, args.companyId);
 
     const def = integrationByKey(args.key);
     if (!def) throw new Error(`Unknown integration key: ${args.key}`);

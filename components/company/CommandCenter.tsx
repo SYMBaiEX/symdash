@@ -15,6 +15,7 @@ import type { Id } from "@/convex/_generated/dataModel";
 import { motion, AnimatePresence, useReducedMotion } from "motion/react";
 import { toast } from "sonner";
 import * as Lucide from "lucide-react";
+import type { LucideIcon } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -53,6 +54,8 @@ import {
 import { cn } from "@/lib/utils";
 import { archetypeByKey } from "@/lib/catalog";
 import { CreateCompanyWizard } from "@/components/company/CreateCompanyWizard";
+
+const LucideIcons = Lucide as unknown as Record<string, LucideIcon>;
 
 // ---------------------------------------------------------------------------
 // Formatting helpers — compact numbers / credits / relative time
@@ -129,7 +132,7 @@ function CompanyCard({ companyId, lead = false }: CompanyCardProps) {
 
   const archetype = archetypeByKey(overview.archetype);
   const ArchIcon =
-    (archetype && ((Lucide as any)[archetype.icon] as Lucide.LucideIcon)) ??
+    (archetype && LucideIcons[archetype.icon]) ??
     Lucide.Building2;
   const statusKind = COMPANY_STATUS[overview.status] ?? "active";
 
@@ -402,8 +405,9 @@ function ApprovalRow({ approval }: ApprovalRowProps) {
           : "Rejected — agent notified.";
       toast.success(msg);
       announce(msg, "polite");
-    } catch (err: any) {
-      const msg = "Decision failed: " + (err?.message ?? "Unknown error");
+    } catch (err) {
+      const errMessage = err instanceof Error ? err.message : "Unknown error";
+      const msg = "Decision failed: " + errMessage;
       toast.error(msg);
       announce(msg, "assertive");
       setDeciding(null);
@@ -553,10 +557,21 @@ const TONE_SHAPE: Record<string, string> = {
   info: "rounded-full",
 };
 
-function NotificationRow({ notif }: { notif: any }) {
+interface NotificationLike {
+  _id?: string;
+  _creationTime: number;
+  kind?: string;
+  type?: string;
+  message?: string;
+  title?: string;
+  companyName?: string;
+  read?: boolean;
+}
+
+function NotificationRow({ notif }: { notif: NotificationLike }) {
   const key = (notif.kind ?? notif.type ?? "default") as string;
   const meta = NOTIF_META[key] ?? NOTIF_META.default;
-  const Icon = ((Lucide as any)[meta.icon] as Lucide.LucideIcon) ?? Lucide.Bell;
+  const Icon = LucideIcons[meta.icon] ?? Lucide.Bell;
   const text = notif.message ?? notif.title ?? "Activity";
 
   return (
@@ -678,7 +693,7 @@ function VitalsProbe({
       agentCount: overview.agentCount ?? 0,
       activeTaskCount: overview.activeTaskCount ?? 0,
       completedTaskCount: overview.completedTaskCount ?? 0,
-      budget: (overview as any).realBudgetCents ?? 0,
+      budget: (overview as { realBudgetCents?: number }).realBudgetCents ?? 0,
       spent: overview.spentCents ?? 0,
       revenue: overview.revenueCents ?? 0,
     });
@@ -870,11 +885,11 @@ export function CommandCenter() {
   // Derive the right-column "kill feed" from the live notification stream.
   const events: AgentEvent[] = useMemo(() => {
     if (!notifications) return [];
-    return notifications.slice(0, 6).map((n: any) => {
+    return notifications.slice(0, 6).map((n: NotificationLike) => {
       const key = (n.kind ?? n.type ?? "default") as string;
       const meta = NOTIF_META[key] ?? NOTIF_META.default;
       const Icon =
-        ((Lucide as any)[meta.icon] as Lucide.LucideIcon) ?? Lucide.Bell;
+        LucideIcons[meta.icon] ?? Lucide.Bell;
       const tone =
         meta.tone === "good"
           ? "active"
@@ -1078,7 +1093,7 @@ export function CommandCenter() {
                     className="space-y-2"
                   >
                     <AnimatePresence initial={false}>
-                      {approvals.map((approval: any) => (
+                      {approvals.map((approval) => (
                         <ApprovalRow key={approval._id} approval={approval} />
                       ))}
                     </AnimatePresence>
@@ -1111,7 +1126,7 @@ export function CommandCenter() {
                 >
                   <ScrollArea className="max-h-80">
                     <div className="divide-y divide-white/[0.06] px-4">
-                      {notifications.map((notif: any, idx: number) => (
+                      {notifications.map((notif, idx) => (
                         <NotificationRow key={notif._id ?? idx} notif={notif} />
                       ))}
                     </div>

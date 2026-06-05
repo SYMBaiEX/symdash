@@ -2,7 +2,6 @@
 
 import * as Lucide from "lucide-react";
 import { cn } from "@/lib/utils";
-import { Badge } from "@/components/ui/badge";
 import { roleTemplateByKey } from "@/lib/catalog";
 import { spriteForRole } from "@/lib/sprites";
 import { STATE_COLOR, STATE_LABEL } from "@/lib/types";

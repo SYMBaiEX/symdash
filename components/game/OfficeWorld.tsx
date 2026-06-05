@@ -50,7 +50,7 @@ function EmptyState() {
       <div className="text-5xl select-none">🌌</div>
       <p className="text-lg font-semibold text-slate-300">No map found</p>
       <p className="text-sm text-slate-500 max-w-xs text-center">
-        This company doesn't have a world yet. Generate a company plan to get
+        This company doesn&apos;t have a world yet. Generate a company plan to get
         started.
       </p>
     </div>
@@ -94,6 +94,14 @@ export function OfficeWorld({ companyId }: OfficeWorldProps) {
   );
 
   // ── Mount / unmount: boot Phaser once the map is ready ───────────────────
+  // Boot condition signals: map existence (not content) and initial query
+  // resolution. Extracted to named vars so the dep array stays statically
+  // checkable.
+  const mapResolved = map !== undefined;
+  const mapPresent = map !== null;
+  const stationsResolved = stations !== undefined;
+  const agentsResolved = agents !== undefined;
+
   useEffect(() => {
     // Wait until all three queries have resolved and map is non-null
     if (!map || stations === undefined || agents === undefined) return;
@@ -131,13 +139,7 @@ export function OfficeWorld({ companyId }: OfficeWorldProps) {
     // Intentionally run once — subsequent data changes are handled by the
     // snapshot effect below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [
-    // Boot condition: map existence (not content) and initial query resolution
-    map !== undefined,
-    map !== null,
-    stations !== undefined,
-    agents !== undefined,
-  ]);
+  }, [mapResolved, mapPresent, stationsResolved, agentsResolved]);
 
   // ── Push snapshot updates whenever data changes ───────────────────────────
   useEffect(() => {

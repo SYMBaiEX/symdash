@@ -7,11 +7,11 @@ import type { Id } from "@/convex/_generated/dataModel";
 import { toast } from "sonner";
 import { motion, AnimatePresence } from "motion/react";
 import * as Lucide from "lucide-react";
+import type { LucideIcon } from "lucide-react";
 
 import {
   Dialog,
   DialogContent,
-  DialogHeader,
   DialogTitle,
   DialogDescription,
   DialogFooter,
@@ -50,12 +50,7 @@ interface WizardProps {
 
 type Step = 1 | 2 | 3 | 4;
 
-const STEP_LABELS: Record<Step, string> = {
-  1: "Archetype",
-  2: "Details",
-  3: "Crew Plan",
-  4: "Confirm",
-};
+const LucideIcons = Lucide as unknown as Record<string, LucideIcon>;
 
 const RISK_OPTIONS = [
   { value: "low", label: "Low — play it safe", icon: "Shield" },
@@ -127,7 +122,7 @@ function StepArchetype({
       </p>
       <div className="grid grid-cols-2 gap-2.5">
         {ARCHETYPES.map((arch) => {
-          const Icon = (Lucide as any)[arch.icon] ?? Lucide.Box;
+          const Icon = LucideIcons[arch.icon] ?? Lucide.Box;
           const isSelected = selected?.key === arch.key;
           return (
             <button
@@ -195,7 +190,7 @@ function StepDetails({
   form: DetailsFormState;
   onChange: (patch: Partial<DetailsFormState>) => void;
 }) {
-  const ArchIcon = (Lucide as any)[archetype.icon] ?? Lucide.Box;
+  const ArchIcon = LucideIcons[archetype.icon] ?? Lucide.Box;
 
   return (
     <div className="flex flex-col gap-4">
@@ -269,7 +264,7 @@ function StepDetails({
             </SelectTrigger>
             <SelectContent>
               {RISK_OPTIONS.map((o) => {
-                const Icon = (Lucide as any)[o.icon] ?? Lucide.Box;
+                const Icon = LucideIcons[o.icon] ?? Lucide.Box;
                 return (
                   <SelectItem key={o.value} value={o.value}>
                     <span className="flex items-center gap-2">
@@ -297,7 +292,7 @@ function StepDetails({
             </SelectTrigger>
             <SelectContent>
               {AUTONOMY_OPTIONS.map((o) => {
-                const Icon = (Lucide as any)[o.icon] ?? Lucide.Box;
+                const Icon = LucideIcons[o.icon] ?? Lucide.Box;
                 return (
                   <SelectItem key={o.value} value={o.value}>
                     <span className="flex items-center gap-2">
@@ -405,10 +400,6 @@ function StepCrewPlan({
           </p>
           <div className="flex flex-col gap-2">
             {plan.proposedRoles.map((role: ProposedRole) => {
-              const Icon = (Lucide as any)[
-                // find icon from ROLE_TEMPLATES if available, else default
-                role.roleKey
-              ] ?? Lucide.User;
               const checked = approvedRoleKeys.has(role.roleKey);
               return (
                 <label
@@ -509,7 +500,7 @@ function StepConfirm({
   plan: CompanyPlan;
   approvedRoleKeys: Set<string>;
 }) {
-  const ArchIcon = (Lucide as any)[archetype.icon] ?? Lucide.Box;
+  const ArchIcon = LucideIcons[archetype.icon] ?? Lucide.Box;
   const approvedRoles = plan.proposedRoles.filter((r) => approvedRoleKeys.has(r.roleKey));
 
   return (
@@ -535,7 +526,7 @@ function StepConfirm({
           { label: "Crew", value: `${approvedRoles.length} agents`, icon: "Users" },
           { label: "Missions", value: `${plan.starterTasks.length} queued`, icon: "Rocket" },
         ].map(({ label, value, icon }) => {
-          const Icon = (Lucide as any)[icon] ?? Lucide.Box;
+          const Icon = LucideIcons[icon] ?? Lucide.Box;
           return (
             <div key={label} className="flex flex-col gap-1 rounded-lg border border-border bg-muted/30 px-3 py-2.5">
               <span className="text-[10px] uppercase tracking-widest text-muted-foreground">{label}</span>

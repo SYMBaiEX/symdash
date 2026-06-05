@@ -115,10 +115,11 @@ export const bootstrap = mutation({
 
     // Derive workspace name and slug from user data
     const user = await ctx.db.get(userId);
+    const authUser = user as { name?: string | null; email?: string | null } | null;
     const displayName =
       profileDoc.displayName ||
-      (user as any)?.name ||
-      (user as any)?.email?.split("@")[0] ||
+      authUser?.name ||
+      authUser?.email?.split("@")[0] ||
       null;
 
     const workspaceName = displayName

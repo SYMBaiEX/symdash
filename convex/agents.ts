@@ -1,20 +1,17 @@
 import {
   query,
   mutation,
-  internalQuery,
   internalMutation,
 } from "./_generated/server";
 import { v } from "convex/values";
-import type { Id, Doc } from "./_generated/dataModel";
+import type { Doc } from "./_generated/dataModel";
 import {
-  requireViewer,
   requireCompany,
   requireAgent,
   now,
   generateAgentName,
 } from "./lib/access";
 import { roleTemplateByKey } from "@/lib/catalog";
-import type { ProposedRole } from "@/lib/types";
 
 // ---------------------------------------------------------------------------
 // Queries

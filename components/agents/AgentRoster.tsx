@@ -331,6 +331,7 @@ function CrewGrid({
 
   // Keep the active index in range as the roster grows/shrinks.
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- clamp the active/focus index when the roster length changes
     setActiveIndex((i) => Math.min(i, Math.max(0, agents.length - 1)));
   }, [agents.length]);
 

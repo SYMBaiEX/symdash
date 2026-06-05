@@ -697,8 +697,9 @@ export function TaskDetail({ taskId }: { taskId: Id<"tasks"> }) {
     try {
       await cancelTask({ taskId });
       toast.success("Task cancelled");
-    } catch (err: any) {
-      toast.error(err?.message ?? "Failed to cancel task");
+    } catch (err) {
+      const message = err instanceof Error ? err.message : undefined;
+      toast.error(message ?? "Failed to cancel task");
     } finally {
       setActionPending(null);
     }
@@ -710,8 +711,9 @@ export function TaskDetail({ taskId }: { taskId: Id<"tasks"> }) {
     try {
       await retryTask({ taskId });
       toast.success("Task queued for retry");
-    } catch (err: any) {
-      toast.error(err?.message ?? "Failed to retry task");
+    } catch (err) {
+      const message = err instanceof Error ? err.message : undefined;
+      toast.error(message ?? "Failed to retry task");
     } finally {
       setActionPending(null);
     }

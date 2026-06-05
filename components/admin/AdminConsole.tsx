@@ -108,6 +108,7 @@ export function AdminConsole() {
   // Seed the announcement textarea once data arrives (unless user is editing).
   React.useEffect(() => {
     if (overview && !announceDirty) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- syncing local edit state from an async Convex query, gated by the dirty flag
       setAnnounceText(overview.config.announcement ?? "");
     }
   }, [overview, announceDirty]);

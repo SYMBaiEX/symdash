@@ -1,11 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import * as Lucide from "lucide-react";
+import type { LucideIcon } from "lucide-react";
 import { motion } from "motion/react";
 
 import { cn } from "@/lib/utils";
@@ -17,6 +18,8 @@ import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
 import { AgentRoster } from "@/components/agents/AgentRoster";
+
+const LucideIcons = Lucide as unknown as Record<string, LucideIcon>;
 
 // ---------------------------------------------------------------------------
 // Company view nav
@@ -67,7 +70,7 @@ export function CommandCenterSidebar() {
           Navigation
         </p>
         {navItems.map(({ href, icon, label }) => {
-          const Icon = (Lucide as any)[icon] ?? Lucide.Circle;
+          const Icon = LucideIcons[icon] ?? Lucide.Circle;
           return (
             <Link
               key={href}
@@ -140,9 +143,12 @@ export function CompanySidebarContent({
   if (!company) return null;
 
   const archetype = archetypeByKey(company.archetype);
-  const ArchIcon = (Lucide as any)[archetype?.icon ?? "Building2"] ?? Lucide.Building2;
+  const ArchIcon = LucideIcons[archetype?.icon ?? "Building2"] ?? Lucide.Building2;
   const statusClass = STATUS_COLORS[company.status ?? "active"] ?? STATUS_COLORS.active;
-  const credits = ledgerSummary?.cashCents ?? (company as any).internalCurrencyBalance ?? 0;
+  const credits =
+    ledgerSummary?.cashCents ??
+    (company as { internalCurrencyBalance?: number }).internalCurrencyBalance ??
+    0;
 
   return (
     <div className="flex flex-col h-full">
@@ -215,7 +221,7 @@ export function CompanySidebarContent({
       {/* View nav */}
       <nav className="flex flex-col gap-0.5 px-2 py-2" aria-label="Company views">
         {VIEWS.map(({ view, label, icon }) => {
-          const Icon = (Lucide as any)[icon] ?? Lucide.Circle;
+          const Icon = LucideIcons[icon] ?? Lucide.Circle;
           const isActive = currentView === view;
           return (
             <motion.div

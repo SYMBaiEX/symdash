@@ -1,6 +1,5 @@
 import { query, mutation } from "./_generated/server";
 import { v } from "convex/values";
-import type { Id } from "./_generated/dataModel";
 import {
   requireViewer,
   requireWorkspaceMember,
@@ -99,10 +98,11 @@ export const members = query({
       memberships.map(async (m) => {
         const user = await ctx.db.get(m.userId);
         if (!user) return null;
+        const authUser = user as { name?: string | null; email?: string | null };
         return {
           id: m.userId,
-          name: (user as any).name ?? null,
-          email: (user as any).email ?? null,
+          name: authUser.name ?? null,
+          email: authUser.email ?? null,
           role: m.role,
           memberSince: m.createdAt,
         };

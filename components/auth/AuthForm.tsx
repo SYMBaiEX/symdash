@@ -41,8 +41,9 @@ export function AuthForm() {
         flow: tab === "signup" ? "signUp" : "signIn",
       });
       router.replace("/command-center");
-    } catch (err: any) {
-      toast.error(err?.message ?? "Authentication failed. Please try again.");
+    } catch (err) {
+      const message = err instanceof Error ? err.message : undefined;
+      toast.error(message ?? "Authentication failed. Please try again.");
     } finally {
       setLoading(false);
     }
@@ -57,8 +58,9 @@ export function AuthForm() {
     try {
       await signIn("anonymous");
       router.replace("/command-center");
-    } catch (err: any) {
-      toast.error(err?.message ?? "Could not start demo. Please try again.");
+    } catch (err) {
+      const message = err instanceof Error ? err.message : undefined;
+      toast.error(message ?? "Could not start demo. Please try again.");
     } finally {
       setDemoLoading(false);
     }
