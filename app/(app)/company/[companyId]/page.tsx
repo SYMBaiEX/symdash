@@ -16,7 +16,11 @@ import { CompanyLedger } from "@/components/company/CompanyLedger";
 import { UpgradeShop } from "@/components/company/UpgradeShop";
 import { IntegrationLibrary } from "@/components/integrations/IntegrationLibrary";
 import { TraceView } from "@/components/dev/TraceView";
-import { OfficeWorld } from "@/components/game/OfficeWorld";
+// NOTE: OfficeWorld (the legacy Phaser 2D office) is intentionally no longer
+// rendered — the office view now uses the SVG <CommandGraph>. The Phaser files
+// (game/*, components/game/OfficeWorld.tsx) are left in place for a later
+// cleanup pass.
+import { CommandGraph } from "@/components/game/CommandGraph";
 
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -304,11 +308,13 @@ function ViewContent({
 }) {
   switch (view) {
     case "office":
-      // Full-bleed canvas — inset frame for depth
+      // Full-bleed command graph — inset frame for depth. The container gives
+      // CommandGraph a bounded flex height (min-h-0 / h-full) with no horizontal
+      // overflow at 375 / 768 / 1280.
       return (
         <div className="flex flex-1 min-h-0 overflow-hidden p-2">
           <div className="glass-inset flex flex-1 min-h-0 overflow-hidden rounded-2xl">
-            <OfficeWorld companyId={companyId} />
+            <CommandGraph companyId={companyId} />
           </div>
         </div>
       );
