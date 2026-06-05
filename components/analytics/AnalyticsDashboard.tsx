@@ -44,6 +44,7 @@ import {
 
 import { api } from "@/convex/_generated/api";
 import { cn } from "@/lib/utils";
+import { ChartFrame } from "@/components/common/ChartFrame";
 import { HudPanel, HudMeta } from "@/components/ui/hud-panel";
 import { KpiCard } from "@/components/ui/stat";
 import { StatusBadge, type StatusKind } from "@/components/ui/status-badge";
@@ -574,7 +575,7 @@ export function AnalyticsDashboard() {
                   text="No revenue or cost activity in this period yet."
                 />
               ) : (
-                <div className="h-64 w-full">
+                <ChartFrame className="h-64 w-full">
                   <ResponsiveContainer width="100%" height="100%">
                     <AreaChart
                       data={series}
@@ -640,7 +641,7 @@ export function AnalyticsDashboard() {
                       />
                     </AreaChart>
                   </ResponsiveContainer>
-                </div>
+                </ChartFrame>
               )}
             </HudPanel.Body>
           </HudPanel>
@@ -673,7 +674,7 @@ export function AnalyticsDashboard() {
                   text="No completed tasks in this period yet."
                 />
               ) : (
-                <div className="h-64 w-full">
+                <ChartFrame className="h-64 w-full">
                   <ResponsiveContainer width="100%" height="100%">
                     <BarChart
                       data={series}
@@ -723,7 +724,7 @@ export function AnalyticsDashboard() {
                       </Bar>
                     </BarChart>
                   </ResponsiveContainer>
-                </div>
+                </ChartFrame>
               )}
             </HudPanel.Body>
           </HudPanel>

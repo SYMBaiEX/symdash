@@ -361,6 +361,72 @@ export const setStatus = internalMutation({
 });
 
 // ---------------------------------------------------------------------------
+// internalMutation dispatchStuckTasks — self-healing reconciler (cron)
+// Drains any task that reached "queued" but was never dispatched to the
+// executor (e.g. founding tasks, a missed scheduler call, or a redeploy).
+// Auto-assigns an idle agent when none is set. Approval-gated tasks are left
+// for the approval flow.
+// ---------------------------------------------------------------------------
+
+export const dispatchStuckTasks = internalMutation({
+  args: {},
+  handler: async (ctx): Promise<{ dispatched: number }> => {
+    const cutoff = now() - 45_000; // grace so create-time dispatch wins
+    const companies = await ctx.db.query("companies").collect();
+    let dispatched = 0;
+    let delay = 0;
+
+    for (const company of companies) {
+      const queued = await ctx.db
+        .query("tasks")
+        .withIndex("by_company_status", (q) =>
+          q.eq("companyId", company._id).eq("status", "queued"),
+        )
+        .collect();
+      if (queued.length === 0) continue;
+
+      let agents: Doc<"agents">[] | null = null;
+      for (const task of queued) {
+        if (task.updatedAt > cutoff) continue;
+        if (task.approvalRequired) continue;
+
+        let agentId = task.assignedAgentId ?? null;
+        if (!agentId) {
+          if (agents === null) {
+            agents = await ctx.db
+              .query("agents")
+              .withIndex("by_company", (q) => q.eq("companyId", company._id))
+              .collect();
+          }
+          const idle = agents.find(
+            (a) =>
+              a.status === "active" &&
+              (a.currentState === "idle" ||
+                a.currentState === "resting" ||
+                a.currentState === "completed"),
+          );
+          const pick = idle ?? agents.find((a) => a.status === "active");
+          if (!pick) continue;
+          agentId = pick._id;
+          await ctx.db.patch(task._id, {
+            assignedAgentId: agentId,
+            updatedAt: now(),
+          });
+        }
+
+        await ctx.scheduler.runAfter(delay, internal.ai.runTask, {
+          taskId: task._id,
+        });
+        delay += 1500;
+        dispatched++;
+      }
+    }
+
+    return { dispatched };
+  },
+});
+
+// ---------------------------------------------------------------------------
 // internalMutation addStep
 // ---------------------------------------------------------------------------
 

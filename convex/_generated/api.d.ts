@@ -18,6 +18,7 @@ import type * as assets from "../assets.js";
 import type * as auth from "../auth.js";
 import type * as chat from "../chat.js";
 import type * as companies from "../companies.js";
+import type * as crons from "../crons.js";
 import type * as economy from "../economy.js";
 import type * as evals from "../evals.js";
 import type * as http from "../http.js";
@@ -55,6 +56,7 @@ declare const fullApi: ApiFromModules<{
   auth: typeof auth;
   chat: typeof chat;
   companies: typeof companies;
+  crons: typeof crons;
   economy: typeof economy;
   evals: typeof evals;
   http: typeof http;

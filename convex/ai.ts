@@ -208,7 +208,16 @@ export const runTask = internalAction({
     const company = bundle.company;
     const stationId = bundle.stationId;
 
-    if (!task || !agent || !company) {
+    if (!task) {
+      return;
+    }
+    if (!agent || !company) {
+      // Surface the problem instead of silently stranding the task as "queued".
+      await ctx.runMutation(internal.tasks.setStatus, {
+        taskId: args.taskId,
+        status: "failed",
+        patch: { error: "No agent or company available to run this task." },
+      });
       return;
     }
 

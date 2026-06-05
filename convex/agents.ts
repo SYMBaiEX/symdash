@@ -8,6 +8,7 @@ import type { Doc } from "./_generated/dataModel";
 import {
   requireCompany,
   requireAgent,
+  tryAgent,
   now,
   generateAgentName,
 } from "./lib/access";
@@ -33,8 +34,10 @@ export const listByCompany = query({
 export const get = query({
   args: { agentId: v.id("agents") },
   handler: async (ctx, args) => {
-    const { agent } = await requireAgent(ctx, args.agentId);
-    return agent;
+    // Resilient: a stale/inaccessible id returns null (panel renders empty
+    // state) instead of throwing and crashing the client.
+    const access = await tryAgent(ctx, args.agentId);
+    return access?.agent ?? null;
   },
 });
 
@@ -46,7 +49,11 @@ export const get = query({
 export const getProfile = query({
   args: { agentId: v.id("agents") },
   handler: async (ctx, args) => {
-    const { agent } = await requireAgent(ctx, args.agentId);
+    // Resilient: a stale/inaccessible agentId returns null so the panel shows
+    // its "Agent not found" empty state instead of crashing the client.
+    const access = await tryAgent(ctx, args.agentId);
+    if (!access) return null;
+    const { agent } = access;
 
     // Current task (if any)
     let currentTask: Doc<"tasks"> | null = null;

@@ -83,6 +83,59 @@ export async function requireAgent(
 }
 
 // ---------------------------------------------------------------------------
+// Non-throwing access variants
+// For READ queries that power UI panels: a stale / deleted / cross-workspace id
+// must resolve to `null` so the client renders an empty state — never crash via
+// an uncaught thrown query error. (Mutations + sensitive/admin queries keep the
+// throwing `require*` variants.)
+// ---------------------------------------------------------------------------
+
+/** Like requireWorkspaceMember, but returns null instead of throwing. */
+export async function tryWorkspaceMember(
+  ctx: AnyCtx,
+  workspaceId: Id<"workspaces">,
+): Promise<{ userId: Id<"users">; membership: Doc<"workspaceMembers"> } | null> {
+  const userId = await getViewerId(ctx);
+  if (!userId) return null;
+  const membership = await ctx.db
+    .query("workspaceMembers")
+    .withIndex("by_workspace_user", (q) =>
+      q.eq("workspaceId", workspaceId).eq("userId", userId),
+    )
+    .unique();
+  if (!membership) return null;
+  return { userId, membership };
+}
+
+/** Like requireCompany, but returns null instead of throwing. */
+export async function tryCompany(
+  ctx: AnyCtx,
+  companyId: Id<"companies">,
+): Promise<{ userId: Id<"users">; company: Doc<"companies"> } | null> {
+  const company = await ctx.db.get(companyId);
+  if (!company) return null;
+  const access = await tryWorkspaceMember(ctx, company.workspaceId);
+  if (!access) return null;
+  return { userId: access.userId, company };
+}
+
+/** Like requireAgent, but returns null instead of throwing. */
+export async function tryAgent(
+  ctx: AnyCtx,
+  agentId: Id<"agents">,
+): Promise<{
+  userId: Id<"users">;
+  agent: Doc<"agents">;
+  company: Doc<"companies">;
+} | null> {
+  const agent = await ctx.db.get(agentId);
+  if (!agent) return null;
+  const access = await tryCompany(ctx, agent.companyId);
+  if (!access) return null;
+  return { userId: access.userId, agent, company: access.company };
+}
+
+// ---------------------------------------------------------------------------
 // Platform administration
 // ---------------------------------------------------------------------------
 

@@ -1,6 +1,7 @@
 import { query, mutation } from "./_generated/server";
 import { v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
+import { internal } from "./_generated/api";
 import {
   requireCompany,
   requireWorkspaceMember,
@@ -283,12 +284,14 @@ export const create = mutation({
     // 8. Insert initial tasks
     // -----------------------------------------------------------------------
     const rawTasks: ProposedTask[] = (args.tasks ?? []) as ProposedTask[];
+    let dispatchDelay = 0;
     for (const task of rawTasks) {
       const assignedAgentId = task.assignToRoleKey
         ? roleKeyToAgentId.get(task.assignToRoleKey)
         : undefined;
+      const approvalRequired = task.approvalRequired ?? false;
 
-      await ctx.db.insert("tasks", {
+      const taskId = await ctx.db.insert("tasks", {
         companyId,
         title: task.title,
         goal: task.goal,
@@ -297,7 +300,7 @@ export const create = mutation({
         stationType: stationForTaskType(task.taskType),
         priority: task.priority ?? "normal",
         riskLevel: task.riskLevel ?? "low",
-        approvalRequired: task.approvalRequired ?? false,
+        approvalRequired,
         requiredTools: [],
         outputArtifactIds: [],
         assignedAgentId,
@@ -306,6 +309,16 @@ export const create = mutation({
         createdAt: ts,
         updatedAt: ts,
       });
+
+      // Dispatch the executor so founding tasks actually run. Stagger them so
+      // the whole crew doesn't hit the AI gateway at once. Approval-gated tasks
+      // wait for a decision (the reconcile cron / approval flow picks them up).
+      if (assignedAgentId && !approvalRequired) {
+        await ctx.scheduler.runAfter(dispatchDelay, internal.ai.runTask, {
+          taskId,
+        });
+        dispatchDelay += 1500;
+      }
     }
 
     // -----------------------------------------------------------------------
