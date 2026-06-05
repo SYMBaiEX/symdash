@@ -125,7 +125,7 @@ function StepArchetype({
         Choose the kind of company you&apos;re building. Each archetype comes with a
         pre-wired crew and goal.
       </p>
-      <div className="grid grid-cols-2 gap-2">
+      <div className="grid grid-cols-2 gap-2.5">
         {ARCHETYPES.map((arch) => {
           const Icon = (Lucide as any)[arch.icon] ?? Lucide.Box;
           const isSelected = selected?.key === arch.key;
@@ -134,29 +134,35 @@ function StepArchetype({
               key={arch.key}
               onClick={() => onSelect(arch)}
               className={cn(
-                "group relative flex flex-col gap-1.5 rounded-xl border p-3 text-left transition-all duration-150",
-                "hover:border-primary/50 hover:bg-primary/5",
+                "tactile group relative flex flex-col gap-2.5 rounded-2xl border p-4 text-left",
+                "hover:border-white/20 hover:bg-white/[0.05]",
                 isSelected
-                  ? "border-primary bg-primary/10 ring-1 ring-primary/40 ring-glow"
-                  : "border-border bg-card"
+                  ? "glass-inset border-primary/40 bg-primary/10 ring-2 ring-primary/60 ring-glow"
+                  : "glass-inset border-transparent"
               )}
             >
               <div className="flex items-start justify-between gap-2">
                 <div
                   className={cn(
-                    "flex h-8 w-8 shrink-0 items-center justify-center rounded-lg",
-                    isSelected ? "bg-primary/20 text-primary" : "bg-muted text-muted-foreground"
+                    "flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border",
+                    isSelected
+                      ? "border-primary/30 bg-primary/20 text-primary"
+                      : "border-white/10 bg-white/[0.06] text-muted-foreground"
                   )}
                 >
                   <Icon className="h-4 w-4" />
                 </div>
-                {isSelected && (
-                  <Lucide.CheckCircle2 className="h-4 w-4 shrink-0 text-primary" />
+                {isSelected ? (
+                  <div className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground">
+                    <Lucide.Check className="h-3 w-3" />
+                  </div>
+                ) : (
+                  <div className="h-5 w-5 shrink-0 rounded-full border border-white/10" />
                 )}
               </div>
               <div>
-                <p className="font-heading text-sm font-medium leading-tight">{arch.name}</p>
-                <p className="mt-0.5 text-[11px] text-muted-foreground leading-snug">
+                <p className="font-heading text-sm font-semibold leading-tight">{arch.name}</p>
+                <p className="mt-1 text-[11px] text-muted-foreground leading-snug">
                   {arch.tagline}
                 </p>
               </div>
@@ -408,8 +414,11 @@ function StepCrewPlan({
                 <label
                   key={role.roleKey}
                   className={cn(
-                    "flex cursor-pointer items-start gap-3 rounded-xl border p-3 transition-colors",
-                    checked ? "border-primary/40 bg-primary/5" : "border-border bg-card"
+                    "tactile flex cursor-pointer items-start gap-3 rounded-2xl border p-4",
+                    "hover:border-white/20 hover:bg-white/[0.05]",
+                    checked
+                      ? "glass-inset border-primary/40 bg-primary/10 ring-2 ring-primary/60 ring-glow"
+                      : "glass-inset border-transparent"
                   )}
                 >
                   <Checkbox

@@ -41,7 +41,11 @@ function ToggleGroup({
       data-orientation={orientation}
       style={{ "--gap": spacing } as React.CSSProperties}
       className={cn(
-        "group/toggle-group flex w-fit flex-row items-center gap-[--spacing(var(--gap))] rounded-lg data-[size=sm]:rounded-[min(var(--radius-md),10px)] data-vertical:flex-col data-vertical:items-stretch",
+        // Tight-packed groups get a glass-inset pill container (segmented control feel)
+        "group/toggle-group flex w-fit flex-row items-center gap-[--spacing(var(--gap))] rounded-xl",
+        "data-[spacing=0]:glass-inset data-[spacing=0]:p-1 data-[spacing=0]:rounded-xl",
+        "data-[size=sm]:rounded-lg",
+        "data-vertical:flex-col data-vertical:items-stretch",
         className
       )}
       {...props}
@@ -72,7 +76,19 @@ function ToggleGroupItem({
       data-size={context.size || size}
       data-spacing={context.spacing}
       className={cn(
-        "shrink-0 group-data-[spacing=0]/toggle-group:rounded-none group-data-[spacing=0]/toggle-group:px-2 focus:z-10 focus-visible:z-10 group-data-[spacing=0]/toggle-group:has-data-[icon=inline-end]:pr-1.5 group-data-[spacing=0]/toggle-group:has-data-[icon=inline-start]:pl-1.5 group-data-horizontal/toggle-group:data-[spacing=0]:first:rounded-l-lg group-data-vertical/toggle-group:data-[spacing=0]:first:rounded-t-lg group-data-horizontal/toggle-group:data-[spacing=0]:last:rounded-r-lg group-data-vertical/toggle-group:data-[spacing=0]:last:rounded-b-lg group-data-horizontal/toggle-group:data-[spacing=0]:data-[variant=outline]:border-l-0 group-data-vertical/toggle-group:data-[spacing=0]:data-[variant=outline]:border-t-0 group-data-horizontal/toggle-group:data-[spacing=0]:data-[variant=outline]:first:border-l group-data-vertical/toggle-group:data-[spacing=0]:data-[variant=outline]:first:border-t",
+        "shrink-0 focus:z-10 focus-visible:z-10",
+        // spacing=0 segmented-control overrides: flush, pill within the track
+        "group-data-[spacing=0]/toggle-group:rounded-lg group-data-[spacing=0]/toggle-group:px-2.5",
+        "group-data-[spacing=0]/toggle-group:has-data-[icon=inline-end]:pr-2 group-data-[spacing=0]/toggle-group:has-data-[icon=inline-start]:pl-2",
+        // Horizontal first/last rounded ends (spacing=0)
+        "group-data-horizontal/toggle-group:data-[spacing=0]:first:rounded-l-xl group-data-horizontal/toggle-group:data-[spacing=0]:last:rounded-r-xl",
+        // Vertical first/last rounded ends (spacing=0)
+        "group-data-vertical/toggle-group:data-[spacing=0]:first:rounded-t-xl group-data-vertical/toggle-group:data-[spacing=0]:last:rounded-b-xl",
+        // Outline border collapse (spacing=0)
+        "group-data-horizontal/toggle-group:data-[spacing=0]:data-[variant=outline]:border-l-0",
+        "group-data-vertical/toggle-group:data-[spacing=0]:data-[variant=outline]:border-t-0",
+        "group-data-horizontal/toggle-group:data-[spacing=0]:data-[variant=outline]:first:border-l",
+        "group-data-vertical/toggle-group:data-[spacing=0]:data-[variant=outline]:first:border-t",
         toggleVariants({
           variant: context.variant || variant,
           size: context.size || size,

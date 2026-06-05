@@ -14,14 +14,21 @@ function Progress({
     <ProgressPrimitive.Root
       data-slot="progress"
       className={cn(
-        "relative flex h-1 w-full items-center overflow-x-hidden rounded-full bg-muted",
+        // Track: glass-inset recessed pill, chunky height
+        "glass-inset relative flex h-2.5 w-full items-center overflow-hidden rounded-full",
         className
       )}
       {...props}
     >
       <ProgressPrimitive.Indicator
         data-slot="progress-indicator"
-        className="size-full flex-1 bg-primary transition-all"
+        className={cn(
+          "size-full flex-1 transition-transform duration-500 ease-out",
+          // Gloss + primary→glow gradient as layered background-image
+          "[background-image:linear-gradient(180deg,color-mix(in_oklch,white_22%,transparent),transparent_52%),linear-gradient(90deg,var(--color-primary),color-mix(in_oklch,var(--glow)_80%,var(--color-primary)))]",
+          // Ambient outer glow
+          "shadow-[0_0_10px_1px_color-mix(in_oklch,var(--glow)_45%,transparent)]",
+        )}
         style={{ transform: `translateX(-${100 - (value || 0)}%)` }}
       />
     </ProgressPrimitive.Root>

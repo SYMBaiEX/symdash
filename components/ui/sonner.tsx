@@ -28,17 +28,25 @@ const Toaster = ({ ...props }: ToasterProps) => {
           <Loader2Icon className="size-4 animate-spin" />
         ),
       }}
+      richColors
       style={
         {
           "--normal-bg": "var(--popover)",
           "--normal-text": "var(--popover-foreground)",
-          "--normal-border": "var(--border)",
-          "--border-radius": "var(--radius)",
+          "--normal-border": "color-mix(in oklch, var(--foreground) 13%, transparent)",
+          "--border-radius": "1rem",
         } as React.CSSProperties
       }
       toastOptions={{
         classNames: {
-          toast: "cn-toast",
+          toast:
+            "cn-toast !rounded-2xl !border-white/[0.10] !backdrop-blur-2xl !shadow-[inset_0_1px_0_0_color-mix(in_oklch,var(--foreground)_16%,transparent),inset_0_-1px_0_0_oklch(0_0_0/0.35),0_8px_32px_-8px_oklch(0_0_0/0.7),0_0_40px_-12px_color-mix(in_oklch,var(--glow)_18%,transparent)]",
+          title: "!font-medium !text-sm !tracking-tight",
+          description: "!text-xs !text-muted-foreground",
+          actionButton: "!rounded-lg !text-xs !font-medium",
+          cancelButton: "!rounded-lg !text-xs !font-medium",
+          closeButton:
+            "!rounded-full !border-white/10 !bg-white/[0.06] hover:!bg-white/[0.12]",
         },
       }}
       {...props}

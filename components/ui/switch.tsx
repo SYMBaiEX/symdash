@@ -17,14 +17,45 @@ function Switch({
       data-slot="switch"
       data-size={size}
       className={cn(
-        "peer group/switch relative inline-flex shrink-0 items-center rounded-full border border-transparent transition-all outline-none after:absolute after:-inset-x-3 after:-inset-y-2 focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 data-[size=default]:h-[18.4px] data-[size=default]:w-[32px] data-[size=sm]:h-[14px] data-[size=sm]:w-[24px] dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40 data-checked:bg-primary data-unchecked:bg-input dark:data-unchecked:bg-input/80 data-disabled:cursor-not-allowed data-disabled:opacity-50",
+        // Base: bigger track, glass-inset unchecked, primary glow checked, tactile
+        "tactile peer group/switch relative inline-flex shrink-0 items-center rounded-full border border-transparent outline-none",
+        "transition-all duration-200",
+        // Extended tap target
+        "after:absolute after:-inset-x-3 after:-inset-y-2",
+        // Focus ring
+        "focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50",
+        // Invalid states
+        "aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40",
+        // Disabled
+        "data-disabled:cursor-not-allowed data-disabled:opacity-50",
+        // Sizes — chunky iPad feel
+        "data-[size=default]:h-[26px] data-[size=default]:w-[46px]",
+        "data-[size=sm]:h-[20px] data-[size=sm]:w-[34px]",
+        // Track states: glass-inset unchecked, glowing primary checked
+        "data-unchecked:glass-inset",
+        "data-checked:bg-primary data-checked:border-primary/30",
+        "data-checked:shadow-[0_0_14px_-2px_color-mix(in_oklch,var(--glow)_55%,transparent),inset_0_1px_0_0_color-mix(in_oklch,white_25%,transparent)]",
         className
       )}
       {...props}
     >
       <SwitchPrimitive.Thumb
         data-slot="switch-thumb"
-        className="pointer-events-none block rounded-full bg-background ring-0 transition-transform group-data-[size=default]/switch:size-4 group-data-[size=sm]/switch:size-3 group-data-[size=default]/switch:data-checked:translate-x-[calc(100%-2px)] group-data-[size=sm]/switch:data-checked:translate-x-[calc(100%-2px)] dark:data-checked:bg-primary-foreground group-data-[size=default]/switch:data-unchecked:translate-x-0 group-data-[size=sm]/switch:data-unchecked:translate-x-0 dark:data-unchecked:bg-foreground"
+        className={cn(
+          "pointer-events-none block shrink-0 rounded-full transition-transform duration-200",
+          // Glossy thumb
+          "bg-white shadow-[0_1px_3px_oklch(0_0_0/0.45),inset_0_1px_0_0_oklch(1_0_0/0.55)]",
+          // Checked thumb gets a subtle primary tint glow
+          "group-data-checked/switch:shadow-[0_1px_3px_oklch(0_0_0/0.4),0_0_6px_-1px_color-mix(in_oklch,var(--glow)_60%,transparent),inset_0_1px_0_0_oklch(1_0_0/0.5)]",
+          // Default size thumb
+          "group-data-[size=default]/switch:size-[20px]",
+          "group-data-[size=default]/switch:data-unchecked:translate-x-[3px]",
+          "group-data-[size=default]/switch:data-checked:translate-x-[23px]",
+          // Small size thumb
+          "group-data-[size=sm]/switch:size-[15px]",
+          "group-data-[size=sm]/switch:data-unchecked:translate-x-[2.5px]",
+          "group-data-[size=sm]/switch:data-checked:translate-x-[17px]",
+        )}
       />
     </SwitchPrimitive.Root>
   )
