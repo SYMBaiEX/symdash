@@ -1,0 +1,12 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "spacecase",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": ["dev:next"],
+      "autoPort": true,
+      "port": 3001
+    }
+  ]
+}
