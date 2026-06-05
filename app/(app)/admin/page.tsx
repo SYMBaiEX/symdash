@@ -10,6 +10,7 @@ import { CompanySidebar } from "@/components/shell/CompanySidebar";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Skeleton } from "@/components/ui/skeleton";
 import { AdminConsole } from "@/components/admin/AdminConsole";
+import { AdminTabs } from "@/components/admin/AdminTabs";
 
 /**
  * Platform admin console (/admin). Gated to admins — non-admins are redirected
@@ -46,6 +47,8 @@ export default function AdminPage() {
             </div>
           </div>
         </header>
+
+        <AdminTabs />
 
         <ScrollArea className="flex-1 min-h-0">
           {viewer === undefined ? (

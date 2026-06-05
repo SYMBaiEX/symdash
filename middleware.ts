@@ -11,6 +11,7 @@ const isProtectedRoute = createRouteMatcher([
   "/integrations(.*)",
   "/settings(.*)",
   "/admin(.*)",
+  "/analytics(.*)",
 ]);
 
 export default convexAuthNextjsMiddleware(async (request, { convexAuth }) => {

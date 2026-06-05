@@ -52,6 +52,7 @@ export function CommandCenterSidebar() {
 
   const navItems = [
     { href: "/command-center", icon: "LayoutDashboard", label: "Command Center" },
+    { href: "/analytics", icon: "BarChart3", label: "Analytics" },
     { href: "/integrations", icon: "Plug", label: "Integrations" },
     ...(isAdmin
       ? [{ href: "/admin", icon: "ShieldCheck", label: "Admin" }]
