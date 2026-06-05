@@ -21,7 +21,7 @@
  * components drop their loops (see CommandEdge / CommandNode / AgentToken).
  */
 import * as React from "react";
-import { motion, useMotionTemplate } from "motion/react";
+import { motion, useMotionTemplate, type MotionValue } from "motion/react";
 import { useQuery } from "convex/react";
 import { Users } from "lucide-react";
 
@@ -129,6 +129,45 @@ function GraphLoading() {
   );
 }
 
+/**
+ * TransformGroup — applies the viewport transform to the SVG group via the
+ * `transform` *attribute* (true SVG user space), driven imperatively from the
+ * spring MotionValues.
+ *
+ * Why not `<motion.g transform={…}>`? Motion routes a `transform` prop through
+ * its CSS-transform pipeline (it sets `transform-box: fill-box` +
+ * `transform-origin: 50% 50%`) and never writes a raw `translate()/scale()`
+ * string, so the spring values never reach the DOM — the group renders with an
+ * identity transform and the graph collapses into the top-left corner. CSS
+ * transform-origin/fill-box would also shift the coordinate origin our fit math
+ * (`screen = world*zoom + {x,y}`, anchored at the SVG origin) assumes.
+ *
+ * Subscribing to the composed MotionValue and calling `setAttribute` keeps the
+ * spring smoothing while preserving the SVG-origin coordinate space. Under
+ * reduced motion the springs collapse to instant (tuned in the hook), so this
+ * applies transforms with no overshoot.
+ */
+function TransformGroup({
+  x,
+  y,
+  zoom,
+  children,
+}: {
+  x: MotionValue<number>;
+  y: MotionValue<number>;
+  zoom: MotionValue<number>;
+  children: React.ReactNode;
+}) {
+  const ref = React.useRef<SVGGElement | null>(null);
+  const transform = useMotionTemplate`translate(${x} ${y}) scale(${zoom})`;
+  React.useEffect(() => {
+    const apply = (v: string) => ref.current?.setAttribute("transform", v);
+    apply(transform.get()); // seed immediately so first paint is correct
+    return transform.on("change", apply);
+  }, [transform]);
+  return <g ref={ref}>{children}</g>;
+}
+
 export function CommandGraph({ companyId }: CommandGraphProps) {
   // ── Convex data ───────────────────────────────────────────────────────────
   const agents = useQuery(api.world.agentViews, { companyId });
@@ -157,11 +196,9 @@ export function CommandGraph({ companyId }: CommandGraphProps) {
     suppressTapRef.current = isPanning;
   }, [isPanning]);
 
-  // Spring-driven SVG transform attribute: `screen = world * zoom + {x,y}`,
-  // where x/y are in frame CSS px and the SVG user space is 1:1 with CSS px
-  // (the root <svg> below has NO viewBox, so 1 user unit == 1 px). The springs
-  // collapse to instant under reduced-motion (tuned inside the hook).
-  const groupTransform = useMotionTemplate`translate(${mv.x} ${mv.y}) scale(${mv.zoom})`;
+  // The viewport transform (`screen = world * zoom + {x,y}`, x/y in frame CSS
+  // px) is applied to <TransformGroup> below via the SVG `transform` attribute.
+  // The root <svg> has NO viewBox, so 1 user unit == 1 px.
 
   // ── Station type lookup ───────────────────────────────────────────────────
   const stationTypeById = React.useMemo(() => {
@@ -263,9 +300,11 @@ export function CommandGraph({ companyId }: CommandGraphProps) {
             {/*
               The spring motion values collapse to instant under reduced-motion
               (the hook tunes the spring stiff/critical), so we always drive the
-              group from them — no separate reduced-motion branch needed.
+              group from them — no separate reduced-motion branch needed. The
+              transform is applied as the SVG `transform` attribute (see
+              TransformGroup) so it lands in true SVG user space.
             */}
-            <motion.g transform={groupTransform}>
+            <TransformGroup x={mv.x} y={mv.y} zoom={mv.zoom}>
               {/* Edges first (under nodes). */}
               {EDGES.map((edge) => (
                 <CommandEdge
@@ -311,7 +350,7 @@ export function CommandGraph({ companyId }: CommandGraphProps) {
                   );
                 });
               })}
-            </motion.g>
+            </TransformGroup>
           </svg>
         )}
 

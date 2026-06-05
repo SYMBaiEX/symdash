@@ -18,12 +18,14 @@
  * `w = (s - {x,y}) / zoom`, i.e. `screen = world * zoom + {x,y}`. Anchored zoom
  * keeps the world point under the cursor/midpoint fixed.
  *
- * Dependency-light: React + motion only. Respects prefers-reduced-motion
- * (instant transform, no spring) — though this hook itself returns plain
- * numeric transform values; the optional springs are exposed for the renderer.
+ * Dependency-light: React + motion only. Pointer gestures write the motion
+ * values instantly (1:1 with the finger); the fit/zoom controls spring them via
+ * motion's `animate()`. Respects prefers-reduced-motion (those tweens collapse
+ * to instant). The renderer binds the motion values to the SVG `transform`
+ * attribute (see CommandGraph/TransformGroup).
  */
 import * as React from "react";
-import { useReducedMotion, useMotionValue, useSpring, type MotionValue } from "motion/react";
+import { useReducedMotion, useMotionValue, animate, type MotionValue } from "motion/react";
 import { SPRING_SMOOTH } from "@/lib/motion";
 
 // ---------------------------------------------------------------------------
@@ -88,7 +90,7 @@ export interface GraphViewportHandlers {
 export interface UseGraphViewportReturn {
   /** Current transform (live numeric values — re-renders on change). */
   transform: ViewportTransform;
-  /** Spring-smoothed motion values for the renderer (instant under reduced-motion). */
+  /** Motion values for the renderer's <g transform>. Gestures snap them; fit/zoom spring them. */
   motion: { x: MotionValue<number>; y: MotionValue<number>; zoom: MotionValue<number> };
   /** Attach to the .glass-inset frame element (ResizeObserver source). */
   frameRef: React.RefObject<HTMLDivElement | null>;
@@ -132,18 +134,24 @@ export function useGraphViewport(
   // never touch `.current` during render.
   const transformRef = React.useRef(transform);
 
-  // ── Spring-smoothed motion values (for <motion.g> in the renderer) ──
+  // ── Motion values that drive the SVG transform directly. ──
+  // The renderer binds these to the <g transform> attribute (see
+  // CommandGraph/TransformGroup). Pointer gestures (pan / pinch / wheel) write
+  // them instantly for a 1:1 feel; the fit/zoom controls animate them with a
+  // spring (see applyTransform). We intentionally do NOT route these through
+  // useSpring: a spring source created at mount doesn't reliably track a value
+  // first written inside an effect (the autoFit-on-mount case), and panning
+  // should track the finger exactly rather than lag behind a spring.
   const mvX = useMotionValue(0);
   const mvY = useMotionValue(0);
   const mvZoom = useMotionValue(1);
-  // Under reduced-motion the springs collapse to instant (stiffness huge,
-  // damping critical) so transforms apply with no overshoot.
-  const springConfig = reduceMotion
-    ? { stiffness: 100000, damping: 100, mass: 0.0001 }
-    : SPRING_SMOOTH;
-  const springX = useSpring(mvX, springConfig);
-  const springY = useSpring(mvY, springConfig);
-  const springZoom = useSpring(mvZoom, springConfig);
+  // In-flight fit/zoom tween handles, so an instant gesture commit can cancel
+  // them mid-flight (otherwise a pan during a fit animation would fight it).
+  const animsRef = React.useRef<Array<{ stop: () => void }>>([]);
+  const stopAnims = React.useCallback(() => {
+    for (const a of animsRef.current) a.stop();
+    animsRef.current = [];
+  }, []);
 
   // ── Frame size (kept live by ResizeObserver) ──
   const frameRef = React.useRef<HTMLDivElement | null>(null);
@@ -167,16 +175,33 @@ export function useGraphViewport(
   const pinchBaseZoomRef = React.useRef(1);
   const pinchBaseTransformRef = React.useRef<{ x: number; y: number }>({ x: 0, y: 0 });
 
-  // Commit a transform: update state, ref, and motion values together.
-  const commit = React.useCallback(
-    (next: ViewportTransform) => {
+  // Write a transform to React state + ref + motion values. When `animated`
+  // (fit / zoom controls, normal motion) the motion values tween with a spring;
+  // otherwise (pan / pinch / wheel, or reduced motion) they snap instantly.
+  const applyTransform = React.useCallback(
+    (next: ViewportTransform, animated: boolean) => {
       transformRef.current = next;
       setTransformState(next);
-      mvX.set(next.x);
-      mvY.set(next.y);
-      mvZoom.set(next.zoom);
+      stopAnims();
+      if (animated && !reduceMotion) {
+        animsRef.current = [
+          animate(mvX, next.x, SPRING_SMOOTH),
+          animate(mvY, next.y, SPRING_SMOOTH),
+          animate(mvZoom, next.zoom, SPRING_SMOOTH),
+        ];
+      } else {
+        mvX.set(next.x);
+        mvY.set(next.y);
+        mvZoom.set(next.zoom);
+      }
     },
-    [mvX, mvY, mvZoom],
+    [mvX, mvY, mvZoom, reduceMotion, stopAnims],
+  );
+
+  // Instant commit — used by every pointer gesture (pan / pinch / wheel).
+  const commit = React.useCallback(
+    (next: ViewportTransform) => applyTransform(next, false),
+    [applyTransform],
   );
 
   // ── Coordinate helpers ──────────────────────────────────────────────────
@@ -195,8 +220,9 @@ export function useGraphViewport(
   }, []);
 
   // Zoom about a fixed screen anchor: keep the world point under `(sx,sy)` put.
+  // `animated` springs the change (zoom buttons); gestures leave it instant.
   const zoomAbout = React.useCallback(
-    (nextZoomRaw: number, sx: number, sy: number) => {
+    (nextZoomRaw: number, sx: number, sy: number, animated = false) => {
       const t = transformRef.current;
       const nextZoom = clamp(nextZoomRaw, MIN_ZOOM, MAX_ZOOM);
       if (nextZoom === t.zoom) return;
@@ -206,37 +232,44 @@ export function useGraphViewport(
       // Solve for the new translate so that world (wx,wy) stays under (sx,sy).
       const x = sx - wx * nextZoom;
       const y = sy - wy * nextZoom;
-      commit({ x, y, zoom: nextZoom });
+      applyTransform({ x, y, zoom: nextZoom }, animated);
     },
-    [commit],
+    [applyTransform],
   );
 
   // ── fitToView / zoom controls ─────────────────────────────────────────────
-  const fitToView = React.useCallback(() => {
-    const frame = frameSizeRef.current;
-    const fw = frame.width;
-    const fh = frame.height;
-    if (fw <= 0 || fh <= 0) return;
-    const boxW = contentBox.width || 1;
-    const boxH = contentBox.height || 1;
-    const zoom = clamp(Math.min(fw / boxW, fh / boxH), FIT_MIN_ZOOM, FIT_MAX_ZOOM);
-    // Center the bbox center in the frame:
-    //   frameCenter = boxCenter * zoom + translate  ⇒  translate = frameCenter - boxCenter*zoom
-    const boxCx = contentBox.x + boxW / 2;
-    const boxCy = contentBox.y + boxH / 2;
-    const x = fw / 2 - boxCx * zoom;
-    const y = fh / 2 - boxCy * zoom;
-    commit({ x, y, zoom });
-  }, [commit, contentBox.x, contentBox.y, contentBox.width, contentBox.height]);
+  // `animated` springs the change (default, for the user-tapped Fit control).
+  // The initial autoFit-on-mount passes `false` so the graph appears already
+  // centered rather than zooming in from the corner — and instant set has no
+  // in-flight tween to be interrupted by React's dev double-mount.
+  const fitToView = React.useCallback(
+    (animated = true) => {
+      const frame = frameSizeRef.current;
+      const fw = frame.width;
+      const fh = frame.height;
+      if (fw <= 0 || fh <= 0) return;
+      const boxW = contentBox.width || 1;
+      const boxH = contentBox.height || 1;
+      const zoom = clamp(Math.min(fw / boxW, fh / boxH), FIT_MIN_ZOOM, FIT_MAX_ZOOM);
+      // Center the bbox center in the frame:
+      //   frameCenter = boxCenter*zoom + translate ⇒ translate = frameCenter - boxCenter*zoom
+      const boxCx = contentBox.x + boxW / 2;
+      const boxCy = contentBox.y + boxH / 2;
+      const x = fw / 2 - boxCx * zoom;
+      const y = fh / 2 - boxCy * zoom;
+      applyTransform({ x, y, zoom }, animated);
+    },
+    [applyTransform, contentBox.x, contentBox.y, contentBox.width, contentBox.height],
+  );
 
   const zoomIn = React.useCallback(() => {
     const frame = frameSizeRef.current;
-    zoomAbout(transformRef.current.zoom * 1.2, frame.width / 2, frame.height / 2);
+    zoomAbout(transformRef.current.zoom * 1.2, frame.width / 2, frame.height / 2, true);
   }, [zoomAbout]);
 
   const zoomOut = React.useCallback(() => {
     const frame = frameSizeRef.current;
-    zoomAbout(transformRef.current.zoom / 1.2, frame.width / 2, frame.height / 2);
+    zoomAbout(transformRef.current.zoom / 1.2, frame.width / 2, frame.height / 2, true);
   }, [zoomAbout]);
 
   const reset = React.useCallback(() => {
@@ -252,7 +285,7 @@ export function useGraphViewport(
       frameSizeRef.current = { width: w, height: h };
       if (autoFit && !hasFitRef.current && w > 0 && h > 0) {
         hasFitRef.current = true;
-        fitToView();
+        fitToView(false); // snap to fitted view on first paint (no tween)
       }
     };
     // Seed immediately.
@@ -413,7 +446,7 @@ export function useGraphViewport(
 
   return {
     transform,
-    motion: { x: springX, y: springY, zoom: springZoom },
+    motion: { x: mvX, y: mvY, zoom: mvZoom },
     frameRef,
     handlers,
     fitToView,
