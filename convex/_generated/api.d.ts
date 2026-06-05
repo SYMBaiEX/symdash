@@ -8,8 +8,31 @@
  * @module
  */
 
+import type * as agents from "../agents.js";
+import type * as ai from "../ai.js";
+import type * as approvals from "../approvals.js";
+import type * as artifacts from "../artifacts.js";
+import type * as assets from "../assets.js";
 import type * as auth from "../auth.js";
+import type * as chat from "../chat.js";
+import type * as companies from "../companies.js";
+import type * as economy from "../economy.js";
+import type * as evals from "../evals.js";
 import type * as http from "../http.js";
+import type * as integrations from "../integrations.js";
+import type * as ledger from "../ledger.js";
+import type * as lib_access from "../lib/access.js";
+import type * as lib_ai from "../lib/ai.js";
+import type * as lib_planFallback from "../lib/planFallback.js";
+import type * as lib_scoring from "../lib/scoring.js";
+import type * as lib_worldgen from "../lib/worldgen.js";
+import type * as notifications from "../notifications.js";
+import type * as seed from "../seed.js";
+import type * as tasks from "../tasks.js";
+import type * as telemetry from "../telemetry.js";
+import type * as users from "../users.js";
+import type * as workspaces from "../workspaces.js";
+import type * as world from "../world.js";
 
 import type {
   ApiFromModules,
@@ -18,8 +41,31 @@ import type {
 } from "convex/server";
 
 declare const fullApi: ApiFromModules<{
+  agents: typeof agents;
+  ai: typeof ai;
+  approvals: typeof approvals;
+  artifacts: typeof artifacts;
+  assets: typeof assets;
   auth: typeof auth;
+  chat: typeof chat;
+  companies: typeof companies;
+  economy: typeof economy;
+  evals: typeof evals;
   http: typeof http;
+  integrations: typeof integrations;
+  ledger: typeof ledger;
+  "lib/access": typeof lib_access;
+  "lib/ai": typeof lib_ai;
+  "lib/planFallback": typeof lib_planFallback;
+  "lib/scoring": typeof lib_scoring;
+  "lib/worldgen": typeof lib_worldgen;
+  notifications: typeof notifications;
+  seed: typeof seed;
+  tasks: typeof tasks;
+  telemetry: typeof telemetry;
+  users: typeof users;
+  workspaces: typeof workspaces;
+  world: typeof world;
 }>;
 
 /**

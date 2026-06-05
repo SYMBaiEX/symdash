@@ -1,0 +1,286 @@
+import { query, mutation, internalMutation } from "./_generated/server";
+import { v } from "convex/values";
+import { internal } from "./_generated/api";
+import type { Id } from "./_generated/dataModel";
+import {
+  requireViewer,
+  requireCompany,
+  logEvent,
+  now,
+} from "./lib/access";
+
+// ---------------------------------------------------------------------------
+// listPending
+// ---------------------------------------------------------------------------
+
+export const listPending = query({
+  args: { companyId: v.id("companies") },
+  handler: async (ctx, args) => {
+    await requireCompany(ctx, args.companyId);
+
+    const rows = await ctx.db
+      .query("approvals")
+      .withIndex("by_company_status", (q) =>
+        q.eq("companyId", args.companyId).eq("status", "pending"),
+      )
+      .order("desc")
+      .collect();
+
+    return rows;
+  },
+});
+
+// ---------------------------------------------------------------------------
+// listForViewer
+// ---------------------------------------------------------------------------
+
+export const listForViewer = query({
+  args: { limit: v.optional(v.number()) },
+  handler: async (ctx, args) => {
+    const userId = await requireViewer(ctx);
+    const cap = args.limit ?? 25;
+
+    // Gather all workspace memberships for the viewer
+    const memberships = await ctx.db
+      .query("workspaceMembers")
+      .withIndex("by_user", (q) => q.eq("userId", userId))
+      .collect();
+
+    if (memberships.length === 0) return [];
+
+    const workspaceIds = new Set(memberships.map((m) => m.workspaceId));
+
+    // Collect all companies belonging to those workspaces
+    const companyMap = new Map<Id<"companies">, string>();
+    for (const wsId of workspaceIds) {
+      const companies = await ctx.db
+        .query("companies")
+        .withIndex("by_workspace", (q) => q.eq("workspaceId", wsId))
+        .collect();
+      for (const c of companies) {
+        companyMap.set(c._id, c.name);
+      }
+    }
+
+    if (companyMap.size === 0) return [];
+
+    // Gather pending approvals across all those companies
+    const results: Array<{
+      _id: Id<"approvals">;
+      _creationTime: number;
+      companyId: Id<"companies">;
+      taskId?: Id<"tasks">;
+      agentId?: Id<"agents">;
+      type: string;
+      title: string;
+      description: string;
+      payload?: unknown;
+      riskLevel: string;
+      status: string;
+      requestedBy: string;
+      decidedByUserId?: Id<"users">;
+      decisionNote?: string;
+      requestedAt: number;
+      decidedAt?: number;
+      expiresAt?: number;
+      companyName: string;
+    }> = [];
+
+    for (const [companyId, companyName] of companyMap) {
+      const pending = await ctx.db
+        .query("approvals")
+        .withIndex("by_company_status", (q) =>
+          q.eq("companyId", companyId).eq("status", "pending"),
+        )
+        .order("desc")
+        .collect();
+
+      for (const a of pending) {
+        results.push({ ...a, companyName });
+      }
+    }
+
+    // Sort newest-first across companies, then cap
+    results.sort((a, b) => b.requestedAt - a.requestedAt);
+    return results.slice(0, cap);
+  },
+});
+
+// ---------------------------------------------------------------------------
+// get
+// ---------------------------------------------------------------------------
+
+export const get = query({
+  args: { approvalId: v.id("approvals") },
+  handler: async (ctx, args) => {
+    const approval = await ctx.db.get(args.approvalId);
+    if (!approval) throw new Error("Approval not found");
+    await requireCompany(ctx, approval.companyId);
+    return approval;
+  },
+});
+
+// ---------------------------------------------------------------------------
+// decide
+// ---------------------------------------------------------------------------
+
+export const decide = mutation({
+  args: {
+    approvalId: v.id("approvals"),
+    decision: v.union(v.literal("approved"), v.literal("rejected")),
+    note: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const approval = await ctx.db.get(args.approvalId);
+    if (!approval) throw new Error("Approval not found");
+
+    const { userId } = await requireCompany(ctx, approval.companyId);
+
+    if (approval.status !== "pending") {
+      throw new Error(`Approval is already ${approval.status}`);
+    }
+
+    const ts = now();
+
+    // Patch the approval record
+    await ctx.db.patch(args.approvalId, {
+      status: args.decision,
+      decidedByUserId: userId,
+      decisionNote: args.note,
+      decidedAt: ts,
+    });
+
+    // Handle downstream task effects
+    if (approval.taskId) {
+      const task = await ctx.db.get(approval.taskId);
+      if (task) {
+        if (args.decision === "approved") {
+          // Route the assigned agent if one exists
+          if (task.assignedAgentId) {
+            const agent = await ctx.db.get(task.assignedAgentId);
+            if (agent) {
+              // Find a station matching the task's stationType for this company
+              const station = await ctx.db
+                .query("stations")
+                .withIndex("by_company_type", (q) =>
+                  q
+                    .eq("companyId", approval.companyId)
+                    .eq("type", task.stationType),
+                )
+                .first();
+
+              await ctx.db.patch(task.assignedAgentId, {
+                currentState: "routing",
+                targetStationId: station?._id ?? agent.deskStationId,
+                updatedAt: ts,
+              });
+            }
+          }
+
+          await ctx.db.patch(approval.taskId, {
+            status: "queued",
+            updatedAt: ts,
+          });
+
+          await ctx.scheduler.runAfter(0, internal.ai.runTask, {
+            taskId: approval.taskId,
+          });
+        } else {
+          // rejected — cancel the task
+          await ctx.db.patch(approval.taskId, {
+            status: "cancelled",
+            updatedAt: ts,
+          });
+        }
+      }
+    }
+
+    // Insert decision notification
+    await ctx.db.insert("notifications", {
+      companyId: approval.companyId,
+      type: `approval_${args.decision}`,
+      title:
+        args.decision === "approved"
+          ? `Approved: ${approval.title}`
+          : `Rejected: ${approval.title}`,
+      body: args.note,
+      level: args.decision === "approved" ? "success" : "warning",
+      read: false,
+      data: { approvalId: args.approvalId, decision: args.decision },
+      createdAt: ts,
+    });
+
+    await logEvent(ctx, {
+      companyId: approval.companyId,
+      agentId: approval.agentId,
+      taskId: approval.taskId,
+      type: "approval",
+      name: `approval.${args.decision}`,
+      data: { approvalId: args.approvalId, note: args.note },
+      severity: "info",
+    });
+
+    return { approvalId: args.approvalId, decision: args.decision };
+  },
+});
+
+// ---------------------------------------------------------------------------
+// create  (internal — called by AI runtime / orchestration)
+// ---------------------------------------------------------------------------
+
+export const create = internalMutation({
+  args: {
+    companyId: v.id("companies"),
+    taskId: v.optional(v.id("tasks")),
+    agentId: v.optional(v.id("agents")),
+    type: v.union(
+      v.literal("spend"),
+      v.literal("publish"),
+      v.literal("email"),
+      v.literal("integration"),
+      v.literal("scope"),
+      v.literal("delete"),
+      v.literal("policy"),
+      v.literal("hire"),
+      v.literal("subscription"),
+      v.literal("post"),
+      v.literal("deploy"),
+      v.literal("custom"),
+    ),
+    title: v.string(),
+    description: v.string(),
+    payload: v.optional(v.any()),
+    riskLevel: v.union(v.literal("low"), v.literal("medium"), v.literal("high")),
+  },
+  handler: async (ctx, args) => {
+    const ts = now();
+
+    const approvalId = await ctx.db.insert("approvals", {
+      companyId: args.companyId,
+      taskId: args.taskId,
+      agentId: args.agentId,
+      type: args.type,
+      title: args.title,
+      description: args.description,
+      payload: args.payload,
+      riskLevel: args.riskLevel,
+      status: "pending",
+      requestedBy: "agent",
+      requestedAt: ts,
+    });
+
+    // Notify the company/workspace that an approval is requested
+    await ctx.db.insert("notifications", {
+      companyId: args.companyId,
+      type: "approval_requested",
+      title: `Approval needed: ${args.title}`,
+      body: args.description,
+      level: "approval",
+      read: false,
+      data: { approvalId, riskLevel: args.riskLevel, approvalType: args.type },
+      createdAt: ts,
+    });
+
+    return { approvalId };
+  },
+});
