@@ -1,0 +1,100 @@
+"use client";
+
+import { useParams } from "next/navigation";
+import { useQuery } from "convex/react";
+import { api } from "@/convex/_generated/api";
+import type { Id } from "@/convex/_generated/dataModel";
+import * as Lucide from "lucide-react";
+
+import { cn } from "@/lib/utils";
+import { archetypeByKey } from "@/lib/catalog";
+import { useUIStore } from "@/lib/store";
+
+import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+import { NotificationsButton } from "@/components/shell/NotificationsButton";
+
+/**
+ * Mobile + tablet top app-bar (DESIGN_BIBLE §5.2).
+ *
+ * - Hamburger (left) opens the MobileNavDrawer: company switcher + sidebar nav + crew.
+ * - Title shows the active company name (or "Space Case" elsewhere).
+ * - Command palette + notifications on the right.
+ *
+ * Rendered only below `lg` — on desktop the rail + sidebar carry this chrome.
+ * Tablet keeps the 56px CompanyRail to the left, so this bar starts after it
+ * (the parent column already offsets the rail width); mobile has no rail.
+ */
+export function TopBar() {
+  const params = useParams();
+  const companyId = (params?.companyId as Id<"companies"> | undefined) ?? undefined;
+
+  const { toggleNavDrawer, setCommandOpen } = useUIStore();
+
+  const company = useQuery(
+    api.companies.get,
+    companyId ? { companyId } : "skip",
+  );
+
+  const archetype = company ? archetypeByKey(company.archetype) : undefined;
+  // Index the Lucide namespace directly (static-component safe) and fall back to
+  // a module-level component — mirrors the accepted pattern in Inspector/Sidebar.
+  const ArchIcon = (Lucide as any)[archetype?.icon ?? "Rocket"] ?? Lucide.Rocket;
+
+  return (
+    <header
+      role="banner"
+      aria-label="App bar"
+      className={cn(
+        "brushed relative z-[var(--z-chrome)] flex h-14 shrink-0 items-center gap-2 border-b border-border/50 px-2 backdrop-blur-sm",
+        "shadow-[0_2px_18px_-6px_rgba(0,0,0,0.5)] lg:hidden",
+      )}
+    >
+      {/* Hamburger — opens nav drawer */}
+      <Button
+        variant="ghost"
+        size="icon"
+        aria-label="Open navigation menu"
+        aria-haspopup="dialog"
+        onClick={toggleNavDrawer}
+        className="h-11 w-11 shrink-0 rounded-xl text-muted-foreground hover:text-primary hover:bg-primary/10 active:scale-95 transition-all"
+      >
+        <Lucide.Menu className="h-5 w-5" />
+      </Button>
+
+      {/* Title / active company */}
+      <div className="flex min-w-0 flex-1 items-center gap-2">
+        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-primary/15 ring-1 ring-primary/25">
+          <ArchIcon className="h-4 w-4 text-primary" />
+        </span>
+        {companyId ? (
+          company === undefined ? (
+            <Skeleton className="h-4 w-32" />
+          ) : (
+            <h1 className="truncate font-heading text-sm font-semibold tracking-tight text-foreground">
+              {company?.name ?? "Company"}
+            </h1>
+          )
+        ) : (
+          <h1 className="truncate font-heading text-sm font-semibold tracking-tight text-foreground">
+            Space Case
+          </h1>
+        )}
+      </div>
+
+      {/* Actions */}
+      <div className="flex shrink-0 items-center gap-0.5">
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label="Open command palette"
+          onClick={() => setCommandOpen(true)}
+          className="h-11 w-11 rounded-xl text-muted-foreground hover:text-primary hover:bg-primary/10 active:scale-95 transition-all"
+        >
+          <Lucide.Search className="h-[18px] w-[18px]" />
+        </Button>
+        <NotificationsButton />
+      </div>
+    </header>
+  );
+}

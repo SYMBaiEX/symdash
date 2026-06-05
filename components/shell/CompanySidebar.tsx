@@ -44,7 +44,7 @@ const STATUS_COLORS: Record<string, string> = {
 // Command-center sidebar (no companyId)
 // ---------------------------------------------------------------------------
 
-function CommandCenterSidebar() {
+export function CommandCenterSidebar() {
   return (
     <div className="flex flex-col gap-2 p-3">
       <div className="px-2 py-1">
@@ -94,7 +94,14 @@ function CommandCenterSidebar() {
 // Company sidebar
 // ---------------------------------------------------------------------------
 
-function CompanySidebarContent({ companyId }: { companyId: Id<"companies"> }) {
+export function CompanySidebarContent({
+  companyId,
+  onNavigate,
+}: {
+  companyId: Id<"companies">;
+  /** Optional callback fired when a nav link is activated (used to close a mobile drawer). */
+  onNavigate?: () => void;
+}) {
   const searchParams = useSearchParams();
   const currentView = (searchParams.get("view") ?? "office") as CompanyView;
 
@@ -177,6 +184,7 @@ function CompanySidebarContent({ companyId }: { companyId: Id<"companies"> }) {
               <Link
                 href={`/company/${companyId}?view=${view}`}
                 aria-current={isActive ? "page" : undefined}
+                onClick={onNavigate}
                 className={cn(
                   "relative flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm transition-all duration-150 group",
                   isActive
@@ -220,10 +228,15 @@ function CompanySidebarContent({ companyId }: { companyId: Id<"companies"> }) {
 // Export
 // ---------------------------------------------------------------------------
 
+/**
+ * Desktop sidebar (≥1024). On tablet (768–1023) and mobile (<768) the same
+ * content is rendered inside MobileNavDrawer instead, so this inline panel is
+ * hidden below `lg`.
+ */
 export function CompanySidebar({ companyId }: { companyId?: Id<"companies"> }) {
   return (
     <aside
-      className="hidden md:flex w-60 shrink-0 flex-col h-full border-r border-border/40 bg-card/60 backdrop-blur-sm overflow-y-auto"
+      className="hidden lg:flex w-60 shrink-0 flex-col h-full border-r border-border/40 bg-card/60 backdrop-blur-sm overflow-y-auto"
       aria-label="Company sidebar"
     >
       {companyId ? (

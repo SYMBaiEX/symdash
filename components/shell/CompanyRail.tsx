@@ -76,7 +76,7 @@ export function CompanyRail() {
   return (
     <TooltipProvider delayDuration={300}>
       <nav
-        className="brushed fixed left-0 top-0 bottom-0 z-50 flex w-16 flex-col items-center border-r border-border/40 py-3 gap-1 shadow-[2px_0_24px_0_rgba(0,0,0,0.35)]"
+        className="brushed fixed left-0 top-0 bottom-0 z-[var(--z-overlay)] hidden w-14 flex-col items-center border-r border-border/40 py-3 gap-1 shadow-[2px_0_24px_0_rgba(0,0,0,0.35)] md:flex lg:w-16"
         aria-label="Main navigation rail"
       >
         {/* ── Logo ────────────────────────────────────────────────── */}

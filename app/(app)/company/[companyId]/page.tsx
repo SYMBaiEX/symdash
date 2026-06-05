@@ -223,15 +223,23 @@ function Topbar({ companyId, view }: TopbarProps) {
         </TooltipProvider>
       </div>
 
-      {/* View tabs row — neumorphic segmented control */}
-      <div className="flex items-center gap-1 pb-2 pt-0.5">
-        <div className="neu-inset flex items-center gap-0.5 rounded-2xl p-1">
+      {/*
+        View tabs row — neumorphic segmented control.
+        Tablet + desktop only: on mobile (<768) the bottom MobileTabBar drives
+        view switching, so this ribbon is hidden to reclaim vertical space.
+      */}
+      <div className="hidden items-center gap-1 pb-2 pt-0.5 md:flex">
+        <nav
+          aria-label="Company views"
+          className="neu-inset flex items-center gap-0.5 rounded-2xl p-1 overflow-x-auto scrollbar-none"
+        >
           {VIEWS.map((v) => {
             const active = view === v.id;
             return (
               <button
                 key={v.id}
                 onClick={() => navigateTo(v.id)}
+                aria-current={active ? "page" : undefined}
                 className={cn(
                   "relative flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-[11px] font-medium transition-all select-none",
                   active
@@ -251,7 +259,7 @@ function Topbar({ companyId, view }: TopbarProps) {
               </button>
             );
           })}
-        </div>
+        </nav>
       </div>
     </header>
   );

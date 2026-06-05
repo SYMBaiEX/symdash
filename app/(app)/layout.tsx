@@ -6,6 +6,9 @@ import { BootstrapGate } from "@/components/shell/BootstrapGate";
 import { CompanyRail } from "@/components/shell/CompanyRail";
 import { Inspector } from "@/components/shell/Inspector";
 import { CommandMenu } from "@/components/shell/CommandMenu";
+import { TopBar } from "@/components/shell/TopBar";
+import { MobileNavDrawer } from "@/components/shell/MobileNavDrawer";
+import { MobileTabBar } from "@/components/shell/MobileTabBar";
 import { ApprovalsInbox } from "@/components/approvals/ApprovalsInbox";
 import { AgentChat } from "@/components/agents/AgentChat";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -17,8 +20,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 function AuthSkeleton() {
   return (
     <div className="fixed inset-0 flex bg-background">
-      {/* Rail skeleton */}
-      <div className="w-16 border-r border-border/40 brushed flex flex-col items-center py-3 gap-3">
+      {/* Rail skeleton — tablet + desktop only */}
+      <div className="hidden w-14 border-r border-border/40 brushed flex-col items-center py-3 gap-3 md:flex lg:w-16">
         <Skeleton className="h-10 w-10 rounded-xl" />
         <Skeleton className="h-1 w-8 rounded" />
         {[0, 1, 2].map((i) => (
@@ -26,13 +29,20 @@ function AuthSkeleton() {
         ))}
       </div>
       {/* Main area skeleton */}
-      <div className="flex-1 flex flex-col p-8 gap-4">
-        <Skeleton className="h-8 w-64" />
-        <Skeleton className="h-4 w-96" />
-        <div className="flex gap-4 mt-4">
-          {[0, 1, 2].map((i) => (
-            <Skeleton key={i} className="h-48 w-72 rounded-2xl" />
-          ))}
+      <div className="flex flex-1 flex-col min-w-0">
+        {/* Mobile/tablet top app-bar skeleton */}
+        <div className="flex h-14 shrink-0 items-center gap-2 border-b border-border/40 brushed px-3 lg:hidden">
+          <Skeleton className="h-9 w-9 rounded-xl" />
+          <Skeleton className="h-4 w-32" />
+        </div>
+        <div className="flex flex-1 flex-col gap-4 p-6 sm:p-8">
+          <Skeleton className="h-8 w-48 max-w-[70%]" />
+          <Skeleton className="h-4 w-80 max-w-[90%]" />
+          <div className="mt-4 flex flex-wrap gap-4">
+            {[0, 1, 2].map((i) => (
+              <Skeleton key={i} className="h-40 w-full rounded-2xl sm:h-48 sm:w-72" />
+            ))}
+          </div>
         </div>
       </div>
     </div>
@@ -87,25 +97,46 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
               }}
             />
 
-            {/* ── Left rail (icon strip) ── */}
+            {/* ── Left rail (icon strip) — tablet + desktop only (≥768) ── */}
             <CompanyRail />
 
-            {/* ── Main content column (offset for rail width) ── */}
-            <div className="relative z-10 flex flex-1 flex-col min-w-0 overflow-hidden pl-16">
-              {/* Inner row: sidebar + page content + inspector */}
-              <div className="flex flex-1 min-h-0 overflow-hidden">
+            {/*
+              Main content column. Offset for the rail width at ≥md (56px) /
+              ≥lg (64px); no offset on mobile where the rail is hidden and the
+              TopBar + bottom MobileTabBar carry navigation instead.
+            */}
+            <div className="relative z-10 flex flex-1 flex-col min-w-0 overflow-hidden md:pl-14 lg:pl-16">
+              {/* Mobile + tablet top app-bar (hidden ≥lg) */}
+              <TopBar />
+
+              {/*
+                Inner row: sidebar + page content + inspector.
+                On mobile, reserve the bottom-bar height (56px + safe area) so the
+                office canvas / scroll areas fill the remaining height and are
+                never hidden behind the fixed MobileTabBar.
+              */}
+              <div className="flex flex-1 min-h-0 overflow-hidden pb-[calc(3.5rem+env(safe-area-inset-bottom))] md:pb-0">
                 {/* Page content — each page is responsible for its own sidebar */}
-                <main className="flex flex-1 min-w-0 overflow-hidden" role="main">
+                <main
+                  id="main-content"
+                  tabIndex={-1}
+                  role="main"
+                  className="flex flex-1 min-w-0 overflow-hidden outline-none"
+                >
                   {children}
                 </main>
 
-                {/* ── Inspector (right panel, animated) ── */}
+                {/* ── Inspector (right panel / Sheet, animated) ── */}
                 <Inspector />
               </div>
+
+              {/* Bottom tab bar — primary nav on mobile (hidden ≥md) */}
+              <MobileTabBar />
             </div>
           </div>
 
           {/* ── Global overlays (mounted once, open via UIStore) ── */}
+          <MobileNavDrawer />
           <CommandMenu />
           <ApprovalsInbox />
           <AgentChat />

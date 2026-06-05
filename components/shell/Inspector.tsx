@@ -1,6 +1,5 @@
 "use client";
 
-import { useState, useEffect } from "react";
 import { useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
@@ -11,6 +10,7 @@ import { cn } from "@/lib/utils";
 import { useUIStore } from "@/lib/store";
 import { archetypeByKey } from "@/lib/catalog";
 import { STATION_GLYPH } from "@/lib/sprites";
+import { useIsMobile, useIsTablet } from "@/hooks/use-media-query";
 
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -315,25 +315,16 @@ function InspectorContent() {
 }
 
 // ---------------------------------------------------------------------------
-// Inspector — desktop panel + mobile Sheet
+// Inspector — desktop panel (≥lg) · tablet right Sheet (768–1023) · mobile
+// bottom Sheet (<768). Per DESIGN_BIBLE §5.2.
 // ---------------------------------------------------------------------------
-
-/** True at the `lg` breakpoint (>=1024px), where the inline panel is shown. */
-function useIsDesktop() {
-  const [isDesktop, setIsDesktop] = useState(true);
-  useEffect(() => {
-    const mq = window.matchMedia("(min-width: 1024px)");
-    const update = () => setIsDesktop(mq.matches);
-    update();
-    mq.addEventListener("change", update);
-    return () => mq.removeEventListener("change", update);
-  }, []);
-  return isDesktop;
-}
 
 export function Inspector() {
   const { inspectorOpen, setInspectorOpen, clearSelection } = useUIStore();
-  const isDesktop = useIsDesktop();
+  const isMobile = useIsMobile(); // <768
+  const isTablet = useIsTablet(); // 768–1023
+  // Sheet (non-desktop) handles tablet + mobile; the inline panel handles ≥lg.
+  const useSheet = isMobile || isTablet;
 
   function handleSheetClose() {
     clearSelection();
@@ -342,7 +333,7 @@ export function Inspector() {
 
   return (
     <>
-      {/* Desktop: fixed right panel */}
+      {/* Desktop (≥lg): fixed right panel that pushes content. */}
       <AnimatePresence>
         {inspectorOpen && (
           <motion.aside
@@ -352,24 +343,34 @@ export function Inspector() {
             exit={{ opacity: 0, x: 40 }}
             transition={{ duration: 0.22, ease: "easeOut" }}
             className="hidden lg:flex w-96 shrink-0 flex-col h-full border-l border-border/40 glass-panel specular relative"
-            aria-label="Inspector panel"
+            aria-label="Inspector"
           >
             <InspectorContent />
           </motion.aside>
         )}
       </AnimatePresence>
 
-      {/* Mobile/tablet only: Sheet drawer. Never mounts on desktop, so its
-          backdrop overlay can't blur or block the rest of the app. */}
+      {/*
+        Tablet + mobile: Sheet. Never mounts on desktop, so its backdrop
+        overlay can't blur or block the rest of the app.
+        - tablet (768–1023): right-side sheet
+        - mobile (<768): full-height bottom sheet
+      */}
       <Sheet
-        open={inspectorOpen && !isDesktop}
+        open={inspectorOpen && useSheet}
         onOpenChange={(open) => {
           if (!open) handleSheetClose();
         }}
       >
         <SheetContent
-          side="right"
-          className="w-full max-w-sm p-0 glass-panel border-l border-border/40 lg:hidden flex flex-col"
+          side={isMobile ? "bottom" : "right"}
+          aria-label="Inspector"
+          className={cn(
+            "p-0 glass-panel lg:hidden flex flex-col",
+            isMobile
+              ? "h-[88dvh] max-h-[88dvh] border-t border-border/40"
+              : "w-full max-w-sm border-l border-border/40",
+          )}
         >
           <SheetHeader className="sr-only">
             <SheetTitle>Inspector</SheetTitle>

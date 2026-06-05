@@ -19,6 +19,8 @@ interface UIState {
   chatAgentId: string | null;
   commandOpen: boolean;
   approvalsOpen: boolean;
+  /** Mobile/tablet nav drawer (company switcher + sidebar nav + crew). */
+  navDrawerOpen: boolean;
   worldPaused: boolean;
   worldSpeed: number;
   hoveredAgentId: string | null;
@@ -32,6 +34,8 @@ interface UIState {
   closeChat: () => void;
   setCommandOpen: (open: boolean) => void;
   setApprovalsOpen: (open: boolean) => void;
+  setNavDrawerOpen: (open: boolean) => void;
+  toggleNavDrawer: () => void;
   setHoveredAgent: (id: string | null) => void;
   togglePause: () => void;
   setWorldSpeed: (n: number) => void;
@@ -47,6 +51,7 @@ export const useUIStore = create<UIState>((set) => ({
   chatAgentId: null,
   commandOpen: false,
   approvalsOpen: false,
+  navDrawerOpen: false,
   worldPaused: false,
   worldSpeed: 1,
   hoveredAgentId: null,
@@ -77,6 +82,8 @@ export const useUIStore = create<UIState>((set) => ({
   closeChat: () => set({ chatAgentId: null }),
   setCommandOpen: (open) => set({ commandOpen: open }),
   setApprovalsOpen: (open) => set({ approvalsOpen: open }),
+  setNavDrawerOpen: (open) => set({ navDrawerOpen: open }),
+  toggleNavDrawer: () => set((s) => ({ navDrawerOpen: !s.navDrawerOpen })),
   setHoveredAgent: (id) => set({ hoveredAgentId: id }),
   togglePause: () => set((s) => ({ worldPaused: !s.worldPaused })),
   setWorldSpeed: (n) => set({ worldSpeed: n }),
