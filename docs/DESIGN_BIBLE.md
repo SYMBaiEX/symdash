@@ -26,7 +26,7 @@
 2. **Physical feedback** — `.tactile` press, spring-settle, hitstop on big moments, glow-on-power. The interface responds faster than the user thinks.
 3. **Material coherence** — glass, brushed iron, recessed wells, scanlines, corner brackets. Chrome reads as the same substance as the OfficeWorld canvas behind it.
 
-**The galleon/foundry seasoning** (theme, not chrome): ship-log slam panels (Persona 5), the agent event stream as a "kill feed", the resource meters as segmented brass dials, the OfficeWorld as a diegetic Dead Space RIG. The cool STARLIGHT blue is the ship's running lights; the warm brass is the foundry's lamplight.
+**The galleon/foundry seasoning** (theme, not chrome): ship-log slam panels (Persona 5), the agent event stream as a "kill feed", the resource meters as segmented brass dials, the OfficeWorld as a diegetic Dead Space RIG. The cool STARLIGHT blue is the ship's running lights and the foundry's only glow — there is no warm lamplight; the heat reads as luminance and machined charcoal, not hue.
 
 ---
 
@@ -102,7 +102,7 @@ There is no warm/brass domain skin. STARLIGHT (§2.3) is the only accent skin. F
 
 ### 2.6 Color — Chart palette
 
-Existing `--chart-1..5` (cool/starlight) are correct for the **default skin**. For **warm economy panels**, override locally with brass family. Reference as `var(--chart-1)` (no `hsl()`/`oklch()` wrapper — Tailwind v4 stores wrapped).
+`--chart-1..5` (cool/starlight) are the **only** chart palette — there are no warm economy panels. Reference as `var(--chart-1)` (no `hsl()`/`oklch()` wrapper — Tailwind v4 stores wrapped). **Ignore the "Warm-domain override" column below — it is REMOVED.**
 
 | Slot | Default (cool) | Warm-domain override `[NEW]` | Semantic |
 |---|---|---|---|
@@ -364,12 +364,12 @@ For each: **AAA** = the tells that make it premium; **generic** = the slop to av
 
 - **Buttons** (extends current `button.tsx` — `.tactile gloss` defaults are good). Tiers: **primary** (`gloss bg-primary` 3D `0 2px 0` press depth + glow — keep), **secondary** (`bg-secondary/80 backdrop-blur`), **outline** (`border-white/12 bg-white/[0.04]`), **ghost**, **destructive** (`bg-destructive/15 text-destructive`). Heights 7/8/9/11px tiers exist — keep. AAA: spring press on pointer-down, brightness flash, glow on primary, 44px hit area even when visually 32px. Generic: flat color-swap-only hover, no press, <14px label, ring-1 focus.
 - **Cards / tiles:** surface ladder (`.neu` or `--card`), 1px `white/9%` border, L1 shadow + inset top hairline, 2:3 cover ratio for agent/company tiles (200×300 / 240×360, radius 6px). Hover lift + glow ring + info-panel slide-up. Selected = persistent 1.03 scale + always-on glow @50%. AAA: `.hud-corners` on the focus card only; context-reveal metadata on hover/focus. Generic: uniform grid of equal-weight cards, hover = border color change only.
-- **Tables:** three-density (`data-density` ultra 28–32 / dense 36–40 / comfortable 48–52px rows). Numbers right-align `tabular-nums`, text left, status center (badge). Sticky header, alternating rows @3% L, multi-select checkbox on hover, sortable `aria-sort`, batch toolbar slides in from bottom on selection. Row click → inspector; right-click → context menu. AAA: status as dot+label, brass for active-agent name, monospace metrics. Generic: zebra-only, no density control, numbers not tabular.
-- **Forms:** `.glass-inset` recessed fields (data-lives-here), label above, helper/error below, error = rust + icon + text (not color alone). Focus dual-ring. AAA: inline validation, optimistic submit, 44px controls. Generic: floating-label gimmicks, placeholder-as-label, color-only error.
+- **Tables:** three-density (`data-density` ultra 28–32 / dense 36–40 / comfortable 48–52px rows). Numbers right-align `tabular-nums`, text left, status center (badge). Sticky header, alternating rows @3% L, multi-select checkbox on hover, sortable `aria-sort`, batch toolbar slides in from bottom on selection. Row click → inspector; right-click → context menu. AAA: status as dot+label, **primary/starlight** for active-agent name, monospace metrics. Generic: zebra-only, no density control, numbers not tabular.
+- **Forms:** `.glass-inset` recessed fields (data-lives-here), label above, helper/error below, error = **coral (`--destructive`)** + icon + text (not color alone). Focus dual-ring. AAA: inline validation, optimistic submit, 44px controls. Generic: floating-label gimmicks, placeholder-as-label, color-only error.
 - **Modals/sheets:** `.glass-panel hud-sheen`, `rounded-[1.6rem]`, backdrop `bg-black/65 backdrop-blur-md` (current dialog.tsx is correct). Enter `SPRING_SETTLE`/`hud-pop-in`, exit faster. Mobile = bottom Sheet `y:100%→0` `SPRING_SMOOTH`. Always `DialogTitle`. AAA: focus trap, Esc, return-to-trigger (Radix free), backdrop fades independently. Generic: instant pop, no exit anim, missing title.
 - **Tooltips/menus:** popover surface, `--blur-tooltip`, `{stiffness:260,damping:30,mass:0.7}` 120ms snap, `scale 0.9→1, y -4→0`. Menus roving-tabindex. AAA: keycap shortcut shown right-aligned. Generic: instant appear, no keyboard, hover-only.
 - **Command palette (⌘K):** shadcn Command (cmdk). Full-screen glass overlay `--blur-modal`, max-w 560, radius 12. Groups: Recent · Actions · Navigation with dividers + keycap badges. Selection highlight moves via `layoutId="palette-highlight"` (`{stiffness:350,damping:35}`) — slides, never jumps. Open `scale 0.97→1, y -12→0` `{stiffness:300,damping:28}`. Arrows nav, Enter select, Esc restore focus. AAA: fuzzy search, contextual actions by selection, Convex-populated. Generic: jump highlight, no shortcuts, no recents.
-- **Nav / tab ribbon:** PS5-style horizontal ribbon (`[`/`]` or Q/E), active = brass/primary text + 2px bottom border via `layoutId="activeTab"`, switch = `AnimatePresence` cross-dissolve 250ms. Ribbon uses `.brushed` + glass hairline. Generic: no keyboard, hard-cut tab switch.
+- **Nav / tab ribbon:** PS5-style horizontal ribbon (`[`/`]` or Q/E), active = **primary** text + 2px bottom border via `layoutId="activeTab"`, switch = `AnimatePresence` cross-dissolve 250ms. Ribbon uses `.brushed` + glass hairline. Generic: no keyboard, hard-cut tab switch.
 - **Sidebars:** shadcn Sidebar, sunken (`--sidebar` darker than bg). Active item = glass tint `primary/15` + **3px left accent bar** (`layoutId` or `height 0→100%` `{stiffness:300,damping:22}`) + weight 500→600 + icon→primary. Inactive @0.65 opacity. AAA: brushed header, icon-rail collapse, tooltips on hover. Generic: bg-color-only active, no accent bar.
 - **HUD / stat pills:** `.hud-meta`/`.hud-stat`/`.hud-value` classes (§2.10). Runway/task/agent counts → `hud-value` (mono, beats on change). Status → `hud-meta`. AAA: contextual reveal (ambient→active), number beat, segmented meter. Generic: static value, no animation, <14px stat.
 - **Badges/chips:** 4px radius, `px-1.5 py-0.5`, 11px UPPER 500, soft bg @15% of status color + dot + icon. Delta pill: `TrendingUp/Down` icon + sign + `tabular-nums` + emerald/rose. AAA: color+shape+icon. Generic: color-only.
@@ -380,21 +380,21 @@ For each: **AAA** = the tells that make it premium; **generic** = the slop to av
 
 ## 8. STATE PATTERNS
 
-- **Empty:** on-theme illustration/icon (brass/starlight line art), one-line "what this is", **one primary CTA** ("Found a Company", "Deploy your first Agent"). Never a bare "No data". Use `.neu` panel, comfortable density.
+- **Empty:** on-theme illustration/icon (**starlight** line art), one-line "what this is", **one primary CTA** ("Found a Company", "Deploy your first Agent"). Never a bare "No data". Use `.neu` panel, comfortable density.
 - **Loading (skeleton):** warm shimmer preserving exact layout (no shift). `@keyframes shimmer-warm{from{background-position:200% center}to{background-position:-200% center}}`; gradient `oklch(0.186…) → color-mix(oklch(0.222…) 85%, var(--primary) 8%) → oklch(0.186…)`, `background-size:200% 100%`, 1.4s linear. Wrap each Convex `useQuery` section in its own `<Suspense fallback={<Skeleton/>}>` so the shell renders instantly and sections stream. Cross-fade skeleton→content (200ms, not sequential). Reduced-motion: static 60% bg, no shimmer.
-- **Error:** rust border + `.ring-glow` (override `--glow` to rust) + icon + plain-language message + **recovery action** (Retry / View logs). Optional FUI glitch microinteraction (mechanical-fault feel) for hard failures: 250ms `translate/skew` ×2 + brief desaturate. Announce via `role=alert`.
-- **Success:** verdigris/brass, `SPRING_BOUNCE` pop + optional hitstop for milestone (company founded, contract signed). Toast (Sonner) bottom-right `translateX(100%→0)` `SPRING_SMOOTH`, 4–6s, stack 8px gap. Number beat on the metric that changed.
+- **Error:** **coral** (`--destructive`) border + `.ring-glow` (override `--glow` to `--destructive`) + icon + plain-language message + **recovery action** (Retry / View logs). Optional FUI glitch microinteraction (mechanical-fault feel) for hard failures: 250ms `translate/skew` ×2 + brief desaturate. Announce via `role=alert`.
+- **Success:** **mint/starlight** (`--chart-4` / `--primary`), `SPRING_BOUNCE` pop + optional hitstop for milestone (company founded, contract signed). Toast (Sonner) bottom-right `translateX(100%→0)` `SPRING_SMOOTH`, 4–6s, stack 8px gap. Number beat on the metric that changed.
 
 ---
 
 ## 9. DATA-VIZ (scoreboard feel)
 
-Three rules: (1) every changeable number animates (rolling-digit/`AnimateNumber`) so changes are *seen*; (2) every card has a **verdict color** readable without reading (brass/starlight=good, rust=bad); (3) charts feel **alive** (breach-pulse on threshold, shimmer on full bars, stagger-reveal on open). Goal: opening a panel feels like a Destiny 2 end-of-match screen.
+Three rules: (1) every changeable number animates (rolling-digit/`AnimateNumber`) so changes are *seen*; (2) every card has a **verdict color** readable without reading (**starlight/mint=good, coral=bad**); (3) charts feel **alive** (breach-pulse on threshold, shimmer on full bars, stagger-reveal on open). Goal: opening a panel feels like a Destiny 2 end-of-match screen.
 
 - **KPI card** (≥120px): 4-layer — UPPER 11px muted label (+icon) · `text-3xl font-mono tabular-nums` hero value · delta pill (icon+sign+%) · fixed `h-16` sparkline. Top-border 2–3px = verdict color. 4–6 per row, primary top-left (F-scan). Stagger entry 0.05s (cap 6).
 - **Sparkline:** `h-16` AreaChart, gradient fill (5%→95% opacity), `strokeWidth 1.5`, no axes/grid/tooltip/dots, `isAnimationActive={false}` (prevents re-sweep on every Convex push).
 - **Radial gauge:** `startAngle 220 → 220-(pct/100)*240`, `innerRadius 62% outerRadius 82% cornerRadius 6`, center mono value; color interpolates chart-1→chart-5 toward 0. Sweep 800ms on mount.
-- **Progress/resource bar:** `h-3` track `bg-muted`, fill `transition: width 400ms var(--ease-spring)` (gain) / 300ms `--ease-standard` (drain); shimmer on full ("alive"); <30% copper, <15% rust + breach-pulse.
+- **Progress/resource bar:** `h-3` track `bg-muted`, fill `transition: width 400ms var(--ease-spring)` (gain) / 300ms `--ease-standard` (drain); shimmer on full ("alive"); <30% **amber-warning** (`--sc-warning`), <15% **coral** (`--destructive`) + breach-pulse.
 - **Live chart (Convex):** `useQuery` → `useMemo(slice(-60))`; `isAnimationActive={false}` on series (animate only on mount via key change); cap ≤60–120 SVG points; glass tooltip skin (`--blur-popover`).
 - **Number formatting:** `lib/format.ts` — `Intl.NumberFormat('en-US',{notation:'compact',maximumFractionDigits:1})` (1.2K/1.2M), compact currency variant, `+` prefix on positive. Always `tabular-nums`.
 - **Chart selection:** time-series→Area(gradient) · category→Bar · part-of-whole≤3→Donut else Bar · single-vs-target→RadialGauge · ranking→horizontal sorted Bar. **No** 3D, dual-Y-axis, pie>3, bold large numbers (use 500 mono).
@@ -403,13 +403,13 @@ Three rules: (1) every changeable number animates (rolling-digit/`AnimateNumber`
 
 ## 10. PER-AREA DIRECTION
 
-- **Landing:** full-bleed hero canvas (OfficeWorld still or muted loop), starfield bg, one display headline + one brass/starlight CTA with 3D press. Parallax 2.5D layers (gated by reduced-motion). Cinematic, restrained — the product *is* the demo. No carousel auto-rotate.
+- **Landing:** full-bleed hero canvas (OfficeWorld still or muted loop), starfield bg, one display headline + one **starlight** CTA with 3D press. Parallax 2.5D layers (gated by reduced-motion). Cinematic, restrained — the product *is* the demo. No carousel auto-rotate.
 - **App shell / nav:** sunken sidebar (darker than bg) + brushed topbar + PS5 tab ribbon. Persistent HUD chassis: corner brackets, scanline bg, optional ambient ticker at bottom (mission-control telemetry, 42px/s). Skip link, landmarks, `cmd+b`.
 - **Command center:** shelf-based home (Active Campaigns hero · Your Agents · Recent Dispatches feed · Briefings). HUD zones (Destiny 2 map): bottom-left = company vitals (runway segmented meter, agent/task counts) · top-right = objectives/alerts · top-center = sprint timeline compass · right column = agent event stream. Default view = status + 4 KPIs; charts on expand. Number beats live.
-- **Company / office view:** OfficeWorld as **diegetic Dead Space RIG** — agent health/morale = 3-segment brass spine strip on sprite; task load = right-shoulder chevrons; status = halo ring (verdigris active / primary idle / rust blocked). Zero floating numbers in scene; all numbers in the right inspector. Ambient float so it breathes. `data-domain="economy"` warm skin permitted here.
-- **Agent panels:** roster = dense 2:3 grid `role=grid` XY nav, brass-name for active. Inspector slides from right (floating glass on desktop, bottom Sheet mobile), tabs Overview/Logs/Runs, `layoutId="agent-{id}"` morph from card. Scoreboard stat panel (Apex kill-screen: UPPER label, big mono value, 3-col secondary), stagger-reveal.
+- **Company / office view:** OfficeWorld as **diegetic Dead Space RIG** — agent health/morale = 3-segment **starlight** spine strip on sprite; task load = right-shoulder chevrons; status = halo ring (**mint** active / **primary** idle / **coral** blocked). Zero floating numbers in scene; all numbers in the right inspector. Ambient float so it breathes. **STARLIGHT only — no warm `data-domain` skin.**
+- **Agent panels:** roster = dense 2:3 grid `role=grid` XY nav, brass-name for active. Inspector slides from right (floating glass on desktop, bottom Sheet mobile), tabs Overview/Logs/Runs, `layoutId="agent-{id}"` morph from card. Scoreboard stat panel (Apex kill-screen: UPPER label, big mono value, 3-col secondary), stagger-reveal. Active-agent name in **primary/starlight**, never a warm hue.
 - **Task board:** columns/lanes, `.glass-inset` rows, drag with keyboard alt + `layout` reflow, optimistic status flips (Convex `withOptimisticUpdate`). Status badges color+shape. Batch toolbar on select.
-- **Ledger / economy:** warm `data-domain="economy"` skin (brass/copper/verdigris). `.brushed` ledger surface, dense `data-density=compact`, mono tabular columns, odometer number reveals. Revenue AreaChart (brass gradient), treasury KPI hero. Feels like a captain's accounting book.
+- **Ledger / economy:** **STARLIGHT only — no warm skin.** `.brushed` charcoal ledger surface, dense `data-density=compact`, mono tabular columns, odometer number reveals. Revenue AreaChart uses a **starlight/azure gradient** (`var(--chart-1)`); treasury KPI hero in `--primary`; positive deltas **mint** (`--chart-4`), negative **coral** (`--chart-5`/`--destructive`). Feels like a deep-space treasury console — cool, machined charcoal with luminous ice-blue figures, never a warm accounting book.
 - **Integrations:** card grid of providers, status dot+label (connected/attention/error), connect = primary CTA, config = secondary. Glass dialogs for OAuth. Empty state = "Connect your first…".
 - **Traces / observability:** Sentry two-column waterfall — left 40% span tree (16px indent/depth, 30–32px rows, mono 12px, chevron), right 60% proportional time bars colored by agent type. TanStack Virtual >100 spans. J/K nav, Enter expand, Esc collapse. Co-locate errors in the causing span. Step stepper (pending/active-ring/done/error) jumps to span.
 - **Admin console:** dense tables, three-density, destructive actions = `alertdialog` + rust, audit log feed. Comfortable for read, ultra-dense for logs. High-contrast toggle prominent.
@@ -425,7 +425,7 @@ Three rules: (1) every changeable number animates (rolling-digit/`AnimateNumber`
 
 - [ ] **Drop shadows for depth on dark.** → luminance ladder only; shadow = contact line + ambient + glow.
 - [ ] **Pure `#000000` background.** → `--background` 0.145 floor; never below `oklch(0.12)`.
-- [ ] **Two accent colors competing in one panel.** → one accent per region; brass and starlight never co-occur.
+- [ ] **Two accent colors competing in one panel.** → one accent per region; never two accents competing (starlight `--primary` is the single accent; chart spectrum only inside data-viz).
 - [ ] **Color-only status.** → color + shape + icon/label, always.
 - [ ] **Static numbers / static resource bars.** → animate every changeable number; bars get drain/flash/beat.
 - [ ] **Dead, motionless world.** → ambient idle float/breathe/shimmer. 0 idle motion = #1 unfinished tell.
