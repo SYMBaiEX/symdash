@@ -105,9 +105,13 @@ export class OfficeScene extends Phaser.Scene {
   private _selectionRing: Phaser.GameObjects.Arc | null = null;
   private _selectionRingOuter: Phaser.GameObjects.Arc | null = null;
 
-  // ── Camera drag ───────────────────────────────────────────────────────────
-  private _dragStart: Vec2 | null = null;
+  // ── Camera drag / pan / pinch ──────────────────────────────────────────────
   private _camStartScroll: Vec2 | null = null;
+  private _pointerDownAt: Vec2 | null = null;
+  private _isDragging = false;
+  private _pinching = false;
+  private _pinchBaseDist = 0;
+  private _pinchBaseZoom = 0;
   private _hasFitContent = false;
 
   // ── Deferred snapshot (received before scene is ready) ────────────────────
@@ -322,7 +326,8 @@ export class OfficeScene extends Phaser.Scene {
       map.height * T,
       0x000000, 0
     ).setOrigin(0, 0).setDepth(-1).setInteractive();
-    bg.on("pointerdown", () => {
+    bg.on("pointerup", () => {
+      if (this._isDragging || this._pinching) return;
       this._emit({ type: "background_click" });
     });
 
@@ -535,8 +540,9 @@ export class OfficeScene extends Phaser.Scene {
         img.setScale(stationScale);
         this._applyStationStatusTint(img, sv.status);
         img.setInteractive();
-        img.on("pointerdown", (ptr: Phaser.Input.Pointer) => {
+        img.on("pointerup", (ptr: Phaser.Input.Pointer) => {
           ptr.event.stopPropagation();
+          if (this._isDragging || this._pinching) return;
           this._emit({ type: "station_click", stationId: id });
         });
         img.on("pointerover", () => { img.setAlpha(0.85); });
@@ -672,8 +678,9 @@ export class OfficeScene extends Phaser.Scene {
         this._agents.set(id, sprite);
         this._agentLayer.add(sprite.container);
         sprite.container.setInteractive();
-        sprite.container.on("pointerdown", (ptr: Phaser.Input.Pointer) => {
+        sprite.container.on("pointerup", (ptr: Phaser.Input.Pointer) => {
           ptr.event.stopPropagation();
+          if (this._isDragging || this._pinching) return;
           this._emit({ type: "agent_click", agentId: id });
         });
         sprite.container.on("pointerover", () => {
@@ -917,54 +924,99 @@ export class OfficeScene extends Phaser.Scene {
   }
 
   // ---------------------------------------------------------------------------
-  // Input: drag-to-pan + wheel zoom
+  // Input: click-drag pan + pinch zoom + cursor-anchored wheel zoom (+ touch)
   // ---------------------------------------------------------------------------
 
   private _setupInput(): void {
+    // Track a second pointer so two-finger pinch gestures are reported.
+    this.input.addPointer(1);
+
+    // Drag movement past this many screen px promotes a press into a pan and
+    // suppresses the tap-to-select that fires on pointerup.
+    const DRAG_THRESHOLD = 8;
+
     this.input.on("pointerdown", (ptr: Phaser.Input.Pointer) => {
-      // Middle mouse or right mouse = drag; left drag also supported when not
-      // over an interactive object (stopPropagation handles that above).
-      if (ptr.middleButtonDown() || ptr.rightButtonDown()) {
-        this._dragStart = { x: ptr.x, y: ptr.y };
-        this._camStartScroll = {
-          x: this.cameras.main.scrollX,
-          y: this.cameras.main.scrollY,
-        };
-      }
+      // Begin tracking on ANY primary / touch / middle / right press. Don't
+      // start dragging yet — wait until movement exceeds DRAG_THRESHOLD so a
+      // stationary press still registers as a tap-to-select.
+      const cam = this.cameras.main;
+      this._pointerDownAt = { x: ptr.x, y: ptr.y };
+      this._camStartScroll = { x: cam.scrollX, y: cam.scrollY };
+      this._isDragging = false;
     });
 
     this.input.on("pointermove", (ptr: Phaser.Input.Pointer) => {
-      if (!this._dragStart || !this._camStartScroll) return;
-      if (!ptr.middleButtonDown() && !ptr.rightButtonDown()) {
-        this._dragStart = null;
-        this._camStartScroll = null;
+      const cam = this.cameras.main;
+      const p1 = this.input.pointer1;
+      const p2 = this.input.pointer2;
+
+      // ── Two-finger pinch zoom ──
+      if (p1 && p2 && p1.isDown && p2.isDown) {
+        const midx = (p1.x + p2.x) / 2;
+        const midy = (p1.y + p2.y) / 2;
+        const dist = Phaser.Math.Distance.Between(p1.x, p1.y, p2.x, p2.y);
+        if (!this._pinching) {
+          // First two-down frame: capture the baseline span + zoom.
+          this._pinching = true;
+          this._pinchBaseDist = dist || 1;
+          this._pinchBaseZoom = cam.zoom;
+        } else {
+          const newZoom = Phaser.Math.Clamp(
+            this._pinchBaseZoom * (dist / this._pinchBaseDist),
+            MIN_ZOOM,
+            MAX_ZOOM
+          );
+          // Anchor the zoom on the two-finger midpoint: capture the world point
+          // under the midpoint, apply zoom, then scroll so it stays put.
+          const wp = cam.getWorldPoint(midx, midy);
+          cam.setZoom(newZoom);
+          cam.setScroll(wp.x - midx / newZoom, wp.y - midy / newZoom);
+        }
         return;
       }
-      const zoom = this.cameras.main.zoom;
-      const dx = (ptr.x - this._dragStart.x) / zoom;
-      const dy = (ptr.y - this._dragStart.y) / zoom;
-      this.cameras.main.setScroll(
-        this._camStartScroll.x - dx,
-        this._camStartScroll.y - dy
-      );
+
+      // ── Single-pointer pan ──
+      if (!this._pointerDownAt || !this._camStartScroll) return;
+      const dx = ptr.x - this._pointerDownAt.x;
+      const dy = ptr.y - this._pointerDownAt.y;
+      if (!this._isDragging && Math.hypot(dx, dy) > DRAG_THRESHOLD) {
+        this._isDragging = true;
+      }
+      if (this._isDragging) {
+        // Phaser auto-clamps scroll to the camera bounds set in _setCameraBounds /
+        // _fitCameraToContent.
+        cam.setScroll(
+          this._camStartScroll.x - dx / cam.zoom,
+          this._camStartScroll.y - dy / cam.zoom
+        );
+      }
     });
 
     this.input.on("pointerup", () => {
-      this._dragStart = null;
+      this._pointerDownAt = null;
       this._camStartScroll = null;
+      this._pinching = false;
+      // Defer clearing _isDragging so object pointerup handlers (which fire in
+      // the same frame) read the correct value and can suppress tap-to-select.
+      this.time.delayedCall(0, () => {
+        this._isDragging = false;
+      });
     });
 
-    // Wheel zoom
+    // Cursor-anchored wheel zoom: capture the world point under the cursor,
+    // change zoom, then scroll so that point stays under the cursor.
     this.input.on(
       "wheel",
-      (_ptr: Phaser.Input.Pointer, _objs: unknown, _dx: number, dy: number) => {
+      (ptr: Phaser.Input.Pointer, _objs: unknown, _dx: number, dy: number) => {
         const cam = this.cameras.main;
         const newZoom = Phaser.Math.Clamp(
           cam.zoom - dy * ZOOM_STEP * 0.01,
           MIN_ZOOM,
           MAX_ZOOM
         );
+        const wp = cam.getWorldPoint(ptr.x, ptr.y);
         cam.setZoom(newZoom);
+        cam.setScroll(wp.x - ptr.x / newZoom, wp.y - ptr.y / newZoom);
       }
     );
   }

@@ -1,5 +1,6 @@
 "use client";
 
+import { useParams } from "next/navigation";
 import { useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
@@ -25,15 +26,12 @@ import { TaskDetail } from "@/components/tasks/TaskDetail";
 // Station card (simple)
 // ---------------------------------------------------------------------------
 
-function StationCard({ stationId, companyId }: { stationId: string; companyId?: string | null }) {
-  const stations = useQuery(
-    api.world.listStations,
-    companyId ? { companyId: companyId as Id<"companies"> } : "skip",
-  );
+function StationCard({ stationId }: { stationId: string }) {
+  const station = useQuery(api.world.getStation, {
+    stationId: stationId as Id<"stations">,
+  });
 
-  const station = stations?.find((s) => s.id === stationId);
-
-  if (stations === undefined) {
+  if (station === undefined) {
     return (
       <div className="flex flex-col gap-3 p-4 animate-pulse">
         <Skeleton className="h-10 w-10 rounded-2xl" />
@@ -206,13 +204,14 @@ function InspectorContent() {
     setInspectorOpen,
   } = useUIStore();
 
+  const params = useParams();
+  const routeCompanyId = params?.companyId as Id<"companies"> | undefined;
+
   const availableTabs = [
     selectedAgentId   && "agent",
     selectedTaskId    && "task",
     selectedStationId && "station",
   ].filter(Boolean) as string[];
-
-  const stationCompanyId = null;
 
   function handleClose() {
     clearSelection();
@@ -286,14 +285,18 @@ function InspectorContent() {
               <TaskDetail taskId={selectedTaskId as Id<"tasks">} />
             ) : inspectorTab === "station" && selectedStationId ? (
               <ScrollArea className="h-full">
-                <StationCard
-                  stationId={selectedStationId}
-                  companyId={stationCompanyId}
-                />
+                <StationCard stationId={selectedStationId} />
               </ScrollArea>
-            ) : inspectorTab === "company" && selectedStationId ? (
+            ) : inspectorTab === "company" ? (
               <ScrollArea className="h-full">
-                <CompanySummaryCard companyId={selectedStationId} />
+                {routeCompanyId ? (
+                  <CompanySummaryCard companyId={routeCompanyId} />
+                ) : (
+                  <div className="flex flex-col items-center justify-center h-40 text-center px-4">
+                    <Lucide.Briefcase className="h-8 w-8 text-muted-foreground/20 mb-2" />
+                    <p className="text-sm text-muted-foreground">No company selected</p>
+                  </div>
+                )}
               </ScrollArea>
             ) : (
               // Fallback empty state

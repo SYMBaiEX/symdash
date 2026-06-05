@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { usePathname, useRouter } from "next/navigation";
 import { useQuery, useMutation } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import { motion } from "motion/react";
@@ -63,9 +62,6 @@ function SpaceCaseLoader() {
 // ---------------------------------------------------------------------------
 
 export function BootstrapGate({ children }: { children: React.ReactNode }) {
-  const pathname = usePathname();
-  const router = useRouter();
-
   const bootstrapped = useRef(false);
   const bootstrap = useMutation(api.users.bootstrap);
   const viewer = useQuery(api.users.viewer);
@@ -79,20 +75,8 @@ export function BootstrapGate({ children }: { children: React.ReactNode }) {
     });
   }, [bootstrap]);
 
-  // Redirect new users to onboarding. Done in an effect (never during render).
-  const needsOnboarding =
-    viewer != null &&
-    viewer.profile != null &&
-    !viewer.profile.onboardedAt &&
-    pathname !== "/onboarding";
-
-  useEffect(() => {
-    if (needsOnboarding) router.replace("/onboarding");
-  }, [needsOnboarding, router]);
-
   // viewer === undefined → loading; null → brief post-bootstrap gap.
   if (viewer === undefined || viewer === null) return <SpaceCaseLoader />;
-  if (needsOnboarding) return <SpaceCaseLoader />;
 
   return <>{children}</>;
 }

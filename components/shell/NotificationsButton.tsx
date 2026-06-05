@@ -12,6 +12,14 @@ import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import {
+  Sheet,
+  SheetContent,
+  SheetHeader,
+  SheetTitle,
+  SheetTrigger,
+} from "@/components/ui/sheet";
+import { useIsMobile } from "@/hooks/use-media-query";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 
@@ -96,73 +104,72 @@ export function NotificationsButton() {
     }
   }, [markAllRead]);
 
-  return (
-    <Popover>
-      <PopoverTrigger asChild>
-        {/* neu bell chip */}
-        <Button
-          variant="ghost"
-          size="icon"
-          aria-label={`Notifications${count > 0 ? ` (${count} unread)` : ""}`}
-          className={cn(
-            "relative h-9 w-9 rounded-xl transition-all duration-150 hover:-translate-y-0.5 active:translate-y-0",
-            count > 0
-              ? "neu text-primary ring-1 ring-primary/30"
-              : "text-muted-foreground hover:text-primary hover:bg-primary/10",
-          )}
-        >
-          <Bell className="h-4 w-4" />
-          <AnimatePresence>
-            {count > 0 && (
-              <motion.span
-                key="badge"
-                initial={{ scale: 0, opacity: 0 }}
-                animate={{ scale: 1, opacity: 1 }}
-                exit={{ scale: 0, opacity: 0 }}
-                transition={{ type: "spring", stiffness: 500, damping: 30 }}
-                className="absolute -top-1 -right-1 min-w-[17px] h-[17px] px-1 flex items-center justify-center rounded-full bg-primary text-[9px] font-bold text-primary-foreground leading-none ring-2 ring-background shadow-[0_0_8px_1px_rgba(var(--primary)/0.5)]"
-              >
-                {count > 99 ? "99+" : count}
-              </motion.span>
-            )}
-          </AnimatePresence>
-        </Button>
-      </PopoverTrigger>
+  const isMobile = useIsMobile();
 
-      <PopoverContent
-        align="end"
-        sideOffset={8}
-        className="w-[380px] p-0 glass-panel specular border-primary/20 shadow-2xl rounded-2xl overflow-hidden relative"
-      >
-        {/* Header */}
-        <div className="flex items-center justify-between px-4 py-3 border-b border-border/40 bg-muted/10">
-          <div className="flex items-center gap-2">
-            <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-primary/15 ring-1 ring-primary/25">
-              <Bell className="h-3.5 w-3.5 text-primary" />
-            </span>
-            <span className="font-heading text-sm font-semibold tracking-wide">Notifications</span>
-            {count > 0 && (
-              <span className="text-[11px] font-bold px-1.5 py-0.5 rounded-full bg-primary/15 text-primary ring-1 ring-primary/25">
-                {count}
-              </span>
-            )}
-          </div>
+  // Bell trigger chip — shared between Popover (desktop) and Sheet (mobile).
+  const trigger = (
+    <Button
+      variant="ghost"
+      size="icon"
+      aria-label={`Notifications${count > 0 ? ` (${count} unread)` : ""}`}
+      className={cn(
+        "relative h-11 w-11 lg:h-9 lg:w-9 rounded-xl transition-all duration-150 hover:-translate-y-0.5 active:translate-y-0",
+        count > 0
+          ? "neu text-primary ring-1 ring-primary/30"
+          : "text-muted-foreground hover:text-primary hover:bg-primary/10",
+      )}
+    >
+      <Bell className="h-4 w-4" />
+      <AnimatePresence>
+        {count > 0 && (
+          <motion.span
+            key="badge"
+            initial={{ scale: 0, opacity: 0 }}
+            animate={{ scale: 1, opacity: 1 }}
+            exit={{ scale: 0, opacity: 0 }}
+            transition={{ type: "spring", stiffness: 500, damping: 30 }}
+            className="absolute -top-1 -right-1 min-w-[17px] h-[17px] px-1 flex items-center justify-center rounded-full bg-primary text-[9px] font-bold text-primary-foreground leading-none ring-2 ring-background shadow-[0_0_8px_1px_rgba(var(--primary)/0.5)]"
+          >
+            {count > 99 ? "99+" : count}
+          </motion.span>
+        )}
+      </AnimatePresence>
+    </Button>
+  );
+
+  // Header + list + footer — shared inner panel. `listClassName` lets the
+  // Popover bound the list height while the Sheet lets it fill flex space.
+  const panel = (listClassName: string) => (
+    <>
+      {/* Header */}
+      <div className="flex items-center justify-between px-4 py-3 border-b border-border/40 bg-muted/10 shrink-0">
+        <div className="flex items-center gap-2">
+          <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-primary/15 ring-1 ring-primary/25">
+            <Bell className="h-3.5 w-3.5 text-primary" />
+          </span>
+          <span className="font-heading text-sm font-semibold tracking-wide">Notifications</span>
           {count > 0 && (
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={handleMarkAll}
-              className="h-7 px-2 text-xs text-muted-foreground hover:text-primary hover:bg-primary/10 gap-1.5 rounded-lg transition-all duration-150"
-            >
-              <CheckCheck className="h-3.5 w-3.5" />
-              Mark all read
-            </Button>
+            <span className="text-[11px] font-bold px-1.5 py-0.5 rounded-full bg-primary/15 text-primary ring-1 ring-primary/25">
+              {count}
+            </span>
           )}
         </div>
+        {count > 0 && (
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={handleMarkAll}
+            className="h-9 sm:h-7 px-2 text-xs text-muted-foreground hover:text-primary hover:bg-primary/10 gap-1.5 rounded-lg transition-all duration-150"
+          >
+            <CheckCheck className="h-3.5 w-3.5" />
+            Mark all read
+          </Button>
+        )}
+      </div>
 
-        {/* List */}
-        <ScrollArea className="max-h-[420px]">
-          {!notifications ? (
+      {/* List */}
+      <ScrollArea className={listClassName}>
+        {!notifications ? (
             // Loading skeleton
             <div className="p-3 space-y-2">
               {[...Array(4)].map((_, i) => (
@@ -267,16 +274,49 @@ export function NotificationsButton() {
         </ScrollArea>
 
         {/* Footer */}
-        {notifications && notifications.length > 0 && (
-          <div className="border-t border-border/40 bg-muted/10 px-4 py-2.5 flex items-center justify-between">
-            <span className="text-[10px] text-muted-foreground/50 uppercase tracking-widest">
-              {notifications.length} total
-            </span>
-            <span className="text-[10px] text-muted-foreground/50 uppercase tracking-widest">
-              Last 40
-            </span>
-          </div>
-        )}
+      {notifications && notifications.length > 0 && (
+        <div className="border-t border-border/40 bg-muted/10 px-4 py-2.5 flex items-center justify-between shrink-0">
+          <span className="text-[10px] text-muted-foreground/50 uppercase tracking-widest">
+            {notifications.length} total
+          </span>
+          <span className="text-[10px] text-muted-foreground/50 uppercase tracking-widest">
+            Last 40
+          </span>
+        </div>
+      )}
+    </>
+  );
+
+  // Mobile (<768px): bottom Sheet, mirroring the Inspector pattern. The list
+  // fills the remaining flex space instead of using a fixed max-height.
+  if (isMobile) {
+    return (
+      <Sheet>
+        <SheetTrigger asChild>{trigger}</SheetTrigger>
+        <SheetContent
+          side="bottom"
+          className="p-0 glass-panel h-[80dvh] max-h-[80dvh] rounded-t-3xl flex flex-col"
+        >
+          <SheetHeader className="sr-only">
+            <SheetTitle>Notifications</SheetTitle>
+          </SheetHeader>
+          {panel("flex-1 min-h-0")}
+        </SheetContent>
+      </Sheet>
+    );
+  }
+
+  // Desktop (≥768px): anchored Popover with a viewport-safe width + list height.
+  return (
+    <Popover>
+      <PopoverTrigger asChild>{trigger}</PopoverTrigger>
+
+      <PopoverContent
+        align="end"
+        sideOffset={8}
+        className="w-[min(380px,calc(100vw-1.5rem))] p-0 glass-panel specular border-primary/20 shadow-2xl rounded-2xl overflow-hidden relative"
+      >
+        {panel("max-h-[min(420px,60vh)]")}
       </PopoverContent>
     </Popover>
   );

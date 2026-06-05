@@ -40,6 +40,7 @@ function CompanySwitcher({
   onNavigate: () => void;
 }) {
   const pathname = usePathname();
+  const setCreateCompanyOpen = useUIStore((s) => s.setCreateCompanyOpen);
   const viewer = useQuery(api.users.viewer);
   const companies = useQuery(
     api.companies.list,
@@ -126,14 +127,17 @@ function CompanySwitcher({
             );
           })}
 
-      <Link
-        href="/onboarding"
-        onClick={onNavigate}
+      <button
+        type="button"
+        onClick={() => {
+          setCreateCompanyOpen(true);
+          onNavigate();
+        }}
         aria-label="Create new company"
         className="flex h-11 w-11 items-center justify-center rounded-2xl border border-dashed border-border/40 text-muted-foreground transition-all hover:border-primary/40 hover:bg-primary/8 hover:text-primary"
       >
         <Lucide.Plus className="h-4 w-4" />
-      </Link>
+      </button>
     </nav>
   );
 }

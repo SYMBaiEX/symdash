@@ -184,7 +184,7 @@ export function OfficeWorld({ companyId }: OfficeWorldProps) {
       {/* Phaser canvas mount point */}
       <div
         ref={containerRef}
-        className="absolute inset-0"
+        className="absolute inset-0 touch-none select-none"
         aria-label="Space Case game canvas"
       />
 

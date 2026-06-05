@@ -10,8 +10,10 @@ import { motion } from "motion/react";
 
 import { cn } from "@/lib/utils";
 import { archetypeByKey } from "@/lib/catalog";
+import { useUIStore } from "@/lib/store";
 
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
 import { AgentRoster } from "@/components/agents/AgentRoster";
@@ -105,6 +107,9 @@ export function CompanySidebarContent({
   const searchParams = useSearchParams();
   const currentView = (searchParams.get("view") ?? "office") as CompanyView;
 
+  const collapsed = useUIStore((s) => s.sidebarCollapsed);
+  const toggleCollapsed = useUIStore((s) => s.toggleSidebarCollapsed);
+
   const company = useQuery(api.companies.get, { companyId });
   const ledgerSummary = useQuery(api.ledger.summary, { companyId });
 
@@ -133,38 +138,66 @@ export function CompanySidebarContent({
   return (
     <div className="flex flex-col h-full">
       {/* Company header card */}
-      <div className="px-3 pt-4 pb-3">
-        <div className="relative glass-panel specular rounded-2xl px-3 py-3 border border-primary/20 mb-3">
-          <div className="flex items-start gap-2.5 mb-3">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary/15 border border-primary/25 ring-1 ring-primary/15">
-              <ArchIcon className="h-4 w-4 text-primary" />
-            </div>
-            <div className="flex-1 min-w-0">
-              <h2 className="font-heading text-sm font-semibold truncate leading-tight text-foreground">
-                {company.name}
-              </h2>
-              <p className="text-[10px] text-muted-foreground truncate mt-0.5 uppercase tracking-widest">
-                {archetype?.name ?? company.archetype}
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <Badge
-              variant="outline"
-              className={cn("text-[9px] px-2 py-0.5 uppercase tracking-wider border font-medium rounded-full", statusClass)}
+      <div className={cn("pt-4 pb-3", collapsed ? "px-2" : "px-3")}>
+        <div
+          className={cn(
+            "relative glass-panel specular rounded-2xl border border-primary/20 mb-3",
+            collapsed ? "px-1.5 py-2 flex justify-center" : "px-3 py-3",
+          )}
+        >
+          {collapsed ? (
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label="Expand sidebar"
+              onClick={toggleCollapsed}
+              className="h-8 w-8 rounded-xl text-muted-foreground hover:text-primary hover:bg-primary/10 transition-all duration-150"
             >
-              {company.status ?? "active"}
-            </Badge>
+              <Lucide.PanelLeft className="h-4 w-4" />
+            </Button>
+          ) : (
+            <>
+              <div className="flex items-start gap-2 mb-3">
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label="Collapse sidebar"
+                  onClick={toggleCollapsed}
+                  className="h-8 w-8 shrink-0 rounded-xl text-muted-foreground hover:text-primary hover:bg-primary/10 transition-all duration-150"
+                >
+                  <Lucide.PanelLeftClose className="h-4 w-4" />
+                </Button>
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary/15 border border-primary/25 ring-1 ring-primary/15">
+                  <ArchIcon className="h-4 w-4 text-primary" />
+                </div>
+                <div className="flex-1 min-w-0">
+                  <h2 className="font-heading text-sm font-semibold truncate leading-tight text-foreground">
+                    {company.name}
+                  </h2>
+                  <p className="text-[10px] text-muted-foreground truncate mt-0.5 uppercase tracking-widest">
+                    {archetype?.name ?? company.archetype}
+                  </p>
+                </div>
+              </div>
 
-            {/* Internal currency */}
-            <div className="flex items-center gap-1 ml-auto text-primary">
-              <Lucide.Coins className="h-3 w-3 shrink-0" />
-              <span className="text-[11px] font-bold tabular-nums text-glow">
-                {(credits / 100).toLocaleString(undefined, { maximumFractionDigits: 0 })}
-              </span>
-            </div>
-          </div>
+              <div className="flex items-center gap-2">
+                <Badge
+                  variant="outline"
+                  className={cn("text-[9px] px-2 py-0.5 uppercase tracking-wider border font-medium rounded-full", statusClass)}
+                >
+                  {company.status ?? "active"}
+                </Badge>
+
+                {/* Internal currency */}
+                <div className="flex items-center gap-1 ml-auto text-primary">
+                  <Lucide.Coins className="h-3 w-3 shrink-0" />
+                  <span className="text-[11px] font-bold tabular-nums text-glow">
+                    {(credits / 100).toLocaleString(undefined, { maximumFractionDigits: 0 })}
+                  </span>
+                </div>
+              </div>
+            </>
+          )}
         </div>
       </div>
 
@@ -184,9 +217,12 @@ export function CompanySidebarContent({
               <Link
                 href={`/company/${companyId}?view=${view}`}
                 aria-current={isActive ? "page" : undefined}
+                aria-label={collapsed ? label : undefined}
+                title={collapsed ? label : undefined}
                 onClick={onNavigate}
                 className={cn(
-                  "relative flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm transition-all duration-150 group",
+                  "relative flex items-center gap-2.5 rounded-xl py-2 text-sm transition-all duration-150 group",
+                  collapsed ? "justify-center px-2" : "px-3",
                   isActive
                     ? "bg-primary/12 text-primary font-medium ring-1 ring-primary/20"
                     : "text-muted-foreground hover:text-foreground hover:bg-muted/40",
@@ -204,8 +240,8 @@ export function CompanySidebarContent({
                 )}>
                   <Icon className="h-3 w-3 shrink-0" />
                 </span>
-                {label}
-                {isActive && (
+                {!collapsed && label}
+                {!collapsed && isActive && (
                   <span className="ml-auto h-1.5 w-1.5 rounded-full bg-primary ring-glow" />
                 )}
               </Link>
@@ -214,12 +250,15 @@ export function CompanySidebarContent({
         })}
       </nav>
 
-      <Separator className="opacity-20" />
-
-      {/* Agent roster */}
-      <div className="flex-1 min-h-0 overflow-hidden">
-        <AgentRoster companyId={companyId} />
-      </div>
+      {/* Agent roster — full-detail list hidden in the icon rail */}
+      {!collapsed && (
+        <>
+          <Separator className="opacity-20" />
+          <div className="flex-1 min-h-0 overflow-hidden">
+            <AgentRoster companyId={companyId} />
+          </div>
+        </>
+      )}
     </div>
   );
 }
@@ -234,9 +273,17 @@ export function CompanySidebarContent({
  * hidden below `lg`.
  */
 export function CompanySidebar({ companyId }: { companyId?: Id<"companies"> }) {
+  const collapsed = useUIStore((s) => s.sidebarCollapsed);
+  // Only company-scoped content has a collapsed (icon-rail) presentation.
+  const isCollapsed = collapsed && Boolean(companyId);
+
   return (
     <aside
-      className="hidden lg:flex w-60 shrink-0 flex-col h-full border-r border-border/40 bg-card/60 backdrop-blur-sm overflow-y-auto"
+      className={cn(
+        "hidden lg:flex shrink-0 flex-col h-full border-r border-border/40 bg-card/60 backdrop-blur-sm overflow-y-auto",
+        "transition-[width] duration-300 ease-[var(--ease-standard)]",
+        isCollapsed ? "w-16" : "w-60",
+      )}
       aria-label="Company sidebar"
     >
       {companyId ? (

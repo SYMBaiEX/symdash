@@ -83,7 +83,7 @@ interface TopbarProps {
 
 function Topbar({ companyId, view }: TopbarProps) {
   const router = useRouter();
-  const { worldPaused, togglePause, setCommandOpen } = useUIStore();
+  const { worldPaused, togglePause, openCreateTask } = useUIStore();
 
   const company = useQuery(api.companies.get, { companyId });
   const ledger = useQuery(api.ledger.summary, { companyId });
@@ -200,24 +200,21 @@ function Topbar({ companyId, view }: TopbarProps) {
               </TooltipContent>
             </Tooltip>
 
-            {/* New task / command hint */}
+            {/* New task */}
             <Tooltip>
               <TooltipTrigger asChild>
                 <Button
                   variant="outline"
                   size="sm"
-                  onClick={() => setCommandOpen(true)}
-                  aria-label="Open command palette to create task"
+                  onClick={() => openCreateTask()}
+                  aria-label="Create a new task"
                   className="h-8 gap-1.5 rounded-xl border-border/60 text-xs text-muted-foreground hover:text-foreground hover:bg-muted/60 hover:-translate-y-px transition-all"
                 >
                   <Lucide.Plus className="h-3.5 w-3.5" />
                   <span className="hidden sm:inline">New task</span>
-                  <kbd className="hidden sm:inline-flex items-center gap-0.5 rounded-md bg-muted/80 px-1 py-0.5 text-[10px] font-mono text-muted-foreground/70">
-                    ⌘K
-                  </kbd>
                 </Button>
               </TooltipTrigger>
-              <TooltipContent side="bottom">New task (⌘K)</TooltipContent>
+              <TooltipContent side="bottom">New task</TooltipContent>
             </Tooltip>
           </div>
         </TooltipProvider>
@@ -317,27 +314,26 @@ function ViewContent({
       );
 
     case "tasks":
+      // TaskBoard owns its own internal scroll — bound its parent instead of
+      // wrapping it in an outer ScrollArea.
       return (
-        <ScrollArea className="flex-1 min-h-0">
-          <div className="p-6">
-            <TaskBoard companyId={companyId} />
-          </div>
-        </ScrollArea>
+        <div className="flex flex-1 min-h-0 flex-col overflow-hidden p-3 sm:p-4 lg:p-6">
+          <TaskBoard companyId={companyId} />
+        </div>
       );
 
     case "agents":
+      // AgentRoster owns its own internal scroll.
       return (
-        <ScrollArea className="flex-1 min-h-0">
-          <div className="p-6">
-            <AgentRoster companyId={companyId} />
-          </div>
-        </ScrollArea>
+        <div className="flex flex-1 min-h-0 flex-col overflow-hidden p-3 sm:p-4 lg:p-6">
+          <AgentRoster companyId={companyId} />
+        </div>
       );
 
     case "ledger":
       return (
         <ScrollArea className="flex-1 min-h-0">
-          <div className="p-6">
+          <div className="p-4 sm:p-6">
             <CompanyLedger companyId={companyId} />
           </div>
         </ScrollArea>
@@ -346,28 +342,26 @@ function ViewContent({
     case "upgrades":
       return (
         <ScrollArea className="flex-1 min-h-0">
-          <div className="p-6">
+          <div className="p-4 sm:p-6">
             <UpgradeShop companyId={companyId} />
           </div>
         </ScrollArea>
       );
 
     case "integrations":
+      // IntegrationLibrary owns its own internal scroll.
       return (
-        <ScrollArea className="flex-1 min-h-0">
-          <div className="p-6">
-            <IntegrationLibrary companyId={companyId} />
-          </div>
-        </ScrollArea>
+        <div className="flex flex-1 min-h-0 flex-col overflow-hidden p-3 sm:p-4 lg:p-6">
+          <IntegrationLibrary companyId={companyId} />
+        </div>
       );
 
     case "traces":
+      // TraceView owns its own internal scroll.
       return (
-        <ScrollArea className="flex-1 min-h-0">
-          <div className="p-6">
-            <TraceView companyId={companyId} />
-          </div>
-        </ScrollArea>
+        <div className="flex flex-1 min-h-0 flex-col overflow-hidden p-3 sm:p-4 lg:p-6">
+          <TraceView companyId={companyId} />
+        </div>
       );
 
     default:

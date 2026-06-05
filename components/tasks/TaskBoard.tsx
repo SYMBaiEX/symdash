@@ -568,7 +568,7 @@ interface KanbanColumnProps {
 
 function KanbanColumn({ column, tasks, agentMap, onSelectTask }: KanbanColumnProps) {
   return (
-    <div className="flex flex-col min-w-[264px] max-w-[284px] flex-shrink-0">
+    <div className="flex flex-col min-h-0 h-full w-[82vw] max-w-[300px] shrink-0 snap-start sm:w-auto sm:min-w-[260px]">
       {/* Column header — neumorphic pill */}
       <div className="mb-3">
         <div
@@ -607,7 +607,7 @@ function KanbanColumn({ column, tasks, agentMap, onSelectTask }: KanbanColumnPro
       </div>
 
       {/* Lane — glass-inset trough */}
-      <div className="glass-inset rounded-2xl p-2 flex-1 min-h-[120px] max-h-[calc(100vh-300px)] overflow-hidden border border-border/20">
+      <div className="glass-inset rounded-2xl p-2 flex-1 min-h-0 overflow-hidden border border-border/20">
         <ScrollArea className="h-full">
           <div className="space-y-2.5 pr-0.5 pb-1">
             <AnimatePresence initial={false} mode="popLayout">
@@ -679,7 +679,7 @@ export function TaskBoard({ companyId }: { companyId: Id<"companies"> }) {
   return (
     <div className="flex flex-col h-full min-h-0">
       {/* Board header */}
-      <div className="flex items-center justify-between mb-5 flex-shrink-0">
+      <div className="flex items-center justify-between mb-3 sm:mb-5 flex-shrink-0">
         <div className="flex items-center gap-3">
           <h2 className="font-heading text-lg font-semibold text-glow">Task Board</h2>
           {!loading && (
@@ -690,7 +690,7 @@ export function TaskBoard({ companyId }: { companyId: Id<"companies"> }) {
         </div>
         <Button
           size="sm"
-          className="gap-1.5 rounded-xl ring-glow"
+          className="gap-1.5 rounded-xl ring-glow h-11 sm:h-9"
           onClick={() => setCreateOpen(true)}
           aria-label="Create new task"
         >
@@ -712,7 +712,7 @@ export function TaskBoard({ companyId }: { companyId: Id<"companies"> }) {
           ))}
         </div>
       ) : (
-        <div className="flex gap-4 overflow-x-auto pb-3 flex-1 min-h-0">
+        <div className="flex gap-3 sm:gap-4 overflow-x-auto pb-3 flex-1 min-h-0 snap-x snap-mandatory">
           {COLUMNS.map((col) => (
             <KanbanColumn
               key={col.status}

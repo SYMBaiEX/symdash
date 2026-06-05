@@ -24,6 +24,7 @@ import {
   PauseCircle,
   PlayCircle,
   CheckSquare,
+  ClipboardList,
   Rocket,
 } from "lucide-react";
 
@@ -32,6 +33,8 @@ export function CommandMenu() {
   const commandOpen = useUIStore((s) => s.commandOpen);
   const setCommandOpen = useUIStore((s) => s.setCommandOpen);
   const setApprovalsOpen = useUIStore((s) => s.setApprovalsOpen);
+  const setCreateCompanyOpen = useUIStore((s) => s.setCreateCompanyOpen);
+  const openCreateTask = useUIStore((s) => s.openCreateTask);
   const worldPaused = useUIStore((s) => s.worldPaused);
   const togglePause = useUIStore((s) => s.togglePause);
 
@@ -132,18 +135,16 @@ export function CommandMenu() {
         <CommandSeparator />
         <CommandGroup heading="Actions">
           <CommandItem
-            onSelect={() =>
-              run(() => {
-                // Dispatch a custom event for wizards/dialogs that listen for it,
-                // and also navigate to onboarding as a fallback.
-                const event = new CustomEvent("spacecase:create-company");
-                window.dispatchEvent(event);
-                router.push("/onboarding");
-              })
-            }
+            onSelect={() => run(() => setCreateCompanyOpen(true))}
           >
             <PlusCircle className="text-primary" />
             Create Company
+          </CommandItem>
+          <CommandItem
+            onSelect={() => run(() => openCreateTask())}
+          >
+            <ClipboardList className="text-primary" />
+            Create task
           </CommandItem>
           <CommandItem
             onSelect={() =>

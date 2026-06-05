@@ -43,7 +43,7 @@ export function AuthForm() {
     setDemoLoading(true);
     try {
       await signIn("anonymous");
-      router.replace("/onboarding");
+      router.replace("/command-center");
     } catch (err: any) {
       toast.error(err?.message ?? "Could not start demo. Please try again.");
     } finally {

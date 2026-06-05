@@ -46,7 +46,7 @@ function SettingsSection({
     >
       <div className="glass-panel specular relative rounded-2xl overflow-hidden">
         {/* Header */}
-        <div className="px-6 pt-5 pb-3">
+        <div className="px-4 pt-4 pb-3 sm:px-6 sm:pt-5">
           <div className="flex items-center gap-3">
             <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary/15 border border-primary/25 ring-1 ring-primary/10">
               {icon}
@@ -63,8 +63,8 @@ function SettingsSection({
             </div>
           </div>
         </div>
-        <Separator className="opacity-30 mx-6 w-auto" />
-        <div className="px-6 py-5">{children}</div>
+        <Separator className="opacity-30 mx-4 sm:mx-6 w-auto" />
+        <div className="px-4 py-4 sm:px-6 sm:py-5">{children}</div>
       </div>
     </motion.div>
   );
@@ -174,7 +174,7 @@ function ProfileSection() {
               onClick={handleSave}
               disabled={!dirty || saving}
               size="sm"
-              className="gap-2 bg-primary text-primary-foreground hover:bg-primary/90 h-8 px-4 text-xs rounded-xl hover:-translate-y-0.5 transition-transform"
+              className="gap-2 bg-primary text-primary-foreground hover:bg-primary/90 h-11 px-4 text-sm sm:h-8 sm:text-xs rounded-xl hover:-translate-y-0.5 transition-transform"
             >
               {saving ? (
                 <Lucide.Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -282,8 +282,8 @@ function AppearanceSection() {
       </div>
 
       <p className="text-xs text-muted-foreground mt-3">
-        Warm brass primary · Verdigris accent · Charcoal-iron neutrals.
-        Full theme customization coming soon.
+        Charcoal-black depths · luminous ice-blue glow · a refined light
+        counterpart. Full theme customization coming soon.
       </p>
     </SettingsSection>
   );
@@ -329,7 +329,7 @@ function DangerZoneSection() {
           onClick={handleSignOut}
           disabled={signing}
           aria-label="Sign out of Space Case"
-          className="gap-2 border-destructive/30 text-destructive hover:bg-destructive/10 hover:text-destructive hover:border-destructive/50 transition-all rounded-xl h-8 px-4 text-xs shrink-0 hover:-translate-y-px"
+          className="gap-2 border-destructive/30 text-destructive hover:bg-destructive/10 hover:text-destructive hover:border-destructive/50 transition-all rounded-xl h-11 px-4 text-sm sm:h-8 sm:text-xs shrink-0 hover:-translate-y-px"
         >
           {signing ? (
             <Lucide.Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -374,7 +374,7 @@ export default function SettingsPage() {
 
         {/* Scrollable settings content */}
         <ScrollArea className="flex-1 min-h-0">
-          <div className="max-w-2xl mx-auto px-6 py-8 space-y-5">
+          <div className="mx-auto w-full max-w-2xl px-4 py-5 space-y-4 sm:px-6 sm:py-8 sm:space-y-5">
             <ProfileSection />
             <WorkspaceSection />
             <AppearanceSection />

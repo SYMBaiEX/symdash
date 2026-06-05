@@ -89,7 +89,7 @@ export function TopBar() {
           size="icon"
           aria-label="Open command palette"
           onClick={() => setCommandOpen(true)}
-          className="h-11 w-11 rounded-xl text-muted-foreground hover:text-primary hover:bg-primary/10 active:scale-95 transition-all"
+          className="h-11 w-11 rounded-xl text-muted-foreground hover:text-primary hover:bg-primary/10 active:scale-95 transition-all md:hidden"
         >
           <Lucide.Search className="h-[18px] w-[18px]" />
         </Button>

@@ -124,7 +124,7 @@ export function AgentProfilePanel({ agentId }: { agentId: Id<"agents"> }) {
   const pauseAgent = useMutation(api.agents.pause);
   const resumeAgent = useMutation(api.agents.resume);
 
-  const { openChat, selectTask } = useUIStore();
+  const { openChat, selectTask, openCreateTask } = useUIStore();
 
   if (profile === undefined) return <AgentProfileSkeleton />;
 
@@ -465,7 +465,7 @@ export function AgentProfilePanel({ agentId }: { agentId: Id<"agents"> }) {
             <Button
               size="sm"
               variant="default"
-              className="flex-1 gap-1.5 rounded-xl font-semibold ring-glow"
+              className="flex-1 h-11 gap-1.5 rounded-xl font-semibold ring-glow sm:h-9"
               onClick={() => openChat(agentId)}
             >
               <Lucide.MessageCircle className="h-3.5 w-3.5" />
@@ -476,8 +476,25 @@ export function AgentProfilePanel({ agentId }: { agentId: Id<"agents"> }) {
                 <Button
                   size="sm"
                   variant="outline"
+                  className="flex-1 h-11 gap-1.5 rounded-xl border-border/50 text-muted-foreground hover:text-foreground sm:h-9"
+                  onClick={() => openCreateTask(agentId)}
+                  aria-label={`Create a new task for ${agent.name}`}
+                >
+                  <Lucide.ClipboardList className="h-3.5 w-3.5" />
+                  New task
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent side="bottom">
+                New task for {agent.name}
+              </TooltipContent>
+            </Tooltip>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  size="sm"
+                  variant="outline"
                   className={cn(
-                    "flex-1 gap-1.5 rounded-xl border-border/50",
+                    "flex-1 h-11 gap-1.5 rounded-xl border-border/50 sm:h-9",
                     isPaused
                       ? "text-emerald-400 hover:text-emerald-300 hover:border-emerald-500/40"
                       : "text-muted-foreground hover:text-foreground",

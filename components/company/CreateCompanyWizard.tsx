@@ -839,7 +839,7 @@ export function CreateCompanyWizard({
         </div>
 
         {/* Footer */}
-        <DialogFooter className="flex-row items-center justify-between gap-2">
+        <DialogFooter className="flex-row items-center justify-between gap-2 px-5 pb-4">
           <div>
             {step > 1 && (
               <Button

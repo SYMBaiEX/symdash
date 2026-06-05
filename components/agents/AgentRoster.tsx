@@ -95,7 +95,7 @@ function MoraleBar({ morale }: { morale: number }) {
         <div className="flex items-center gap-1.5">
           <div
             className="h-1 flex-1 rounded-full bg-muted/50 overflow-hidden"
-            style={{ minWidth: 44, maxWidth: 68 }}
+            style={{ minWidth: 28, maxWidth: 56 }}
           >
             <div
               className="h-full rounded-full transition-all duration-500"
@@ -139,7 +139,7 @@ function AgentCard({
       whileHover={{ y: -2 }}
       onClick={onClick}
       className={cn(
-        "group relative w-full rounded-2xl text-left transition-all duration-150 tactile",
+        "group relative w-full min-w-0 max-w-full rounded-2xl text-left transition-all duration-150 tactile",
         "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60",
         selected
           ? "neu-inset ring-2 ring-primary/55 ring-glow bg-primary/8"
@@ -207,9 +207,6 @@ function AgentCard({
         {/* Right — morale */}
         <div className="flex shrink-0 flex-col items-end gap-1 pt-0.5">
           <MoraleBar morale={agent.morale} />
-          <span className="text-[10px] uppercase tracking-widest text-muted-foreground/50">
-            morale
-          </span>
         </div>
       </div>
     </motion.button>
@@ -483,7 +480,7 @@ export function AgentRoster({ companyId }: { companyId: Id<"companies"> }) {
 
       {/* List */}
       <ScrollArea className="flex-1 px-2.5 pt-2 pb-3">
-        <div className="space-y-2">
+        <div className="w-full min-w-0 space-y-2">
           {isLoading ? (
             Array.from({ length: 4 }).map((_, i) => (
               <div

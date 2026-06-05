@@ -55,7 +55,8 @@ export function CompanyRail() {
   const pathname = usePathname();
   const router = useRouter();
   const { signOut } = useAuthActions();
-  const { setCommandOpen } = useUIStore();
+  const setCommandOpen = useUIStore((s) => s.setCommandOpen);
+  const setCreateCompanyOpen = useUIStore((s) => s.setCreateCompanyOpen);
 
   const viewer = useQuery(api.users.viewer);
   const companies = useQuery(
@@ -178,13 +179,14 @@ export function CompanyRail() {
 
           {/* ── Create company button ────────────────────────────────── */}
           <RailTooltip label="Create new company">
-            <Link
-              href="/onboarding"
+            <button
+              type="button"
+              onClick={() => setCreateCompanyOpen(true)}
               aria-label="Create new company"
               className="flex h-10 w-10 items-center justify-center rounded-2xl border border-dashed border-border/40 text-muted-foreground hover:text-primary hover:border-primary/40 hover:bg-primary/8 hover:-translate-y-0.5 active:translate-y-0 transition-all duration-150"
             >
               <Lucide.Plus className="h-4 w-4" />
-            </Link>
+            </button>
           </RailTooltip>
         </div>
 

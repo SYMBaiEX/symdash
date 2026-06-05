@@ -9,7 +9,7 @@ export default function CommandCenterPage() {
       <CompanySidebar />
 
       {/* Scrollable main content — no extra wrapper needed; CommandCenter owns its chrome */}
-      <ScrollArea className="flex-1 min-w-0">
+      <ScrollArea className="flex-1 min-w-0 min-h-0">
         <CommandCenter />
       </ScrollArea>
     </div>
