@@ -2,8 +2,10 @@
 
 import { ConvexAuthNextjsProvider } from "@convex-dev/auth/nextjs";
 import { ConvexReactClient } from "convex/react";
+import { MotionConfig } from "motion/react";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { Toaster } from "@/components/ui/sonner";
+import { SPRING_SETTLE } from "@/lib/motion";
 
 const convex = new ConvexReactClient(process.env.NEXT_PUBLIC_CONVEX_URL!, {
   expectAuth: true,
@@ -12,8 +14,23 @@ const convex = new ConvexReactClient(process.env.NEXT_PUBLIC_CONVEX_URL!, {
 export function Providers({ children }: { children: React.ReactNode }) {
   return (
     <ConvexAuthNextjsProvider client={convex}>
-      <TooltipProvider delayDuration={150}>{children}</TooltipProvider>
-      <Toaster position="bottom-right" richColors theme="dark" />
+      <MotionConfig reducedMotion="user" transition={SPRING_SETTLE}>
+        {/* Skip link — first focusable (WCAG 2.4.1). */}
+        <a
+          href="#main-content"
+          className="sr-only focus-visible:not-sr-only focus-visible:fixed focus-visible:left-4 focus-visible:top-4 focus-visible:z-[9999] focus-visible:rounded-xl focus-visible:bg-primary focus-visible:px-4 focus-visible:py-2 focus-visible:text-sm focus-visible:font-medium focus-visible:text-primary-foreground"
+        >
+          Skip to content
+        </a>
+
+        <TooltipProvider delayDuration={150}>{children}</TooltipProvider>
+
+        {/* Polite + assertive live regions (never injected/removed). */}
+        <div id="sc-status" role="status" aria-live="polite" aria-atomic="true" className="sr-only" />
+        <div id="sc-alert" role="alert" aria-live="assertive" aria-atomic="true" className="sr-only" />
+
+        <Toaster position="bottom-right" theme="dark" />
+      </MotionConfig>
     </ConvexAuthNextjsProvider>
   );
 }

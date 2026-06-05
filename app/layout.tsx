@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono, Space_Grotesk } from "next/font/google";
 import { ConvexAuthNextjsServerProvider } from "@convex-dev/auth/nextjs/server";
 import { Providers } from "@/components/providers";
@@ -15,7 +15,18 @@ const spaceGrotesk = Space_Grotesk({
 export const metadata: Metadata = {
   title: "Space Case — AI Command Center",
   description:
-    "Create AI-run companies, approve integrations, and watch agents do real work in a living command center. Space cowboys meet AI factory ops.",
+    "Create AI-run companies, approve integrations, and watch agents do real work in a living deep-space command center.",
+};
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover", // safe-area insets (notch / home indicator)
+  colorScheme: "dark light",
+  themeColor: [
+    { media: "(prefers-color-scheme: dark)", color: "#0B0C0E" },
+    { media: "(prefers-color-scheme: light)", color: "#F3F5F7" },
+  ],
 };
 
 export default function RootLayout({

@@ -47,6 +47,19 @@
   --radius-2xl: calc(var(--radius) * 1.8);
   --radius-3xl: calc(var(--radius) * 2.2);
   --radius-4xl: calc(var(--radius) * 2.6);
+  --radius-hud: 0.5rem;
+  /* Motion easings — the ONLY four (+ tactile press). */
+  --ease-enter: cubic-bezier(0, 0, 0.2, 1);
+  --ease-exit: cubic-bezier(0.4, 0, 1, 1);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --ease-standard: cubic-bezier(0.35, 0.17, 0.3, 0.86);
+  --ease-tactile: cubic-bezier(0.2, 0.7, 0.2, 1.3);
+  /* Semantic status colors (always paired with shape + icon + label). */
+  --color-status-running: var(--accent);
+  --color-status-pending: var(--primary);
+  --color-status-idle: var(--muted-foreground);
+  --color-status-error: var(--destructive);
+  --color-status-warning: var(--sc-warning);
 }
 
 /*
@@ -131,9 +144,39 @@
   --sidebar-ring: oklch(0.86 0.088 232);
 }
 
+/* Constants — identical in light + dark: motion, blur, z-index, spacing, status hue. */
+:root {
+  --dur-instant: 0ms; --dur-ultra: 80ms; --dur-fast: 130ms;
+  --dur-normal: 200ms; --dur-slow: 300ms; --dur-slower: 500ms; --dur-scene: 600ms;
+  --stagger-fast: 30ms; --stagger-base: 50ms;
+  --blur-chrome: 20px; --blur-inspector: 24px; --blur-popover: 30px;
+  --blur-modal: 36px; --blur-tooltip: 12px;
+  --z-canvas: 0; --z-chrome: 30; --z-content-float: 40;
+  --z-overlay: 50; --z-toast: 60; --z-hud-frame: 900; --z-skip-link: 9999;
+  --spacing-hud-gap: 0.75rem; --spacing-panel-pad: 1.25rem;
+  --spacing-rail-width: 56px; --spacing-inspector-w: 360px;
+  --sc-warning: oklch(0.8 0.13 82); /* amber caution — semantic status only */
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;
+  }
+  /* Dual-ring focus — visible on any surface, never removed (WCAG 2.4.7/2.4.11). */
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+    border-radius: inherit;
+    transition: outline-offset 0.1s var(--ease-enter);
+  }
+  /* Honor OS reduced-motion: kill transform/scale/parallax, keep opacity feedback. */
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
   }
   body {
     @apply bg-background text-foreground;
@@ -366,4 +409,59 @@
     opacity: 0;
     transform: translate(-50%, -50%) scale(0.94);
   }
+}
+
+/* ── HUD typography + telemetry motion (DESIGN_BIBLE §2.10, §4) ──────────── */
+@layer utilities {
+  .hud-meta {
+    font-size: 0.625rem;
+    line-height: 1.4;
+    font-weight: 600;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+    color: var(--muted-foreground);
+  }
+  .hud-stat {
+    font-family: var(--font-mono), ui-monospace, monospace;
+    font-size: 0.875rem;
+    line-height: 1.4;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+  }
+  .hud-value {
+    font-family: var(--font-mono), ui-monospace, monospace;
+    font-size: 1.5rem;
+    line-height: 1.1;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.01em;
+  }
+  .tnum {
+    font-variant-numeric: tabular-nums;
+  }
+  /* Live-data flash on Convex value change. */
+  .data-flash {
+    animation: data-flash 200ms var(--ease-exit);
+  }
+}
+
+@keyframes data-flash {
+  0% { background-color: color-mix(in oklch, var(--glow) 22%, transparent); }
+  100% { background-color: transparent; }
+}
+@keyframes bracket-breathe {
+  0%, 100% { opacity: 0.4; }
+  50% { opacity: 0.62; }
+}
+@keyframes shimmer-sweep {
+  0% { transform: translateX(-120%); }
+  100% { transform: translateX(120%); }
+}
+@keyframes status-pulse {
+  0% { transform: scale(1); opacity: 0.55; }
+  100% { transform: scale(2.4); opacity: 0; }
+}
+@keyframes skeleton-shimmer {
+  0% { background-position: -200% 0; }
+  100% { background-position: 200% 0; }
 }
