@@ -82,6 +82,46 @@ export async function requireAgent(
   return { userId, agent, company };
 }
 
+// ---------------------------------------------------------------------------
+// Platform administration
+// ---------------------------------------------------------------------------
+
+/** The bootstrap super-admin — always treated as an admin, cannot be revoked. */
+export const SEED_ADMIN_EMAIL = "solsymbaiex@gmail.com";
+
+/** The fixed key for the singleton global app config row. */
+export const APP_CONFIG_KEY = "global";
+
+/** Lowercased email for a user id, or null. */
+export async function getUserEmail(
+  ctx: AnyCtx,
+  userId: Id<"users">,
+): Promise<string | null> {
+  const user = await ctx.db.get(userId);
+  const email = (user as { email?: unknown } | null)?.email;
+  return typeof email === "string" ? email.toLowerCase() : null;
+}
+
+/** Whether a user is a platform admin (seed email or `profile.role === "admin"`). */
+export async function isAdmin(
+  ctx: AnyCtx,
+  userId: Id<"users">,
+): Promise<boolean> {
+  const email = await getUserEmail(ctx, userId);
+  if (email === SEED_ADMIN_EMAIL) return true;
+  const profile = await getProfile(ctx, userId);
+  return profile?.role === "admin";
+}
+
+/** Require an authenticated platform admin; throws otherwise. */
+export async function requireAdmin(ctx: AnyCtx): Promise<Id<"users">> {
+  const userId = await requireViewer(ctx);
+  if (!(await isAdmin(ctx, userId))) {
+    throw new Error("Admin access required");
+  }
+  return userId;
+}
+
 /** Insert a telemetry event (call only from a mutation context). */
 export async function logEvent(
   ctx: MutationCtx,

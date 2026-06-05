@@ -68,7 +68,35 @@ export default defineSchema({
     activeWorkspaceId: v.optional(v.id("workspaces")),
     onboardedAt: v.optional(v.number()),
     preferences: v.optional(v.any()),
+    /** Platform-level role. `admin` unlocks the admin console. */
+    role: v.optional(v.union(v.literal("admin"), v.literal("user"))),
+    /** Set when an admin suspends this account (sign-in still works, app is locked). */
+    bannedAt: v.optional(v.number()),
   }).index("by_user", ["userId"]),
+
+  // -------------------------------------------------------------------------
+  // Platform administration (global config + admin invites)
+  // -------------------------------------------------------------------------
+
+  /** Singleton-ish global platform config, keyed by a fixed `"global"` key. */
+  appConfig: defineTable({
+    key: v.string(),
+    /** When true, new sign-ups (and anonymous demos) are blocked. */
+    signupsLocked: v.boolean(),
+    /** Optional global announcement banner shown across the app. */
+    announcement: v.optional(v.string()),
+    updatedByUserId: v.optional(v.id("users")),
+    updatedAt: v.number(),
+  }).index("by_key", ["key"]),
+
+  /** Pre-authorized admin emails. Matching users are promoted on login. */
+  adminInvites: defineTable({
+    email: v.string(),
+    invitedByUserId: v.id("users"),
+    acceptedUserId: v.optional(v.id("users")),
+    acceptedAt: v.optional(v.number()),
+    createdAt: v.number(),
+  }).index("by_email", ["email"]),
 
   workspaces: defineTable({
     name: v.string(),

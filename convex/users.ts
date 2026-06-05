@@ -6,6 +6,10 @@ import {
   requireWorkspaceMember,
   getViewerId,
   getProfile,
+  getUserEmail,
+  isAdmin,
+  SEED_ADMIN_EMAIL,
+  APP_CONFIG_KEY,
   now,
 } from "./lib/access";
 
@@ -21,12 +25,34 @@ export const viewer = query({
 
     const user = await ctx.db.get(userId);
     const profile = await getProfile(ctx, userId);
+    const admin = await isAdmin(ctx, userId);
 
     return {
       userId,
       user: user ?? null,
       profile: profile ?? null,
+      email: (user as { email?: string } | null)?.email ?? null,
+      isAdmin: admin,
+      banned: !!profile?.bannedAt,
       activeWorkspaceId: profile?.activeWorkspaceId ?? null,
+    };
+  },
+});
+
+// ---------------------------------------------------------------------------
+// signupStatus — public (no auth): drives the sign-up form lock UI
+// ---------------------------------------------------------------------------
+
+export const signupStatus = query({
+  args: {},
+  handler: async (ctx) => {
+    const config = await ctx.db
+      .query("appConfig")
+      .withIndex("by_key", (q) => q.eq("key", APP_CONFIG_KEY))
+      .unique();
+    return {
+      signupsLocked: config?.signupsLocked ?? false,
+      announcement: config?.announcement ?? null,
     };
   },
 });
@@ -50,6 +76,26 @@ export const bootstrap = mutation({
     }
     // profile is guaranteed non-null after insert; cast for TS
     const profileDoc = profile!;
+
+    // ── Admin role assignment (seed email or a pending admin invite) ──
+    const email = await getUserEmail(ctx, userId);
+    const invite =
+      email !== null
+        ? await ctx.db
+            .query("adminInvites")
+            .withIndex("by_email", (q) => q.eq("email", email))
+            .unique()
+        : null;
+    const shouldBeAdmin = email === SEED_ADMIN_EMAIL || invite !== null;
+    if (shouldBeAdmin && profileDoc.role !== "admin") {
+      await ctx.db.patch(profileDoc._id, { role: "admin" });
+    }
+    if (invite && !invite.acceptedAt) {
+      await ctx.db.patch(invite._id, {
+        acceptedUserId: userId,
+        acceptedAt: now(),
+      });
+    }
 
     // Check if the viewer already owns a workspace
     const existingWorkspace = await ctx.db
