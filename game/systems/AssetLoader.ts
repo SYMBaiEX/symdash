@@ -4,8 +4,9 @@
  * All visuals are drawn at runtime via Phaser.GameObjects.Graphics then baked
  * into textures with generateTexture(). No external image files are loaded.
  *
- * Visual style: space-cowboy + pirate aesthetic — warm amber & neon glows,
- * riveted metal panels, glowing consoles, dusty saloon planks, star maps.
+ * Visual style: "Starlight" deep-space command console — charcoal/graphite/
+ * steel surfaces lit by cool ice-white-blue starlight (cyan/violet/mint
+ * accents), brushed-chrome trim, glowing consoles, star charts.
  *
  * Crispness: every baked texture is drawn at SS× its logical pixel size
  * (supersampling). Consumers display them at logical size by scaling the
@@ -150,9 +151,9 @@ export function ensureWorldTextures(scene: Phaser.Scene, theme: string): void {
   });
 
   // ── Wall ──────────────────────────────────────────────────────────────────
-  // Dark riveted iron plating: heavy vertical shading, stacked plate seams,
-  // brass rivet rows, a warm inner lamp glow, and a bright brass trim at the
-  // very top so the room reads as lamplit rather than flat.
+  // Dark riveted steel plating: heavy vertical shading, stacked plate seams,
+  // brushed-chrome rivet rows, a cool inner starlight glow, and a bright chrome
+  // trim at the very top so the room reads as starlit rather than flat.
   bakeTexture(scene, tileKey(theme, "wall"), TS, TS, (g) => {
     const base = hex(p.wall);
     const brass = hex(p.accent);
@@ -190,22 +191,22 @@ export function ensureWorldTextures(scene: Phaser.Scene, theme: string): void {
         g.beginPath(); g.moveTo(s(ox + 0.7), s(yTop + 1)); g.lineTo(s(ox + 0.7), s(yTop + plateY - 1)); g.strokePath();
       }
     }
-    // Brass rivet rows along the seams
+    // Brushed-chrome rivet rows along the seams (cool specular highlight)
     for (const ry of [3, plateY + 3, plateY - 3, T - 3]) {
       for (let rx = 5; rx < T; rx += 7) {
         g.fillStyle(tintHex(brass, 1.15), 0.85);
         g.fillCircle(s(rx), s(ry), s(0.95));
-        g.fillStyle(tintHex(brass, 0.5), 0.7);
+        g.fillStyle(0xcfe0f0, 0.55);
         g.fillCircle(s(rx + 0.35), s(ry + 0.4), s(0.5));
       }
     }
-    // Warm inner lamp glow washing down from the top trim
+    // Cool inner starlight glow washing down from the top trim
     for (let i = 0; i < 8; i++) {
       const a = 0.06 * (1 - i / 8);
       g.fillStyle(glow, a);
       g.fillRect(0, s(2 + i * 1.4), TS, s(1.6));
     }
-    // Bright brass trim line at the very top
+    // Bright chrome trim line at the very top
     g.fillStyle(tintHex(brass, 1.2), 0.95);
     g.fillRect(0, 0, TS, s(1.6));
     g.fillStyle(glow, 0.7);
@@ -223,17 +224,17 @@ export function ensureWorldTextures(scene: Phaser.Scene, theme: string): void {
     // Top highlight
     g.fillStyle(tintHex(base, 1.35), 0.55);
     g.fillRect(0, 0, TS, s(2));
-    // Brass capping rivets along the ledge
+    // Brushed-chrome capping rivets along the ledge
     for (let rx = 5; rx < T; rx += 8) {
       g.fillStyle(tintHex(brass, 1.1), 0.7);
       g.fillCircle(s(rx), s(3), s(0.8));
     }
-    // Warm glow edge along the bottom where it meets the wall body
+    // Cool starlight glow edge along the bottom where it meets the wall body
     g.fillStyle(hex(p.glow), 0.55);
     g.fillRect(0, s(6.5), TS, s(1.2));
   });
 
-  // ── Decor (warm brass accent inlay) ────────────────────────────────────────
+  // ── Decor (cool chrome accent inlay) ───────────────────────────────────────
   bakeTexture(scene, tileKey(theme, "decor"), TS, TS, (g) => {
     drawFloor(g, hex(p.floor), hex(p.accent), isWood, 0, TS, s);
     // Inlaid brass-bordered plate motif (a deck hatch / cargo inlay)
@@ -280,7 +281,7 @@ function drawFloor(
   g.fillRect(0, 0, TS, TS);
 
   if (isWood) {
-    // ── Pirate-deck oiled wood planks ──
+    // ── Brushed-metal deck panels (matte graphite, palette-driven) ──
     const plankH = 32 / 3;
     for (let i = 0; i < 3; i++) {
       const py = i * plankH;
@@ -311,12 +312,12 @@ function drawFloor(
         g.fillCircle(s(kx), s(py + plankH / 2), s(0.5));
       }
     }
-    // Brass nail heads at plank ends
+    // Steel panel seams at panel ends with a cool specular
     for (let i = 0; i < 3; i++) {
       for (const nx of [3, 29]) {
         g.fillStyle(tintHex(accent, 1.1), 0.75);
         g.fillCircle(s(nx), s(i * plankH + 2), s(0.7));
-        g.fillStyle(tintHex(accent, 0.5), 0.6);
+        g.fillStyle(0xcfe0f0, 0.5);
         g.fillCircle(s(nx + 0.25), s(i * plankH + 2.25), s(0.35));
       }
     }
@@ -343,13 +344,13 @@ function drawFloor(
     g.fillStyle(tintHex(plate, 0.6), 0.25);
     g.fillTriangle(TS - s(m), TS - s(m), TS - s(14), TS - s(m), TS - s(m), TS - s(14));
 
-    // Brass corner rivets (recessed into the plate)
+    // Steel corner rivets with a cool specular (recessed into the plate)
     for (const [rx, ry] of [[4, 4], [28, 4], [4, 28], [28, 28]] as [number, number][]) {
       g.fillStyle(tintHex(base, 0.4), 0.5); // rivet socket shadow
       g.fillCircle(s(rx + 0.4), s(ry + 0.5), s(1.4));
-      g.fillStyle(tintHex(accent, 1.05), 0.85); // brass head
+      g.fillStyle(0x5a6675, 0.85); // steel rivet head
       g.fillCircle(s(rx), s(ry), s(1.1));
-      g.fillStyle(tintHex(accent, 1.5), 0.7); // hot spec
+      g.fillStyle(0xcfe0f0, 0.7); // cool spec
       g.fillCircle(s(rx - 0.35), s(ry - 0.4), s(0.45));
     }
 
@@ -454,26 +455,26 @@ export function ensureShadowTexture(scene: Phaser.Scene): string {
 // ---------------------------------------------------------------------------
 
 const STATION_ACCENT: Record<string, number> = {
-  captains_room: 0xfbbf24,
-  research_desk: 0x38bdf8,
-  news_wall: 0x38bdf8,
-  design_board: 0xec4899,
-  mockup_table: 0xec4899,
-  listing_terminal: 0xf59e0b,
-  marketing_desk: 0xf97316,
-  finance_console: 0x22c55e,
-  analytics_console: 0x8b5cf6,
-  support_console: 0x14b8a6,
-  integration_bay: 0x64748b,
-  server_rack: 0x64748b,
-  meeting_table: 0x6366f1,
-  approval_terminal: 0x22c55e,
-  break_room: 0xfbbf24,
+  captains_room: 0x9fd8ff,
+  research_desk: 0x6fd2e0,
+  news_wall: 0x6fd2e0,
+  design_board: 0xec80d2,
+  mockup_table: 0xec80d2,
+  listing_terminal: 0x74a6f2,
+  marketing_desk: 0xf5836a,
+  finance_console: 0x7fd6a8,
+  analytics_console: 0xc79cf6,
+  support_console: 0x5fe0be,
+  integration_bay: 0x8fb8d8,
+  server_rack: 0x8fb8d8,
+  meeting_table: 0x9aa8f0,
+  approval_terminal: 0x7fd6a8,
+  break_room: 0xbcd8f0,
 };
 
 /** Public accessor so the scene can tint glow pools to match the console. */
 export function stationAccentColor(stationType: string): number {
-  return STATION_ACCENT[stationType] ?? 0x38bdf8;
+  return STATION_ACCENT[stationType] ?? 0x9fd8ff;
 }
 
 // ---------------------------------------------------------------------------
@@ -519,15 +520,18 @@ function propForStation(stationType: string, idx: number): PropKind {
 // Station textures  (logical 60 × 52, baked at × SS)
 // ---------------------------------------------------------------------------
 
-// Brass / iron / wood material tones shared by every console.
-const IRON_DARK = 0x1c1b22;
-const IRON = 0x2a2933;
-const IRON_LIGHT = 0x3d3b48;
-const WOOD_DARK = 0x3a2a1d;
-const WOOD = 0x5a3f2a;
-const WOOD_LIGHT = 0x7d5836;
-const BRASS = 0xb08d57;
-const BRASS_HOT = 0xe6c486;
+// Cool steel / graphite / brushed-chrome material tones shared by every
+// console — a starship deck, not a galleon. (No warm wood/brass/iron.)
+// IRON_* are now graphite/steel panels; WOOD_* are matte graphite surfaces;
+// BRASS* are brushed chrome/steel trim with a cool specular.
+const IRON_DARK = 0x11151b;   // screen housing / deep graphite
+const IRON = 0x1d222a;        // steel panel
+const IRON_LIGHT = 0x3c4654;  // light steel edge / bevel
+const WOOD_DARK = 0x14171c;   // matte graphite (shadowed)
+const WOOD = 0x1d222a;        // matte graphite panel face
+const WOOD_LIGHT = 0x2a313b;  // mid steel (lit surface)
+const BRASS = 0x6b7686;       // brushed chrome/steel trim (mid)
+const BRASS_HOT = 0xaab6c6;   // brushed chrome highlight
 
 export function ensureStationTexture(scene: Phaser.Scene, stationType: string): string {
   const key = `station:${stationType}`;
@@ -806,7 +810,7 @@ function _drawStationProp(
       g.fillCircle(s(ox + 1), s(oy - 6), s(3.6));
       g.fillStyle(0x0c0c10, 1);
       g.fillCircle(s(ox + 1), s(oy - 6), s(2.4));
-      g.lineStyle(s(0.9), 0xff5a3c, 0.95);
+      g.lineStyle(s(0.9), 0x9fd8ff, 0.95);
       g.beginPath(); g.moveTo(s(ox + 1), s(oy - 6)); g.lineTo(s(ox + 2.6), s(oy - 7.6)); g.strokePath();
       break;
     }
@@ -842,7 +846,7 @@ function _drawStationProp(
       break;
     }
     case "lantern": {
-      // Brass lantern with a warm glowing flame
+      // Chrome signal lamp with a cool starlight glow core
       g.fillStyle(accent, 0.25);
       g.fillCircle(s(ox + 1), s(oy - 6), s(6)); // glow halo
       g.fillStyle(IRON_DARK, 1);
@@ -850,11 +854,11 @@ function _drawStationProp(
       g.fillStyle(BRASS, 1);
       g.fillRect(s(ox - 3), s(oy - 9), s(8), s(2)); // cap
       g.fillRect(s(ox - 3), s(oy - 1), s(8), s(1.5)); // base
-      g.fillStyle(0x1a1610, 0.6);
+      g.fillStyle(0x101620, 0.6);
       g.fillRect(s(ox - 2), s(oy - 7.5), s(6), s(6.5)); // glass body
-      g.fillStyle(0xffcf6b, 0.95);
-      g.fillCircle(s(ox + 1), s(oy - 4.5), s(2)); // flame
-      g.fillStyle(0xfff0c0, 1);
+      g.fillStyle(0x9fd8ff, 0.95);
+      g.fillCircle(s(ox + 1), s(oy - 4.5), s(2)); // glow core
+      g.fillStyle(0xeaf4ff, 1);
       g.fillCircle(s(ox + 1), s(oy - 5), s(0.9));
       g.lineStyle(s(0.6), BRASS, 0.9);
       g.beginPath(); g.moveTo(s(ox + 1), s(oy - 7.5)); g.lineTo(s(ox + 1), s(oy - 1)); g.strokePath();
@@ -886,33 +890,33 @@ function _drawStationProp(
       break;
     }
     case "ledger": {
-      // Stacked ledger book with a brass clasp + quill
-      g.fillStyle(0x6b2f2a, 1); // leather cover
+      // Steel data-slate with a chrome clasp + glowing data lines + stylus
+      g.fillStyle(IRON, 1); // steel cover
       g.fillRect(s(ox - 5), s(oy - 4), s(11), s(4));
-      g.fillStyle(0xe8dcc0, 1); // pages
+      g.fillStyle(0x11151b, 1); // dark glass slate
       g.fillRect(s(ox - 4.5), s(oy - 5.5), s(10), s(2.2));
-      g.lineStyle(s(0.4), 0xb9ad90, 0.8);
+      g.lineStyle(s(0.4), 0x8fb8d8, 0.8); // cool data lines
       for (let i = 0; i < 4; i++) {
         g.beginPath(); g.moveTo(s(ox - 4), s(oy - 5 + i * 0.5)); g.lineTo(s(ox + 5), s(oy - 5 + i * 0.5)); g.strokePath();
       }
-      g.fillStyle(BRASS_HOT, 0.95); // clasp
+      g.fillStyle(BRASS_HOT, 0.95); // chrome clasp
       g.fillRect(s(ox - 0.5), s(oy - 6), s(1.5), s(3));
-      // Quill
-      g.lineStyle(s(0.8), 0xf1ece0, 0.95);
+      // Stylus
+      g.lineStyle(s(0.8), 0xcfe0f0, 0.95);
       g.beginPath(); g.moveTo(s(ox + 4), s(oy - 4)); g.lineTo(s(ox + 7), s(oy - 10)); g.strokePath();
       break;
     }
     case "map": {
-      // Rolled parchment map with a brass band
-      g.fillStyle(0xd8c79c, 1);
+      // Rolled star-chart slate with a chrome band — cool holo-map
+      g.fillStyle(0x2a313b, 1);
       g.fillRoundedRect(s(ox - 5), s(oy - 8), s(4), s(8), s(2));
-      g.fillStyle(0xc2b083, 1);
+      g.fillStyle(0x1d222a, 1);
       g.fillRect(s(ox - 1.5), s(oy - 8), s(7), s(2.4));
-      g.fillStyle(0xe6d8b2, 1);
+      g.fillStyle(0x3c4654, 1);
       g.fillRect(s(ox - 1.5), s(oy - 8), s(7), s(1));
-      g.lineStyle(s(0.5), 0x8a6a3a, 0.8); // route line
+      g.lineStyle(s(0.5), 0x8fb8d8, 0.8); // route line
       g.beginPath(); g.moveTo(s(ox), s(oy - 7)); g.lineTo(s(ox + 4), s(oy - 6)); g.strokePath();
-      g.fillStyle(0x8a2f2a, 0.9); // X marks the spot
+      g.fillStyle(0x9fd8ff, 0.9); // waypoint marker
       g.fillCircle(s(ox + 3.5), s(oy - 6.2), s(0.7));
       g.fillStyle(BRASS, 0.9); // band
       g.fillRect(s(ox - 5.5), s(oy - 5), s(5), s(1.4));
@@ -1011,8 +1015,8 @@ export function ensureAgentTexture(scene: Phaser.Scene, roleKey: string): string
     // Buckle
     g.fillStyle(accent, 1);
     g.fillRect(s(14.5), s(29.6), s(3), s(3.3));
-    // Holster on right hip
-    g.fillStyle(0x3a2a1a, 1);
+    // Holster on right hip (dark steel)
+    g.fillStyle(0x1a1f27, 1);
     g.fillRoundedRect(s(21), s(31), s(4), s(5), s(1));
     g.fillStyle(0x8a8a9a, 1);
     g.fillRect(s(22), s(30.5), s(1.5), s(2));
@@ -1047,7 +1051,7 @@ export function ensureAgentTexture(scene: Phaser.Scene, roleKey: string): string
     g.fillRect(s(13), s(18), s(6), s(1.5));
 
     // Eyes
-    g.fillStyle(0x2d1b0a, 1);
+    g.fillStyle(0x161a22, 1);
     g.fillCircle(s(13.3), s(12.5), s(1.4));
     g.fillCircle(s(18.7), s(12.5), s(1.4));
     g.fillStyle(0xffffff, 0.85);
@@ -1161,11 +1165,11 @@ function _drawHat(
       // Visor / peak
       g.fillStyle(tintHex(body, 0.6), 1);
       g.fillRoundedRect(s(4), s(7.5), s(11), s(2.5), s(1));
-      // Gold band
+      // Chrome band
       g.fillStyle(accent, 1);
       g.fillRect(s(8), s(6.8), s(16), s(2));
-      // Star badge
-      g.fillStyle(0xfde68a, 1);
+      // Star badge (cool starlight)
+      g.fillStyle(0xeaf4ff, 1);
       _drawStar(g, s(16), s(4.5), 5, s(2.6), s(1.2));
       break;
     }
@@ -1203,10 +1207,10 @@ function _drawHat(
     }
     case "none":
     default:
-      // Hair tuft
-      g.fillStyle(tintHex(0xd9a066, 0.55), 1);
+      // Hair tuft (cool slate tone)
+      g.fillStyle(tintHex(0x6b7686, 0.55), 1);
       g.fillRoundedRect(s(10), s(6), s(12), s(4), s(2));
-      g.fillStyle(tintHex(0xd9a066, 0.4), 1);
+      g.fillStyle(tintHex(0x6b7686, 0.4), 1);
       g.fillRoundedRect(s(10), s(6), s(12), s(2), s(2));
       break;
   }

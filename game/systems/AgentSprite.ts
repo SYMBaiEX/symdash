@@ -119,17 +119,17 @@ export class AgentSprite {
       // Real CC0 character (66×92) tinted with the role color, hat on top.
       const targetH = SPRITE_H * BODY_DISPLAY_SCALE;
       this.bodyImage.setScale(targetH / 92);
-      // Slightly darkened + desaturated role tone so the crew fits the gritty,
-      // lamplit charcoal-brass palette instead of reading as bright candy.
+      // Lightly grounded role tone so the luminous crew colors still glow
+      // against the dark charcoal/steel deck (slight darken, minimal desat).
       this.baseTint = this._gritTint(this._hexToNumber(spriteForRole(view.roleKey).body));
       this.bodyImage.setTint(this.baseTint);
 
-      // ── Rim light: a brighter, warm copy of the body offset up-left and
+      // ── Rim light: a brighter, cool copy of the body offset up-left and
       //    clipped to a thin left sliver via crop, giving a lit edge. ──
       const rim = scene.add.image(-0.6, -0.6, textureKey);
       rim.setOrigin(0.5, 0.5);
       rim.setScale(this.bodyImage.scaleX, this.bodyImage.scaleY);
-      rim.setTint(0xfff0d0); // warm lamplight edge
+      rim.setTint(0xeaf4ff); // cool starlight edge
       rim.setAlpha(0.4);
       rim.setBlendMode(Phaser.BlendModes.ADD);
       // Crop to the left ~40% so only the lit side shows a rim.
@@ -486,16 +486,17 @@ export class AgentSprite {
   }
 
   /**
-   * Darken + desaturate a role color so the character reads as lamplit and
-   * gritty (fits the charcoal-iron/brass world) instead of bright and cute.
+   * Lightly ground a role color: a slight overall darken for grounding against
+   * the dark charcoal/steel deck, but only a touch of desaturation so the now
+   * vivid, luminous crew colors still glow and read as the room's color.
    */
   private _gritTint(color: number): number {
     let r = (color >> 16) & 0xff;
     let g = (color >> 8) & 0xff;
     let b = color & 0xff;
     const lum = 0.299 * r + 0.587 * g + 0.114 * b;
-    const desat = 0.78; // pull 22% toward grey
-    const darken = 0.86; // overall dim
+    const desat = 0.94; // pull only 6% toward grey → keep the role color vivid
+    const darken = 0.94; // gentle dim for grounding
     r = Math.round((r + (lum - r) * (1 - desat)) * darken);
     g = Math.round((g + (lum - g) * (1 - desat)) * darken);
     b = Math.round((b + (lum - b) * (1 - desat)) * darken);

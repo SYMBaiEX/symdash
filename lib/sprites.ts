@@ -28,23 +28,24 @@ export interface SpriteDescriptor {
 
 const SKIN = "#d9a066";
 
-// Warm, earthy crew palette — brass, copper, verdigris, olive, rust, iron.
-// No cold blues; cohesive with the pirate-galleon / brass-foundry world.
+// Luminous sci-fi crew — vivid cool accents (plus a couple warm pops) that
+// glow against the near-monochrome charcoal-black "Starlight" world. The crew
+// IS the color in an otherwise grayscale space deck.
 export const AGENT_SPRITES: Record<string, SpriteDescriptor> = {
-  ceo: { assetId: "agent.ceo", replacementGroup: "agent-ceo", body: "#caa23c", accent: "#f3d98a", skin: SKIN, hat: "captain", glyph: "★" },
-  research: { assetId: "agent.research", replacementGroup: "agent-research", body: "#4f9e88", accent: "#bfe6da", skin: SKIN, hat: "visor", glyph: "R" },
-  strategy: { assetId: "agent.strategy", replacementGroup: "agent-strategy", body: "#b8823a", accent: "#f0d6a4", skin: SKIN, hat: "captain", glyph: "S" },
-  design: { assetId: "agent.design", replacementGroup: "agent-design", body: "#c2604f", accent: "#f1bcae", skin: SKIN, hat: "beanie", glyph: "D" },
-  listing: { assetId: "agent.listing", replacementGroup: "agent-listing", body: "#d28a36", accent: "#f6dca0", skin: SKIN, hat: "cowboy", glyph: "L" },
-  seo: { assetId: "agent.seo", replacementGroup: "agent-seo", body: "#8a9a48", accent: "#dde6b0", skin: SKIN, hat: "visor", glyph: "K" },
-  marketing: { assetId: "agent.marketing", replacementGroup: "agent-marketing", body: "#cf7a3a", accent: "#f4cfa2", skin: SKIN, hat: "cowboy", glyph: "M" },
-  support: { assetId: "agent.support", replacementGroup: "agent-support", body: "#5aa494", accent: "#c6e8df", skin: SKIN, hat: "beanie", glyph: "H" },
-  finance: { assetId: "agent.finance", replacementGroup: "agent-finance", body: "#9aa84e", accent: "#e2e9b4", skin: SKIN, hat: "visor", glyph: "$" },
-  integration_builder: { assetId: "agent.integration", replacementGroup: "agent-integration", body: "#8b8a86", accent: "#d6d4ce", skin: SKIN, hat: "pirate", glyph: "⚙" },
-  qa: { assetId: "agent.qa", replacementGroup: "agent-qa", body: "#c0a046", accent: "#efdfa6", skin: SKIN, hat: "visor", glyph: "Q" },
-  fulfillment: { assetId: "agent.fulfillment", replacementGroup: "agent-fulfillment", body: "#bb7e44", accent: "#f0d2a4", skin: SKIN, hat: "cowboy", glyph: "F" },
-  analytics: { assetId: "agent.analytics", replacementGroup: "agent-analytics", body: "#5c9a8a", accent: "#c4e4db", skin: SKIN, hat: "visor", glyph: "A" },
-  default: { assetId: "agent.default", replacementGroup: "agent-default", body: "#9a958c", accent: "#ddd8cf", skin: SKIN, hat: "none", glyph: "?" },
+  ceo: { assetId: "agent.ceo", replacementGroup: "agent-ceo", body: "#cfe6ff", accent: "#eef6ff", skin: SKIN, hat: "captain", glyph: "★" },
+  research: { assetId: "agent.research", replacementGroup: "agent-research", body: "#5ed0e8", accent: "#c6eff6", skin: SKIN, hat: "visor", glyph: "R" },
+  strategy: { assetId: "agent.strategy", replacementGroup: "agent-strategy", body: "#74a6f2", accent: "#d2e1fb", skin: SKIN, hat: "captain", glyph: "S" },
+  design: { assetId: "agent.design", replacementGroup: "agent-design", body: "#ec80d2", accent: "#f9d0ef", skin: SKIN, hat: "beanie", glyph: "D" },
+  listing: { assetId: "agent.listing", replacementGroup: "agent-listing", body: "#f3a35a", accent: "#fbddbf", skin: SKIN, hat: "cowboy", glyph: "L" },
+  seo: { assetId: "agent.seo", replacementGroup: "agent-seo", body: "#8ee062", accent: "#d9f4c2", skin: SKIN, hat: "visor", glyph: "K" },
+  marketing: { assetId: "agent.marketing", replacementGroup: "agent-marketing", body: "#f5836a", accent: "#fbc9bd", skin: SKIN, hat: "cowboy", glyph: "M" },
+  support: { assetId: "agent.support", replacementGroup: "agent-support", body: "#5fe0be", accent: "#c7f3e8", skin: SKIN, hat: "beanie", glyph: "H" },
+  finance: { assetId: "agent.finance", replacementGroup: "agent-finance", body: "#9ad86a", accent: "#ddf1c5", skin: SKIN, hat: "visor", glyph: "$" },
+  integration_builder: { assetId: "agent.integration", replacementGroup: "agent-integration", body: "#98a4b6", accent: "#d6dce4", skin: SKIN, hat: "pirate", glyph: "⚙" },
+  qa: { assetId: "agent.qa", replacementGroup: "agent-qa", body: "#6ec8f2", accent: "#cbecfb", skin: SKIN, hat: "visor", glyph: "Q" },
+  fulfillment: { assetId: "agent.fulfillment", replacementGroup: "agent-fulfillment", body: "#b9a6f4", accent: "#e5dcfb", skin: SKIN, hat: "cowboy", glyph: "F" },
+  analytics: { assetId: "agent.analytics", replacementGroup: "agent-analytics", body: "#c79cf6", accent: "#ebdcfb", skin: SKIN, hat: "visor", glyph: "A" },
+  default: { assetId: "agent.default", replacementGroup: "agent-default", body: "#aab4c2", accent: "#dee3e9", skin: SKIN, hat: "none", glyph: "?" },
 };
 
 export function spriteForRole(roleKey: string): SpriteDescriptor {
@@ -64,17 +65,17 @@ export interface ThemePalette {
   glow: string;
 }
 
-// Warm charcoal-iron decks with brass/copper/verdigris accents — pirate
-// galleon hold meets brass foundry. No blues.
+// Charcoal-black space decks lit by cool STARLIGHT — graphite/steel plating,
+// near-black voids, icy-blue/cyan/violet glow. No warm brown/bronze.
 export const THEME_PALETTES: Record<CompanyTheme, ThemePalette> = {
-  // Pirate galleon — dark oiled-wood deck + iron + brass.
-  saloon: { floor: "#2b2018", floorAlt: "#221913", wall: "#3a2c20", wallTop: "#4c3826", accent: "#caa23c", glow: "#e6b455" },
-  // Command deck — charcoal iron plating + brass lamplight.
-  starship: { floor: "#1f2023", floorAlt: "#181a1c", wall: "#2c2e33", wallTop: "#3b3e44", accent: "#caa23c", glow: "#e6b455" },
-  // Foundry — cold iron + glowing copper.
-  factory: { floor: "#242322", floorAlt: "#1b1b1a", wall: "#33322f", wallTop: "#45433d", accent: "#cd854f", glow: "#e09a5a" },
-  // Observatory — dark patinated bronze + verdigris.
-  observatory: { floor: "#20231f", floorAlt: "#191c18", wall: "#2d322c", wallTop: "#3c423a", accent: "#6fae9a", glow: "#cda24a" },
+  // Command hold — graphite deck plating, steel walls, starlight blue.
+  saloon: { floor: "#15171b", floorAlt: "#101216", wall: "#20242c", wallTop: "#2a2f39", accent: "#7fc4f0", glow: "#aedcff" },
+  // Void deck — near-black charcoal, cool steel, starlight glow.
+  starship: { floor: "#0f1116", floorAlt: "#0b0d11", wall: "#1b1f27", wallTop: "#262b35", accent: "#7fc4f0", glow: "#aedcff" },
+  // Foundry — dark iron plating, glowing cyan coolant.
+  factory: { floor: "#161719", floorAlt: "#101113", wall: "#232629", wallTop: "#2f3238", accent: "#6fd2e0", glow: "#a8ecf2" },
+  // Observatory — deep charcoal-violet, nebula glow.
+  observatory: { floor: "#141420", floorAlt: "#0f0f18", wall: "#21202e", wallTop: "#2c2a3a", accent: "#b6a0f5", glow: "#d8caff" },
 };
 
 export function paletteForTheme(theme: string): ThemePalette {

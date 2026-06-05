@@ -53,7 +53,7 @@ interface StationObject {
 
 // Selection highlight ring
 const SELECTION_RING_RADIUS = 22;
-const SELECTION_RING_COLOR = 0xfbbf24;
+const SELECTION_RING_COLOR = 0x9fd8ff;
 const SELECTION_RING_ALPHA = 0.9;
 
 // Camera
@@ -331,24 +331,24 @@ export class OfficeScene extends Phaser.Scene {
   }
 
   // ---------------------------------------------------------------------------
-  // Cinematic atmosphere — warm center light pool, edge darkening, contact
-  // shadows, drifting dust motes, and diagonal god-ray light shafts.
+  // Cinematic atmosphere — cool starlight center light pool, edge darkening,
+  // contact shadows, drifting dust motes, and diagonal god-ray light shafts.
   // ---------------------------------------------------------------------------
 
   private _buildAtmosphere(worldW: number, worldH: number, _theme: string): void {
     const cx = worldW / 2;
     const cy = worldH / 2;
 
-    // ── Warm amber light pool in the center (radial, additive). ──
+    // ── Cool ice-white-blue starlight pool in the center (radial, additive). ──
     const pool = this.add.image(cx, cy * 0.92, ensureGlowTexture(this));
     pool.setOrigin(0.5, 0.5);
-    pool.setTint(0xffb24a);
+    pool.setTint(0xaecfff);
     pool.setDisplaySize(worldW * 1.15, worldH * 1.25);
     pool.setAlpha(0.16);
     pool.setBlendMode(Phaser.BlendModes.ADD);
     this._lightLayer.add(pool);
     this._lightPool = pool;
-    // Slow breathing of the lamplight.
+    // Slow breathing of the starlight.
     this.tweens.add({
       targets: pool,
       alpha: { from: 0.12, to: 0.2 },
@@ -359,14 +359,14 @@ export class OfficeScene extends Phaser.Scene {
     });
 
     // ── Floor edge darkening (world-space vignette) → floor fades to near-black
-    //    at the edges, glows warm in the middle. Built from stacked rings. ──
+    //    at the edges, glows cool in the middle. Built from stacked rings. ──
     const shade = this.add.graphics();
     this._drawFloorEdgeShade(shade, worldW, worldH);
     this._lightLayer.add(shade);
     this._floorEdgeShade = shade;
 
     // ── Diagonal god-ray light shafts from the top (very low alpha). ──
-    const rayColor = 0xffce7a;
+    const rayColor = 0xbcd8f0;
     const shaftDefs: Array<{ x: number; w: number; skew: number }> = [
       { x: worldW * 0.28, w: worldW * 0.12, skew: worldW * 0.18 },
       { x: worldW * 0.62, w: worldW * 0.09, skew: worldW * 0.13 },
@@ -394,13 +394,13 @@ export class OfficeScene extends Phaser.Scene {
       });
     }
 
-    // ── Drifting dust motes catching the warm light. ──
+    // ── Drifting dust motes catching the cool starlight. ──
     const moteCount = 34;
     for (let i = 0; i < moteCount; i++) {
       const mx = Math.random() * worldW;
       const my = Math.random() * worldH;
       const r = 0.5 + Math.random() * 1.1;
-      const mote = this.add.arc(mx, my, r, 0, 360, false, 0xffe2a8, 1);
+      const mote = this.add.arc(mx, my, r, 0, 360, false, 0xdcecff, 1);
       mote.setAlpha(0.18 + Math.random() * 0.22);
       mote.setBlendMode(Phaser.BlendModes.ADD);
       this._atmosphereLayer.add(mote);
@@ -444,7 +444,7 @@ export class OfficeScene extends Phaser.Scene {
       const alpha = maxAlpha * (1 - t) * (1 - t);
       const inset = reach * t;
       const band = reach / bands + 1;
-      g.fillStyle(0x040305, alpha);
+      g.fillStyle(0x04050a, alpha);
       g.fillRect(0, inset, w, band);                    // top
       g.fillRect(0, h - inset - band, w, band);         // bottom
       g.fillRect(inset, 0, band, h);                    // left
@@ -551,14 +551,14 @@ export class OfficeScene extends Phaser.Scene {
         glyph.setOrigin(0.5, 0.5);
         glyph.setAlpha(0.92);
 
-        // ── Name label + solid backing plate (with brass hairline) ──
+        // ── Name label + solid backing plate (with brushed-chrome hairline) ──
         // Lives on the dedicated high-depth label layer ABOVE the agents so it
         // is always legible and never covered by a station occupant.
         const label = this.add.text(px, labelY, sv.name, {
           fontFamily: "Geist, system-ui, sans-serif",
           fontSize: "11px",
-          color: "#f4ead2",
-          stroke: "#0a0805",
+          color: "#eaf4ff",
+          stroke: "#080a0f",
           strokeThickness: 2,
           align: "center",
         });
@@ -572,7 +572,7 @@ export class OfficeScene extends Phaser.Scene {
           labelY + label.height / 2,
           plateW + 2,
           plateH + 2,
-          0xb08d57,
+          0x6b7686,
           0.85,
         );
         labelEdge.setOrigin(0.5, 0.5);
@@ -581,7 +581,7 @@ export class OfficeScene extends Phaser.Scene {
           labelY + label.height / 2,
           plateW,
           plateH,
-          0x0a0805,
+          0x080a0f,
           0.82,
         );
         labelPlate.setOrigin(0.5, 0.5);
@@ -879,7 +879,8 @@ export class OfficeScene extends Phaser.Scene {
       for (let x = 0; x < size; x++) {
         const v = Math.random();
         if (v > 0.86) {
-          g.fillStyle(0xffffff, (v - 0.86) * 3.2);
+          // Cool white-blue grain (starlight dust), not neutral white.
+          g.fillStyle(0xdcecff, (v - 0.86) * 3.2);
           g.fillRect(x, y, 1, 1);
         }
       }

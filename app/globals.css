@@ -50,84 +50,85 @@
 }
 
 /*
- * Space Case — "pirate galleon meets brass foundry meets command deck".
- * A bespoke, hand-tuned palette (NOT a stock slate/zinc ramp): warm neutral
- * CHARCOAL-IRON neutrals (tiny amber undertone, never blue), brass/amber
- * primary, oxidized-copper VERDIGRIS accent, rust destructive, parchment text.
- * Cohesive, high-contrast light + dark. :root = light, .dark = dark (forced).
+ * Space Case — "STARLIGHT": a deep-space command console.
+ * Near-monochrome CHARCOAL / BLACK neutrals (cool, very low chroma — no warm
+ * brown/bronze), a luminous ICE-WHITE-BLUE "starlight" glow as the single
+ * accent, and a refined cool "perfect white" light theme as the exact opposite
+ * (never a blinding pure white). Cohesive, high-contrast light + dark.
+ * :root = light, .dark = dark (app is dark-first).
  */
 
-/* ── LIGHT: warm parchment + iron ink ──────────────────────────────────── */
+/* ── LIGHT: the "perfect white" — cool paper, ink, azure starlight ──────── */
 :root {
   --radius: 0.95rem;
-  --background: oklch(0.955 0.011 84);
-  --foreground: oklch(0.225 0.014 70);
-  --card: oklch(0.988 0.008 84);
-  --card-foreground: oklch(0.225 0.014 70);
-  --popover: oklch(0.995 0.006 84);
-  --popover-foreground: oklch(0.225 0.014 70);
-  --primary: oklch(0.62 0.124 72);
-  --primary-foreground: oklch(0.99 0.008 84);
-  --secondary: oklch(0.905 0.012 84);
-  --secondary-foreground: oklch(0.27 0.012 70);
-  --muted: oklch(0.918 0.01 84);
-  --muted-foreground: oklch(0.47 0.014 72);
-  --accent: oklch(0.56 0.072 172);
-  --accent-foreground: oklch(0.99 0.008 84);
-  --destructive: oklch(0.535 0.17 30);
-  --border: oklch(0.26 0.012 72 / 13%);
-  --input: oklch(0.26 0.012 72 / 9%);
-  --ring: oklch(0.62 0.124 72);
-  --glow: oklch(0.74 0.14 76);
-  --chart-1: oklch(0.62 0.124 72);
-  --chart-2: oklch(0.56 0.1 46);
-  --chart-3: oklch(0.52 0.07 172);
-  --chart-4: oklch(0.6 0.1 100);
-  --chart-5: oklch(0.55 0.17 30);
-  --sidebar: oklch(0.928 0.012 84);
-  --sidebar-foreground: oklch(0.28 0.013 70);
-  --sidebar-primary: oklch(0.62 0.124 72);
-  --sidebar-primary-foreground: oklch(0.99 0.008 84);
-  --sidebar-accent: oklch(0.895 0.012 84);
-  --sidebar-accent-foreground: oklch(0.27 0.012 70);
-  --sidebar-border: oklch(0.26 0.012 72 / 11%);
-  --sidebar-ring: oklch(0.62 0.124 72);
+  --background: oklch(0.966 0.0035 250);   /* #F3F5F7 perfect cool white */
+  --foreground: oklch(0.185 0.008 256);    /* #0E1013 cool near-black ink */
+  --card: oklch(0.992 0.002 250);
+  --card-foreground: oklch(0.185 0.008 256);
+  --popover: oklch(0.998 0.0015 250);
+  --popover-foreground: oklch(0.185 0.008 256);
+  --primary: oklch(0.56 0.135 246);        /* confident azure (starlight family) */
+  --primary-foreground: oklch(0.99 0.004 250);
+  --secondary: oklch(0.932 0.004 250);
+  --secondary-foreground: oklch(0.24 0.008 256);
+  --muted: oklch(0.946 0.0035 250);
+  --muted-foreground: oklch(0.455 0.008 256);
+  --accent: oklch(0.55 0.11 222);
+  --accent-foreground: oklch(0.99 0.004 250);
+  --destructive: oklch(0.55 0.2 22);
+  --border: oklch(0.2 0.01 256 / 12%);
+  --input: oklch(0.2 0.01 256 / 9%);
+  --ring: oklch(0.56 0.135 246);
+  --glow: oklch(0.7 0.13 236);
+  --chart-1: oklch(0.56 0.135 246);        /* azure */
+  --chart-2: oklch(0.55 0.17 286);         /* violet */
+  --chart-3: oklch(0.6 0.12 206);          /* cyan */
+  --chart-4: oklch(0.62 0.13 166);         /* mint */
+  --chart-5: oklch(0.58 0.18 26);          /* coral */
+  --sidebar: oklch(0.946 0.0035 250);
+  --sidebar-foreground: oklch(0.26 0.008 256);
+  --sidebar-primary: oklch(0.56 0.135 246);
+  --sidebar-primary-foreground: oklch(0.99 0.004 250);
+  --sidebar-accent: oklch(0.92 0.004 250);
+  --sidebar-accent-foreground: oklch(0.24 0.008 256);
+  --sidebar-border: oklch(0.2 0.01 256 / 11%);
+  --sidebar-ring: oklch(0.56 0.135 246);
 }
 
-/* ── DARK: charcoal iron + brass lamplight ─────────────────────────────── */
+/* ── DARK: charcoal-black void + ice-white-blue starlight glow ──────────── */
 .dark {
-  --background: oklch(0.155 0.006 74);
-  --foreground: oklch(0.948 0.012 86);
-  --card: oklch(0.196 0.0075 74);
-  --card-foreground: oklch(0.948 0.012 86);
-  --popover: oklch(0.214 0.008 74);
-  --popover-foreground: oklch(0.948 0.012 86);
-  --primary: oklch(0.795 0.128 78);
-  --primary-foreground: oklch(0.2 0.04 78);
-  --secondary: oklch(0.258 0.008 74);
-  --secondary-foreground: oklch(0.948 0.012 86);
-  --muted: oklch(0.232 0.0075 74);
-  --muted-foreground: oklch(0.665 0.012 80);
-  --accent: oklch(0.7 0.082 172);
-  --accent-foreground: oklch(0.16 0.012 74);
-  --destructive: oklch(0.6 0.165 30);
-  --border: oklch(0.95 0.012 86 / 9%);
-  --input: oklch(0.95 0.012 86 / 7%);
-  --ring: oklch(0.795 0.128 78);
-  --glow: oklch(0.84 0.15 78);
-  --chart-1: oklch(0.795 0.128 78);
-  --chart-2: oklch(0.72 0.105 46);
-  --chart-3: oklch(0.7 0.082 172);
-  --chart-4: oklch(0.78 0.1 100);
-  --chart-5: oklch(0.62 0.16 30);
-  --sidebar: oklch(0.132 0.006 74);
-  --sidebar-foreground: oklch(0.9 0.012 86);
-  --sidebar-primary: oklch(0.795 0.128 78);
-  --sidebar-primary-foreground: oklch(0.18 0.04 78);
-  --sidebar-accent: oklch(0.24 0.008 74);
-  --sidebar-accent-foreground: oklch(0.948 0.012 86);
-  --sidebar-border: oklch(0.95 0.012 86 / 8%);
-  --sidebar-ring: oklch(0.795 0.128 78);
+  --background: oklch(0.145 0.004 256);    /* #0B0C0E charcoal-black */
+  --foreground: oklch(0.965 0.003 250);    /* #F4F6F8 cool near-white */
+  --card: oklch(0.186 0.0045 256);
+  --card-foreground: oklch(0.965 0.003 250);
+  --popover: oklch(0.206 0.005 256);
+  --popover-foreground: oklch(0.965 0.003 250);
+  --primary: oklch(0.86 0.088 232);        /* luminous icy starlight blue */
+  --primary-foreground: oklch(0.16 0.02 252);
+  --secondary: oklch(0.246 0.005 256);
+  --secondary-foreground: oklch(0.965 0.003 250);
+  --muted: oklch(0.222 0.0045 256);
+  --muted-foreground: oklch(0.688 0.006 252);
+  --accent: oklch(0.8 0.078 220);
+  --accent-foreground: oklch(0.15 0.02 252);
+  --destructive: oklch(0.62 0.2 20);
+  --border: oklch(0.97 0.004 250 / 9%);
+  --input: oklch(0.97 0.004 250 / 7%);
+  --ring: oklch(0.86 0.088 232);
+  --glow: oklch(0.9 0.095 230);            /* the starlight */
+  --chart-1: oklch(0.86 0.088 232);        /* starlight blue */
+  --chart-2: oklch(0.72 0.15 286);         /* violet */
+  --chart-3: oklch(0.83 0.1 202);          /* cyan */
+  --chart-4: oklch(0.79 0.13 166);         /* mint */
+  --chart-5: oklch(0.7 0.17 26);           /* coral */
+  --sidebar: oklch(0.124 0.004 256);
+  --sidebar-foreground: oklch(0.92 0.003 250);
+  --sidebar-primary: oklch(0.86 0.088 232);
+  --sidebar-primary-foreground: oklch(0.15 0.02 252);
+  --sidebar-accent: oklch(0.226 0.005 256);
+  --sidebar-accent-foreground: oklch(0.965 0.003 250);
+  --sidebar-border: oklch(0.97 0.004 250 / 8%);
+  --sidebar-ring: oklch(0.86 0.088 232);
 }
 
 @layer base {
@@ -155,13 +156,13 @@
     box-shadow: 0 0 0 1px color-mix(in oklch, var(--glow) 40%, transparent),
       0 0 24px -4px color-mix(in oklch, var(--glow) 45%, transparent);
   }
-  /* Warm drifting dust-motes (lamplit foundry air, not blue starfield). */
+  /* Drifting starlight — cool white/ice-blue stars on the charcoal void. */
   .bg-starfield {
     background-image:
-      radial-gradient(1px 1px at 20% 30%, oklch(0.92 0.05 80 / 0.5) 50%, transparent),
-      radial-gradient(1px 1px at 70% 60%, oklch(0.86 0.07 58 / 0.4) 50%, transparent),
-      radial-gradient(1.5px 1.5px at 40% 80%, oklch(0.82 0.05 95 / 0.34) 50%, transparent),
-      radial-gradient(1px 1px at 85% 15%, oklch(0.9 0.04 74 / 0.4) 50%, transparent);
+      radial-gradient(1px 1px at 20% 30%, oklch(0.97 0.01 250 / 0.55) 50%, transparent),
+      radial-gradient(1px 1px at 70% 60%, oklch(0.9 0.06 232 / 0.45) 50%, transparent),
+      radial-gradient(1.5px 1.5px at 40% 80%, oklch(0.86 0.08 226 / 0.35) 50%, transparent),
+      radial-gradient(1px 1px at 85% 15%, oklch(0.97 0.01 250 / 0.4) 50%, transparent);
     background-repeat: repeat;
     background-size: 240px 240px;
   }
