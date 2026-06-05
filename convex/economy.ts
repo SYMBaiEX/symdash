@@ -1,6 +1,6 @@
 import { query, mutation, internalMutation } from "./_generated/server";
 import { v } from "convex/values";
-import { requireCompany, now } from "./lib/access";
+import { requireCompany, tryCompany, now } from "./lib/access";
 import { UPGRADES, upgradeByKey } from "@/lib/catalog";
 
 // ---------------------------------------------------------------------------
@@ -22,7 +22,9 @@ export const upgradesCatalog = query({
 export const listUpgrades = query({
   args: { companyId: v.id("companies") },
   handler: async (ctx, args) => {
-    await requireCompany(ctx, args.companyId);
+    // Resilient: stale/inaccessible company id returns [] instead of throwing.
+    const access = await tryCompany(ctx, args.companyId);
+    if (!access) return [];
 
     const rows = await ctx.db
       .query("companyUpgrades")
@@ -52,7 +54,9 @@ export const currencyLedger = query({
     limit: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
-    await requireCompany(ctx, args.companyId);
+    // Resilient: stale/inaccessible company id returns [] instead of throwing.
+    const access = await tryCompany(ctx, args.companyId);
+    if (!access) return [];
 
     const limit = args.limit ?? 50;
 

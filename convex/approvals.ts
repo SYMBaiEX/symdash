@@ -5,6 +5,7 @@ import type { Id } from "./_generated/dataModel";
 import {
   requireViewer,
   requireCompany,
+  tryCompany,
   logEvent,
   now,
 } from "./lib/access";
@@ -16,7 +17,9 @@ import {
 export const listPending = query({
   args: { companyId: v.id("companies") },
   handler: async (ctx, args) => {
-    await requireCompany(ctx, args.companyId);
+    // Resilient: stale/inaccessible company id returns [] instead of throwing.
+    const access = await tryCompany(ctx, args.companyId);
+    if (!access) return [];
 
     const rows = await ctx.db
       .query("approvals")
@@ -113,9 +116,11 @@ export const listForViewer = query({
 export const get = query({
   args: { approvalId: v.id("approvals") },
   handler: async (ctx, args) => {
+    // Resilient: stale/inaccessible approval id returns null instead of throwing.
     const approval = await ctx.db.get(args.approvalId);
-    if (!approval) throw new Error("Approval not found");
-    await requireCompany(ctx, approval.companyId);
+    if (!approval) return null;
+    const access = await tryCompany(ctx, approval.companyId);
+    if (!access) return null;
     return approval;
   },
 });

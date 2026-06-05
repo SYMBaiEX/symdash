@@ -1,7 +1,7 @@
 import { query } from "./_generated/server";
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
-import { requireViewer, getProfile, requireWorkspaceMember } from "./lib/access";
+import { requireViewer, getProfile, tryWorkspaceMember } from "./lib/access";
 
 /**
  * Workspace-wide analytics: aggregates revenue/cost, task throughput, and agent
@@ -65,7 +65,9 @@ export const getWorkspaceAnalytics = query({
     const profile = await getProfile(ctx, userId);
     const workspaceId = profile?.activeWorkspaceId ?? null;
     if (!workspaceId) return EMPTY;
-    await requireWorkspaceMember(ctx, workspaceId);
+    // Resilient: stale/inaccessible workspace id returns EMPTY instead of throwing.
+    const access = await tryWorkspaceMember(ctx, workspaceId);
+    if (!access) return EMPTY;
 
     const days = Math.min(Math.max(args.days ?? 30, 7), 90);
     const since = Date.now() - days * DAY;

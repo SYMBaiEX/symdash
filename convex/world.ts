@@ -6,6 +6,7 @@ import { v } from "convex/values";
 import type { Doc } from "./_generated/dataModel";
 import {
   requireCompany,
+  tryCompany,
 } from "./lib/access";
 import type { MapData, StationView, AgentView } from "@/lib/types";
 
@@ -38,7 +39,10 @@ function toStationView(s: Doc<"stations">): StationView {
 export const getMap = query({
   args: { companyId: v.id("companies") },
   handler: async (ctx, args): Promise<MapData | null> => {
-    const { company } = await requireCompany(ctx, args.companyId);
+    // Resilient: stale/inaccessible company id returns null instead of throwing.
+    const access = await tryCompany(ctx, args.companyId);
+    if (!access) return null;
+    const { company } = access;
 
     let map: Doc<"maps"> | null = null;
 
@@ -78,7 +82,9 @@ export const getMap = query({
 export const listStations = query({
   args: { companyId: v.id("companies") },
   handler: async (ctx, args): Promise<StationView[]> => {
-    await requireCompany(ctx, args.companyId);
+    // Resilient: stale/inaccessible company id returns [] instead of throwing.
+    const access = await tryCompany(ctx, args.companyId);
+    if (!access) return [];
 
     const stations = await ctx.db
       .query("stations")
@@ -105,7 +111,9 @@ export const getStation = query({
 export const agentViews = query({
   args: { companyId: v.id("companies") },
   handler: async (ctx, args): Promise<AgentView[]> => {
-    await requireCompany(ctx, args.companyId);
+    // Resilient: stale/inaccessible company id returns [] instead of throwing.
+    const access = await tryCompany(ctx, args.companyId);
+    if (!access) return [];
 
     const agents = await ctx.db
       .query("agents")
@@ -135,7 +143,9 @@ export const stationsForType = query({
     type: v.string(),
   },
   handler: async (ctx, args): Promise<StationView[]> => {
-    await requireCompany(ctx, args.companyId);
+    // Resilient: stale/inaccessible company id returns [] instead of throwing.
+    const access = await tryCompany(ctx, args.companyId);
+    if (!access) return [];
 
     const stations = await ctx.db
       .query("stations")

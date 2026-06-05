@@ -1,6 +1,6 @@
 import { query, internalMutation } from "./_generated/server";
 import { v } from "convex/values";
-import { requireCompany, now } from "./lib/access";
+import { tryCompany, now } from "./lib/access";
 
 // ---------------------------------------------------------------------------
 // Cost-like entry types (positive magnitude = spend)
@@ -16,7 +16,9 @@ export const listByCompany = query({
     limit: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
-    await requireCompany(ctx, args.companyId);
+    // Resilient: stale/inaccessible company id returns [] instead of throwing.
+    const access = await tryCompany(ctx, args.companyId);
+    if (!access) return [];
     const limit = args.limit ?? 100;
 
     const entries = await ctx.db
@@ -37,7 +39,27 @@ export const summary = query({
     companyId: v.id("companies"),
   },
   handler: async (ctx, args) => {
-    const { company } = await requireCompany(ctx, args.companyId);
+    // Resilient: stale/inaccessible company id returns a zeroed summary instead
+    // of throwing, so the finance panel renders an empty state.
+    const access = await tryCompany(ctx, args.companyId);
+    if (!access) {
+      return {
+        revenueCents: 0,
+        costCents: 0,
+        refundsCents: 0,
+        budgetCents: 0,
+        spentCents: 0,
+        profitCents: 0,
+        cashCents: 0,
+        byType: {} as Record<string, number>,
+        timeSeries: [] as Array<{
+          day: number;
+          revenueCents: number;
+          costCents: number;
+        }>,
+      };
+    }
+    const { company } = access;
 
     // Fetch all entries for this company
     const entries = await ctx.db

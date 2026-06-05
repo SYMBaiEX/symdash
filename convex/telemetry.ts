@@ -1,6 +1,6 @@
 import { query, internalMutation } from "./_generated/server";
 import { v } from "convex/values";
-import { requireCompany, now } from "./lib/access";
+import { tryCompany, now } from "./lib/access";
 
 // ---------------------------------------------------------------------------
 // internalMutation: log
@@ -48,7 +48,9 @@ export const recent = query({
     limit: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
-    await requireCompany(ctx, args.companyId);
+    // Resilient: stale/inaccessible company id returns [] instead of throwing.
+    const access = await tryCompany(ctx, args.companyId);
+    if (!access) return [];
     const limit = args.limit ?? 50;
 
     const events = await ctx.db
@@ -70,11 +72,13 @@ export const forTask = query({
     taskId: v.id("tasks"),
   },
   handler: async (ctx, args) => {
+    // Resilient: stale/inaccessible task id returns [] instead of throwing.
     const task = await ctx.db.get(args.taskId);
-    if (!task) throw new Error("Task not found");
+    if (!task) return [];
 
     // Authorize via the task's company
-    await requireCompany(ctx, task.companyId);
+    const access = await tryCompany(ctx, task.companyId);
+    if (!access) return [];
 
     const events = await ctx.db
       .query("telemetryEvents")
@@ -96,7 +100,19 @@ export const stats = query({
     companyId: v.id("companies"),
   },
   handler: async (ctx, args) => {
-    await requireCompany(ctx, args.companyId);
+    // Resilient: stale/inaccessible company id returns a zeroed stats shape
+    // instead of throwing.
+    const access = await tryCompany(ctx, args.companyId);
+    if (!access) {
+      return {
+        total: 0,
+        bySeverity: { debug: 0, info: 0, warn: 0, error: 0 } as Record<
+          string,
+          number
+        >,
+        byType: {} as Record<string, number>,
+      };
+    }
 
     const events = await ctx.db
       .query("telemetryEvents")

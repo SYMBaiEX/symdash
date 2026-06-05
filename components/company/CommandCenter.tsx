@@ -117,7 +117,9 @@ function CompanyCard({ companyId, lead = false }: CompanyCardProps) {
   const taskFlash = useLiveFlash(overview?.activeTaskCount);
   const revenueFlash = useLiveFlash(overview?.revenueCents);
 
-  if (overview === undefined) {
+  // `undefined` = loading; `null` = stale/deleted/inaccessible company id.
+  // Both render the placeholder so a stale id never crashes the card.
+  if (!overview) {
     return (
       <div
         className="w-[19rem] shrink-0 snap-start"
@@ -685,7 +687,9 @@ function VitalsProbe({
 
   useEffect(() => {
     const id = String(companyId);
-    if (overview === undefined) {
+    // `undefined` = loading; `null` = stale/deleted/inaccessible company id.
+    // Both report null totals so the parent treats it as "no data".
+    if (!overview) {
       onReport(id, null);
       return;
     }

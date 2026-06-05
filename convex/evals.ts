@@ -1,6 +1,6 @@
 import { query, mutation, internalMutation } from "./_generated/server";
 import { v } from "convex/values";
-import { requireCompany, now } from "./lib/access";
+import { requireCompany, tryCompany, now } from "./lib/access";
 import { computeRewardScore } from "./lib/scoring";
 
 // ---------------------------------------------------------------------------
@@ -93,7 +93,9 @@ export const listExamples = query({
     limit: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
-    await requireCompany(ctx, args.companyId);
+    // Resilient: stale/inaccessible company id returns [] instead of throwing.
+    const access = await tryCompany(ctx, args.companyId);
+    if (!access) return [];
     const limit = args.limit ?? 50;
 
     const examples = await ctx.db
@@ -115,7 +117,20 @@ export const datasetSummary = query({
     companyId: v.id("companies"),
   },
   handler: async (ctx, args) => {
-    await requireCompany(ctx, args.companyId);
+    // Resilient: stale/inaccessible company id returns a zeroed summary instead
+    // of throwing.
+    const access = await tryCompany(ctx, args.companyId);
+    if (!access) {
+      return {
+        byTaskType: [] as Array<{
+          taskType: string;
+          count: number;
+          avgReward: number | null;
+        }>,
+        total: 0,
+        avgReward: null as number | null,
+      };
+    }
 
     const examples = await ctx.db
       .query("evalExamples")

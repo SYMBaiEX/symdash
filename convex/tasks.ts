@@ -8,6 +8,7 @@ import { internal } from "./_generated/api";
 import type { Doc } from "./_generated/dataModel";
 import {
   requireCompany,
+  tryCompany,
   now,
 } from "./lib/access";
 import { stationForTaskType } from "@/lib/catalog";
@@ -202,7 +203,9 @@ export const listByCompany = query({
     ),
   },
   handler: async (ctx, args) => {
-    await requireCompany(ctx, args.companyId);
+    // Resilient: stale/inaccessible company id returns [] instead of throwing.
+    const access = await tryCompany(ctx, args.companyId);
+    if (!access) return [];
 
     let tasks: Doc<"tasks">[];
 
@@ -234,9 +237,11 @@ export const get = query({
     taskId: v.id("tasks"),
   },
   handler: async (ctx, args) => {
+    // Resilient: stale/inaccessible task id returns null instead of throwing.
     const task = await ctx.db.get(args.taskId);
-    if (!task) throw new Error("Task not found");
-    await requireCompany(ctx, task.companyId);
+    if (!task) return null;
+    const access = await tryCompany(ctx, task.companyId);
+    if (!access) return null;
     return task;
   },
 });
@@ -250,9 +255,11 @@ export const getWithSteps = query({
     taskId: v.id("tasks"),
   },
   handler: async (ctx, args) => {
+    // Resilient: stale/inaccessible task id returns null instead of throwing.
     const task = await ctx.db.get(args.taskId);
-    if (!task) throw new Error("Task not found");
-    await requireCompany(ctx, task.companyId);
+    if (!task) return null;
+    const access = await tryCompany(ctx, task.companyId);
+    if (!access) return null;
 
     const steps = await ctx.db
       .query("taskSteps")
@@ -289,13 +296,6 @@ export const board = query({
     companyId: v.id("companies"),
   },
   handler: async (ctx, args) => {
-    await requireCompany(ctx, args.companyId);
-
-    const tasks = await ctx.db
-      .query("tasks")
-      .withIndex("by_company", (q) => q.eq("companyId", args.companyId))
-      .collect();
-
     const grouped: Record<string, Doc<"tasks">[]> = {
       draft: [],
       queued: [],
@@ -306,6 +306,16 @@ export const board = query({
       failed: [],
       cancelled: [],
     };
+
+    // Resilient: stale/inaccessible company id returns an empty board (all
+    // columns present, no tasks) instead of throwing.
+    const access = await tryCompany(ctx, args.companyId);
+    if (!access) return grouped;
+
+    const tasks = await ctx.db
+      .query("tasks")
+      .withIndex("by_company", (q) => q.eq("companyId", args.companyId))
+      .collect();
 
     for (const task of tasks) {
       if (grouped[task.status]) {

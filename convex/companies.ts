@@ -5,6 +5,8 @@ import { internal } from "./_generated/api";
 import {
   requireCompany,
   requireWorkspaceMember,
+  tryCompany,
+  tryWorkspaceMember,
   now,
   generateAgentName,
 } from "./lib/access";
@@ -350,7 +352,9 @@ export const create = mutation({
 export const list = query({
   args: { workspaceId: v.id("workspaces") },
   handler: async (ctx, args) => {
-    await requireWorkspaceMember(ctx, args.workspaceId);
+    // Resilient: stale/inaccessible workspace id returns [] instead of throwing.
+    const access = await tryWorkspaceMember(ctx, args.workspaceId);
+    if (!access) return [];
     return await ctx.db
       .query("companies")
       .withIndex("by_workspace", (q) => q.eq("workspaceId", args.workspaceId))
@@ -365,8 +369,9 @@ export const list = query({
 export const get = query({
   args: { companyId: v.id("companies") },
   handler: async (ctx, args) => {
-    const { company } = await requireCompany(ctx, args.companyId);
-    return company;
+    // Resilient: stale/inaccessible company id returns null instead of throwing.
+    const access = await tryCompany(ctx, args.companyId);
+    return access?.company ?? null;
   },
 });
 
@@ -377,7 +382,10 @@ export const get = query({
 export const getOverview = query({
   args: { companyId: v.id("companies") },
   handler: async (ctx, args) => {
-    const { company } = await requireCompany(ctx, args.companyId);
+    // Resilient: stale/inaccessible company id returns null instead of throwing.
+    const access = await tryCompany(ctx, args.companyId);
+    if (!access) return null;
+    const { company } = access;
 
     const agents = await ctx.db
       .query("agents")

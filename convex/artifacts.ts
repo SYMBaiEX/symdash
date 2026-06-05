@@ -1,7 +1,7 @@
 import { query, mutation, internalMutation } from "./_generated/server";
 import { v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
-import { requireCompany, requireAdmin, now } from "./lib/access";
+import { requireCompany, tryCompany, requireAdmin, now } from "./lib/access";
 
 // ---------------------------------------------------------------------------
 // Queries
@@ -13,7 +13,9 @@ export const listByCompany = query({
     limit: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
-    await requireCompany(ctx, args.companyId);
+    // Resilient: stale/inaccessible company id returns [] instead of throwing.
+    const access = await tryCompany(ctx, args.companyId);
+    if (!access) return [];
     const limit = args.limit ?? 50;
     const artifacts = await ctx.db
       .query("artifacts")
@@ -29,9 +31,11 @@ export const listByTask = query({
     taskId: v.id("tasks"),
   },
   handler: async (ctx, args) => {
+    // Resilient: stale/inaccessible task id returns [] instead of throwing.
     const task = await ctx.db.get(args.taskId);
-    if (!task) throw new Error("Task not found");
-    await requireCompany(ctx, task.companyId);
+    if (!task) return [];
+    const access = await tryCompany(ctx, task.companyId);
+    if (!access) return [];
     const artifacts = await ctx.db
       .query("artifacts")
       .withIndex("by_task", (q) => q.eq("taskId", args.taskId))
@@ -46,9 +50,11 @@ export const get = query({
     artifactId: v.id("artifacts"),
   },
   handler: async (ctx, args) => {
+    // Resilient: stale/inaccessible artifact id returns null instead of throwing.
     const artifact = await ctx.db.get(args.artifactId);
-    if (!artifact) throw new Error("Artifact not found");
-    await requireCompany(ctx, artifact.companyId);
+    if (!artifact) return null;
+    const access = await tryCompany(ctx, artifact.companyId);
+    if (!access) return null;
     return artifact;
   },
 });

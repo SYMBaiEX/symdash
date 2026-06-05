@@ -1,7 +1,7 @@
 import { query, mutation, internalQuery, internalMutation } from "./_generated/server";
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
-import { requireAgent, now } from "./lib/access";
+import { requireAgent, tryAgent, now } from "./lib/access";
 
 // ---------------------------------------------------------------------------
 // Public: list messages for an agent (oldest → newest)
@@ -13,7 +13,9 @@ export const listForAgent = query({
     limit: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
-    await requireAgent(ctx, args.agentId);
+    // Resilient: stale/inaccessible agent id returns [] instead of throwing.
+    const access = await tryAgent(ctx, args.agentId);
+    if (!access) return [];
 
     const limit = args.limit ?? 100;
 

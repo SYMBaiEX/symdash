@@ -2,7 +2,7 @@ import { query, mutation } from "./_generated/server";
 import { v } from "convex/values";
 import {
   requireViewer,
-  requireWorkspaceMember,
+  tryWorkspaceMember,
   now,
 } from "./lib/access";
 
@@ -37,7 +37,9 @@ export const list = query({
 export const get = query({
   args: { workspaceId: v.id("workspaces") },
   handler: async (ctx, args) => {
-    await requireWorkspaceMember(ctx, args.workspaceId);
+    // Resilient: stale/inaccessible workspace id returns null instead of throwing.
+    const access = await tryWorkspaceMember(ctx, args.workspaceId);
+    if (!access) return null;
     return await ctx.db.get(args.workspaceId);
   },
 });
@@ -87,7 +89,9 @@ export const create = mutation({
 export const members = query({
   args: { workspaceId: v.id("workspaces") },
   handler: async (ctx, args) => {
-    await requireWorkspaceMember(ctx, args.workspaceId);
+    // Resilient: stale/inaccessible workspace id returns [] instead of throwing.
+    const access = await tryWorkspaceMember(ctx, args.workspaceId);
+    if (!access) return [];
 
     const memberships = await ctx.db
       .query("workspaceMembers")

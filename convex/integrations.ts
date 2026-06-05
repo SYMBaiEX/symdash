@@ -1,7 +1,7 @@
 import { query, mutation, internalMutation } from "./_generated/server";
 import { v } from "convex/values";
 import type { Id, Doc } from "./_generated/dataModel";
-import { requireCompany, now } from "./lib/access";
+import { requireCompany, tryCompany, now } from "./lib/access";
 import { INTEGRATIONS, integrationByKey } from "@/lib/catalog";
 
 // ---------------------------------------------------------------------------
@@ -20,7 +20,9 @@ export const catalog = query({
 export const listForCompany = query({
   args: { companyId: v.id("companies") },
   handler: async (ctx, args) => {
-    await requireCompany(ctx, args.companyId);
+    // Resilient: stale/inaccessible company id returns [] instead of throwing.
+    const access = await tryCompany(ctx, args.companyId);
+    if (!access) return [];
 
     const rows = await ctx.db
       .query("companyIntegrations")
@@ -48,7 +50,10 @@ export const listForCompany = query({
 export const get = query({
   args: { companyId: v.id("companies"), key: v.string() },
   handler: async (ctx, args) => {
-    await requireCompany(ctx, args.companyId);
+    // Resilient: stale/inaccessible company id returns a null-shaped result
+    // instead of throwing.
+    const access = await tryCompany(ctx, args.companyId);
+    if (!access) return { def: null, instance: null };
 
     const def = integrationByKey(args.key);
 
