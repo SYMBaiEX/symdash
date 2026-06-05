@@ -18,10 +18,12 @@ function ScrollArea({
     >
       <ScrollAreaPrimitive.Viewport
         data-slot="scroll-area-viewport"
-        // Force Radix's internal `display:table; min-width:100%` content wrapper
-        // to the viewport width so child `w-full` resolves correctly and lists
-        // (e.g. the crew cards) never overflow horizontally past the container.
-        className="size-full rounded-[inherit] transition-[color,box-shadow] outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-1 [&>div]:!w-full [&>div]:!min-w-0"
+        // Radix's internal content wrapper defaults to `display:table; min-width:100%`,
+        // which sizes to the content's max-content width and overflows narrow
+        // containers (e.g. the crew cards in the 240px sidebar). Force it to a
+        // plain block at the viewport width so children shrink/truncate instead
+        // of bleeding past the container. (No horizontal ScrollAreas exist.)
+        className="size-full rounded-[inherit] transition-[color,box-shadow] outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-1 [&>div]:!block [&>div]:!w-full [&>div]:!min-w-0"
       >
         {children}
       </ScrollAreaPrimitive.Viewport>
