@@ -4,6 +4,7 @@ import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import {
   requireCompany,
+  requireCompanyRole,
   requireViewer,
   getViewerId,
   getUserEmail,
@@ -332,13 +333,13 @@ export const listMembers = query({
 });
 
 // ---------------------------------------------------------------------------
-// removeMember — eject a human member (company access required).
+// removeMember — eject a human member (owner/admin only).
 // ---------------------------------------------------------------------------
 
 export const removeMember = mutation({
   args: { companyId: v.id("companies"), userId: v.id("users") },
   handler: async (ctx, { companyId, userId: targetUserId }) => {
-    const { company } = await requireCompany(ctx, companyId);
+    const { company } = await requireCompanyRole(ctx, companyId, "admin");
     // The company owner (workspace creator) cannot be removed via this path.
     if (company.createdBy === targetUserId) {
       throw new Error("CANNOT_REMOVE_OWNER");
@@ -350,6 +351,56 @@ export const removeMember = mutation({
       )
       .unique();
     if (row) await ctx.db.delete(row._id);
+    return { ok: true };
+  },
+});
+
+// ---------------------------------------------------------------------------
+// updateMemberRole — change a human member's company role (owner/admin only).
+// Patches companyMembers.role. The company owner's role can't be downgraded
+// here, and a workspace-member-only viewer (no companyMembers row) is created
+// lazily so their role can be set.
+// ---------------------------------------------------------------------------
+
+export const updateMemberRole = mutation({
+  args: {
+    companyId: v.id("companies"),
+    userId: v.id("users"),
+    role: v.union(
+      v.literal("owner"),
+      v.literal("admin"),
+      v.literal("member"),
+      v.literal("guest"),
+    ),
+  },
+  handler: async (ctx, { companyId, userId: targetUserId, role }) => {
+    const { company } = await requireCompanyRole(ctx, companyId, "admin");
+
+    // The company owner (workspace creator) always stays owner — don't demote.
+    if (company.createdBy === targetUserId && role !== "owner") {
+      throw new Error("CANNOT_DEMOTE_OWNER");
+    }
+
+    const row = await ctx.db
+      .query("companyMembers")
+      .withIndex("by_company_user", (q) =>
+        q.eq("companyId", companyId).eq("userId", targetUserId),
+      )
+      .unique();
+
+    if (row) {
+      await ctx.db.patch(row._id, { role });
+    } else {
+      // No explicit row yet (e.g. a workspace member) — create one so their
+      // company role is materialized.
+      await ctx.db.insert("companyMembers", {
+        companyId,
+        workspaceId: company.workspaceId,
+        userId: targetUserId,
+        role,
+        createdAt: now(),
+      });
+    }
     return { ok: true };
   },
 });

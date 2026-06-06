@@ -18,7 +18,7 @@ export function NewServerCard({ onClick }: { onClick: () => void }) {
         onClick={onClick}
         whileTap={{ scale: 0.99 }}
         transition={SPRING_SETTLE}
-        aria-label="Found a new company"
+        aria-label="Create a new server"
         className={cn(
           "group flex h-full min-h-[14rem] w-full flex-col items-center justify-center gap-3 rounded-2xl border-2 border-dashed border-border/70 bg-muted/10 p-6 text-center",
           "transition-colors duration-200",
@@ -34,10 +34,10 @@ export function NewServerCard({ onClick }: { onClick: () => void }) {
         </span>
         <span>
           <span className="block text-sm font-semibold text-muted-foreground transition-colors group-hover:text-foreground">
-            New company
+            New server
           </span>
           <span className="mt-1 block text-xs text-muted-foreground/60">
-            Launch a fresh AI crew
+            Spin up a fresh AI crew
           </span>
         </span>
       </motion.button>

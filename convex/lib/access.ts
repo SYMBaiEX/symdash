@@ -176,6 +176,139 @@ export async function tryAgent(
 }
 
 // ---------------------------------------------------------------------------
+// Company role tier (owner/admin/member/guest) — server-management gating
+//
+// Distinct from the platform `isAdmin` check above: this authorizes a USER
+// against a SINGLE company ("server"). The effective tier is the strongest of:
+//   - "owner" if the user is the company creator (companies.createdBy), OR the
+//     owner of the company's workspace (workspaces.ownerId), OR has a
+//     companyMembers row with role "owner";
+//   - otherwise the companyMembers.role ("admin"/"member"/"guest"); workspace
+//     members with no explicit companyMembers row are treated as "admin"
+//     (they own/co-run the workspace the server lives in).
+// DENY-WINS spirit: we never elevate beyond what an explicit row grants, but a
+// proven owner relationship always wins.
+// ---------------------------------------------------------------------------
+
+export type CompanyRoleTier = "owner" | "admin" | "member" | "guest";
+
+const COMPANY_ROLE_RANK: Record<CompanyRoleTier, number> = {
+  owner: 3,
+  admin: 2,
+  member: 1,
+  guest: 0,
+};
+
+/**
+ * Resolve the viewer's effective company tier, or null if they have no access
+ * at all. Never throws — safe to call from read queries.
+ */
+export async function tryCompanyRoleTier(
+  ctx: AnyCtx,
+  companyId: Id<"companies">,
+): Promise<CompanyRoleTier | null> {
+  const company = await ctx.db.get(companyId);
+  if (!company) return null;
+  const userId = await getViewerId(ctx);
+  if (!userId) return null;
+
+  // Company creator is always the owner.
+  if (company.createdBy === userId) return "owner";
+
+  // Workspace owner of the server's workspace is treated as owner.
+  const workspace = await ctx.db.get(company.workspaceId);
+  if (workspace && (workspace as { ownerId?: Id<"users"> }).ownerId === userId) {
+    return "owner";
+  }
+
+  // Explicit company membership row (invited friend / scoped grant).
+  const member = await ctx.db
+    .query("companyMembers")
+    .withIndex("by_company_user", (q) =>
+      q.eq("companyId", companyId).eq("userId", userId),
+    )
+    .unique();
+  if (member) return member.role as CompanyRoleTier;
+
+  // Otherwise: a workspace member with no explicit company row co-runs the
+  // workspace this server lives in — treat as admin (manage, but not "owner").
+  const ws = await tryWorkspaceMember(ctx, company.workspaceId);
+  if (ws) return "admin";
+
+  return null;
+}
+
+/**
+ * THROWING: assert the viewer has at least `minRole` on the company. Returns
+ * the company doc + the viewer's effective tier. Use at the top of any
+ * server-management mutation (roles, settings, member management).
+ */
+export async function requireCompanyRole(
+  ctx: AnyCtx,
+  companyId: Id<"companies">,
+  minRole: CompanyRoleTier,
+): Promise<{
+  userId: Id<"users">;
+  company: Doc<"companies">;
+  tier: CompanyRoleTier;
+}> {
+  const company = await ctx.db.get(companyId);
+  if (!company) throw new Error("Company not found");
+  const userId = await requireViewer(ctx);
+  const tier = await tryCompanyRoleTier(ctx, companyId);
+  if (!tier || COMPANY_ROLE_RANK[tier] < COMPANY_ROLE_RANK[minRole]) {
+    throw new Error(
+      `COMPANY_ROLE_DENIED: requires ${minRole} on company ${companyId}`,
+    );
+  }
+  return { userId, company, tier };
+}
+
+/**
+ * NON-THROWING: does the viewer hold at least `minRole` on the company?
+ * Resilient — any missing/stale id resolves to false.
+ */
+export async function hasCompanyRole(
+  ctx: AnyCtx,
+  companyId: Id<"companies">,
+  minRole: CompanyRoleTier,
+): Promise<boolean> {
+  const tier = await tryCompanyRoleTier(ctx, companyId);
+  if (!tier) return false;
+  return COMPANY_ROLE_RANK[tier] >= COMPANY_ROLE_RANK[minRole];
+}
+
+/**
+ * NON-THROWING: does the viewer hold `permission` on the company? A permission
+ * is granted when ANY companyRole assigned to the viewer lists it in
+ * `permissions`, OR the viewer is owner/admin (who implicitly hold everything).
+ * Resilient — never throws.
+ */
+export async function hasCompanyPermission(
+  ctx: AnyCtx,
+  companyId: Id<"companies">,
+  permission: string,
+): Promise<boolean> {
+  // Owner/admin tier implicitly holds every permission.
+  if (await hasCompanyRole(ctx, companyId, "admin")) return true;
+
+  const userId = await getViewerId(ctx);
+  if (!userId) return false;
+
+  const assignments = await ctx.db
+    .query("roleAssignments")
+    .withIndex("by_company_user", (q) =>
+      q.eq("companyId", companyId).eq("userId", userId),
+    )
+    .collect();
+  for (const a of assignments) {
+    const role = await ctx.db.get(a.roleId);
+    if (role?.permissions?.includes(permission)) return true;
+  }
+  return false;
+}
+
+// ---------------------------------------------------------------------------
 // Platform administration
 // ---------------------------------------------------------------------------
 

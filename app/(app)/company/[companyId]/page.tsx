@@ -328,15 +328,14 @@ export default function CompanyPage() {
 
   const onSelectView = React.useCallback(
     (v: string) => {
-      // Global settings lives at its own route.
-      if (v === "settings") {
-        router.push("/settings");
-        return;
-      }
+      // "settings" is handled in-place by the channel sidebar's
+      // ServerSettingsDialog — it is no longer a routable view, so ignore it
+      // here (MainPane renders null for it as a safety net).
+      if (v === "settings") return;
       setParams({ view: v as ShellView });
       setMobileShowChannels(false);
     },
-    [router, setParams],
+    [setParams],
   );
 
   const onSelectRoom = React.useCallback(

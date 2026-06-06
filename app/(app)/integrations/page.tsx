@@ -48,8 +48,8 @@ export default function IntegrationsPage() {
         <div className="flex h-full items-center justify-center p-6">
           <EmptyState
             icon={Building2}
-            title="No company yet"
-            description="Found a company first — workflows and integrations are scoped to a company."
+            title="No server yet"
+            description="Found a server first — workflows and integrations are scoped to a server."
           />
         </div>
       ) : (

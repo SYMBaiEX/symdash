@@ -100,13 +100,13 @@ function NoCompany() {
     <div className="flex h-full items-center justify-center p-8">
       <EmptyState
         icon={Lucide.Building2}
-        title="No company yet"
-        description="Agents live inside a company. Create one to start building your crew."
+        title="No server yet"
+        description="Agents live inside a server. Create one to start building your crew."
         action={
           <Button asChild className="gap-1.5 rounded-xl font-semibold ring-glow">
             <Link href="/">
               <Lucide.Plus aria-hidden className="size-4" />
-              Create a company
+              Create a server
             </Link>
           </Button>
         }
@@ -128,10 +128,10 @@ function CompanyPicker({ companies }: { companies: Doc<"companies">[] }) {
       >
         <motion.div variants={fadeRise} className="text-center">
           <h2 className="font-heading text-base font-bold text-foreground">
-            Choose a company
+            Choose a server
           </h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            Pick which company&rsquo;s crew you want to build.
+            Pick which server&rsquo;s crew you want to build.
           </p>
         </motion.div>
         <ul className="space-y-2">
@@ -209,7 +209,7 @@ function AgentBuilderPageInner() {
   if (noCompanies) {
     return (
       <BuilderShell>
-        <BuilderPane subtitle="Create a company">
+        <BuilderPane subtitle="Create a server">
           <NoCompany />
         </BuilderPane>
       </BuilderShell>
@@ -220,7 +220,7 @@ function AgentBuilderPageInner() {
   if (!resolvedCompanyId) {
     return (
       <BuilderShell>
-        <BuilderPane subtitle="Select a company">
+        <BuilderPane subtitle="Select a server">
           <CompanyPicker companies={companies} />
         </BuilderPane>
       </BuilderShell>

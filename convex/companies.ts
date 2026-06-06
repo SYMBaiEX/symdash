@@ -1,20 +1,239 @@
-import { query, mutation } from "./_generated/server";
+import { query, mutation, type MutationCtx } from "./_generated/server";
 import { v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
 import {
   requireCompany,
   requireWorkspaceMember,
+  requireViewer,
+  requireCompanyRole,
   tryCompany,
   tryWorkspaceMember,
   getViewerId,
   now,
   generateAgentName,
 } from "./lib/access";
+import { seedDefaultRolesImpl } from "./roles";
 import type { Doc } from "./_generated/dataModel";
 import { archetypeByKey, roleTemplateByKey, stationForTaskType } from "@/lib/catalog";
 import { generateWorld, stationTypesForRoles } from "./lib/worldgen";
 import type { ProposedRole, ProposedTask } from "@/lib/types";
+
+// ---------------------------------------------------------------------------
+// Shared world / CEO / crew builder
+//
+// Generates the map, rooms, stations, the CEO agent and any non-CEO agents for
+// an already-inserted company row, then patches activeMapId + ceoAgentId. Used
+// by both the legacy 4-step create() and the low-friction createServer(). It
+// does NOT seed tasks, ledger, notifications, or the company-wide room — those
+// are owned by the caller so each entry point can decide its own onboarding.
+// ---------------------------------------------------------------------------
+
+async function buildCompanyWorldAndCrew(
+  ctx: MutationCtx,
+  args: {
+    companyId: Id<"companies">;
+    name: string;
+    archetype: string;
+    goal: string;
+    riskTolerance: "low" | "medium" | "high";
+    theme: string;
+    /** Non-CEO role keys to staff (CEO is always created). */
+    nonCeoRoles?: Array<ProposedRole | string>;
+  },
+): Promise<{
+  ceoAgentId: Id<"agents">;
+  roleKeyToAgentId: Map<string, Id<"agents">>;
+}> {
+  const ts = now();
+
+  // ----- 1. Determine role keys + generate world -----
+  const nonCeoRawRoles = (args.nonCeoRoles ?? []).filter((r) => {
+    const key = typeof r === "string" ? r : (r as ProposedRole).roleKey;
+    return key !== "ceo";
+  });
+  const nonCeoKeys = nonCeoRawRoles.map((r) =>
+    typeof r === "string" ? r : (r as ProposedRole).roleKey,
+  );
+  const allRoleKeys = ["ceo", ...nonCeoKeys];
+
+  const stationTypes = stationTypesForRoles(allRoleKeys);
+  const world = generateWorld(stationTypes, { theme: args.theme });
+
+  // ----- 2. Insert map, rooms, stations -----
+  const mapId = await ctx.db.insert("maps", {
+    companyId: args.companyId,
+    name: "HQ",
+    theme: args.theme,
+    width: world.width,
+    height: world.height,
+    tileSize: world.tileSize,
+    layers: world.layers,
+    spawnPoints: world.spawnPoints,
+    version: 1,
+    createdAt: ts,
+  });
+
+  for (const room of world.rooms) {
+    await ctx.db.insert("rooms", {
+      companyId: args.companyId,
+      mapId,
+      key: room.key,
+      name: room.name,
+      type: room.type,
+      x: room.x,
+      y: room.y,
+      width: room.width,
+      height: room.height,
+      doorPoints: room.doorPoints,
+      upgradeLevel: 0,
+      unlocked: true,
+    });
+  }
+
+  const stationTypeToId = new Map<string, Id<"stations">>();
+  for (const s of world.stations) {
+    const stationId = await ctx.db.insert("stations", {
+      companyId: args.companyId,
+      mapId,
+      roomKey: s.roomKey,
+      key: s.key,
+      type: s.type,
+      name: s.name,
+      x: s.x,
+      y: s.y,
+      width: s.width,
+      height: s.height,
+      entryPoint: s.entryPoint,
+      slots: s.slots,
+      upgradeLevel: 0,
+      status: "available",
+    });
+    if (!stationTypeToId.has(s.type)) stationTypeToId.set(s.type, stationId);
+  }
+
+  await ctx.db.patch(args.companyId, { activeMapId: mapId, updatedAt: now() });
+
+  // ----- 3. Create the CEO agent -----
+  const ceoTemplate = roleTemplateByKey("ceo");
+  if (!ceoTemplate) throw new Error("CEO role template missing from catalog");
+
+  const captainsStationId = stationTypeToId.get("captains_room");
+  const captainsEntry = captainsStationId
+    ? world.stations.find((s) => s.type === "captains_room")?.entryPoint
+    : world.spawnPoints[0];
+
+  const ceoSystemPrompt = (ceoTemplate.systemPromptTemplate ?? "")
+    .replace(/\{\{company\}\}/g, args.name)
+    .replace(/\{\{archetype\}\}/g, args.archetype)
+    .replace(/\{\{goal\}\}/g, args.goal)
+    .replace(/\{\{risk\}\}/g, args.riskTolerance);
+
+  const ceoAgentId = await ctx.db.insert("agents", {
+    companyId: args.companyId,
+    name: args.name + " Captain",
+    role: ceoTemplate.name,
+    roleKey: "ceo",
+    systemPrompt: ceoSystemPrompt,
+    spriteAssetId: "agent.ceo",
+    deskStationId: captainsStationId,
+    currentState: "idle",
+    isCeo: true,
+    morale: 80,
+    xp: 0,
+    level: 1,
+    internalCurrency: 0,
+    model: undefined,
+    toolsAllowed: ceoTemplate.defaultTools,
+    spendLimitCents: 0,
+    status: "active",
+    position: captainsEntry ?? world.spawnPoints[0],
+    stats: {
+      tasksCompleted: 0,
+      tasksFailed: 0,
+      successRate: 0,
+      avgQualityScore: 0,
+      totalCostCents: 0,
+      revenueAttributedCents: 0,
+      avgLatencyMs: 0,
+    },
+    createdAt: ts,
+    updatedAt: ts,
+  });
+
+  await ctx.db.patch(args.companyId, { ceoAgentId, updatedAt: now() });
+
+  // ----- 4. Create non-CEO agents -----
+  const roleKeyToAgentId = new Map<string, Id<"agents">>();
+  roleKeyToAgentId.set("ceo", ceoAgentId);
+
+  for (let idx = 0; idx < nonCeoKeys.length; idx++) {
+    const roleKey = nonCeoKeys[idx];
+    const template = roleTemplateByKey(roleKey);
+    if (!template) continue;
+
+    const deskStationId =
+      stationTypeToId.get(template.stationType) ??
+      stationTypeToId.get("meeting_table");
+
+    const stationEntry = deskStationId
+      ? world.stations.find(
+          (s) =>
+            s.type === template.stationType ||
+            (deskStationId === stationTypeToId.get("meeting_table") &&
+              s.type === "meeting_table"),
+        )?.entryPoint
+      : world.spawnPoints[idx % world.spawnPoints.length];
+
+    const systemPrompt = (template.systemPromptTemplate ?? "")
+      .replace(/\{\{company\}\}/g, args.name)
+      .replace(/\{\{archetype\}\}/g, args.archetype)
+      .replace(/\{\{goal\}\}/g, args.goal)
+      .replace(/\{\{risk\}\}/g, args.riskTolerance);
+
+    let agentName: string | undefined;
+    const rawRole = nonCeoRawRoles[idx];
+    if (rawRole && typeof rawRole !== "string" && (rawRole as ProposedRole).name) {
+      agentName = (rawRole as ProposedRole).name;
+    }
+
+    const agentId = await ctx.db.insert("agents", {
+      companyId: args.companyId,
+      name: agentName ?? generateAgentName(idx + 1),
+      role: template.name,
+      roleKey,
+      systemPrompt,
+      spriteAssetId: "agent." + roleKey,
+      deskStationId,
+      currentState: "idle",
+      isCeo: false,
+      morale: 80,
+      xp: 0,
+      level: 1,
+      internalCurrency: 0,
+      model: undefined,
+      toolsAllowed: template.defaultTools,
+      spendLimitCents: 0,
+      status: "active",
+      position: stationEntry ?? world.spawnPoints[idx % world.spawnPoints.length],
+      stats: {
+        tasksCompleted: 0,
+        tasksFailed: 0,
+        successRate: 0,
+        avgQualityScore: 0,
+        totalCostCents: 0,
+        revenueAttributedCents: 0,
+        avgLatencyMs: 0,
+      },
+      createdAt: ts,
+      updatedAt: ts,
+    });
+
+    roleKeyToAgentId.set(roleKey, agentId);
+  }
+
+  return { ceoAgentId, roleKeyToAgentId };
+}
 
 // ---------------------------------------------------------------------------
 // create
@@ -68,209 +287,17 @@ export const create = mutation({
     });
 
     // -----------------------------------------------------------------------
-    // 2. Determine role keys + generate world
+    // 2-6. World, map, rooms, stations, CEO + non-CEO crew (shared builder)
     // -----------------------------------------------------------------------
-    const rawRoles: Array<ProposedRole | string> = args.roles ?? [];
-    // Filter out any ceo entry from the raw list so we can index them in sync with nonCeoKeys
-    const nonCeoRawRoles = rawRoles.filter((r) => {
-      const key = typeof r === "string" ? r : (r as ProposedRole).roleKey;
-      return key !== "ceo";
-    });
-    const nonCeoKeys = nonCeoRawRoles.map((r) =>
-      typeof r === "string" ? r : (r as ProposedRole).roleKey,
-    );
-    const allRoleKeys = ["ceo", ...nonCeoKeys];
-
-    const stationTypes = stationTypesForRoles(allRoleKeys);
-    const world = generateWorld(stationTypes, { theme });
-
-    // -----------------------------------------------------------------------
-    // 3. Insert map, rooms, stations
-    // -----------------------------------------------------------------------
-    const mapId = await ctx.db.insert("maps", {
+    const { roleKeyToAgentId } = await buildCompanyWorldAndCrew(ctx, {
       companyId,
-      name: "HQ",
+      name: args.name,
+      archetype: args.archetype,
+      goal: args.goal,
+      riskTolerance: args.riskTolerance,
       theme,
-      width: world.width,
-      height: world.height,
-      tileSize: world.tileSize,
-      layers: world.layers,
-      spawnPoints: world.spawnPoints,
-      version: 1,
-      createdAt: ts,
+      nonCeoRoles: args.roles ?? [],
     });
-
-    for (const room of world.rooms) {
-      await ctx.db.insert("rooms", {
-        companyId,
-        mapId,
-        key: room.key,
-        name: room.name,
-        type: room.type,
-        x: room.x,
-        y: room.y,
-        width: room.width,
-        height: room.height,
-        doorPoints: room.doorPoints,
-        upgradeLevel: 0,
-        unlocked: true,
-      });
-    }
-
-    // Map: stationType -> first stationId
-    const stationTypeToId = new Map<string, Id<"stations">>();
-
-    for (const s of world.stations) {
-      const stationId = await ctx.db.insert("stations", {
-        companyId,
-        mapId,
-        roomKey: s.roomKey,
-        key: s.key,
-        type: s.type,
-        name: s.name,
-        x: s.x,
-        y: s.y,
-        width: s.width,
-        height: s.height,
-        entryPoint: s.entryPoint,
-        slots: s.slots,
-        upgradeLevel: 0,
-        status: "available",
-      });
-      if (!stationTypeToId.has(s.type)) {
-        stationTypeToId.set(s.type, stationId);
-      }
-    }
-
-    // -----------------------------------------------------------------------
-    // 4. Patch company.activeMapId
-    // -----------------------------------------------------------------------
-    await ctx.db.patch(companyId, { activeMapId: mapId, updatedAt: now() });
-
-    // -----------------------------------------------------------------------
-    // 5. Create the CEO agent
-    // -----------------------------------------------------------------------
-    const ceoTemplate = roleTemplateByKey("ceo");
-    if (!ceoTemplate) throw new Error("CEO role template missing from catalog");
-
-    const captainsStationId = stationTypeToId.get("captains_room");
-    const captainsEntry = captainsStationId
-      ? world.stations.find((s) => s.type === "captains_room")?.entryPoint
-      : world.spawnPoints[0];
-
-    const ceoSystemPrompt = (ceoTemplate.systemPromptTemplate ?? "")
-      .replace(/\{\{company\}\}/g, args.name)
-      .replace(/\{\{archetype\}\}/g, args.archetype)
-      .replace(/\{\{goal\}\}/g, args.goal)
-      .replace(/\{\{risk\}\}/g, args.riskTolerance);
-
-    const ceoAgentId = await ctx.db.insert("agents", {
-      companyId,
-      name: args.name + " Captain",
-      role: ceoTemplate.name,
-      roleKey: "ceo",
-      systemPrompt: ceoSystemPrompt,
-      spriteAssetId: "agent.ceo",
-      deskStationId: captainsStationId,
-      currentState: "idle",
-      isCeo: true,
-      morale: 80,
-      xp: 0,
-      level: 1,
-      internalCurrency: 0,
-      model: undefined,
-      toolsAllowed: ceoTemplate.defaultTools,
-      spendLimitCents: 0,
-      status: "active",
-      position: captainsEntry ?? world.spawnPoints[0],
-      stats: {
-        tasksCompleted: 0,
-        tasksFailed: 0,
-        successRate: 0,
-        avgQualityScore: 0,
-        totalCostCents: 0,
-        revenueAttributedCents: 0,
-        avgLatencyMs: 0,
-      },
-      createdAt: ts,
-      updatedAt: ts,
-    });
-
-    await ctx.db.patch(companyId, { ceoAgentId, updatedAt: now() });
-
-    // -----------------------------------------------------------------------
-    // 6. Create non-CEO agents
-    // -----------------------------------------------------------------------
-    // Build a map roleKey -> agentId for task assignment later
-    const roleKeyToAgentId = new Map<string, Id<"agents">>();
-    roleKeyToAgentId.set("ceo", ceoAgentId);
-
-    for (let idx = 0; idx < nonCeoKeys.length; idx++) {
-      const roleKey = nonCeoKeys[idx];
-      const template = roleTemplateByKey(roleKey);
-      if (!template) continue;
-
-      // Determine desk station: template.stationType first, fallback meeting_table, then undefined
-      const deskStationId =
-        stationTypeToId.get(template.stationType) ??
-        stationTypeToId.get("meeting_table");
-
-      const stationEntry = deskStationId
-        ? world.stations.find(
-            (s) =>
-              s.type === template.stationType ||
-              (deskStationId === stationTypeToId.get("meeting_table") &&
-                s.type === "meeting_table"),
-          )?.entryPoint
-        : world.spawnPoints[idx % world.spawnPoints.length];
-
-      const systemPrompt = (template.systemPromptTemplate ?? "")
-        .replace(/\{\{company\}\}/g, args.name)
-        .replace(/\{\{archetype\}\}/g, args.archetype)
-        .replace(/\{\{goal\}\}/g, args.goal)
-        .replace(/\{\{risk\}\}/g, args.riskTolerance);
-
-      // Try to get a name from the passed roles entry (nonCeoRawRoles is already ceo-filtered)
-      let agentName: string | undefined;
-      const rawRole = nonCeoRawRoles[idx];
-      if (rawRole && typeof rawRole !== "string" && (rawRole as ProposedRole).name) {
-        agentName = (rawRole as ProposedRole).name;
-      }
-
-      const agentId = await ctx.db.insert("agents", {
-        companyId,
-        name: agentName ?? generateAgentName(idx + 1),
-        role: template.name,
-        roleKey,
-        systemPrompt,
-        spriteAssetId: "agent." + roleKey,
-        deskStationId,
-        currentState: "idle",
-        isCeo: false,
-        morale: 80,
-        xp: 0,
-        level: 1,
-        internalCurrency: 0,
-        model: undefined,
-        toolsAllowed: template.defaultTools,
-        spendLimitCents: 0,
-        status: "active",
-        position: stationEntry ?? world.spawnPoints[idx % world.spawnPoints.length],
-        stats: {
-          tasksCompleted: 0,
-          tasksFailed: 0,
-          successRate: 0,
-          avgQualityScore: 0,
-          totalCostCents: 0,
-          revenueAttributedCents: 0,
-          avgLatencyMs: 0,
-        },
-        createdAt: ts,
-        updatedAt: ts,
-      });
-
-      roleKeyToAgentId.set(roleKey, agentId);
-    }
 
     // -----------------------------------------------------------------------
     // 7. Starting budget ledger entry
@@ -350,6 +377,138 @@ export const create = mutation({
     // -----------------------------------------------------------------------
     // 10. Activate company
     // -----------------------------------------------------------------------
+    await ctx.db.patch(companyId, { status: "active", updatedAt: now() });
+
+    return { companyId };
+  },
+});
+
+// ---------------------------------------------------------------------------
+// createServer — LOW-FRICTION server ("company") create.
+//
+// The canonical path the Discord-style "Add a Server" wizard calls. Builds a
+// server with a CEO agent ONLY (no other crew) and NO founding tasks, using
+// sensible hard-coded defaults for everything the legacy create() asked for.
+// Does NOT call api.ai.generateCompanyPlan — instant, deterministic, free.
+// Reuses the shared world/CEO builder, seeds the #general room with the CEO,
+// and seeds the default Discord-like roles. Resolves (or creates) a personal
+// workspace for the viewer so the caller only needs a name.
+// ---------------------------------------------------------------------------
+
+/** Resolve the viewer's home workspace, creating a personal one if needed. */
+async function resolveViewerWorkspace(
+  ctx: MutationCtx,
+  userId: Id<"users">,
+): Promise<Id<"workspaces">> {
+  // Prefer a workspace the viewer owns; else any membership; else create one.
+  const memberships = await ctx.db
+    .query("workspaceMembers")
+    .withIndex("by_user", (q) => q.eq("userId", userId))
+    .collect();
+
+  let fallback: Id<"workspaces"> | null = null;
+  for (const m of memberships) {
+    if (m.role === "owner") return m.workspaceId;
+    if (!fallback) fallback = m.workspaceId;
+  }
+  if (fallback) return fallback;
+
+  // No workspace yet — create a personal one (mirrors workspaces.create).
+  const ts = now();
+  const suffix = (ts % 1_000_000).toString(36);
+  const workspaceId = await ctx.db.insert("workspaces", {
+    name: "Personal",
+    slug: `personal-${suffix}`,
+    ownerId: userId,
+    plan: "free",
+    createdAt: ts,
+  });
+  await ctx.db.insert("workspaceMembers", {
+    workspaceId,
+    userId,
+    role: "owner",
+    createdAt: ts,
+  });
+  return workspaceId;
+}
+
+export const createServer = mutation({
+  args: {
+    name: v.string(),
+    description: v.optional(v.string()),
+  },
+  handler: async (ctx, args): Promise<{ companyId: Id<"companies"> }> => {
+    const userId = await requireViewer(ctx);
+    const workspaceId = await resolveViewerWorkspace(ctx, userId);
+
+    // Sensible hard-coded defaults (all values exist in the catalog / schema).
+    const archetype = "custom";
+    const goal = args.description?.trim() || `Run ${args.name.trim() || "the server"}.`;
+    const riskTolerance = "medium" as const;
+    const autonomyLevel = "approval_gated" as const;
+    const budgetCents = 0;
+    const archetypeDef = archetypeByKey(archetype);
+    const theme = archetypeDef?.theme ?? "saloon";
+    const ts = now();
+
+    const companyId = await ctx.db.insert("companies", {
+      workspaceId,
+      name: args.name.trim() || "New Server",
+      archetype,
+      goal,
+      description: args.description?.trim() || undefined,
+      riskTolerance,
+      autonomyLevel,
+      realBudgetCents: budgetCents,
+      realSpentCents: 0,
+      realRevenueCents: 0,
+      internalCurrencyBalance: 500,
+      status: "setup",
+      theme,
+      createdBy: userId,
+      createdAt: ts,
+      updatedAt: ts,
+    });
+
+    // World + CEO ONLY (no non-CEO crew, no founding tasks).
+    await buildCompanyWorldAndCrew(ctx, {
+      companyId,
+      name: args.name.trim() || "New Server",
+      archetype,
+      goal,
+      riskTolerance,
+      theme,
+      // nonCeoRoles omitted → CEO-only.
+    });
+
+    // Starting budget ledger entry (zero, but keeps the ledger consistent).
+    await ctx.db.insert("ledgerEntries", {
+      companyId,
+      type: "budget",
+      amountCents: budgetCents,
+      currency: "USD",
+      description: "Starting budget",
+      createdAt: ts,
+    });
+
+    // Company-wide "general" room (seeded with the CEO via ensureCompanyRooms).
+    await ctx.scheduler.runAfter(0, internal.rooms.ensureCompanyRooms, {
+      companyId,
+    });
+
+    // Seed the built-in Discord-like roles (Owner/Admin/Moderator/Member).
+    await seedDefaultRolesImpl(ctx, companyId);
+
+    await ctx.db.insert("notifications", {
+      companyId,
+      userId,
+      type: "company_created",
+      level: "success",
+      title: `${args.name.trim() || "Server"} is live`,
+      read: false,
+      createdAt: ts,
+    });
+
     await ctx.db.patch(companyId, { status: "active", updatedAt: now() });
 
     return { companyId };
@@ -509,6 +668,83 @@ export const update = mutation({
       ...args.patch,
       updatedAt: now(),
     });
+  },
+});
+
+// ---------------------------------------------------------------------------
+// Server settings (owner/admin gated)
+// ---------------------------------------------------------------------------
+
+/**
+ * Update a server's identity fields. Gated owner/admin (requireCompanyRole).
+ * `iconUrl` sets an external URL; `avatarStorageId` points at an uploaded blob.
+ * Passing avatarStorageId clears iconUrl (and vice-versa) so the UI has a single
+ * source of truth — the resolver prefers the stored blob when both are present.
+ */
+export const updateCompanySettings = mutation({
+  args: {
+    companyId: v.id("companies"),
+    name: v.optional(v.string()),
+    iconUrl: v.optional(v.string()),
+    avatarStorageId: v.optional(v.id("_storage")),
+  },
+  handler: async (ctx, args) => {
+    await requireCompanyRole(ctx, args.companyId, "admin");
+
+    const patch: {
+      name?: string;
+      iconUrl?: string | undefined;
+      avatarStorageId?: Id<"_storage"> | undefined;
+      updatedAt: number;
+    } = { updatedAt: now() };
+
+    if (args.name !== undefined) {
+      const name = args.name.trim();
+      if (name) patch.name = name;
+    }
+    // A newly uploaded blob takes over and clears any external URL.
+    if (args.avatarStorageId !== undefined) {
+      patch.avatarStorageId = args.avatarStorageId;
+      patch.iconUrl = undefined;
+    } else if (args.iconUrl !== undefined) {
+      patch.iconUrl = args.iconUrl.trim() || undefined;
+      patch.avatarStorageId = undefined;
+    }
+
+    await ctx.db.patch(args.companyId, patch);
+    return { ok: true };
+  },
+});
+
+/**
+ * Mint a one-shot upload URL for a server icon (mirrors artifacts.generateUploadUrl).
+ * Gated owner/admin. The UI POSTs the file, gets a storageId back, then calls
+ * updateCompanySettings({ avatarStorageId }).
+ */
+export const generateServerIconUploadUrl = mutation({
+  args: { companyId: v.id("companies") },
+  handler: async (ctx, args) => {
+    await requireCompanyRole(ctx, args.companyId, "admin");
+    return await ctx.storage.generateUploadUrl();
+  },
+});
+
+/**
+ * Resolve a server's icon to a render-ready URL. Prefers the uploaded blob
+ * (avatarStorageId → storage.getUrl) and falls back to the external iconUrl.
+ * Resilient: stale/inaccessible ids resolve to null.
+ */
+export const serverIconUrl = query({
+  args: { companyId: v.id("companies") },
+  handler: async (ctx, args): Promise<string | null> => {
+    const access = await tryCompany(ctx, args.companyId);
+    if (!access) return null;
+    const { company } = access;
+    if (company.avatarStorageId) {
+      const url = await ctx.storage.getUrl(company.avatarStorageId);
+      if (url) return url;
+    }
+    return company.iconUrl ?? null;
   },
 });
 

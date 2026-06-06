@@ -3,19 +3,34 @@
 import * as React from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useQuery, useMutation } from "convex/react";
-import { Plus, Search, Crown, MessageSquarePlus, Loader2, X } from "lucide-react";
+import {
+  Plus,
+  Search,
+  Crown,
+  MessageSquarePlus,
+  Loader2,
+  X,
+  Hash,
+} from "lucide-react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { cn } from "@/lib/utils";
 import { agentHue } from "./types";
 
-/** Row shape from `api.rooms.listDms`. */
+/**
+ * Row shape shared by `api.rooms.listDms` (per-server) and
+ * `api.rooms.listAllDms` (global home). The two server-scoped fields
+ * (`companyId` / `companyName`) are only present on the global list — they
+ * drive the per-row server chip + the right transcript's company scope.
+ */
 interface DmRow {
   id: Id<"chatRooms">;
+  companyId?: Id<"companies">;
+  companyName?: string;
   agentId: Id<"agents"> | null;
   agentName: string;
   agentRole: string | null;
-  agentRoleKey: string | null;
+  agentRoleKey?: string | null;
   agentIsCeo: boolean;
   agentState: string | null;
   avatarUrl: string | null;
@@ -89,28 +104,68 @@ function AgentAvatar({
   );
 }
 
+/** What `onSelect` reports back: the room + its agent + (global mode) company. */
+export type DmSelection = {
+  roomId: Id<"chatRooms">;
+  agentId: Id<"agents"> | null;
+  companyId?: Id<"companies">;
+};
+
+type DmListProps = {
+  activeRoomId: Id<"chatRooms"> | null;
+  onSelect: (sel: DmSelection) => void;
+  /** Heading copy + "1:1 with your crew" subline. */
+  title?: string;
+  subtitle?: string;
+} & (
+  | {
+      /** Per-server mode: the rail self-queries `listDms` for this company. */
+      companyId: Id<"companies">;
+      rows?: undefined;
+    }
+  | {
+      /**
+       * Global mode: the parent supplies already-fetched rows (from
+       * `listAllDms`) — each carries `companyId`/`companyName`. The "+" button
+       * defers to `onNewMessage` instead of opening the per-server picker.
+       */
+      companyId?: undefined;
+      rows: DmRow[] | undefined;
+      onNewMessage: () => void;
+    }
+);
+
 /**
  * DmList — the dedicated Direct Messages rail.
  *
- * Left column of the /dms view: a header with a "+" that opens a start-a-DM
- * picker (the crew, with already-started DMs surfaced as "Open"), and the
- * viewer's existing DM rooms from `api.rooms.listDms`, each a row with the
- * agent's accent-glow avatar, name, role, last-message preview, unread dot and
- * relative time. Selecting a target ensures the DM room and selects it.
+ * Drives two surfaces from one component:
+ *  • Per-server (`companyId`): self-queries `api.rooms.listDms` and opens an
+ *    inline start-a-DM picker from the "+".
+ *  • Global home (`rows` from `api.rooms.listAllDms`): the parent supplies rows
+ *    spanning every server; each row shows a small server chip and the "+"
+ *    calls `onNewMessage` (server-then-agent flow lives in the parent).
+ *
+ * Each row shows the agent's accent-glow avatar, name, role/server, last-message
+ * preview, unread dot and relative time. Selecting a row reports it via
+ * `onSelect` (with the row's `companyId` in global mode).
  */
-export function DmList({
-  companyId,
-  activeRoomId,
-  onSelect,
-}: {
-  companyId: Id<"companies">;
-  activeRoomId: Id<"chatRooms"> | null;
-  onSelect: (roomId: Id<"chatRooms">, agentId: Id<"agents"> | null) => void;
-}) {
-  const dms = useQuery(api.rooms.listDms, { companyId }) as
-    | DmRow[]
-    | undefined;
+export function DmList(props: DmListProps) {
+  const { activeRoomId, onSelect, title, subtitle } = props;
+  const isGlobal = props.companyId === undefined;
+
+  // Per-server mode self-queries; global mode receives rows from the parent.
+  const queried = useQuery(
+    api.rooms.listDms,
+    props.companyId ? { companyId: props.companyId } : "skip",
+  ) as DmRow[] | undefined;
+  const dms = isGlobal ? props.rows : queried;
+
   const [pickerOpen, setPickerOpen] = React.useState(false);
+
+  const openNew = React.useCallback(() => {
+    if (props.companyId === undefined) props.onNewMessage();
+    else setPickerOpen(true);
+  }, [props]);
 
   // 1 Hz clock for relative timestamps (paused under reduced motion).
   const reduceMotion = useReducedMotion();
@@ -129,15 +184,15 @@ export function DmList({
       <header className="flex items-center justify-between border-b border-border/60 px-4 py-3">
         <div>
           <h2 className="font-heading text-sm font-semibold leading-none">
-            Direct Messages
+            {title ?? "Direct Messages"}
           </h2>
           <p className="mt-1 text-[11px] uppercase tracking-widest text-muted-foreground">
-            1:1 with your crew
+            {subtitle ?? "1:1 with your crew"}
           </p>
         </div>
         <button
           type="button"
-          onClick={() => setPickerOpen(true)}
+          onClick={openNew}
           aria-label="Start a new DM"
           className="flex size-9 items-center justify-center rounded-xl bg-primary/12 text-primary ring-1 ring-primary/25 transition-colors hover:bg-primary/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
@@ -166,14 +221,18 @@ export function DmList({
               <MessageSquarePlus className="size-5 text-muted-foreground/60" />
             </span>
             <div className="space-y-1">
-              <p className="text-sm font-medium text-foreground">No DMs yet</p>
+              <p className="text-sm font-medium text-foreground">
+                No conversations yet
+              </p>
               <p className="text-xs text-muted-foreground">
-                Start a private thread with any agent.
+                {isGlobal
+                  ? "Start a DM with an agent on any server."
+                  : "Start a private thread with any agent."}
               </p>
             </div>
             <button
               type="button"
-              onClick={() => setPickerOpen(true)}
+              onClick={openNew}
               className="rounded-xl bg-primary/12 px-3.5 py-2 text-sm font-medium text-primary ring-1 ring-primary/25 transition-colors hover:bg-primary/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               Message an agent
@@ -189,7 +248,13 @@ export function DmList({
                 <li key={dm.id}>
                   <button
                     type="button"
-                    onClick={() => onSelect(dm.id, dm.agentId)}
+                    onClick={() =>
+                      onSelect({
+                        roomId: dm.id,
+                        agentId: dm.agentId,
+                        companyId: dm.companyId,
+                      })
+                    }
                     aria-current={active ? "true" : undefined}
                     className={cn(
                       "group flex w-full items-center gap-3 rounded-xl px-2.5 py-2.5 text-left transition-colors",
@@ -235,6 +300,13 @@ export function DmList({
                           />
                         )}
                       </span>
+                      {/* Server chip — only in the global home (rows carry it). */}
+                      {dm.companyName && (
+                        <span className="mt-1 inline-flex max-w-full items-center gap-1 rounded-md bg-muted/50 px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground ring-1 ring-border/40">
+                          <Hash className="size-2.5 shrink-0" aria-hidden />
+                          <span className="truncate">{dm.companyName}</span>
+                        </span>
+                      )}
                     </span>
                   </button>
                 </li>
@@ -244,16 +316,20 @@ export function DmList({
         )}
       </div>
 
-      <StartDmPicker
-        companyId={companyId}
-        open={pickerOpen}
-        onOpenChange={setPickerOpen}
-        existing={list}
-        onStarted={(roomId, agentId) => {
-          setPickerOpen(false);
-          onSelect(roomId, agentId);
-        }}
-      />
+      {/* Inline picker — per-server mode only (needs a companyId). The global
+          home routes "+" through onNewMessage and renders its own flow. */}
+      {props.companyId && (
+        <StartDmPicker
+          companyId={props.companyId}
+          open={pickerOpen}
+          onOpenChange={setPickerOpen}
+          existing={list}
+          onStarted={(roomId, agentId) => {
+            setPickerOpen(false);
+            onSelect({ roomId, agentId, companyId: props.companyId });
+          }}
+        />
+      )}
     </div>
   );
 }
@@ -268,7 +344,7 @@ export function DmList({
  * and surfaces agents that already have a DM as "Open" vs "Message". Rendered as
  * a lightweight centered overlay so it works inside the floating /dms shell.
  */
-function StartDmPicker({
+export function StartDmPicker({
   companyId,
   open,
   onOpenChange,

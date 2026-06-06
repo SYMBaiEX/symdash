@@ -376,6 +376,41 @@ export const reorderServers = mutation({
   },
 });
 
+/**
+ * Reorder the servers WITHIN one folder (serverFolderItems.order = index),
+ * gated to the viewer's own folder + items. Each company stays in the folder;
+ * only its order within that one folder changes. Used to commit a drag-reorder
+ * of an expanded folder's inner servers (popping a server OUT to top-level or
+ * INTO another folder goes through `moveServer`, not this).
+ */
+export const reorderServersInFolder = mutation({
+  args: {
+    folderId: v.id("serverFolders"),
+    companyIds: v.array(v.id("companies")),
+  },
+  handler: async (ctx, args) => {
+    const userId = await requireViewer(ctx);
+    const folder = await ctx.db.get(args.folderId);
+    if (!folder || folder.userId !== userId) throw new Error("Folder not found");
+    for (let i = 0; i < args.companyIds.length; i++) {
+      // Only touch the viewer's own placement row, and only if it's actually
+      // in this folder (guards against stale ids reassigning a top-level server).
+      const existing = await ctx.db
+        .query("serverFolderItems")
+        .withIndex("by_user_company", (q) =>
+          q.eq("userId", userId).eq("companyId", args.companyIds[i]),
+        )
+        .unique();
+      if (existing && existing.folderId === args.folderId) {
+        await ctx.db.patch(existing._id, { order: i });
+      } else if (!existing) {
+        // Auto-seed: a company with no row that's being reordered into place.
+        await upsertItem(ctx, userId, args.companyIds[i], args.folderId, i);
+      }
+    }
+  },
+});
+
 /** Reorder top-level folders themselves (folder.order = index). */
 export const reorderFolders = mutation({
   args: { folderIds: v.array(v.id("serverFolders")) },

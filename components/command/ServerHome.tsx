@@ -110,7 +110,7 @@ export function ServerHome() {
             Your servers
           </h1>
           <p className="mt-1.5 max-w-lg text-sm leading-relaxed text-muted-foreground">
-            Every AI company you can reach — owned and invited. Pick a crew to
+            Every AI server you can reach — owned and invited. Pick a crew to
             jump into its command net.
           </p>
         </div>
@@ -120,7 +120,7 @@ export function ServerHome() {
           className="h-10 shrink-0 gap-2 self-start rounded-xl ring-glow sm:self-auto"
         >
           <Lucide.Plus aria-hidden className="size-4" />
-          New company
+          New server
         </Button>
       </header>
 
@@ -156,11 +156,11 @@ export function ServerHome() {
         <EmptyState
           icon={Lucide.Rocket}
           title="No servers yet"
-          description="Found your first AI company. Pick an archetype, set a goal, and your agent crew gets to work."
+          description="Found your first server. Give it a name and your agent crew gets to work."
           action={
             <Button onClick={openWizard} className="gap-2 ring-glow">
               <Lucide.Plus aria-hidden className="size-4" />
-              Found your first company
+              Create your first server
             </Button>
           }
           className="py-16"

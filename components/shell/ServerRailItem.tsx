@@ -1,14 +1,25 @@
 "use client";
 
 import { createElement } from "react";
+import type * as React from "react";
 import Link from "next/link";
 import * as Lucide from "lucide-react";
 import type { LucideIcon } from "lucide-react";
+import { SortableContext, useSortable } from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
 
 import { cn } from "@/lib/utils";
 import { archetypeByKey } from "@/lib/catalog";
 import { RailTooltip } from "@/components/shell/PrimaryNav";
 import type { Id } from "@/convex/_generated/dataModel";
+
+/** Stable sortable id for a server pill nested inside an expanded folder. */
+export function innerId(
+  folderId: Id<"serverFolders">,
+  companyId: Id<"companies">,
+): string {
+  return `inner:${folderId}:${companyId}`;
+}
 
 const LucideIcons = Lucide as unknown as Record<string, LucideIcon>;
 
@@ -132,6 +143,7 @@ export function ServerFolderItem({
   collapsed,
   companies,
   activeCompanyId,
+  folderId,
   onToggle,
 }: {
   name: string;
@@ -139,6 +151,8 @@ export function ServerFolderItem({
   collapsed: boolean;
   companies: RailCompany[];
   activeCompanyId: Id<"companies"> | null;
+  /** Owning folder id — enables drag of inner servers when expanded. */
+  folderId?: Id<"serverFolders">;
   onToggle: () => void;
 }) {
   const containsActive = companies.some((c) => c._id === activeCompanyId);
@@ -193,23 +207,89 @@ export function ServerFolderItem({
         </button>
       </RailTooltip>
 
-      {/* Expanded children */}
-      {!collapsed && (
-        <div
-          className="flex w-full flex-col items-center gap-2 rounded-2xl py-1.5"
-          style={{ background: `color-mix(in oklch, ${accent} 8%, transparent)` }}
-        >
-          {companies.map((c) => (
-            <ServerRailItem
-              key={String(c._id)}
-              company={c}
-              active={c._id === activeCompanyId}
-              unread={c.unread}
-              nested
-            />
-          ))}
-        </div>
-      )}
+      {/* Expanded children — each inner server is independently draggable
+          (out to top-level, into another folder, or reordered) when the folder
+          id is known. The wrapper itself never captures the drag so pointer
+          events reach the inner pills. */}
+      {!collapsed &&
+        (folderId ? (
+          <SortableContext items={companies.map((c) => innerId(folderId, c._id))}>
+            <div
+              className="flex w-full flex-col items-center gap-2 rounded-2xl py-1.5"
+              style={{
+                background: `color-mix(in oklch, ${accent} 8%, transparent)`,
+              }}
+            >
+              {companies.map((c) => (
+                <InnerServerItem
+                  key={String(c._id)}
+                  company={c}
+                  folderId={folderId}
+                  active={c._id === activeCompanyId}
+                />
+              ))}
+            </div>
+          </SortableContext>
+        ) : (
+          <div
+            className="flex w-full flex-col items-center gap-2 rounded-2xl py-1.5"
+            style={{ background: `color-mix(in oklch, ${accent} 8%, transparent)` }}
+          >
+            {companies.map((c) => (
+              <ServerRailItem
+                key={String(c._id)}
+                company={c}
+                active={c._id === activeCompanyId}
+                unread={c.unread}
+                nested
+              />
+            ))}
+          </div>
+        ))}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// InnerServerItem — a server pill inside an expanded folder, made independently
+// draggable via useSortable. The drag listeners sit on a wrapper around the
+// pill; the PointerSensor's 6px activation distance (configured on the parent
+// DndContext) means a quick tap still navigates the Link, while a real drag
+// pops the server out / reorders it.
+// ---------------------------------------------------------------------------
+
+export function InnerServerItem({
+  company,
+  folderId,
+  active,
+}: {
+  company: RailCompany;
+  folderId: Id<"serverFolders">;
+  active: boolean;
+}) {
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } =
+    useSortable({ id: innerId(folderId, company._id) });
+
+  const style: React.CSSProperties = {
+    transform: CSS.Translate.toString(transform),
+    transition,
+    opacity: isDragging ? 0.4 : 1,
+  };
+
+  return (
+    <div
+      ref={setNodeRef}
+      style={style}
+      {...attributes}
+      {...listeners}
+      className="cursor-grab touch-none active:cursor-grabbing"
+    >
+      <ServerRailItem
+        company={company}
+        active={active}
+        unread={company.unread}
+        nested
+      />
     </div>
   );
 }

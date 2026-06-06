@@ -74,6 +74,21 @@ export type RailEntry = FolderEntry | CompanyEntry;
 
 const COMBINE = "combine:";
 const FOLDER = "folder:";
+const INNER = "inner:";
+
+/** Parse `inner:${folderId}:${companyId}` back into its parts. */
+function parseInner(
+  id: string,
+): { folderId: Id<"serverFolders">; companyId: Id<"companies"> } | null {
+  if (!id.startsWith(INNER)) return null;
+  const rest = id.slice(INNER.length);
+  const sep = rest.indexOf(":");
+  if (sep < 0) return null;
+  return {
+    folderId: rest.slice(0, sep) as Id<"serverFolders">,
+    companyId: rest.slice(sep + 1) as Id<"companies">,
+  };
+}
 
 export function RailServers({
   entries,
@@ -85,6 +100,7 @@ export function RailServers({
   const createServerFolder = useMutation(api.nav.createServerFolder);
   const moveServer = useMutation(api.nav.moveServer);
   const reorderRail = useMutation(api.nav.reorderRail);
+  const reorderServersInFolder = useMutation(api.nav.reorderServersInFolder);
   const setFolderCollapsed = useMutation(api.nav.setFolderCollapsed);
   const renameServerFolder = useMutation(api.nav.renameServerFolder);
   const deleteServerFolder = useMutation(api.nav.deleteServerFolder);
@@ -113,9 +129,31 @@ export function RailServers({
     e.type === "folder" ? [e.folder] : [],
   );
 
-  // Custom collision: drop targets that COMBINE (onto a server) or ADD-TO-FOLDER
-  // win over plain reorder when the pointer is inside them; else closest-center.
+  // Custom collision. Two modes:
+  //  • dragging an INNER server (out of an expanded folder): prefer another
+  //    inner server under the pointer (reorder), else a FOLDER zone (move into),
+  //    else a COMBINE zone (combine with a top-level server), else closest inner
+  //    sibling; finally fall back to closest-center across everything so an
+  //    empty patch of rail still resolves → pop-to-top-level in onDragEnd.
+  //  • dragging a top-level entry: COMBINE / ADD-TO-FOLDER zones win over plain
+  //    reorder when the pointer is inside them; else closest-center.
   const collision: CollisionDetection = React.useCallback((args) => {
+    const activeId = String(args.active.id);
+    if (activeId.startsWith(INNER)) {
+      const hits = pointerWithin(args);
+      const inner = hits.filter(
+        (c) => String(c.id).startsWith(INNER) && String(c.id) !== activeId,
+      );
+      if (inner.length > 0) return inner;
+      const folder = hits.filter((c) => String(c.id).startsWith(FOLDER));
+      if (folder.length > 0) return folder;
+      const combine = hits.filter((c) => String(c.id).startsWith(COMBINE));
+      if (combine.length > 0) return combine;
+      // No zone under the pointer: nearest sortable target (other inner pills),
+      // else nearest of anything so a drop on bare rail still resolves.
+      const closest = closestCenter(args);
+      return closest;
+    }
     const pointerHits = pointerWithin(args).filter(
       (c) =>
         String(c.id).startsWith(COMBINE) || String(c.id).startsWith(FOLDER),
@@ -130,9 +168,71 @@ export function RailServers({
     setActiveId(null);
     const { active, over } = e;
     if (!over) return;
-    const activeEntry = order.find((x) => x.id === String(active.id));
-    if (!activeEntry) return;
+    const activeIdStr = String(active.id);
     const overId = String(over.id);
+
+    // ----- Dragging a server OUT of (or within) an expanded folder. ----------
+    const innerActive = parseInner(activeIdStr);
+    if (innerActive) {
+      const { folderId, companyId } = innerActive;
+      const folderEntry = order.find(
+        (x): x is FolderEntry =>
+          x.type === "folder" && x.folder.id === folderId,
+      );
+
+      // Dropped onto another inner pill → reorder within a folder.
+      const innerOver = parseInner(overId);
+      if (innerOver) {
+        if (innerOver.companyId === companyId) return;
+        if (innerOver.folderId === folderId && folderEntry) {
+          // Reorder within the SAME folder.
+          const ids = folderEntry.companies.map((c) => c._id);
+          const from = ids.indexOf(companyId);
+          const to = ids.indexOf(innerOver.companyId);
+          if (from < 0 || to < 0) return;
+          const next = arrayMove(ids, from, to);
+          // Optimistic local order.
+          setOrder((prev) =>
+            prev.map((x) =>
+              x.type === "folder" && x.folder.id === folderId
+                ? {
+                    ...x,
+                    companies: next.map(
+                      (id) => x.companies.find((c) => c._id === id)!,
+                    ),
+                  }
+                : x,
+            ),
+          );
+          await reorderServersInFolder({ folderId, companyIds: next });
+        } else {
+          // Dropped on a server that lives in a DIFFERENT folder → move there.
+          await moveServer({
+            companyId,
+            folderId: innerOver.folderId,
+            order: 9999,
+          });
+        }
+        return;
+      }
+
+      // Dropped onto a folder zone → move into that folder (or no-op if same).
+      if (overId.startsWith(FOLDER)) {
+        const targetFolder = overId.slice(FOLDER.length) as Id<"serverFolders">;
+        if (targetFolder !== folderId) {
+          await moveServer({ companyId, folderId: targetFolder, order: 9999 });
+        }
+        return;
+      }
+
+      // Dropped onto a top-level server's combine zone, or anywhere else on the
+      // rail → pop the server OUT to top-level.
+      await moveServer({ companyId, order: 9999 });
+      return;
+    }
+
+    const activeEntry = order.find((x) => x.id === activeIdStr);
+    if (!activeEntry) return;
 
     // Combine two servers into a new folder.
     if (overId.startsWith(COMBINE) && activeEntry.type === "company") {
@@ -174,6 +274,19 @@ export function RailServers({
 
   const activeEntry = activeId
     ? order.find((x) => x.id === activeId) ?? null
+    : null;
+
+  // When the active drag is a server nested in an expanded folder, resolve the
+  // company so the DragOverlay can render its pill (it isn't in `order`).
+  const activeInner = activeId ? parseInner(activeId) : null;
+  const activeInnerCompany = activeInner
+    ? order
+        .flatMap((x) =>
+          x.type === "folder" && x.folder.id === activeInner.folderId
+            ? x.companies
+            : [],
+        )
+        .find((c) => c._id === activeInner.companyId) ?? null
     : null;
 
   return (
@@ -219,7 +332,15 @@ export function RailServers({
       </SortableContext>
 
       <DragOverlay dropAnimation={null}>
-        {activeEntry ? (
+        {activeInnerCompany ? (
+          <div className="opacity-90">
+            <ServerRailItem
+              company={activeInnerCompany}
+              active={activeInnerCompany._id === activeCompanyId}
+              nested
+            />
+          </div>
+        ) : activeEntry ? (
           activeEntry.type === "company" ? (
             <div className="opacity-90">
               <ServerRailItem
@@ -428,6 +549,7 @@ function FolderSlot({
             collapsed={entry.folder.collapsed}
             companies={entry.companies}
             activeCompanyId={activeCompanyId}
+            folderId={entry.folder.id}
             onToggle={onToggle}
           />
         </div>

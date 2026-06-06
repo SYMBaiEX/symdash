@@ -38,6 +38,7 @@ import type * as lib_scoring from "../lib/scoring.js";
 import type * as lib_worldgen from "../lib/worldgen.js";
 import type * as nav from "../nav.js";
 import type * as notifications from "../notifications.js";
+import type * as roles from "../roles.js";
 import type * as rooms from "../rooms.js";
 import type * as runtime from "../runtime.js";
 import type * as seed from "../seed.js";
@@ -88,6 +89,7 @@ declare const fullApi: ApiFromModules<{
   "lib/worldgen": typeof lib_worldgen;
   nav: typeof nav;
   notifications: typeof notifications;
+  roles: typeof roles;
   rooms: typeof rooms;
   runtime: typeof runtime;
   seed: typeof seed;

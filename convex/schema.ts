@@ -198,6 +198,10 @@ export default defineSchema({
     theme: v.optional(v.string()),
     charter: v.optional(v.any()),
     policies: v.optional(v.any()),
+    /** Server ("company") icon — a direct URL (external/gravatar/etc.). */
+    iconUrl: v.optional(v.string()),
+    /** Server icon backed by an uploaded blob in Convex storage. */
+    avatarStorageId: v.optional(v.id("_storage")),
     createdBy: v.id("users"),
     createdAt: v.number(),
     updatedAt: v.number(),
@@ -1334,6 +1338,45 @@ export default defineSchema({
   })
     .index("by_code", ["code"])
     .index("by_company", ["companyId"]),
+
+  /**
+   * Discord-style roles for a company ("server"). Roles carry a display name +
+   * color and an optional permission set; they are assigned to both human
+   * members and AI agents (see roleAssignments). `isSystem` roles (Owner,
+   * Member) cannot be deleted. Seeded with built-in defaults on server create.
+   */
+  companyRoles: defineTable({
+    companyId: v.id("companies"),
+    /** Stable slug for the role within the company (e.g. "owner", "admin"). */
+    key: v.string(),
+    name: v.string(),
+    /** Hex color used for the role chip / name color, e.g. "#f59e0b". */
+    color: v.optional(v.string()),
+    /** Permission keys this role grants (free-form, app-defined). */
+    permissions: v.optional(v.array(v.string())),
+    /** Built-in roles that must not be deleted. */
+    isSystem: v.optional(v.boolean()),
+    /** Sort order in the roles list (lower = higher in the hierarchy). */
+    order: v.number(),
+    createdAt: v.number(),
+  }).index("by_company", ["companyId"]),
+
+  /**
+   * A grant of one companyRole to a subject — either a human member (userId) or
+   * an AI agent (agentId). The subjectType discriminates which id is set.
+   */
+  roleAssignments: defineTable({
+    companyId: v.id("companies"),
+    roleId: v.id("companyRoles"),
+    subjectType: v.union(v.literal("member"), v.literal("agent")),
+    userId: v.optional(v.id("users")),
+    agentId: v.optional(v.id("agents")),
+    createdAt: v.number(),
+  })
+    .index("by_company", ["companyId"])
+    .index("by_role", ["roleId"])
+    .index("by_company_user", ["companyId", "userId"])
+    .index("by_company_agent", ["companyId", "agentId"]),
 
   /**
    * Live voice-room presence (Discord-style voice channels). LiveKit owns the

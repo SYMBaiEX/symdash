@@ -8,7 +8,7 @@ import {
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
-import { requireCompany, tryCompany, now } from "./lib/access";
+import { requireCompany, tryCompany, getViewerId, now } from "./lib/access";
 
 /**
  * Chat rooms — the Discord-style comms layer.
@@ -16,8 +16,8 @@ import { requireCompany, tryCompany, now } from "./lib/access";
  * A *room* is a channel you enter; each task has its own room (rooms-as-tasks),
  * plus a company-wide "general" room and optional freeform "topic" rooms and
  * per-agent "dm" rooms. The floating composer posts here. Messages route by
- * @mention: mentioned agents respond; an un-mentioned message goes to the CEO
- * agent, who may delegate to a specialist (see ai.replyInRoom).
+ * @mention: mentioned agents respond. An un-mentioned message routes to NO
+ * agent (no CEO fallback) — except in a DM room, addressed to its one agent.
  *
  * All additive — the legacy per-agent `chatMessages` table is untouched.
  */
@@ -178,6 +178,107 @@ export const listDms = query({
     );
 
     return out.sort((a, b) => b.lastMessageAt - a.lastMessageAt);
+  },
+});
+
+/**
+ * Global DM home — every DM conversation across ALL servers the viewer can
+ * reach, newest first. Powers the Discord-style top-of-rail DM button + home so
+ * a user sees all the agents/users they DM with in one place (not per-server).
+ */
+export const listAllDms = query({
+  args: {},
+  handler: async (ctx) => {
+    const userId = await getViewerId(ctx);
+    if (!userId) return [];
+
+    // Resolve every accessible company (workspace memberships + invites).
+    const companyById = new Map<string, Doc<"companies">>();
+    const memberships = await ctx.db
+      .query("workspaceMembers")
+      .withIndex("by_user", (q) => q.eq("userId", userId))
+      .collect();
+    for (const m of memberships) {
+      const companies = await ctx.db
+        .query("companies")
+        .withIndex("by_workspace", (q) => q.eq("workspaceId", m.workspaceId))
+        .collect();
+      for (const c of companies) companyById.set(String(c._id), c);
+    }
+    const invited = await ctx.db
+      .query("companyMembers")
+      .withIndex("by_user", (q) => q.eq("userId", userId))
+      .collect();
+    for (const cm of invited) {
+      if (companyById.has(String(cm.companyId))) continue;
+      const c = await ctx.db.get(cm.companyId);
+      if (c) companyById.set(String(c._id), c);
+    }
+
+    const reads = await ctx.db
+      .query("roomReads")
+      .withIndex("by_user", (q) => q.eq("userId", userId))
+      .collect();
+    const lastReadByRoom = new Map<string, number>(
+      reads.map((r) => [String(r.roomId), r.lastReadAt]),
+    );
+
+    const agentCache = new Map<string, Doc<"agents"> | null>();
+    const getAgent = async (id: Id<"agents">) => {
+      const key = String(id);
+      if (!agentCache.has(key)) agentCache.set(key, await ctx.db.get(id));
+      return agentCache.get(key) ?? null;
+    };
+
+    const rows: Array<{
+      id: Id<"chatRooms">;
+      companyId: Id<"companies">;
+      companyName: string;
+      agentId: Id<"agents"> | null;
+      agentName: string;
+      agentRole: string | null;
+      agentIsCeo: boolean;
+      agentState: string | null;
+      avatarUrl: string | null;
+      accentColor: string | null;
+      lastMessageAt: number;
+      lastMessagePreview: string | null;
+      messageCount: number;
+      unread: boolean;
+    }> = [];
+
+    for (const company of companyById.values()) {
+      if (company.status === "archived") continue;
+      const dmRooms = await ctx.db
+        .query("chatRooms")
+        .withIndex("by_company_kind", (q) =>
+          q.eq("companyId", company._id).eq("kind", "dm"),
+        )
+        .collect();
+      for (const r of dmRooms) {
+        if (r.status !== "open") continue;
+        const agent = r.primaryAgentId ? await getAgent(r.primaryAgentId) : null;
+        const lastMessageAt = r.lastMessageAt ?? r.createdAt;
+        rows.push({
+          id: r._id,
+          companyId: company._id,
+          companyName: company.name,
+          agentId: r.primaryAgentId ?? null,
+          agentName: agent?.name ?? r.name,
+          agentRole: agent?.role ?? null,
+          agentIsCeo: agent?.isCeo ?? false,
+          agentState: agent?.currentState ?? null,
+          avatarUrl: agent?.avatarUrl ?? null,
+          accentColor: agent?.accentColor ?? null,
+          lastMessageAt,
+          lastMessagePreview: r.lastMessagePreview ?? null,
+          messageCount: r.messageCount,
+          unread: (r.lastMessageAt ?? 0) > (lastReadByRoom.get(String(r._id)) ?? 0),
+        });
+      }
+    }
+
+    return rows.sort((a, b) => b.lastMessageAt - a.lastMessageAt);
   },
 });
 
@@ -419,18 +520,10 @@ export const createRoom = mutation({
       updatedAt: ts,
     });
 
-    // Attach requested agents (default: whole crew so the room is "alive").
-    const agents =
-      args.agentIds && args.agentIds.length > 0
-        ? args.agentIds
-        : (
-            await ctx.db
-              .query("agents")
-              .withIndex("by_company", (q) =>
-                q.eq("companyId", args.companyId),
-              )
-              .collect()
-          ).map((a) => a._id);
+    // Attach ONLY the explicitly-requested agents. New topic/voice channels
+    // start EMPTY (zero participants) — the operator adds agents deliberately,
+    // Discord-style. (#general and task rooms seed their own participants.)
+    const agents = args.agentIds ?? [];
     for (const agentId of agents) {
       await ctx.db.insert("roomParticipants", {
         roomId,
@@ -735,8 +828,12 @@ export const removeAgentFromRoom = mutation({
 
 /**
  * Post a user message into a room and route it to the agent(s) that should
- * reply: every @mentioned agent, or — if none are mentioned — the CEO agent,
- * who may then delegate. Schedules the AI responder(s).
+ * reply: every @mentioned agent. A message with NO @mention does NOT
+ * auto-route to the CEO or any agent — humans (you + invited friends) chat
+ * freely and no reply is scheduled. The ONLY exception is a DM room, where
+ * every message is addressed to that one agent (no tag needed). The CEO agent
+ * still exists for hierarchy / task management — it is just not a chat
+ * auto-responder. Schedules the AI responder(s) for the routed agents.
  */
 export const send = mutation({
   args: { roomId: v.id("chatRooms"), content: v.string() },
@@ -755,8 +852,9 @@ export const send = mutation({
 
     // Resolve routing targets. Discord-style: an agent only responds when it's
     // @mentioned — so humans (you + invited friends) can chat freely without an
-    // agent jumping in. The ONLY exception is a DM room, where every message is
-    // addressed to that one agent (no tag needed).
+    // agent jumping in. There is NO CEO fallback: an un-mentioned message
+    // schedules no reply at all. The ONLY exception is a DM room, where every
+    // message is addressed to that one agent (no tag needed).
     const mentioned = parseMentions(content, agents);
     let routed = mentioned;
     if (routed.length === 0 && room.kind === "dm" && room.primaryAgentId) {
@@ -795,14 +893,16 @@ export const send = mutation({
       });
 
     // Schedule a reply from each routed agent (staggered so they don't all
-    // land in the same instant — feels like a room, not a broadcast).
+    // land in the same instant — feels like a room, not a broadcast). With the
+    // CEO-fallback removed, every routed reply is to an explicitly-addressed
+    // agent, so delegation stays off (prevents handoff loops).
     let delay = 250;
     for (const agentId of routed) {
       await ctx.scheduler.runAfter(delay, internal.ai.replyInRoom, {
         roomId: args.roomId,
         agentId,
         triggerMessageId: messageId,
-        allowDelegation: mentioned.length === 0, // only the CEO-fallback delegates
+        allowDelegation: false,
       });
       delay += 1200;
     }

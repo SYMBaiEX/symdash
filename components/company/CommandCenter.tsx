@@ -344,7 +344,7 @@ function NewCompanyTile({ onClick }: { onClick: () => void }) {
         whileHover={HOVER_LIFT}
         whileTap={{ scale: 0.98 }}
         transition={SPRING_SETTLE}
-        aria-label="Found a new company"
+        aria-label="Create a new server"
         className={cn(
           "neu-inset group flex h-full min-h-[12.5rem] w-full flex-col items-center justify-center gap-3 rounded-2xl border-2 border-dashed border-white/10 p-6",
           "transition-colors duration-200 [transition-timing-function:var(--ease-enter)]",
@@ -360,10 +360,10 @@ function NewCompanyTile({ onClick }: { onClick: () => void }) {
         </span>
         <span className="text-center">
           <span className="block text-sm font-semibold text-muted-foreground transition-colors group-hover:text-foreground/90">
-            New company
+            New server
           </span>
           <HudMeta className="mt-1 text-muted-foreground/40">
-            Launch a new AI crew
+            Spin up a new AI crew
           </HudMeta>
         </span>
       </motion.button>
@@ -844,11 +844,11 @@ function FleetEmptyState({ onNew }: { onNew: () => void }) {
     <EmptyState
       icon={Lucide.Rocket}
       title="Your command deck is empty"
-      description="Launch your first AI company. Pick an archetype, set a goal, and watch your agent crew get to work."
+      description="Create your first server. Give it a name and watch your agent crew get to work."
       action={
         <Button onClick={onNew} className="gap-2 ring-glow tactile">
           <Lucide.Plus aria-hidden className="size-4" />
-          Found your first company
+          Create your first server
         </Button>
       }
       className="py-16"
@@ -938,7 +938,7 @@ export function CommandCenter() {
                 Command Center
               </h1>
               <p className="mt-2 max-w-lg text-sm leading-relaxed text-muted-foreground">
-                Your fleet of AI companies, live and in motion. Each crew has a
+                Your fleet of AI servers, live and in motion. Each crew has a
                 mission — watch them work.
               </p>
             </div>
@@ -948,7 +948,7 @@ export function CommandCenter() {
               className="shrink-0 gap-2 ring-glow tactile"
             >
               <Lucide.Plus aria-hidden className="size-4" />
-              New company
+              New server
             </Button>
           </div>
         </div>
@@ -995,7 +995,7 @@ export function CommandCenter() {
                     <motion.div variants={listItem}>
                       <KpiCard
                         icon={Lucide.Building2}
-                        label="Companies"
+                        label="Servers"
                         value={companies.length}
                         className="border-t-2 border-t-primary/60"
                       />

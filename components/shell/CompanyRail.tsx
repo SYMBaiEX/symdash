@@ -44,6 +44,10 @@ export function CompanyRail() {
   const setCreateCompanyOpen = useUIStore((s) => s.setCreateCompanyOpen);
 
   const layout = useQuery(api.nav.listRailLayout);
+  const allDms = useQuery(api.rooms.listAllDms, {});
+
+  // Total unread DMs across every server — drives the rail's DM badge.
+  const dmUnread = (allDms ?? []).reduce((n, d) => n + (d.unread ? 1 : 0), 0);
 
   async function handleSignOut() {
     await signOut();
@@ -51,8 +55,11 @@ export function CompanyRail() {
   }
 
   const onServer = pathname.startsWith("/company/");
-  // Home is active whenever you're in the global-tools area (not in a server).
-  const homeActive = !onServer && !pathname.startsWith("/invite/");
+  const onDms = pathname === "/dms" || pathname.startsWith("/dms/");
+  // Home is active whenever you're in the global-tools area (not in a server,
+  // not on the dedicated DM surface).
+  const homeActive =
+    !onServer && !onDms && !pathname.startsWith("/invite/");
 
   const companyMatch = pathname.match(/^\/company\/([^/]+)/);
   const activeCompanyId =
@@ -89,6 +96,45 @@ export function CompanyRail() {
               style={homeActive ? { boxShadow: "0 0 6px 1px var(--glow)" } : undefined}
             />
             <Lucide.Rocket className="size-5" />
+          </Link>
+        </RailTooltip>
+
+        {/* ── Direct Messages ──────────────────────────────────────── */}
+        <RailTooltip label="Direct Messages">
+          <Link
+            href="/dms"
+            className={cn(
+              "group relative flex size-11 items-center justify-center rounded-2xl outline-none transition-all duration-200",
+              "focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background",
+              onDms
+                ? "bg-primary/20 text-primary ring-2 ring-primary/55 shadow-[0_0_12px_2px_rgba(var(--primary)/0.25)]"
+                : "text-muted-foreground hover:rounded-2xl hover:bg-primary/12 hover:text-primary",
+            )}
+            aria-label={
+              dmUnread > 0
+                ? `Direct Messages, ${dmUnread} unread`
+                : "Direct Messages"
+            }
+            aria-current={onDms ? "page" : undefined}
+          >
+            <span
+              aria-hidden
+              className={cn(
+                "absolute -left-2 top-1/2 w-1 -translate-y-1/2 rounded-r-full bg-foreground transition-all duration-200",
+                onDms ? "h-9" : "h-0 group-hover:h-5",
+              )}
+              style={onDms ? { boxShadow: "0 0 6px 1px var(--glow)" } : undefined}
+            />
+            <Lucide.MessageCircle className="size-5" />
+            {dmUnread > 0 && !onDms && (
+              <span
+                aria-hidden
+                className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full border-2 border-background bg-primary px-1 text-[10px] font-semibold leading-none tabular-nums text-primary-foreground"
+                style={{ boxShadow: "0 0 8px var(--glow)" }}
+              >
+                {dmUnread > 9 ? "9+" : dmUnread}
+              </span>
+            )}
           </Link>
         </RailTooltip>
 

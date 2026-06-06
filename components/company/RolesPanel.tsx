@@ -1,0 +1,865 @@
+"use client";
+
+/**
+ * RolesPanel — a Discord-style role manager for a company ("server").
+ *
+ * Lists roles (api.roles.listRoles) with a color swatch, name, permission
+ * summary, and live member/agent counts (derived from api.roles.listAssignments).
+ * Owner/admins can create roles (name + color + permission checklist), edit and
+ * delete persisted roles (system roles can't be deleted), and assign roles to
+ * BOTH human members (api.invites.listMembers) and AI agents (api.world.agentViews).
+ *
+ * Built-in default roles surface read-only with a "default" badge until they're
+ * persisted (their `_id` is null) — only roles with a real `_id` are editable /
+ * assignable. ALL mutating controls are gated on roles.myRoleSummary.canManage.
+ */
+
+import * as React from "react";
+import { useQuery, useMutation } from "convex/react";
+import {
+  Shield,
+  Plus,
+  Pencil,
+  Trash2,
+  Loader2,
+  Check,
+  X,
+  Users,
+  Bot,
+  Crown,
+  ChevronRight,
+  ShieldAlert,
+} from "lucide-react";
+import { toast } from "sonner";
+import { api } from "@/convex/_generated/api";
+import type { Id } from "@/convex/_generated/dataModel";
+import { cn } from "@/lib/utils";
+import { agentHue } from "@/components/chat/types";
+import { ScrollArea } from "@/components/ui/scroll-area";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+
+// ---------------------------------------------------------------------------
+// Types — mirror the exact return shapes of the roles / members / agents queries.
+// ---------------------------------------------------------------------------
+
+interface RoleView {
+  _id: Id<"companyRoles"> | null;
+  key: string;
+  name: string;
+  color: string | null;
+  permissions: string[];
+  isSystem: boolean;
+  order: number;
+}
+
+interface AssignmentRow {
+  _id: Id<"roleAssignments">;
+  roleId: Id<"companyRoles">;
+  subjectType: "member" | "agent";
+  userId: Id<"users"> | null;
+  agentId: Id<"agents"> | null;
+}
+
+interface MemberRow {
+  userId: Id<"users">;
+  name: string | null;
+  email: string | null;
+  role: "owner" | "admin" | "member" | "guest";
+  isOwner: boolean;
+}
+
+interface AgentRow {
+  id: Id<"agents">;
+  name: string;
+  roleKey: string;
+  isCeo: boolean;
+}
+
+/** Known permission catalog (mirrors convex/roles DEFAULT_ROLES permissions). */
+const PERMISSIONS: { key: string; label: string; hint: string }[] = [
+  { key: "manage_server", label: "Manage Server", hint: "Rename + set the server icon" },
+  { key: "manage_roles", label: "Manage Roles", hint: "Create, edit & assign roles" },
+  { key: "manage_members", label: "Manage Members", hint: "Invite, kick & change member roles" },
+  { key: "manage_channels", label: "Manage Channels", hint: "Create, rename & delete channels" },
+];
+
+/** A small, friendly palette for the role color picker. */
+const ROLE_COLORS = [
+  "#f59e0b",
+  "#ef4444",
+  "#ec4899",
+  "#a855f7",
+  "#6366f1",
+  "#3b82f6",
+  "#06b6d4",
+  "#10b981",
+  "#84cc16",
+  "#6b7280",
+];
+
+const DEFAULT_SWATCH = "#6b7280";
+
+// ---------------------------------------------------------------------------
+// RolesPanel
+// ---------------------------------------------------------------------------
+
+export function RolesPanel({ companyId }: { companyId: Id<"companies"> }) {
+  const roles = useQuery(api.roles.listRoles, { companyId }) as
+    | RoleView[]
+    | undefined;
+  const assignments = useQuery(api.roles.listAssignments, { companyId }) as
+    | AssignmentRow[]
+    | undefined;
+  const summary = useQuery(api.roles.myRoleSummary, { companyId });
+
+  const createRole = useMutation(api.roles.createRole);
+
+  const canManage = summary?.canManage ?? false;
+
+  const [creating, setCreating] = React.useState(false);
+  const [editingId, setEditingId] = React.useState<string | null>(null);
+
+  // Per-role member/agent counts derived from the assignment list.
+  const counts = React.useMemo(() => {
+    const m = new Map<string, { members: number; agents: number }>();
+    for (const a of assignments ?? []) {
+      const k = String(a.roleId);
+      const c = m.get(k) ?? { members: 0, agents: 0 };
+      if (a.subjectType === "member") c.members += 1;
+      else c.agents += 1;
+      m.set(k, c);
+    }
+    return m;
+  }, [assignments]);
+
+  const handleCreate = async (
+    name: string,
+    color: string,
+    permissions: string[],
+  ) => {
+    try {
+      await createRole({ companyId, name, color, permissions });
+      toast.success(`Role "${name}" created`);
+      setCreating(false);
+    } catch {
+      toast.error("Couldn't create that role.");
+    }
+  };
+
+  const loading = roles === undefined || summary === undefined;
+
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      {/* Header / create action */}
+      <div className="flex items-center justify-between gap-3 pb-3">
+        <div className="min-w-0">
+          <h3 className="flex items-center gap-1.5 font-heading text-sm font-semibold text-foreground">
+            <Shield className="size-4 text-primary" aria-hidden />
+            Roles
+          </h3>
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            Color-coded roles for members and agents.
+          </p>
+        </div>
+        {canManage && !creating && (
+          <button
+            type="button"
+            onClick={() => setCreating(true)}
+            className="flex h-9 shrink-0 items-center gap-1.5 rounded-xl bg-primary/12 px-3 text-sm font-medium text-primary transition-colors hover:bg-primary/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <Plus className="size-4" aria-hidden />
+            New role
+          </button>
+        )}
+      </div>
+
+      {!canManage && !loading && (
+        <div className="mb-3 flex items-center gap-2 rounded-xl border border-border/60 bg-muted/20 px-3 py-2 text-xs text-muted-foreground">
+          <ShieldAlert className="size-3.5 shrink-0 text-amber-400" aria-hidden />
+          You need admin access to manage roles. Viewing read-only.
+        </div>
+      )}
+
+      <ScrollArea className="min-h-0 flex-1 -mx-1">
+        <div className="space-y-1.5 px-1 pb-2">
+          {creating && (
+            <RoleEditor
+              mode="create"
+              initialName=""
+              initialColor={ROLE_COLORS[5]}
+              initialPermissions={[]}
+              onCancel={() => setCreating(false)}
+              onSubmit={handleCreate}
+            />
+          )}
+
+          {loading ? (
+            <RoleSkeletons />
+          ) : (roles ?? []).length === 0 ? (
+            <p className="rounded-xl border border-dashed border-border/60 px-3 py-6 text-center text-xs text-muted-foreground">
+              No roles yet.
+            </p>
+          ) : (
+            (roles ?? []).map((role) => {
+              const id = role._id ? String(role._id) : `default:${role.key}`;
+              const c = role._id
+                ? counts.get(String(role._id)) ?? { members: 0, agents: 0 }
+                : { members: 0, agents: 0 };
+              return editingId === id && role._id ? (
+                <RoleEditor
+                  key={id}
+                  mode="edit"
+                  roleId={role._id}
+                  initialName={role.name}
+                  initialColor={role.color ?? DEFAULT_SWATCH}
+                  initialPermissions={role.permissions}
+                  isSystem={role.isSystem}
+                  onCancel={() => setEditingId(null)}
+                  onDone={() => setEditingId(null)}
+                />
+              ) : (
+                <RoleCard
+                  key={id}
+                  companyId={companyId}
+                  role={role}
+                  memberCount={c.members}
+                  agentCount={c.agents}
+                  canManage={canManage}
+                  assignments={assignments ?? []}
+                  onEdit={() => role._id && setEditingId(id)}
+                />
+              );
+            })
+          )}
+        </div>
+      </ScrollArea>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// RoleCard — one role row: swatch + name + permission/count summary, with an
+// edit/delete menu and an expandable "Assign" panel (members + agents).
+// ---------------------------------------------------------------------------
+
+function RoleCard({
+  companyId,
+  role,
+  memberCount,
+  agentCount,
+  canManage,
+  assignments,
+  onEdit,
+}: {
+  companyId: Id<"companies">;
+  role: RoleView;
+  memberCount: number;
+  agentCount: number;
+  canManage: boolean;
+  assignments: AssignmentRow[];
+  onEdit: () => void;
+}) {
+  const swatch = role.color ?? DEFAULT_SWATCH;
+  const persisted = role._id != null;
+  const [assignOpen, setAssignOpen] = React.useState(false);
+  const deleteRole = useMutation(api.roles.deleteRole);
+  const [deleting, setDeleting] = React.useState(false);
+
+  const confirmDelete = async () => {
+    if (!role._id) return;
+    if (
+      typeof window !== "undefined" &&
+      !window.confirm(`Delete the "${role.name}" role? This can't be undone.`)
+    ) {
+      return;
+    }
+    setDeleting(true);
+    try {
+      await deleteRole({ roleId: role._id });
+      toast.success(`Role "${role.name}" deleted`);
+    } catch (err) {
+      const msg = String((err as Error)?.message ?? "");
+      toast.error(
+        msg.includes("CANNOT_DELETE_SYSTEM_ROLE")
+          ? "System roles can't be deleted."
+          : "Couldn't delete that role.",
+      );
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  return (
+    <div className="rounded-xl border border-border/50 bg-muted/15">
+      <div className="flex items-center gap-2.5 px-3 py-2.5">
+        <span
+          aria-hidden
+          className="size-3.5 shrink-0 rounded-full ring-1 ring-inset ring-white/15"
+          style={{
+            background: swatch,
+            boxShadow: `0 0 8px color-mix(in oklch, ${swatch} 60%, transparent)`,
+          }}
+        />
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-1.5">
+            <span className="truncate text-sm font-medium text-foreground">
+              {role.name}
+            </span>
+            {role.isSystem && (
+              <span className="shrink-0 rounded-md bg-primary/12 px-1.5 py-0.5 text-[10px] font-medium text-primary">
+                system
+              </span>
+            )}
+            {!persisted && (
+              <span className="shrink-0 rounded-md bg-muted/40 px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+                default
+              </span>
+            )}
+          </div>
+          <div className="mt-0.5 flex items-center gap-2 text-[11px] text-muted-foreground">
+            <span className="inline-flex items-center gap-1">
+              <Users className="size-3" aria-hidden />
+              {memberCount}
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <Bot className="size-3" aria-hidden />
+              {agentCount}
+            </span>
+            {role.permissions.length > 0 && (
+              <>
+                <span aria-hidden>·</span>
+                <span className="truncate">
+                  {role.permissions.length} permission
+                  {role.permissions.length === 1 ? "" : "s"}
+                </span>
+              </>
+            )}
+          </div>
+        </div>
+
+        {canManage && persisted && (
+          <div className="flex shrink-0 items-center gap-0.5">
+            <button
+              type="button"
+              onClick={() => setAssignOpen((o) => !o)}
+              aria-expanded={assignOpen}
+              className={cn(
+                "flex h-8 items-center gap-1 rounded-lg px-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                assignOpen
+                  ? "bg-primary/15 text-primary"
+                  : "text-muted-foreground hover:bg-muted/40 hover:text-foreground",
+              )}
+            >
+              Assign
+              <ChevronRight
+                className={cn(
+                  "size-3.5 transition-transform",
+                  assignOpen && "rotate-90",
+                )}
+                aria-hidden
+              />
+            </button>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <button
+                  type="button"
+                  aria-label={`${role.name} role options`}
+                  disabled={deleting}
+                  className="flex size-8 items-center justify-center rounded-lg text-muted-foreground/70 transition-colors hover:bg-muted/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  {deleting ? (
+                    <Loader2 className="size-4 animate-spin" />
+                  ) : (
+                    <Pencil className="size-3.5" />
+                  )}
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="min-w-[9rem]">
+                <DropdownMenuItem onSelect={onEdit}>
+                  <Pencil className="size-4" />
+                  Edit role
+                </DropdownMenuItem>
+                {!role.isSystem && (
+                  <DropdownMenuItem
+                    variant="destructive"
+                    onSelect={() => void confirmDelete()}
+                  >
+                    <Trash2 className="size-4" />
+                    Delete role
+                  </DropdownMenuItem>
+                )}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
+        )}
+      </div>
+
+      {assignOpen && canManage && role._id && (
+        <AssignPanel
+          companyId={companyId}
+          roleId={role._id}
+          assignments={assignments}
+        />
+      )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// AssignPanel — assign this role to members + agents. Each subject row is a
+// toggle calling assignRole / unassignRole.
+// ---------------------------------------------------------------------------
+
+function AssignPanel({
+  companyId,
+  roleId,
+  assignments,
+}: {
+  companyId: Id<"companies">;
+  roleId: Id<"companyRoles">;
+  assignments: AssignmentRow[];
+}) {
+  const members = useQuery(api.invites.listMembers, { companyId }) as
+    | MemberRow[]
+    | undefined;
+  const agents = useQuery(api.world.agentViews, { companyId }) as
+    | AgentRow[]
+    | undefined;
+  const assignRole = useMutation(api.roles.assignRole);
+  const unassignRole = useMutation(api.roles.unassignRole);
+  const [pending, setPending] = React.useState<string | null>(null);
+
+  // Fast lookups for "is this subject already in this role?".
+  const memberHas = React.useMemo(() => {
+    const s = new Set<string>();
+    for (const a of assignments) {
+      if (a.roleId === roleId && a.subjectType === "member" && a.userId)
+        s.add(String(a.userId));
+    }
+    return s;
+  }, [assignments, roleId]);
+  const agentHas = React.useMemo(() => {
+    const s = new Set<string>();
+    for (const a of assignments) {
+      if (a.roleId === roleId && a.subjectType === "agent" && a.agentId)
+        s.add(String(a.agentId));
+    }
+    return s;
+  }, [assignments, roleId]);
+
+  const toggleMember = async (userId: Id<"users">, has: boolean) => {
+    setPending(`m:${userId}`);
+    try {
+      if (has) await unassignRole({ companyId, roleId, userId });
+      else await assignRole({ companyId, roleId, subjectType: "member", userId });
+    } catch {
+      toast.error("Couldn't update that assignment.");
+    } finally {
+      setPending(null);
+    }
+  };
+
+  const toggleAgent = async (agentId: Id<"agents">, has: boolean) => {
+    setPending(`a:${agentId}`);
+    try {
+      if (has) await unassignRole({ companyId, roleId, agentId });
+      else await assignRole({ companyId, roleId, subjectType: "agent", agentId });
+    } catch {
+      toast.error("Couldn't update that assignment.");
+    } finally {
+      setPending(null);
+    }
+  };
+
+  const loading = members === undefined || agents === undefined;
+
+  return (
+    <div className="border-t border-border/50 px-3 py-2.5">
+      {loading ? (
+        <div className="flex items-center gap-2 py-2 text-xs text-muted-foreground">
+          <Loader2 className="size-3.5 animate-spin" />
+          Loading members & agents…
+        </div>
+      ) : (
+        <div className="space-y-3">
+          {/* Members */}
+          <div>
+            <p className="mb-1 px-0.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground/70">
+              Members
+            </p>
+            {(members ?? []).length === 0 ? (
+              <p className="px-0.5 py-1 text-xs text-muted-foreground/70">
+                No members yet.
+              </p>
+            ) : (
+              <ul className="space-y-0.5">
+                {(members ?? []).map((m) => {
+                  const has = memberHas.has(String(m.userId));
+                  const busy = pending === `m:${m.userId}`;
+                  const label = m.name ?? m.email ?? "Member";
+                  return (
+                    <SubjectToggle
+                      key={String(m.userId)}
+                      label={label}
+                      hue={agentHue(String(m.userId))}
+                      isCeo={m.isOwner}
+                      assigned={has}
+                      busy={busy}
+                      onToggle={() => void toggleMember(m.userId, has)}
+                    />
+                  );
+                })}
+              </ul>
+            )}
+          </div>
+
+          {/* Agents */}
+          <div>
+            <p className="mb-1 px-0.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground/70">
+              Agents
+            </p>
+            {(agents ?? []).length === 0 ? (
+              <p className="px-0.5 py-1 text-xs text-muted-foreground/70">
+                No agents yet.
+              </p>
+            ) : (
+              <ul className="space-y-0.5">
+                {(agents ?? []).map((a) => {
+                  const has = agentHas.has(String(a.id));
+                  const busy = pending === `a:${a.id}`;
+                  return (
+                    <SubjectToggle
+                      key={String(a.id)}
+                      label={a.name}
+                      sublabel={a.roleKey}
+                      hue={agentHue(String(a.id))}
+                      isCeo={a.isCeo}
+                      assigned={has}
+                      busy={busy}
+                      onToggle={() => void toggleAgent(a.id, has)}
+                    />
+                  );
+                })}
+              </ul>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function SubjectToggle({
+  label,
+  sublabel,
+  hue,
+  isCeo,
+  assigned,
+  busy,
+  onToggle,
+}: {
+  label: string;
+  sublabel?: string;
+  hue: string;
+  isCeo?: boolean;
+  assigned: boolean;
+  busy: boolean;
+  onToggle: () => void;
+}) {
+  return (
+    <li>
+      <button
+        type="button"
+        role="checkbox"
+        aria-checked={assigned}
+        onClick={onToggle}
+        disabled={busy}
+        className={cn(
+          "group flex min-h-10 w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left transition-colors",
+          "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+          assigned ? "bg-primary/10" : "hover:bg-muted/40",
+        )}
+      >
+        <span
+          aria-hidden
+          className="flex size-6 shrink-0 items-center justify-center rounded-full text-[10px] font-semibold"
+          style={{
+            background: `color-mix(in oklch, ${hue} 22%, transparent)`,
+            color: hue,
+            border: `1px solid color-mix(in oklch, ${hue} 45%, transparent)`,
+          }}
+        >
+          {label.charAt(0).toUpperCase()}
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="flex items-center gap-1">
+            <span className="truncate text-sm text-foreground">{label}</span>
+            {isCeo && (
+              <Crown className="size-3 shrink-0 text-primary" aria-label="owner" />
+            )}
+          </span>
+          {sublabel && (
+            <span className="block truncate text-[11px] text-muted-foreground">
+              {sublabel}
+            </span>
+          )}
+        </span>
+        <span
+          aria-hidden
+          className={cn(
+            "flex size-5 shrink-0 items-center justify-center rounded-md border transition-colors",
+            assigned
+              ? "border-primary bg-primary text-primary-foreground"
+              : "border-border/70 text-transparent group-hover:border-border",
+          )}
+        >
+          {busy ? (
+            <Loader2 className="size-3.5 animate-spin text-foreground" />
+          ) : (
+            <Check className="size-3.5" />
+          )}
+        </span>
+      </button>
+    </li>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// RoleEditor — the create / edit form (name + color picker + permissions).
+// ---------------------------------------------------------------------------
+
+function RoleEditor({
+  mode,
+  roleId,
+  initialName,
+  initialColor,
+  initialPermissions,
+  isSystem,
+  onCancel,
+  onSubmit,
+  onDone,
+}: {
+  mode: "create" | "edit";
+  roleId?: Id<"companyRoles">;
+  initialName: string;
+  initialColor: string;
+  initialPermissions: string[];
+  isSystem?: boolean;
+  onCancel: () => void;
+  onSubmit?: (name: string, color: string, permissions: string[]) => void;
+  onDone?: () => void;
+}) {
+  const updateRole = useMutation(api.roles.updateRole);
+  const [name, setName] = React.useState(initialName);
+  const [color, setColor] = React.useState(initialColor);
+  const [perms, setPerms] = React.useState<Set<string>>(
+    new Set(initialPermissions),
+  );
+  const [saving, setSaving] = React.useState(false);
+
+  const togglePerm = (key: string) => {
+    setPerms((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
+
+  const submit = async () => {
+    const trimmed = name.trim();
+    if (!trimmed || saving) return;
+    const permissions = [...perms];
+    if (mode === "create") {
+      setSaving(true);
+      await Promise.resolve(onSubmit?.(trimmed, color, permissions));
+      setSaving(false);
+      return;
+    }
+    if (!roleId) return;
+    setSaving(true);
+    try {
+      await updateRole({ roleId, name: trimmed, color, permissions });
+      toast.success("Role updated");
+      onDone?.();
+    } catch {
+      toast.error("Couldn't save that role.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="rounded-xl border border-primary/30 bg-muted/20 p-3">
+      <div className="flex items-center gap-2">
+        <span
+          aria-hidden
+          className="size-3.5 shrink-0 rounded-full ring-1 ring-inset ring-white/15"
+          style={{
+            background: color,
+            boxShadow: `0 0 8px color-mix(in oklch, ${color} 60%, transparent)`,
+          }}
+        />
+        <input
+          autoFocus
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") void submit();
+            if (e.key === "Escape") onCancel();
+          }}
+          placeholder="Role name"
+          aria-label="Role name"
+          className="glass-inset h-9 min-w-0 flex-1 rounded-lg bg-transparent px-2.5 text-sm text-foreground outline-none placeholder:text-muted-foreground/60 focus-visible:ring-2 focus-visible:ring-ring"
+        />
+      </div>
+
+      {/* Color picker */}
+      <div className="mt-2.5">
+        <p className="mb-1.5 px-0.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground/70">
+          Color
+        </p>
+        <div className="flex flex-wrap gap-1.5">
+          {ROLE_COLORS.map((c) => (
+            <button
+              key={c}
+              type="button"
+              aria-label={`Use color ${c}`}
+              aria-pressed={color === c}
+              onClick={() => setColor(c)}
+              className={cn(
+                "size-7 rounded-full ring-1 ring-inset ring-white/15 transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                color === c && "ring-2 ring-offset-2 ring-offset-background",
+              )}
+              style={{ background: c }}
+            >
+              {color === c && (
+                <Check className="mx-auto size-3.5 text-black/70" aria-hidden />
+              )}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Permissions */}
+      <div className="mt-3">
+        <p className="mb-1.5 px-0.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground/70">
+          Permissions
+        </p>
+        <ul className="space-y-1">
+          {PERMISSIONS.map((p) => {
+            const on = perms.has(p.key);
+            return (
+              <li key={p.key}>
+                <button
+                  type="button"
+                  role="checkbox"
+                  aria-checked={on}
+                  onClick={() => togglePerm(p.key)}
+                  className={cn(
+                    "group flex w-full items-start gap-2.5 rounded-lg px-2 py-1.5 text-left transition-colors",
+                    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    on ? "bg-primary/10" : "hover:bg-muted/40",
+                  )}
+                >
+                  <span
+                    aria-hidden
+                    className={cn(
+                      "mt-0.5 flex size-4 shrink-0 items-center justify-center rounded border transition-colors",
+                      on
+                        ? "border-primary bg-primary text-primary-foreground"
+                        : "border-border/70 text-transparent group-hover:border-border",
+                    )}
+                  >
+                    <Check className="size-3" />
+                  </span>
+                  <span className="min-w-0">
+                    <span className="block text-sm text-foreground">
+                      {p.label}
+                    </span>
+                    <span className="block text-[11px] text-muted-foreground">
+                      {p.hint}
+                    </span>
+                  </span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+        {isSystem && (
+          <p className="mt-1.5 px-0.5 text-[11px] text-muted-foreground/70">
+            This is a system role — it can be recolored & renamed but not deleted.
+          </p>
+        )}
+      </div>
+
+      {/* Actions */}
+      <div className="mt-3 flex items-center justify-end gap-2">
+        <button
+          type="button"
+          onClick={onCancel}
+          className="flex h-9 items-center gap-1.5 rounded-xl px-3 text-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <X className="size-4" aria-hidden />
+          Cancel
+        </button>
+        <button
+          type="button"
+          onClick={() => void submit()}
+          disabled={!name.trim() || saving}
+          className={cn(
+            "flex h-9 min-w-[96px] items-center justify-center gap-1.5 rounded-xl px-3 text-sm font-medium transition-all",
+            "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
+            !name.trim() || saving
+              ? "cursor-not-allowed bg-muted/50 text-muted-foreground"
+              : "bg-primary text-primary-foreground hover:brightness-110",
+          )}
+        >
+          {saving ? (
+            <>
+              <Loader2 className="size-4 animate-spin" />
+              Saving…
+            </>
+          ) : mode === "create" ? (
+            "Create role"
+          ) : (
+            "Save"
+          )}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// RoleSkeletons — loading placeholders.
+// ---------------------------------------------------------------------------
+
+function RoleSkeletons() {
+  return (
+    <ul className="space-y-1.5" aria-hidden>
+      {Array.from({ length: 4 }).map((_, i) => (
+        <li
+          key={i}
+          className="flex items-center gap-2.5 rounded-xl border border-border/50 bg-muted/15 px-3 py-2.5"
+        >
+          <span className="size-3.5 shrink-0 animate-pulse rounded-full bg-muted/50" />
+          <span className="flex-1 space-y-1.5">
+            <span
+              className="block h-3 animate-pulse rounded bg-muted/50"
+              style={{ width: `${40 + ((i * 17) % 30)}%` }}
+            />
+            <span className="block h-2.5 w-20 animate-pulse rounded bg-muted/40" />
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+export default RolesPanel;

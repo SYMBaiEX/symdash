@@ -8,7 +8,6 @@ import {
   Hash,
   ClipboardList,
   Plus,
-  Crown,
   ChevronRight,
   ChevronDown,
   Loader2,
@@ -58,6 +57,8 @@ import { useUIStore } from "@/lib/store";
 import { useCollapsed } from "@/hooks/use-collapsed";
 import { UserArea } from "@/components/shell/UserArea";
 import InviteDialog from "@/components/social/InviteDialog";
+import { ServerSettingsDialog } from "@/components/company/ServerSettingsDialog";
+import { AddAgentDialog } from "@/components/rooms/AddAgentDialog";
 import {
   Tooltip,
   TooltipContent,
@@ -115,23 +116,6 @@ interface FolderRow {
   createdAt: number;
 }
 
-/** Row from `api.rooms.listDms`. */
-interface DmRow {
-  id: Id<"chatRooms">;
-  agentId: Id<"agents"> | null;
-  agentName: string;
-  agentRole: string | null;
-  agentRoleKey: string | null;
-  agentIsCeo: boolean;
-  agentState: string | null;
-  avatarUrl: string | null;
-  accentColor: string | null;
-  lastMessageAt: number;
-  lastMessagePreview: string | null;
-  messageCount: number;
-  unread: boolean;
-}
-
 /** The shell view keys the parent shell routes between. */
 type ShellView =
   | "command"
@@ -176,11 +160,12 @@ const FOOTER_TOOLS: {
 // ---------------------------------------------------------------------------
 // ChannelSidebar — the second column of the chat-first shell.
 //
-// Discord-style: a company header, a pinned Command Center button, then
-// CHANNELS (general/topic rooms), TASKS (task rooms) and DIRECT MESSAGES
-// (per-agent DMs), and finally a footer row of small icon buttons for the
-// demoted company tools. Self-contained + independently scrollable so the
-// orchestrator can render it full-width on mobile when no room is open.
+// Discord-style: a company header (icon + server menu), a pinned Command Center
+// button, then CHANNELS (general/topic rooms), TASKS (task rooms) and VOICE
+// CHANNELS, and finally a footer row of small icon buttons for the demoted
+// company tools. DMs now live in the rail / DM home, not here. Self-contained +
+// independently scrollable so the orchestrator can render it full-width on
+// mobile when no room is open.
 // ---------------------------------------------------------------------------
 
 export function ChannelSidebar({
@@ -191,11 +176,9 @@ export function ChannelSidebar({
   onSelectRoom,
 }: ChannelSidebarProps) {
   const company = useQuery(api.companies.get, { companyId });
+  const serverIconUrl = useQuery(api.companies.serverIconUrl, { companyId });
   const rooms = useQuery(api.rooms.listRooms, { companyId }) as
     | RoomRow[]
-    | undefined;
-  const dms = useQuery(api.rooms.listDms, { companyId }) as
-    | DmRow[]
     | undefined;
   const folders = useQuery(api.rooms.listFolders, { companyId }) as
     | FolderRow[]
@@ -212,6 +195,7 @@ export function ChannelSidebar({
   const voice = useVoice();
   const openCreateTask = useUIStore((s) => s.openCreateTask);
   const [inviteOpen, setInviteOpen] = React.useState(false);
+  const [settingsOpen, setSettingsOpen] = React.useState(false);
 
   // The viewer can leave a server they were invited to (not their own).
   const isOwner =
@@ -257,7 +241,6 @@ export function ChannelSidebar({
   const [pendingFolder, setPendingFolder] = React.useState(false);
 
   const roomsLoading = rooms === undefined;
-  const dmsLoading = dms === undefined;
 
   // Split rooms into named buckets. "general" + "topic" are the open text
   // channels; "task" rooms and "voice" channels get their own sections.
@@ -442,10 +425,21 @@ export function ChannelSidebar({
           >
             <span
               aria-hidden
-              className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/12 text-sm font-semibold text-primary ring-1 ring-primary/25"
+              className="relative flex size-8 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-primary/12 text-sm font-semibold text-primary ring-1 ring-primary/25"
               style={{ boxShadow: "0 0 16px -6px var(--glow)" }}
             >
-              {company?.name ? company.name.charAt(0).toUpperCase() : "·"}
+              {serverIconUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={serverIconUrl}
+                  alt=""
+                  className="size-full object-cover"
+                />
+              ) : company?.name ? (
+                company.name.charAt(0).toUpperCase()
+              ) : (
+                "·"
+              )}
             </span>
             <span className="min-w-0 flex-1">
               {company === undefined ? (
@@ -467,9 +461,9 @@ export function ChannelSidebar({
             <UserPlus className="size-4" />
             Invite people
           </DropdownMenuItem>
-          <DropdownMenuItem onSelect={() => onSelectView("settings")}>
+          <DropdownMenuItem onSelect={() => setSettingsOpen(true)}>
             <Settings className="size-4" />
-            Server settings
+            Server Settings
           </DropdownMenuItem>
           {!isOwner && (
             <>
@@ -491,6 +485,13 @@ export function ChannelSidebar({
         companyId={companyId}
         open={inviteOpen}
         onOpenChange={setInviteOpen}
+      />
+
+      {/* Server settings dialog (opened from the server menu, in-place). */}
+      <ServerSettingsDialog
+        companyId={companyId}
+        open={settingsOpen}
+        onOpenChange={setSettingsOpen}
       />
 
       {/* Scroll body ------------------------------------------------------ */}
@@ -607,6 +608,8 @@ export function ChannelSidebar({
                     unread={room.unread}
                     active={activeView === "room" && room.id === activeRoomId}
                     onClick={() => onSelectRoom(room.id)}
+                    roomId={room.id}
+                    companyId={companyId}
                     folders={sortedFolders}
                     currentFolderId={room.folderId}
                     onMoveToFolder={(folderId) =>
@@ -824,38 +827,16 @@ export function ChannelSidebar({
             </ul>
           )}
         </CollapsibleSection>
-
-        {/* DIRECT MESSAGES ------------------------------------------------- */}
-        <CollapsibleSection
-          companyId={companyId}
-          sectionKey="dms"
-          label="Direct Messages"
-          className="mt-4"
-        >
-          {dmsLoading ? (
-            <RowSkeletons count={3} avatar />
-          ) : (dms ?? []).length === 0 ? (
-            <EmptyHint icon={Crown} text="No DMs yet" />
-          ) : (
-            <ul className="space-y-0.5">
-              {(dms ?? []).map((dm) => (
-                <DmRowItem
-                  key={dm.id}
-                  dm={dm}
-                  active={activeView === "room" && dm.id === activeRoomId}
-                  onClick={() => onSelectRoom(dm.id)}
-                />
-              ))}
-            </ul>
-          )}
-        </CollapsibleSection>
       </div>
 
       {/* Footer utility row — demoted company tools ----------------------- */}
       <footer className="border-t border-border/60 px-2 py-2">
         <div className="flex items-center justify-between gap-0.5">
           {FOOTER_TOOLS.map((tool) => {
-            const active = activeView === tool.key;
+            // Settings opens the in-place Server Settings dialog (it is no
+            // longer a routable view); every other tool flips the shell view.
+            const isSettings = tool.key === "settings";
+            const active = !isSettings && activeView === tool.key;
             const Icon = tool.icon;
             const buttonClass = cn(
               "flex size-10 items-center justify-center rounded-lg transition-colors",
@@ -880,7 +861,11 @@ export function ChannelSidebar({
                   ) : (
                     <button
                       type="button"
-                      onClick={() => onSelectView(tool.key)}
+                      onClick={() =>
+                        isSettings
+                          ? setSettingsOpen(true)
+                          : onSelectView(tool.key)
+                      }
                       aria-label={tool.label}
                       aria-current={active ? "page" : undefined}
                       className={buttonClass}
@@ -1159,6 +1144,8 @@ function FolderCategory({
                     unread={room.unread}
                     active={activeView === "room" && room.id === activeRoomId}
                     onClick={() => onSelectRoom(room.id)}
+                    roomId={room.id}
+                    companyId={companyId}
                     folders={folders}
                     currentFolderId={room.folderId}
                     onMoveToFolder={(folderId) => onMoveRoom(room.id, folderId)}
@@ -1235,6 +1222,8 @@ function ChannelRow({
   unread,
   active,
   onClick,
+  roomId,
+  companyId,
   folders,
   currentFolderId,
   onMoveToFolder,
@@ -1248,6 +1237,9 @@ function ChannelRow({
   unread: boolean;
   active: boolean;
   onClick: () => void;
+  /** When set (text channels), the ⋯ menu offers "Add agents" to this room. */
+  roomId?: Id<"chatRooms">;
+  companyId?: Id<"companies">;
   folders?: FolderRow[];
   currentFolderId?: Id<"chatFolders"> | null;
   onMoveToFolder?: (folderId: Id<"chatFolders"> | null) => void;
@@ -1259,6 +1251,8 @@ function ChannelRow({
 }) {
   const movable = !!onMoveToFolder;
   const draggable = !!dragHandleProps;
+  const canAddAgents = !!roomId && !!companyId;
+  const [addOpen, setAddOpen] = React.useState(false);
   return (
     <li
       ref={liRef}
@@ -1315,6 +1309,15 @@ function ChannelRow({
             </button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="min-w-[9rem]">
+            {canAddAgents && (
+              <>
+                <DropdownMenuItem onSelect={() => setAddOpen(true)}>
+                  <UserPlus className="size-4" />
+                  Add agents
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+              </>
+            )}
             <DropdownMenuSub>
               <DropdownMenuSubTrigger>
                 <Folder className="size-4" />
@@ -1343,76 +1346,15 @@ function ChannelRow({
           </DropdownMenuContent>
         </DropdownMenu>
       )}
-    </li>
-  );
-}
 
-// ---------------------------------------------------------------------------
-// DmRowItem — an agent avatar (accentColor + initial) + name DM button.
-// ---------------------------------------------------------------------------
-
-function DmRowItem({
-  dm,
-  active,
-  onClick,
-}: {
-  dm: DmRow;
-  active: boolean;
-  onClick: () => void;
-}) {
-  const h = dm.accentColor ?? agentHue(String(dm.agentId ?? dm.id));
-  return (
-    <li>
-      <button
-        type="button"
-        onClick={onClick}
-        aria-current={active ? "true" : undefined}
-        className={cn(
-          "group flex min-h-10 w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left text-sm transition-colors",
-          "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-          active
-            ? "bg-primary/15 text-foreground"
-            : "text-muted-foreground hover:bg-muted/40 hover:text-foreground",
-        )}
-      >
-        <span
-          aria-hidden
-          className="relative flex size-7 shrink-0 items-center justify-center overflow-hidden rounded-full text-[11px] font-semibold"
-          style={{
-            background: dm.avatarUrl
-              ? undefined
-              : `color-mix(in oklch, ${h} 22%, transparent)`,
-            color: h,
-            border: `1px solid color-mix(in oklch, ${h} 45%, transparent)`,
-            boxShadow: `0 0 10px color-mix(in oklch, ${h} 30%, transparent)`,
-          }}
-        >
-          {dm.avatarUrl ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={dm.avatarUrl} alt="" className="size-full object-cover" />
-          ) : (
-            dm.agentName.charAt(0).toUpperCase()
-          )}
-        </span>
-        <span
-          className={cn(
-            "min-w-0 flex-1 truncate",
-            dm.unread && !active && "font-medium text-foreground",
-          )}
-        >
-          {dm.agentName}
-        </span>
-        {dm.agentIsCeo && (
-          <Crown className="size-3 shrink-0 text-primary" aria-label="CEO" />
-        )}
-        {dm.unread && !active && (
-          <span
-            className="size-2 shrink-0 rounded-full bg-primary"
-            style={{ boxShadow: "0 0 8px var(--glow)" }}
-            aria-label="unread"
-          />
-        )}
-      </button>
+      {canAddAgents && (
+        <AddAgentDialog
+          roomId={roomId ?? null}
+          companyId={companyId!}
+          open={addOpen}
+          onOpenChange={setAddOpen}
+        />
+      )}
     </li>
   );
 }
