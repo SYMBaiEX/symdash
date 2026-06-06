@@ -194,7 +194,8 @@ function DrawerChannelNav({
 // Opens from the TopBar hamburger, `cmd/ctrl+b`, or an edge swipe (see
 // EdgeSwipeOpener). Renders the SAME components as desktop: the listRailLayout
 // server rail + the real ChannelSidebar (on a server) or HomeSidebar (global
-// tools). Never mounts ≥lg so it can't block the inline desktop shell.
+// tools). Never mounts ≥md — at tablet+ the inline CompanyRail + sidebar carry
+// navigation, so this overlay would only duplicate them.
 // ---------------------------------------------------------------------------
 
 export function MobileNavDrawer() {
@@ -204,11 +205,13 @@ export function MobileNavDrawer() {
 
   const { navDrawerOpen, setNavDrawerOpen, toggleNavDrawer } = useUIStore();
 
-  // cmd/ctrl+b toggles the drawer (mirrors the desktop sidebar convention).
+  // cmd/ctrl+b toggles the drawer on mobile only (mirrors the desktop sidebar
+  // convention). At tablet+ the inline rail + sidebar are the nav, so the
+  // drawer never opens.
   React.useEffect(() => {
     function onKey(e: KeyboardEvent) {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "b") {
-        if (window.matchMedia("(min-width: 1024px)").matches) return;
+        if (window.matchMedia("(min-width: 768px)").matches) return;
         e.preventDefault();
         toggleNavDrawer();
       }
@@ -224,7 +227,7 @@ export function MobileNavDrawer() {
 
   return (
     <Drawer direction="left" open={navDrawerOpen} onOpenChange={setNavDrawerOpen}>
-      <DrawerContent className="w-[20rem] max-w-[90vw] p-0 lg:hidden">
+      <DrawerContent className="w-[20rem] max-w-[90vw] p-0 md:hidden">
         <DrawerHeader className="sr-only">
           <DrawerTitle>Navigation</DrawerTitle>
           <DrawerDescription>
@@ -252,7 +255,7 @@ export function MobileNavDrawer() {
 
 // ---------------------------------------------------------------------------
 // EdgeSwipeOpener — a thin left-edge zone that opens the drawer on a rightward
-// swipe (Discord-mobile). Mounted globally; inert ≥lg and while the drawer is
+// swipe (Discord-mobile). Mounted globally; inert ≥md and while the drawer is
 // open. Pointer-based so it works for touch + mouse drag.
 // ---------------------------------------------------------------------------
 
@@ -265,7 +268,7 @@ export function EdgeSwipeOpener() {
   return (
     <div
       aria-hidden
-      className="fixed left-0 top-0 z-[var(--z-overlay)] h-full w-4 touch-none lg:hidden"
+      className="fixed left-0 top-0 z-[var(--z-overlay)] h-full w-4 touch-none md:hidden"
       style={{ touchAction: "pan-y" }}
       onPointerDown={(e) => {
         start.current = { x: e.clientX, y: e.clientY };

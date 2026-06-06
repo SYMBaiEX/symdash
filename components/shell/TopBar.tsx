@@ -40,15 +40,15 @@ function routeMeta(pathname: string): { title: string; icon: string } {
 }
 
 /**
- * Mobile + tablet top app-bar (DESIGN_BIBLE §5.2).
+ * Mobile-only top app-bar (DESIGN_BIBLE §5.2).
  *
  * - Hamburger (left) opens the MobileNavDrawer: company switcher + sidebar nav + crew.
  * - Title shows the active company name (or "Space Case" elsewhere).
  * - Command palette + notifications on the right.
  *
- * Rendered only below `lg` — on desktop the rail + sidebar carry this chrome.
- * Tablet keeps the 56px CompanyRail to the left, so this bar starts after it
- * (the parent column already offsets the rail width); mobile has no rail.
+ * Rendered only below `md` — at tablet+ the CompanyRail (left strip) and the
+ * page's inline sidebar (ChannelSidebar on a server, HomeSidebar elsewhere)
+ * already carry navigation, so this bar + its drawer would only duplicate them.
  */
 export function TopBar() {
   const params = useParams();
@@ -77,7 +77,7 @@ export function TopBar() {
       aria-label="App bar"
       className={cn(
         "brushed relative z-[var(--z-chrome)] flex h-14 shrink-0 items-center gap-2 border-b border-border/50 px-2 backdrop-blur-sm",
-        "shadow-[0_2px_18px_-6px_rgba(0,0,0,0.5)] lg:hidden",
+        "shadow-[0_2px_18px_-6px_rgba(0,0,0,0.5)] md:hidden",
       )}
     >
       {/* Hamburger — opens nav drawer */}

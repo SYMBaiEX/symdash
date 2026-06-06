@@ -35,8 +35,8 @@ function AuthSkeleton() {
       </div>
       {/* Main area skeleton */}
       <div className="flex flex-1 flex-col min-w-0">
-        {/* Mobile/tablet top app-bar skeleton */}
-        <div className="flex h-14 shrink-0 items-center gap-2 border-b border-border/40 brushed px-3 lg:hidden">
+        {/* Mobile top app-bar skeleton (hidden ≥md, matching TopBar) */}
+        <div className="flex h-14 shrink-0 items-center gap-2 border-b border-border/40 brushed px-3 md:hidden">
           <Skeleton className="h-9 w-9 rounded-xl" />
           <Skeleton className="h-4 w-32" />
         </div>
@@ -130,7 +130,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
               TopBar + bottom MobileTabBar carry navigation instead.
             */}
             <div className="relative z-10 flex flex-1 flex-col min-w-0 overflow-hidden md:pl-14 lg:pl-16">
-              {/* Mobile + tablet top app-bar (hidden ≥lg) */}
+              {/* Mobile-only top app-bar (hidden ≥md; tablet+ uses the rail) */}
               <TopBar />
 
               {/*
