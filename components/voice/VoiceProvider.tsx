@@ -79,6 +79,11 @@ function sameTarget(a: VoiceTarget | null, b: VoiceTarget | null): boolean {
   return !!a && !!b && a.scope === b.scope && a.id === b.id;
 }
 
+/** High-res clock (falls back to Date.now when performance is unavailable). */
+function perfNow(): number {
+  return typeof performance !== "undefined" ? performance.now() : Date.now();
+}
+
 function audioSinkEls(): {
   sink: HTMLElement | null;
   byPid: Map<string, HTMLAudioElement>;
@@ -311,8 +316,10 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
       setActiveRoomName(name);
       activeTargetRef.current = target;
 
+      const t0 = perfNow();
       try {
         const result = await getToken({ scope: target.scope, scopeId: target.id });
+        const tToken = perfNow();
         if (!result.configured) {
           setConfigured(false);
           setConnecting(false);
@@ -333,6 +340,7 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
           authToken: result.token,
           defaults: { audio: false, video: false },
         });
+        const tInit = perfNow();
         meetingRef.current = meeting;
 
         const resync = () => {
@@ -363,15 +371,42 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
         });
 
         await meeting.join();
+        const tJoin = perfNow();
 
         setConnected(true);
         setConnecting(false);
         resync();
 
+        // Phase timings (ms) — pinpoint where join latency lives:
+        //   token = Convex getToken action (REST: create-meeting? + add-participant)
+        //   init  = RealtimeKitClient.init (no media; should be tiny)
+        //   join  = meeting.join WebRTC/SFU connect (ICE/network)
+        // One concise line per join; also stashed on window.__voiceTimings.
+        const timings = {
+          scope: target.scope,
+          token: Math.round(tToken - t0),
+          init: Math.round(tInit - tToken),
+          join: Math.round(tJoin - tInit),
+          total: Math.round(tJoin - t0),
+        };
+        if (typeof window !== "undefined") {
+          (window as unknown as { __voiceTimings?: typeof timings }).__voiceTimings =
+            timings;
+        }
+        console.info(
+          `[voice] join ${timings.scope}: token=${timings.token}ms init=${timings.init}ms join=${timings.join}ms total=${timings.total}ms`,
+        );
+
         // Now that we're connected, turn the mic on in the BACKGROUND. The
         // self "audioUpdate" listener re-syncs + heartbeats when it lands; if
         // there's no mic / permission denied we simply stay listen-only.
-        void meeting.self.enableAudio().catch(() => {});
+        const tMic = perfNow();
+        void meeting.self
+          .enableAudio()
+          .then(() =>
+            console.info(`[voice] mic ready in ${Math.round(perfNow() - tMic)}ms`),
+          )
+          .catch(() => {});
 
         try {
           await joinVoiceMut({
