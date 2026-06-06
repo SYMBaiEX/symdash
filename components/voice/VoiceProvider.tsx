@@ -224,6 +224,9 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
     transformer: { destruct?: () => void };
     middleware: unknown;
   } | null>(null);
+  // Serializes blur toggles so a click during the async model load / add /
+  // remove can't leave the middleware in an inconsistent state.
+  const blurBusyRef = React.useRef(false);
 
   const speakingIds = React.useCallback((m: RTKClient): Set<string> => {
     const peers =
@@ -378,7 +381,8 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
   // — it pulls a TFLite model). Fully guarded so a failure can't break video.
   const toggleBlur = React.useCallback(async () => {
     const m = meetingRef.current;
-    if (!m) return;
+    if (!m || blurBusyRef.current) return;
+    blurBusyRef.current = true;
     type VideoMW = Parameters<RTKClient["self"]["addVideoMiddleware"]>[0];
     try {
       if (blurRef.current) {
@@ -399,6 +403,8 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
     } catch {
       blurRef.current = null;
       setBlurOn(false);
+    } finally {
+      blurBusyRef.current = false;
     }
   }, []);
 

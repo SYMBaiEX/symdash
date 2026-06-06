@@ -476,45 +476,17 @@ export const recordCallSummary = internalMutation({
   handler: async (ctx, args) => {
     const m = await mappingFor(ctx, args.meetingId);
     if (!m) return { ok: false };
-    const ts = now();
+    // Summaries are ONLY for human DM (1:1) and group calls — never voice
+    // channels (room scope). Voice channels get live captions, not summaries.
+    if (m.scope !== "dm" && m.scope !== "group") return { ok: false };
     await ctx.db.insert("callSummaries", {
       scope: m.scope,
       scopeId: m.scopeId,
       companyId: m.companyId ?? undefined,
       title: args.title,
       summary: args.summary,
-      createdAt: ts,
+      createdAt: now(),
     });
-
-    if (m.scope === "room") {
-      const roomId = ctx.db.normalizeId("chatRooms", m.scopeId);
-      const room = roomId ? await ctx.db.get(roomId) : null;
-      if (roomId && room) {
-        await ctx.db.insert("roomMessages", {
-          roomId,
-          companyId: room.companyId,
-          authorType: "system",
-          content: `📝 **Call summary**\n\n${args.summary}`,
-          mentions: [],
-          routedToAgentIds: [],
-          kind: "event",
-          createdAt: ts,
-        });
-        await ctx.db.patch(roomId, {
-          lastMessageAt: ts,
-          lastMessagePreview: "Call summary",
-          messageCount: room.messageCount + 1,
-          updatedAt: ts,
-        });
-        await ctx.db.insert("artifacts", {
-          companyId: room.companyId,
-          kind: "report",
-          title: args.title || `Call summary — ${room.name}`,
-          content: args.summary,
-          createdAt: ts,
-        });
-      }
-    }
     return { ok: true };
   },
 });
