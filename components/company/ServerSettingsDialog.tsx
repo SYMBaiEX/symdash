@@ -30,7 +30,9 @@ import {
   Users,
   Shield,
   Building2,
+  Globe,
 } from "lucide-react";
+import { Switch } from "@/components/ui/switch";
 import { toast } from "sonner";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
@@ -247,7 +249,23 @@ function OverviewTab({
   const [savingName, setSavingName] = React.useState(false);
   const [savingUrl, setSavingUrl] = React.useState(false);
   const [uploading, setUploading] = React.useState(false);
+  const [savingPublic, setSavingPublic] = React.useState(false);
   const fileRef = React.useRef<HTMLInputElement>(null);
+
+  const isPublic = company?.isPublic ?? false;
+  const togglePublic = async (next: boolean) => {
+    setSavingPublic(true);
+    try {
+      await updateSettings({ companyId, isPublic: next });
+      toast.success(
+        next ? "Server is now discoverable" : "Server hidden from Discover",
+      );
+    } catch {
+      toast.error("Couldn't update visibility.");
+    } finally {
+      setSavingPublic(false);
+    }
+  };
 
   // Seed the inputs once the company doc resolves.
   const hydratedRef = React.useRef(false);
@@ -474,6 +492,26 @@ function OverviewTab({
             )}
           </div>
         )}
+      </div>
+
+      {/* Discoverable — list this server in the public Discover directory */}
+      <div className="flex items-center justify-between gap-3 rounded-xl border border-border/60 bg-muted/10 px-3.5 py-3">
+        <div className="min-w-0">
+          <p className="flex items-center gap-1.5 text-sm font-medium text-foreground">
+            <Globe className="size-3.5 text-primary" aria-hidden />
+            Discoverable
+          </p>
+          <p className="mt-0.5 text-[11px] leading-relaxed text-muted-foreground">
+            List this server in Discover so anyone can find it and join without
+            an invite.
+          </p>
+        </div>
+        <Switch
+          checked={isPublic}
+          disabled={!canManage || savingPublic || loading}
+          onCheckedChange={(v) => void togglePublic(v)}
+          aria-label="Make server discoverable"
+        />
       </div>
     </div>
   );

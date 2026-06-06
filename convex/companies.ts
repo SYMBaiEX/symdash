@@ -583,6 +583,108 @@ export const listAccessible = query({
 });
 
 // ---------------------------------------------------------------------------
+// listPublic — the public server directory (Discord-style "Discover"). Any
+// signed-in user can browse discoverable, active servers and join without an
+// invite. Marks servers the viewer already belongs to.
+// ---------------------------------------------------------------------------
+
+export const listPublic = query({
+  args: { limit: v.optional(v.number()) },
+  handler: async (ctx, args) => {
+    const userId = await getViewerId(ctx);
+    if (!userId) return [];
+    const limit = Math.min(args.limit ?? 60, 100);
+
+    // What the viewer already belongs to (mark "joined").
+    const memberRows = await ctx.db
+      .query("companyMembers")
+      .withIndex("by_user", (q) => q.eq("userId", userId))
+      .collect();
+    const myCompanyIds = new Set(memberRows.map((m) => String(m.companyId)));
+    const myWorkspaces = await ctx.db
+      .query("workspaceMembers")
+      .withIndex("by_user", (q) => q.eq("userId", userId))
+      .collect();
+    const myWorkspaceIds = new Set(myWorkspaces.map((w) => String(w.workspaceId)));
+
+    const publicCompanies = await ctx.db
+      .query("companies")
+      .withIndex("by_public", (q) => q.eq("isPublic", true))
+      .collect();
+
+    const active = publicCompanies
+      .filter((c) => c.status !== "archived")
+      .slice(0, limit);
+
+    const out = await Promise.all(
+      active.map(async (c) => {
+        const members = await ctx.db
+          .query("companyMembers")
+          .withIndex("by_company", (q) => q.eq("companyId", c._id))
+          .collect();
+        const iconUrl = c.avatarStorageId
+          ? await ctx.storage.getUrl(c.avatarStorageId)
+          : (c.iconUrl ?? null);
+        return {
+          _id: c._id,
+          name: c.name,
+          description: c.description ?? null,
+          iconUrl,
+          // +1 for the owner (creator usually has no companyMembers row).
+          memberCount: members.length + 1,
+          isMember:
+            myCompanyIds.has(String(c._id)) ||
+            myWorkspaceIds.has(String(c.workspaceId)),
+        };
+      }),
+    );
+
+    return out.sort((a, b) => b.memberCount - a.memberCount);
+  },
+});
+
+// ---------------------------------------------------------------------------
+// joinPublicServer — join a discoverable server without an invite. Idempotent.
+// ---------------------------------------------------------------------------
+
+export const joinPublicServer = mutation({
+  args: { companyId: v.id("companies") },
+  handler: async (ctx, args): Promise<{ companyId: Id<"companies"> }> => {
+    const userId = await requireViewer(ctx);
+    const company = await ctx.db.get(args.companyId);
+    if (!company) throw new Error("SERVER_NOT_FOUND");
+    if (!company.isPublic || company.status === "archived") {
+      throw new Error("SERVER_NOT_PUBLIC");
+    }
+
+    const ws = await ctx.db
+      .query("workspaceMembers")
+      .withIndex("by_workspace_user", (q) =>
+        q.eq("workspaceId", company.workspaceId).eq("userId", userId),
+      )
+      .unique();
+    const existing = await ctx.db
+      .query("companyMembers")
+      .withIndex("by_company_user", (q) =>
+        q.eq("companyId", args.companyId).eq("userId", userId),
+      )
+      .unique();
+
+    if (!ws && !existing) {
+      await ctx.db.insert("companyMembers", {
+        companyId: args.companyId,
+        workspaceId: company.workspaceId,
+        userId,
+        role: "member",
+        invitedByUserId: company.createdBy,
+        createdAt: now(),
+      });
+    }
+    return { companyId: args.companyId };
+  },
+});
+
+// ---------------------------------------------------------------------------
 // get
 // ---------------------------------------------------------------------------
 
@@ -687,6 +789,7 @@ export const updateCompanySettings = mutation({
     name: v.optional(v.string()),
     iconUrl: v.optional(v.string()),
     avatarStorageId: v.optional(v.id("_storage")),
+    isPublic: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
     await requireCompanyRole(ctx, args.companyId, "admin");
@@ -695,9 +798,11 @@ export const updateCompanySettings = mutation({
       name?: string;
       iconUrl?: string | undefined;
       avatarStorageId?: Id<"_storage"> | undefined;
+      isPublic?: boolean;
       updatedAt: number;
     } = { updatedAt: now() };
 
+    if (args.isPublic !== undefined) patch.isPublic = args.isPublic;
     if (args.name !== undefined) {
       const name = args.name.trim();
       if (name) patch.name = name;

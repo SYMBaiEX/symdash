@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useState } from "react";
-import { useMutation } from "convex/react";
+import { useMutation, useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { toast } from "sonner";
@@ -72,7 +72,7 @@ export function CreateCompanyWizard({
   onOpenChange,
   onCreated,
 }: WizardProps) {
-  const [mode, setMode] = useState<"create" | "join">("create");
+  const [mode, setMode] = useState<"create" | "join" | "discover">("create");
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [creating, setCreating] = useState(false);
@@ -172,18 +172,26 @@ export function CreateCompanyWizard({
           <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-primary/15 text-primary ring-1 ring-primary/25">
             {mode === "create" ? (
               <Lucide.Rocket aria-hidden className="size-4" />
+            ) : mode === "discover" ? (
+              <Lucide.Compass aria-hidden className="size-4" />
             ) : (
               <Lucide.LogIn aria-hidden className="size-4" />
             )}
           </span>
           <div className="min-w-0 flex flex-col gap-0.5">
             <DialogTitle className="text-sm font-semibold tracking-tight">
-              {mode === "create" ? "Create a server" : "Join a server"}
+              {mode === "create"
+                ? "Create a server"
+                : mode === "discover"
+                  ? "Discover servers"
+                  : "Join a server"}
             </DialogTitle>
             <DialogDescription className="text-xs">
               {mode === "create"
                 ? "Give your server a name. You can flesh out the rest later."
-                : "Paste an invite link or code to join an existing server."}
+                : mode === "discover"
+                  ? "Browse public servers and join the ones that look interesting."
+                  : "Paste an invite link or code to join an existing server."}
             </DialogDescription>
           </div>
         </div>
@@ -194,7 +202,7 @@ export function CreateCompanyWizard({
           aria-label="Add a server"
           className="flex gap-1 border-b border-border bg-muted/10 px-3 py-2"
         >
-          {(["create", "join"] as const).map((m) => (
+          {(["create", "join", "discover"] as const).map((m) => (
             <button
               key={m}
               type="button"
@@ -214,6 +222,11 @@ export function CreateCompanyWizard({
                 <>
                   <Lucide.Plus aria-hidden className="size-3.5" />
                   Create
+                </>
+              ) : m === "discover" ? (
+                <>
+                  <Lucide.Compass aria-hidden className="size-3.5" />
+                  Discover
                 </>
               ) : (
                 <>
@@ -284,6 +297,11 @@ export function CreateCompanyWizard({
               </Button>
             </DialogFooter>
           </form>
+        ) : mode === "discover" ? (
+          <DiscoverPanel
+            onJoined={onCreated}
+            onClose={() => handleOpenChange(false)}
+          />
         ) : (
           /* Create body */
           <form
@@ -377,5 +395,128 @@ export function CreateCompanyWizard({
         )}
       </DialogContent>
     </Dialog>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// DiscoverPanel — browse public servers and join without an invite.
+// ---------------------------------------------------------------------------
+
+function DiscoverPanel({
+  onJoined,
+  onClose,
+}: {
+  onJoined: (id: Id<"companies">) => void;
+  onClose: () => void;
+}) {
+  const servers = useQuery(api.companies.listPublic, {});
+  const joinPublic = useMutation(api.companies.joinPublicServer);
+  const [joiningId, setJoiningId] = useState<string | null>(null);
+
+  const handleJoin = useCallback(
+    async (id: Id<"companies">) => {
+      setJoiningId(String(id));
+      try {
+        const res = await joinPublic({ companyId: id });
+        toast.success("Joined the server!", { icon: "🎉" });
+        onJoined(res.companyId);
+        onClose();
+      } catch {
+        toast.error("Couldn't join that server.");
+      } finally {
+        setJoiningId(null);
+      }
+    },
+    [joinPublic, onJoined, onClose],
+  );
+
+  const loading = servers === undefined;
+
+  return (
+    <div className="px-3 py-3">
+      <div className="max-h-[340px] space-y-2 overflow-y-auto pr-1">
+        {loading ? (
+          [0, 1, 2].map((i) => (
+            <div
+              key={i}
+              className="h-[60px] animate-pulse rounded-xl border border-border bg-muted/20"
+            />
+          ))
+        ) : servers.length === 0 ? (
+          <div className="flex flex-col items-center gap-2 px-4 py-10 text-center">
+            <Lucide.Compass
+              aria-hidden
+              className="size-6 text-muted-foreground/50"
+            />
+            <p className="text-sm text-muted-foreground">No public servers yet.</p>
+            <p className="max-w-[16rem] text-xs text-muted-foreground/70">
+              A server owner can turn on “Discoverable” in Server Settings to list
+              it here.
+            </p>
+          </div>
+        ) : (
+          servers.map((s) => {
+            const busy = joiningId === String(s._id);
+            return (
+              <div
+                key={s._id}
+                className="flex items-center gap-3 rounded-xl border border-border bg-muted/10 px-3 py-2.5"
+              >
+                <span className="flex size-9 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-primary/12 text-sm font-semibold text-primary ring-1 ring-primary/20">
+                  {s.iconUrl ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={s.iconUrl} alt="" className="size-full object-cover" />
+                  ) : (
+                    s.name.charAt(0).toUpperCase()
+                  )}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-medium text-foreground">
+                    {s.name}
+                  </p>
+                  <p className="truncate text-[11px] text-muted-foreground">
+                    {s.memberCount} member{s.memberCount === 1 ? "" : "s"}
+                    {s.description ? ` · ${s.description}` : ""}
+                  </p>
+                </div>
+                {s.isMember ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    className="gap-1.5"
+                    onClick={() => {
+                      onJoined(s._id);
+                      onClose();
+                    }}
+                  >
+                    <Lucide.ArrowRight aria-hidden className="size-3.5" />
+                    Open
+                  </Button>
+                ) : (
+                  <Button
+                    type="button"
+                    size="sm"
+                    className="gap-1.5 ring-glow"
+                    disabled={busy}
+                    onClick={() => void handleJoin(s._id)}
+                  >
+                    {busy ? (
+                      <Lucide.Loader2
+                        aria-hidden
+                        className="size-3.5 motion-safe:animate-spin"
+                      />
+                    ) : (
+                      <Lucide.Plus aria-hidden className="size-3.5" />
+                    )}
+                    Join
+                  </Button>
+                )}
+              </div>
+            );
+          })
+        )}
+      </div>
+    </div>
   );
 }

@@ -202,12 +202,15 @@ export default defineSchema({
     iconUrl: v.optional(v.string()),
     /** Server icon backed by an uploaded blob in Convex storage. */
     avatarStorageId: v.optional(v.id("_storage")),
+    /** Discoverable in the public server directory — anyone can browse + join. */
+    isPublic: v.optional(v.boolean()),
     createdBy: v.id("users"),
     createdAt: v.number(),
     updatedAt: v.number(),
   })
     .index("by_workspace", ["workspaceId"])
-    .index("by_workspace_status", ["workspaceId", "status"]),
+    .index("by_workspace_status", ["workspaceId", "status"])
+    .index("by_public", ["isPublic"]),
 
   // -------------------------------------------------------------------------
   // Agents

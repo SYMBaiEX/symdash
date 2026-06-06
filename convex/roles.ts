@@ -10,6 +10,7 @@ import {
   getViewerId,
   tryCompany,
   requireCompanyRole,
+  hasCompanyRole,
   now,
 } from "./lib/access";
 
@@ -428,9 +429,37 @@ export const myRoleSummary = query({
       )
       .collect();
 
+    // Owner OR admin can manage server settings/roles/members (not just the
+    // creator) — the underlying mutations already gate on the "admin" tier.
+    const canManage = await hasCompanyRole(ctx, args.companyId, "admin");
+
     return {
-      canManage: access.company.createdBy === userId,
+      canManage,
       roleIds: assignments.map((a) => a.roleId),
     };
+  },
+});
+
+// ---------------------------------------------------------------------------
+// backfillDefaultRoles — one-time migration. Seeds the built-in roles into every
+// company that predates createServer's seeding (idempotent per company). Run via
+// `npx convex run roles:backfillDefaultRoles` (and `--prod`).
+// ---------------------------------------------------------------------------
+
+export const backfillDefaultRoles = internalMutation({
+  args: {},
+  handler: async (ctx): Promise<{ seeded: number; total: number }> => {
+    const companies = await ctx.db.query("companies").collect();
+    let seeded = 0;
+    for (const c of companies) {
+      const has = await ctx.db
+        .query("companyRoles")
+        .withIndex("by_company", (q) => q.eq("companyId", c._id))
+        .first();
+      if (has) continue;
+      await seedDefaultRolesImpl(ctx, c._id);
+      seeded += 1;
+    }
+    return { seeded, total: companies.length };
   },
 });
