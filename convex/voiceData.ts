@@ -97,6 +97,34 @@ export const listVoicePresence = query({
   },
 });
 
+/**
+ * All live voice presence across a company's voice channels, keyed for the
+ * channel sidebar (Discord shows connected users nested under each voice
+ * channel). Filters out stale rows (no heartbeat in ~60s). Resilient: [].
+ */
+export const listCompanyVoicePresence = query({
+  args: { companyId: v.id("companies") },
+  handler: async (ctx, args) => {
+    const access = await tryCompany(ctx, args.companyId);
+    if (!access) return [];
+    const cutoff = now() - 60_000;
+    const rows = await ctx.db
+      .query("voicePresence")
+      .withIndex("by_company", (q) => q.eq("companyId", args.companyId))
+      .collect();
+    return rows
+      .filter((r) => r.lastSeenAt >= cutoff)
+      .map((r) => ({
+        roomId: r.roomId,
+        identity: r.identity,
+        displayName: r.displayName,
+        muted: r.muted ?? false,
+        speaking: r.speaking ?? false,
+        isSelf: access.userId != null && r.userId === access.userId,
+      }));
+  },
+});
+
 // ---------------------------------------------------------------------------
 // Mutations — upsert / update / delete the viewer's presence row
 // ---------------------------------------------------------------------------

@@ -19,6 +19,7 @@ import {
   Activity,
   Settings,
   Volume2,
+  MicOff,
   type LucideIcon,
 } from "lucide-react";
 import { api } from "@/convex/_generated/api";
@@ -26,6 +27,7 @@ import type { Id } from "@/convex/_generated/dataModel";
 import { cn } from "@/lib/utils";
 import { agentHue } from "@/components/chat/types";
 import { useVoice } from "@/components/voice/VoiceProvider";
+import { useUIStore } from "@/lib/store";
 import {
   Tooltip,
   TooltipContent,
@@ -35,6 +37,16 @@ import {
 // ---------------------------------------------------------------------------
 // Types — mirror the exact return shapes of the rooms queries we consume.
 // ---------------------------------------------------------------------------
+
+/** A connected voice participant (from `api.voiceData.listCompanyVoicePresence`). */
+interface VoicePresenceRow {
+  roomId: Id<"chatRooms">;
+  identity: string;
+  displayName: string;
+  muted: boolean;
+  speaking: boolean;
+  isSelf: boolean;
+}
 
 /** Row from `api.rooms.listRooms`. */
 interface RoomRow {
@@ -136,6 +148,31 @@ export function ChannelSidebar({
     | undefined;
   const createRoom = useMutation(api.rooms.createRoom);
   const voice = useVoice();
+  const openCreateTask = useUIStore((s) => s.openCreateTask);
+  const voicePresence = useQuery(api.voiceData.listCompanyVoicePresence, {
+    companyId,
+  }) as
+    | Array<{
+        roomId: Id<"chatRooms">;
+        identity: string;
+        displayName: string;
+        muted: boolean;
+        speaking: boolean;
+        isSelf: boolean;
+      }>
+    | undefined;
+
+  // Group voice presence by channel so each voice channel can list who's in it.
+  const presenceByRoom = React.useMemo(() => {
+    const m = new Map<string, VoicePresenceRow[]>();
+    for (const p of voicePresence ?? []) {
+      const k = String(p.roomId);
+      const arr = m.get(k) ?? [];
+      arr.push(p);
+      m.set(k, arr);
+    }
+    return m;
+  }, [voicePresence]);
 
   const [creating, setCreating] = React.useState(false);
   const [newName, setNewName] = React.useState("");
@@ -329,7 +366,20 @@ export function ChannelSidebar({
         )}
 
         {/* TASKS ----------------------------------------------------------- */}
-        <SectionHeader label="Tasks" className="mt-4" />
+        <SectionHeader
+          label="Tasks"
+          className="mt-4"
+          action={
+            <button
+              type="button"
+              onClick={() => openCreateTask()}
+              aria-label="Start a new task"
+              className="flex size-5 items-center justify-center rounded text-muted-foreground/70 transition-colors hover:bg-muted/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <Plus className="size-3.5" />
+            </button>
+          }
+        />
         {roomsLoading ? (
           <RowSkeletons count={3} />
         ) : taskRooms.length === 0 ? (
@@ -409,6 +459,7 @@ export function ChannelSidebar({
             {voiceChannels.map((room) => {
               const connectedHere = voice.isActive(room.id);
               const selected = activeView === "room" && room.id === activeRoomId;
+              const members = presenceByRoom.get(String(room.id)) ?? [];
               return (
                 <li key={room.id}>
                   <button
@@ -434,14 +485,60 @@ export function ChannelSidebar({
                       )}
                     />
                     <span className="min-w-0 flex-1 truncate">{room.name}</span>
-                    {connectedHere && (
-                      <span
-                        className="size-2 shrink-0 rounded-full bg-emerald-400"
-                        style={{ boxShadow: "0 0 8px var(--glow)" }}
-                        aria-label="connected"
-                      />
+                    {members.length > 0 && (
+                      <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">
+                        {members.length}
+                      </span>
                     )}
                   </button>
+
+                  {/* Connected participants (Discord nests them under the channel) */}
+                  {members.length > 0 && (
+                    <ul className="mb-0.5 ml-3.5 space-y-0.5 border-l border-border/50 pl-2.5 pt-0.5">
+                      {members.map((m) => {
+                        const hue = agentHue(m.identity);
+                        return (
+                          <li
+                            key={m.identity}
+                            className="flex items-center gap-2 rounded-md px-1.5 py-1"
+                          >
+                            <span
+                              aria-hidden
+                              className={cn(
+                                "flex size-5 shrink-0 items-center justify-center rounded-full text-[9px] font-semibold transition-shadow",
+                                m.speaking && "ring-2",
+                              )}
+                              style={{
+                                background: `color-mix(in oklch, ${hue} 22%, var(--background))`,
+                                color: hue,
+                                boxShadow: m.speaking
+                                  ? `0 0 0 2px ${hue}`
+                                  : undefined,
+                              }}
+                            >
+                              {m.displayName.charAt(0).toUpperCase()}
+                            </span>
+                            <span
+                              className={cn(
+                                "min-w-0 flex-1 truncate text-xs",
+                                m.isSelf
+                                  ? "font-medium text-foreground"
+                                  : "text-muted-foreground",
+                              )}
+                            >
+                              {m.displayName}
+                            </span>
+                            {m.muted && (
+                              <MicOff
+                                className="size-3 shrink-0 text-destructive/80"
+                                aria-label="muted"
+                              />
+                            )}
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
                 </li>
               );
             })}

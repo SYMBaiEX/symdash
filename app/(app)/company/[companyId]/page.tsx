@@ -39,15 +39,7 @@ import { IntegrationLibrary } from "@/components/integrations/IntegrationLibrary
 import { TraceView } from "@/components/dev/TraceView";
 
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
-import { useUIStore } from "@/lib/store";
 
 // Must mirror ChannelSidebar's local ShellView union exactly.
 type ShellView =
@@ -73,30 +65,14 @@ const VIEW_LABELS: Record<ShellView, string> = {
   settings: "Settings",
 };
 
-const STATUS_COLORS: Record<string, string> = {
-  active: "bg-emerald-500/15 text-emerald-400 border-emerald-500/30",
-  paused: "bg-primary/15 text-primary border-primary/30",
-  setup: "bg-accent/15 text-accent border-accent/30",
-  archived: "bg-muted/60 text-muted-foreground border-border",
-};
-
-function formatMoney(cents: number): string {
-  if (cents >= 100_000_00) return `$${(cents / 100_000_0).toFixed(0)}k`;
-  if (cents >= 1_000_00) return `$${(cents / 100_000).toFixed(1)}k`;
-  return `$${(cents / 100).toFixed(2)}`;
-}
-function formatCredits(n: number): string {
-  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
-  if (n >= 1_000) return `${(n / 1_000).toFixed(1)}k`;
-  return String(n);
-}
-
 // ---------------------------------------------------------------------------
-// Slim header — company identity + a couple stat chips. NO tab strip (the
-// channel sidebar owns navigation now).
+// Mobile top bar — a minimal back / title / members strip shown only on mobile
+// (the channel list and main pane swap full-screen there, so a way back is
+// needed). On desktop there is NO top bar: each view owns its own header and
+// the channel sidebar owns identity + navigation.
 // ---------------------------------------------------------------------------
 
-function SlimHeader({
+function MobileTopBar({
   companyId,
   view,
   onBack,
@@ -110,104 +86,39 @@ function SlimHeader({
   showMembersToggle: boolean;
 }) {
   const company = useQuery(api.companies.get, { companyId });
-  const ledger = useQuery(api.ledger.summary, { companyId });
-  const { openCreateTask } = useUIStore();
-
-  const statusClass =
-    STATUS_COLORS[company?.status ?? "active"] ?? STATUS_COLORS.active;
 
   return (
-    <header className="brushed flex h-13 shrink-0 items-center gap-2 border-b border-border/50 px-3 backdrop-blur-sm sm:px-4">
-      {/* Mobile back to channels */}
+    <header className="flex h-12 shrink-0 items-center gap-1.5 border-b border-border/60 px-1.5 md:hidden">
       <Button
         variant="ghost"
         size="icon"
         onClick={onBack}
         aria-label="Back to channels"
-        className="h-9 w-9 shrink-0 rounded-xl text-muted-foreground hover:text-foreground md:hidden"
+        className="h-9 w-9 shrink-0 rounded-xl text-muted-foreground hover:text-foreground"
       >
         <Lucide.ChevronLeft className="h-5 w-5" />
       </Button>
 
-      <div className="flex min-w-0 flex-1 items-center gap-2">
-        {company === undefined ? (
-          <div className="h-4 w-32 animate-pulse rounded bg-muted/50" />
-        ) : company === null ? (
-          <span className="text-sm text-muted-foreground">Company</span>
-        ) : (
-          <>
-            <h1 className="truncate font-heading text-sm font-semibold tracking-tight text-foreground">
-              {company.name}
-            </h1>
-            <span className="hidden text-xs text-muted-foreground sm:inline">
-              · {VIEW_LABELS[view]}
-            </span>
-            <Badge
-              variant="outline"
-              className={cn(
-                "hidden shrink-0 rounded-full border px-2 py-0.5 text-[9px] font-medium uppercase tracking-wider sm:inline-flex",
-                statusClass,
-              )}
-            >
-              {company.status ?? "active"}
-            </Badge>
-          </>
-        )}
+      <div className="min-w-0 flex-1">
+        <span className="block truncate text-sm font-semibold text-foreground">
+          {company?.name ?? "Company"}
+        </span>
+        <span className="block truncate text-[11px] text-muted-foreground">
+          {VIEW_LABELS[view]}
+        </span>
       </div>
 
-      <TooltipProvider delayDuration={200}>
-        <div className="flex shrink-0 items-center gap-1.5">
-          {/* Revenue */}
-          <div className="neu hidden items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs sm:flex">
-            <Lucide.DollarSign className="h-3 w-3 text-emerald-400" />
-            <span className="font-semibold tabular-nums text-emerald-400">
-              {ledger === undefined ? "—" : formatMoney(ledger.revenueCents ?? 0)}
-            </span>
-          </div>
-          {/* Credits */}
-          <div className="neu hidden items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs sm:flex">
-            <Lucide.Coins className="h-3 w-3 text-primary" />
-            <span className="font-semibold tabular-nums text-primary">
-              {ledger === undefined ? "—" : formatCredits(ledger.cashCents ?? 0)}
-            </span>
-          </div>
-
-          {/* New task */}
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => openCreateTask()}
-                aria-label="Create a new task"
-                className="h-8 gap-1.5 rounded-xl border-border/60 text-xs text-muted-foreground hover:bg-muted/60 hover:text-foreground"
-              >
-                <Lucide.Plus className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">New task</span>
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent side="bottom">New task</TooltipContent>
-          </Tooltip>
-
-          {/* Members toggle (room view) */}
-          {showMembersToggle && (
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  onClick={onToggleMembers}
-                  aria-label="Toggle members"
-                  className="h-8 w-8 rounded-xl text-muted-foreground hover:text-foreground xl:hidden"
-                >
-                  <Lucide.Users className="h-4 w-4" />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent side="bottom">Members</TooltipContent>
-            </Tooltip>
-          )}
-        </div>
-      </TooltipProvider>
+      {showMembersToggle && (
+        <Button
+          variant="ghost"
+          size="icon"
+          onClick={onToggleMembers}
+          aria-label="Toggle members"
+          className="h-9 w-9 shrink-0 rounded-xl text-muted-foreground hover:text-foreground"
+        >
+          <Lucide.Users className="h-5 w-5" />
+        </Button>
+      )}
     </header>
   );
 }
@@ -243,11 +154,10 @@ function MainPane({
         />
       );
     case "command":
+      // The main pane is already a glass card — render the graph edge-to-edge.
       return (
-        <div className="h-full w-full p-2">
-          <div className="glass-inset relative flex h-full w-full overflow-hidden rounded-2xl">
-            <CommandGraph companyId={companyId} />
-          </div>
+        <div className="relative h-full w-full overflow-hidden">
+          <CommandGraph companyId={companyId} />
         </div>
       );
     case "tasks":
@@ -354,7 +264,22 @@ export default function CompanyPage() {
   const activeRoom = rooms?.find((r) => r.id === activeRoomId) ?? null;
 
   const [mobileShowChannels, setMobileShowChannels] = React.useState(true);
+  // Desktop (xl+): the members panel is a persistent column, shown by default
+  // and toggled by the chat header's "Members" button. Mobile (< xl): it's a
+  // drawer opened by the same button.
+  const [membersVisible, setMembersVisible] = React.useState(true);
   const [membersOpen, setMembersOpen] = React.useState(false);
+
+  const toggleMembers = React.useCallback(() => {
+    if (
+      typeof window !== "undefined" &&
+      window.matchMedia("(min-width: 1280px)").matches
+    ) {
+      setMembersVisible((v) => !v);
+    } else {
+      setMembersOpen((o) => !o);
+    }
+  }, []);
 
   const setParams = React.useCallback(
     (next: { view?: ShellView; room?: Id<"chatRooms"> | null }) => {
@@ -393,7 +318,7 @@ export default function CompanyPage() {
   const isRoomView = view === "room";
 
   return (
-    <div className="flex min-h-0 w-full flex-1 overflow-hidden">
+    <div className="flex min-h-0 w-full flex-1 overflow-hidden sm:gap-2.5 sm:p-2.5">
       {/* ── Column 2: Channel sidebar (full-width on mobile when browsing) ── */}
       <div
         className={cn(
@@ -411,18 +336,18 @@ export default function CompanyPage() {
         />
       </div>
 
-      {/* ── Column 3: Main pane ── */}
+      {/* ── Column 3: Main pane (a floating glass card matching the rails) ── */}
       <main
         className={cn(
-          "min-h-0 min-w-0 flex-1 flex-col overflow-hidden",
+          "glass-panel min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-none sm:rounded-2xl",
           mobileShowChannels ? "hidden md:flex" : "flex",
         )}
       >
-        <SlimHeader
+        <MobileTopBar
           companyId={companyId}
           view={view}
           onBack={() => setMobileShowChannels(true)}
-          onToggleMembers={() => setMembersOpen((o) => !o)}
+          onToggleMembers={toggleMembers}
           showMembersToggle={isRoomView}
         />
 
@@ -456,15 +381,15 @@ export default function CompanyPage() {
                     ? { kind: activeRoom.kind, name: activeRoom.name }
                     : null
                 }
-                onOpenMembers={() => setMembersOpen(true)}
+                onOpenMembers={toggleMembers}
               />
             </motion.div>
           )}
         </div>
       </main>
 
-      {/* ── Column 4: Members (desktop persistent, room view only) ── */}
-      {isRoomView && (
+      {/* ── Column 4: Members (desktop, toggleable, room view only) ── */}
+      {isRoomView && membersVisible && (
         <div className="hidden min-h-0 shrink-0 xl:flex">
           <MembersPanel roomId={activeRoomId} companyId={companyId} />
         </div>
