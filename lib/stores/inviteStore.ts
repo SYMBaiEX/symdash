@@ -1,7 +1,8 @@
 "use client";
 
 import { create } from "zustand";
-import { persist, createJSONStorage } from "zustand/middleware";
+import { persist } from "zustand/middleware";
+import { ssrSafeStorage } from "./persist";
 
 /**
  * Pending-invite handoff (Zustand, persisted).
@@ -19,12 +20,6 @@ interface InviteState {
   clearPendingCode: () => void;
 }
 
-const noopStorage = {
-  getItem: () => null,
-  setItem: () => {},
-  removeItem: () => {},
-};
-
 export const useInviteStore = create<InviteState>()(
   persist(
     (set) => ({
@@ -34,9 +29,7 @@ export const useInviteStore = create<InviteState>()(
     }),
     {
       name: "spacecase:pendingInvite",
-      storage: createJSONStorage(() =>
-        typeof window !== "undefined" ? window.localStorage : noopStorage,
-      ),
+      storage: ssrSafeStorage<InviteState>(),
     },
   ),
 );

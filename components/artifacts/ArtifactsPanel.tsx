@@ -11,6 +11,7 @@ import { cn } from "@/lib/utils";
 import { Markdown } from "@/components/chat/Markdown";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { useArtifactViewer } from "./ArtifactViewerContext";
+import { useArtifactStore } from "@/lib/stores/artifactStore";
 
 /**
  * ArtifactsPanel — the right-pane artifact viewer (replaces the members list).
@@ -83,10 +84,6 @@ const CODE_EXT: Record<string, string> = {
   shell: "sh",
   sql: "sql",
 };
-
-const MIN_W = 340;
-const MAX_W = 920;
-const clampW = (w: number) => Math.max(MIN_W, Math.min(MAX_W, Math.round(w)));
 
 function isFullHtml(s: string): boolean {
   return /<!doctype/i.test(s) || /<html[\s>]/i.test(s);
@@ -166,24 +163,10 @@ export function ArtifactsPanel({
   const viewer = useArtifactViewer();
   const { activeId } = viewer;
 
-  // Resizable width (desktop only), restored from localStorage. The panel only
-  // mounts after the user opens it (never in SSR), so a lazy initializer is
-  // hydration-safe and avoids a setState-in-effect.
-  const [width, setWidth] = React.useState(() => {
-    if (typeof window === "undefined") return 460;
-    const saved = Number(localStorage.getItem("scaseArtifactW"));
-    return saved ? clampW(saved) : 460;
-  });
-
-  // Persist width as it settles — an external-system sync (not a setState loop).
-  React.useEffect(() => {
-    if (!resizable) return;
-    try {
-      localStorage.setItem("scaseArtifactW", String(width));
-    } catch {
-      /* storage unavailable — non-fatal */
-    }
-  }, [width, resizable]);
+  // Resizable width (desktop only) lives in the artifact store (persisted there),
+  // so the panel restores its size and shares one source of truth.
+  const width = useArtifactStore((s) => s.panelWidth);
+  const setWidth = useArtifactStore((s) => s.setPanelWidth);
 
   const drag = React.useRef<{ startX: number; startW: number } | null>(null);
   const onHandleDown = (e: React.PointerEvent) => {
@@ -193,7 +176,7 @@ export function ArtifactsPanel({
   const onHandleMove = (e: React.PointerEvent) => {
     if (!drag.current) return;
     const delta = drag.current.startX - e.clientX; // drag left → wider
-    setWidth(clampW(drag.current.startW + delta));
+    setWidth(drag.current.startW + delta); // store clamps
   };
   const onHandleUp = (e: React.PointerEvent) => {
     drag.current = null;
@@ -206,10 +189,10 @@ export function ArtifactsPanel({
   const onHandleKey = (e: React.KeyboardEvent) => {
     if (e.key === "ArrowLeft") {
       e.preventDefault();
-      setWidth((w) => clampW(w + 24));
+      setWidth(width + 24); // store clamps
     } else if (e.key === "ArrowRight") {
       e.preventDefault();
-      setWidth((w) => clampW(w - 24));
+      setWidth(width - 24); // store clamps
     }
   };
 

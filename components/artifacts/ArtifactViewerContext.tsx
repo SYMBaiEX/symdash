@@ -2,13 +2,16 @@
 
 import * as React from "react";
 import type { Id } from "@/convex/_generated/dataModel";
+import { useArtifactStore } from "@/lib/stores/artifactStore";
 
 /**
- * ArtifactViewer — a tiny context that lets any chat surface open the right-pane
- * artifacts viewer without prop-drilling. The company page owns the state (via
- * {@link useArtifactViewerState}) and provides it; chat cards + the room header
- * consume it (via {@link useArtifactViewer}). Outside a provider every method is
- * a safe no-op, so components that use it elsewhere never crash.
+ * ArtifactViewer — thin compatibility layer over the Zustand `useArtifactStore`.
+ *
+ * The viewer state used to live in a React context owned by the company page;
+ * it now lives in a global store, so any surface can drive the right-pane
+ * artifacts viewer without a provider. These exports are kept (backed by the
+ * store) so existing call sites — chat cards, the room header, the panel — don't
+ * change. `ArtifactViewerProvider` is now a passthrough.
  */
 export interface ArtifactViewerApi {
   /** Whether the artifacts panel occupies the right slot (hiding members). */
@@ -25,53 +28,29 @@ export interface ArtifactViewerApi {
   toggle: () => void;
 }
 
-const NOOP: ArtifactViewerApi = {
-  open: false,
-  activeId: null,
-  openArtifact: () => {},
-  openList: () => {},
-  close: () => {},
-  toggle: () => {},
-};
-
-const Ctx = React.createContext<ArtifactViewerApi>(NOOP);
-
-export function ArtifactViewerProvider({
-  value,
-  children,
-}: {
-  value: ArtifactViewerApi;
-  children: React.ReactNode;
-}) {
-  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
-}
-
+/** Read the viewer state + actions from the store. */
 export function useArtifactViewer(): ArtifactViewerApi {
-  return React.useContext(Ctx);
-}
-
-/** Owns the viewer state. The company page calls this and feeds the provider. */
-export function useArtifactViewerState(): ArtifactViewerApi {
-  const [open, setOpen] = React.useState(false);
-  const [activeId, setActiveId] = React.useState<Id<"artifacts"> | null>(null);
-
-  const openArtifact = React.useCallback((id: Id<"artifacts">) => {
-    setActiveId(id);
-    setOpen(true);
-  }, []);
-  const openList = React.useCallback(() => {
-    setActiveId(null);
-    setOpen(true);
-  }, []);
-  const close = React.useCallback(() => setOpen(false), []);
-  const toggle = React.useCallback(() => {
-    // Toggling always returns to the browsable list (harmless when closing).
-    setActiveId(null);
-    setOpen((o) => !o);
-  }, []);
-
+  const open = useArtifactStore((s) => s.open);
+  const activeId = useArtifactStore((s) => s.activeId);
+  const openArtifact = useArtifactStore((s) => s.openArtifact);
+  const openList = useArtifactStore((s) => s.openList);
+  const close = useArtifactStore((s) => s.close);
+  const toggle = useArtifactStore((s) => s.toggle);
   return React.useMemo(
     () => ({ open, activeId, openArtifact, openList, close, toggle }),
     [open, activeId, openArtifact, openList, close, toggle],
   );
+}
+
+/** Back-compat alias — the store is the single owner now (no local state). */
+export const useArtifactViewerState = useArtifactViewer;
+
+/** Back-compat passthrough — state lives in the store, no provider needed. */
+export function ArtifactViewerProvider({
+  children,
+}: {
+  value?: ArtifactViewerApi;
+  children: React.ReactNode;
+}) {
+  return <>{children}</>;
 }

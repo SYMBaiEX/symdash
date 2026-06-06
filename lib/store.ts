@@ -1,7 +1,8 @@
 "use client";
 
 import { create } from "zustand";
-import { persist, createJSONStorage } from "zustand/middleware";
+import { persist } from "zustand/middleware";
+import { ssrSafeStorage } from "./stores/persist";
 
 /**
  * Local canvas/UI state (Zustand). Convex owns canonical data; this store only
@@ -58,13 +59,6 @@ interface UIState {
   setWorldSpeed: (n: number) => void;
   clearSelection: () => void;
 }
-
-// SSR-safe storage: noop on the server, localStorage on the client.
-const noopStorage = {
-  getItem: () => null,
-  setItem: () => {},
-  removeItem: () => {},
-};
 
 export const useUIStore = create<UIState>()(
   persist(
@@ -135,9 +129,7 @@ export const useUIStore = create<UIState>()(
     }),
     {
       name: "spacecase-ui",
-      storage: createJSONStorage(() =>
-        typeof window !== "undefined" ? window.localStorage : noopStorage,
-      ),
+      storage: ssrSafeStorage<{ sidebarCollapsed: boolean }>(),
       // Only persist the durable sidebar preference; everything else is ephemeral.
       partialize: (s) => ({ sidebarCollapsed: s.sidebarCollapsed }),
     },
