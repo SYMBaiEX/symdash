@@ -22,14 +22,29 @@
 import * as React from "react";
 import { motion, useReducedMotion } from "motion/react";
 import { spriteForRole } from "@/lib/sprites";
-import { stateColor, stateLabel } from "@/lib/commandGraph";
-import type { AgentNodeInput } from "@/lib/commandGraph";
+import {
+  stateColor,
+  stateLabel,
+  activityDescriptor,
+  hasLiveRun,
+  isRunningStatus,
+  isWaitingStatus,
+  isFailedStatus,
+} from "@/lib/commandGraph";
+import type { AgentNodeInput, AgentActivityInput } from "@/lib/commandGraph";
 
 /** Token disc radius (world units). */
 export const TOKEN_RADIUS = 13;
 
 export interface AgentTokenProps {
   agent: AgentNodeInput;
+  /**
+   * Live workflow/room activity for this agent (from api.world.agentActivity).
+   * Optional + additive: when absent or with no live run, the token renders
+   * exactly as before. When a run is live it drives a pulsing workflow
+   * indicator and enriches the tooltip with the workflow/room context.
+   */
+  activity?: AgentActivityInput | null;
   /** Node-center world coordinates where this token rests. */
   nodeX: number;
   nodeY: number;
@@ -48,6 +63,7 @@ export interface AgentTokenProps {
 
 function AgentTokenImpl({
   agent,
+  activity,
   nodeX,
   nodeY,
   offset,
@@ -64,6 +80,20 @@ function AgentTokenImpl({
   const restX = nodeX + offset.x;
   const restY = nodeY + offset.y;
 
+  // ── Live-run state (additive; everything below no-ops without it) ─────────
+  const runStatus = activity?.runStatus ?? null;
+  const liveRun = hasLiveRun(activity);
+  const running = isRunningStatus(runStatus);
+  const waiting = isWaitingStatus(runStatus);
+  const failed = isFailedStatus(runStatus);
+  // Indicator hue: running/waiting glow in --primary/--glow; failed in --destructive.
+  const indicatorColor = failed
+    ? "var(--destructive, #ef4444)"
+    : waiting
+      ? "#fb923c" // amber — mirrors waiting_approval STATE_COLOR
+      : "var(--primary)";
+  const activityText = activityDescriptor(activity);
+
   const activate = React.useCallback(() => {
     if (suppressTapRef?.current) return; // a drag-pan just ended — ignore the tap
     onSelect(agent.id);
@@ -79,9 +109,11 @@ function AgentTokenImpl({
     [onSelect, agent.id],
   );
 
-  const label = `${agent.name}${agent.isCeo ? " (CEO)" : ""} — ${stateLabel(
+  const baseLabel = `${agent.name}${agent.isCeo ? " (CEO)" : ""} — ${stateLabel(
     agent.state,
   )}`;
+  // e.g. "Nova — Working • running ‘Spotify’ • #task-room"
+  const label = activityText ? `${baseLabel} • ${activityText}` : baseLabel;
 
   // Disc content: CEO marker, else level number, else first initial.
   const badge = agent.isCeo
@@ -94,8 +126,67 @@ function AgentTokenImpl({
   const animateTravel =
     traveling && !reduceMotion && travelPath != null && travelPath.length > 0;
 
+  // Pulsing workflow ring should animate only for an actively-running run and
+  // never under reduced motion (failed/waiting hold a steady lit ring).
+  const pulseRing = running && !reduceMotion;
+
   const Disc = (
     <>
+      {/* Native SVG tooltip — enriched with live workflow/room context. */}
+      <title>{label}</title>
+
+      {/* Live workflow indicator — an outer ring + badge dot, OUTSIDE the
+          status ring. Running pulses; waiting/failed hold steady. Tinted in
+          --primary/--glow (running), amber (waiting), --destructive (failed). */}
+      {liveRun ? (
+        <>
+          <motion.circle
+            r={TOKEN_RADIUS + 7}
+            fill="none"
+            stroke={indicatorColor}
+            strokeWidth={1.5}
+            strokeDasharray={waiting ? "3 4" : undefined}
+            style={{
+              filter: `drop-shadow(0 0 5px ${indicatorColor})`,
+              transformBox: "fill-box",
+              transformOrigin: "center",
+            }}
+            initial={false}
+            animate={
+              pulseRing
+                ? { opacity: [0.35, 0.85, 0.35], scale: [1, 1.12, 1] }
+                : { opacity: failed ? 0.9 : 0.7, scale: 1 }
+            }
+            transition={
+              pulseRing
+                ? { duration: 1.6, ease: "easeInOut", repeat: Infinity }
+                : { duration: 0.3, ease: "easeOut" }
+            }
+          />
+          {/* Small status badge dot (top-right of the disc). */}
+          <g transform={`translate(${TOKEN_RADIUS * 0.72} ${-TOKEN_RADIUS * 0.72})`}>
+            <motion.circle
+              r={4.5}
+              fill={indicatorColor}
+              stroke="var(--background)"
+              strokeWidth={1.25}
+              style={{
+                filter: `drop-shadow(0 0 4px ${indicatorColor})`,
+                transformBox: "fill-box",
+                transformOrigin: "center",
+              }}
+              initial={false}
+              animate={pulseRing ? { scale: [1, 1.25, 1] } : { scale: 1 }}
+              transition={
+                pulseRing
+                  ? { duration: 1.6, ease: "easeInOut", repeat: Infinity }
+                  : { duration: 0.3, ease: "easeOut" }
+              }
+            />
+          </g>
+        </>
+      ) : null}
+
       {/* Selection / status glow ring. */}
       <circle
         r={TOKEN_RADIUS + 3}

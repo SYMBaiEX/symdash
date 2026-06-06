@@ -1,31 +1,44 @@
 "use client";
 
+/**
+ * Company page — the Discord chat-first shell.
+ *
+ * Layout (columns, after the global CompanyRail in the app layout):
+ *   ChannelSidebar  │  main pane (slim header + content)  │  MembersPanel
+ *
+ * The default surface is the company's general room chat — chat is primary.
+ * The node command center, and the (demoted) company tools (Tasks / Agents /
+ * Ledger / Upgrades / Integrations / Traces), are selectable *views* driven by
+ * the channel sidebar. View + room live in the URL (`?view=` / `?room=`) so
+ * deep-linking and the back button keep working.
+ *
+ * Mobile: the channel list and the main pane swap full-screen (Discord-style),
+ * and the member list opens as a right drawer.
+ */
+
+import * as React from "react";
 import { useParams, useSearchParams, useRouter } from "next/navigation";
-import { useQuery } from "convex/react";
+import { useQuery, useMutation } from "convex/react";
+import * as Lucide from "lucide-react";
+import { motion, AnimatePresence } from "motion/react";
+
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
-import * as Lucide from "lucide-react";
-import { motion } from "motion/react";
-import { useUIStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
 
-import { CompanySidebar } from "@/components/shell/CompanySidebar";
+import { ChannelSidebar } from "@/components/shell/ChannelSidebar";
+import { RoomMainPane } from "@/components/chat/RoomMainPane";
+import { MembersPanel } from "@/components/chat/MembersPanel";
+import { CommandGraph } from "@/components/game/CommandGraph";
 import { TaskBoard } from "@/components/tasks/TaskBoard";
 import { AgentRoster } from "@/components/agents/AgentRoster";
 import { CompanyLedger } from "@/components/company/CompanyLedger";
 import { UpgradeShop } from "@/components/company/UpgradeShop";
 import { IntegrationLibrary } from "@/components/integrations/IntegrationLibrary";
 import { TraceView } from "@/components/dev/TraceView";
-// NOTE: OfficeWorld (the legacy Phaser 2D office) is intentionally no longer
-// rendered — the office view now uses the SVG <CommandGraph>. The Phaser files
-// (game/*, components/game/OfficeWorld.tsx) are left in place for a later
-// cleanup pass.
-import { CommandGraph } from "@/components/game/CommandGraph";
-import { FloatingChat } from "@/components/chat/FloatingChat";
 
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Skeleton } from "@/components/ui/skeleton";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import {
   Tooltip,
@@ -33,261 +46,265 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { useUIStore } from "@/lib/store";
 
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
+// Must mirror ChannelSidebar's local ShellView union exactly.
+type ShellView =
+  | "command"
+  | "room"
+  | "tasks"
+  | "agents"
+  | "ledger"
+  | "upgrades"
+  | "integrations"
+  | "traces"
+  | "settings";
+
+const VIEW_LABELS: Record<ShellView, string> = {
+  command: "Command Center",
+  room: "Channel",
+  tasks: "Tasks",
+  agents: "Agents",
+  ledger: "Ledger",
+  upgrades: "Upgrades",
+  integrations: "Integrations",
+  traces: "Traces",
+  settings: "Settings",
+};
+
+const STATUS_COLORS: Record<string, string> = {
+  active: "bg-emerald-500/15 text-emerald-400 border-emerald-500/30",
+  paused: "bg-primary/15 text-primary border-primary/30",
+  setup: "bg-accent/15 text-accent border-accent/30",
+  archived: "bg-muted/60 text-muted-foreground border-border",
+};
 
 function formatMoney(cents: number): string {
   if (cents >= 100_000_00) return `$${(cents / 100_000_0).toFixed(0)}k`;
   if (cents >= 1_000_00) return `$${(cents / 100_000).toFixed(1)}k`;
   return `$${(cents / 100).toFixed(2)}`;
 }
-
 function formatCredits(n: number): string {
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
   if (n >= 1_000) return `${(n / 1_000).toFixed(1)}k`;
   return String(n);
 }
 
-const STATUS_COLORS: Record<string, string> = {
-  active:   "bg-emerald-500/15 text-emerald-400 border-emerald-500/30",
-  paused:   "bg-primary/15 text-primary border-primary/30",
-  planning: "bg-accent/15 text-accent border-accent/30",
-  archived: "bg-muted/60 text-muted-foreground border-border",
-};
-
-type CompanyView =
-  | "office"
-  | "tasks"
-  | "agents"
-  | "ledger"
-  | "upgrades"
-  | "integrations"
-  | "traces";
-
-// View tab definitions
-const VIEWS: { id: CompanyView; icon: React.ReactNode; label: string }[] = [
-  { id: "office",       icon: <Lucide.Globe2 className="h-3.5 w-3.5" />,     label: "Office"       },
-  { id: "tasks",        icon: <Lucide.ListChecks className="h-3.5 w-3.5" />, label: "Tasks"        },
-  { id: "agents",       icon: <Lucide.Bot className="h-3.5 w-3.5" />,        label: "Agents"       },
-  { id: "ledger",       icon: <Lucide.BookOpen className="h-3.5 w-3.5" />,   label: "Ledger"       },
-  { id: "upgrades",     icon: <Lucide.Zap className="h-3.5 w-3.5" />,        label: "Upgrades"     },
-  { id: "integrations", icon: <Lucide.Plug className="h-3.5 w-3.5" />,       label: "Integrations" },
-  { id: "traces",       icon: <Lucide.Activity className="h-3.5 w-3.5" />,   label: "Traces"       },
-];
-
 // ---------------------------------------------------------------------------
-// Topbar
+// Slim header — company identity + a couple stat chips. NO tab strip (the
+// channel sidebar owns navigation now).
 // ---------------------------------------------------------------------------
 
-interface TopbarProps {
+function SlimHeader({
+  companyId,
+  view,
+  onBack,
+  onToggleMembers,
+  showMembersToggle,
+}: {
   companyId: Id<"companies">;
-  view: CompanyView;
-}
-
-function Topbar({ companyId, view }: TopbarProps) {
-  const router = useRouter();
-  const { worldPaused, togglePause, openCreateTask } = useUIStore();
-
+  view: ShellView;
+  onBack: () => void;
+  onToggleMembers: () => void;
+  showMembersToggle: boolean;
+}) {
   const company = useQuery(api.companies.get, { companyId });
   const ledger = useQuery(api.ledger.summary, { companyId });
+  const { openCreateTask } = useUIStore();
 
-  const revenue = ledger?.revenueCents ?? 0;
-  const cash = ledger?.cashCents ?? 0;
   const statusClass =
     STATUS_COLORS[company?.status ?? "active"] ?? STATUS_COLORS.active;
 
-  function navigateTo(v: CompanyView) {
-    router.push(`/company/${companyId}?view=${v}`);
-  }
-
   return (
-    <header className="brushed flex h-auto shrink-0 flex-col border-b border-border/50 px-4 backdrop-blur-sm">
-      {/* Top row: company name + stats */}
-      <div className="flex h-13 items-center gap-3 py-2">
-        {/* Company info */}
-        <div className="flex items-center gap-2.5 min-w-0 flex-1">
-          {company === undefined ? (
-            <>
-              <Skeleton className="h-5 w-40" />
-              <Skeleton className="h-4 w-16 rounded-full" />
-            </>
-          ) : company === null ? null : (
-            <>
-              <h1 className="font-heading text-sm font-semibold truncate text-foreground tracking-tight">
-                {company.name}
-              </h1>
-              <Badge
+    <header className="brushed flex h-13 shrink-0 items-center gap-2 border-b border-border/50 px-3 backdrop-blur-sm sm:px-4">
+      {/* Mobile back to channels */}
+      <Button
+        variant="ghost"
+        size="icon"
+        onClick={onBack}
+        aria-label="Back to channels"
+        className="h-9 w-9 shrink-0 rounded-xl text-muted-foreground hover:text-foreground md:hidden"
+      >
+        <Lucide.ChevronLeft className="h-5 w-5" />
+      </Button>
+
+      <div className="flex min-w-0 flex-1 items-center gap-2">
+        {company === undefined ? (
+          <div className="h-4 w-32 animate-pulse rounded bg-muted/50" />
+        ) : company === null ? (
+          <span className="text-sm text-muted-foreground">Company</span>
+        ) : (
+          <>
+            <h1 className="truncate font-heading text-sm font-semibold tracking-tight text-foreground">
+              {company.name}
+            </h1>
+            <span className="hidden text-xs text-muted-foreground sm:inline">
+              · {VIEW_LABELS[view]}
+            </span>
+            <Badge
+              variant="outline"
+              className={cn(
+                "hidden shrink-0 rounded-full border px-2 py-0.5 text-[9px] font-medium uppercase tracking-wider sm:inline-flex",
+                statusClass,
+              )}
+            >
+              {company.status ?? "active"}
+            </Badge>
+          </>
+        )}
+      </div>
+
+      <TooltipProvider delayDuration={200}>
+        <div className="flex shrink-0 items-center gap-1.5">
+          {/* Revenue */}
+          <div className="neu hidden items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs sm:flex">
+            <Lucide.DollarSign className="h-3 w-3 text-emerald-400" />
+            <span className="font-semibold tabular-nums text-emerald-400">
+              {ledger === undefined ? "—" : formatMoney(ledger.revenueCents ?? 0)}
+            </span>
+          </div>
+          {/* Credits */}
+          <div className="neu hidden items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs sm:flex">
+            <Lucide.Coins className="h-3 w-3 text-primary" />
+            <span className="font-semibold tabular-nums text-primary">
+              {ledger === undefined ? "—" : formatCredits(ledger.cashCents ?? 0)}
+            </span>
+          </div>
+
+          {/* New task */}
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
                 variant="outline"
-                className={cn(
-                  "text-[9px] px-2 py-0.5 uppercase tracking-wider border font-medium shrink-0 rounded-full",
-                  statusClass,
-                )}
+                size="sm"
+                onClick={() => openCreateTask()}
+                aria-label="Create a new task"
+                className="h-8 gap-1.5 rounded-xl border-border/60 text-xs text-muted-foreground hover:bg-muted/60 hover:text-foreground"
               >
-                {company.status ?? "active"}
-              </Badge>
-            </>
+                <Lucide.Plus className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">New task</span>
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent side="bottom">New task</TooltipContent>
+          </Tooltip>
+
+          {/* Members toggle (room view) */}
+          {showMembersToggle && (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  onClick={onToggleMembers}
+                  aria-label="Toggle members"
+                  className="h-8 w-8 rounded-xl text-muted-foreground hover:text-foreground xl:hidden"
+                >
+                  <Lucide.Users className="h-4 w-4" />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent side="bottom">Members</TooltipContent>
+            </Tooltip>
           )}
         </div>
-
-        {/* Stats chips */}
-        <TooltipProvider delayDuration={200}>
-          <div className="flex items-center gap-2 shrink-0">
-            {/* Revenue */}
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <div className="neu flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs cursor-default select-none hover:-translate-y-px transition-transform">
-                  <span className="flex h-4 w-4 items-center justify-center rounded-md bg-emerald-500/15 ring-1 ring-emerald-500/25">
-                    <Lucide.DollarSign className="h-2.5 w-2.5 text-emerald-400 shrink-0" />
-                  </span>
-                  <span className="font-semibold tabular-nums text-emerald-400">
-                    {ledger === undefined ? (
-                      <span className="inline-block w-12 h-3 bg-muted rounded animate-pulse" />
-                    ) : (
-                      formatMoney(revenue)
-                    )}
-                  </span>
-                  <span className="text-[10px] uppercase tracking-widest text-muted-foreground hidden sm:inline">
-                    rev
-                  </span>
-                </div>
-              </TooltipTrigger>
-              <TooltipContent side="bottom">Revenue</TooltipContent>
-            </Tooltip>
-
-            {/* Credits */}
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <div className="neu flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs cursor-default select-none hover:-translate-y-px transition-transform">
-                  <span className="flex h-4 w-4 items-center justify-center rounded-md bg-primary/15 ring-1 ring-primary/25">
-                    <Lucide.Coins className="h-2.5 w-2.5 text-primary shrink-0" />
-                  </span>
-                  <span className="font-semibold tabular-nums text-primary">
-                    {ledger === undefined ? (
-                      <span className="inline-block w-10 h-3 bg-muted rounded animate-pulse" />
-                    ) : (
-                      formatCredits(cash)
-                    )}
-                  </span>
-                  <span className="text-[10px] uppercase tracking-widest text-muted-foreground hidden sm:inline">
-                    cr
-                  </span>
-                </div>
-              </TooltipTrigger>
-              <TooltipContent side="bottom">Credits (cash)</TooltipContent>
-            </Tooltip>
-
-            {/* Pause / Resume toggle */}
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  variant="outline"
-                  size="icon"
-                  onClick={togglePause}
-                  aria-label={worldPaused ? "Resume world" : "Pause world"}
-                  className={cn(
-                    "h-8 w-8 rounded-xl border transition-all",
-                    worldPaused
-                      ? "border-primary/50 bg-primary/15 text-primary hover:bg-primary/25 ring-glow"
-                      : "border-border/60 text-muted-foreground hover:text-foreground hover:bg-muted/60",
-                  )}
-                >
-                  {worldPaused ? (
-                    <Lucide.Play className="h-3.5 w-3.5" />
-                  ) : (
-                    <Lucide.Pause className="h-3.5 w-3.5" />
-                  )}
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent side="bottom">
-                {worldPaused ? "Resume world" : "Pause world"}
-              </TooltipContent>
-            </Tooltip>
-
-            {/* New task */}
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => openCreateTask()}
-                  aria-label="Create a new task"
-                  className="h-8 gap-1.5 rounded-xl border-border/60 text-xs text-muted-foreground hover:text-foreground hover:bg-muted/60 hover:-translate-y-px transition-all"
-                >
-                  <Lucide.Plus className="h-3.5 w-3.5" />
-                  <span className="hidden sm:inline">New task</span>
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent side="bottom">New task</TooltipContent>
-            </Tooltip>
-          </div>
-        </TooltipProvider>
-      </div>
-
-      {/*
-        View tabs row — neumorphic segmented control.
-        Tablet + desktop only: on mobile (<768) the bottom MobileTabBar drives
-        view switching, so this ribbon is hidden to reclaim vertical space.
-      */}
-      <div className="hidden items-center gap-1 pb-2 pt-0.5 md:flex">
-        <nav
-          aria-label="Company views"
-          className="neu-inset flex items-center gap-0.5 rounded-2xl p-1 overflow-x-auto scrollbar-none"
-        >
-          {VIEWS.map((v) => {
-            const active = view === v.id;
-            return (
-              <button
-                key={v.id}
-                onClick={() => navigateTo(v.id)}
-                aria-current={active ? "page" : undefined}
-                className={cn(
-                  "relative flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-[11px] font-medium transition-all select-none",
-                  active
-                    ? "neu text-primary ring-glow shadow-sm"
-                    : "text-muted-foreground hover:text-foreground hover:bg-muted/30",
-                )}
-              >
-                {active && (
-                  <motion.span
-                    layoutId="tab-pill"
-                    className="absolute inset-0 rounded-xl bg-primary/10 ring-1 ring-primary/30"
-                    transition={{ type: "spring", stiffness: 420, damping: 36 }}
-                  />
-                )}
-                <span className="relative">{v.icon}</span>
-                <span className="relative hidden sm:inline">{v.label}</span>
-              </button>
-            );
-          })}
-        </nav>
-      </div>
+      </TooltipProvider>
     </header>
   );
 }
 
 // ---------------------------------------------------------------------------
-// Not Found
+// Main pane — renders the selected view.
 // ---------------------------------------------------------------------------
+
+function MainPane({
+  view,
+  companyId,
+  roomId,
+  onOpenMembers,
+}: {
+  view: ShellView;
+  companyId: Id<"companies">;
+  roomId: Id<"chatRooms"> | null;
+  onOpenMembers: () => void;
+}) {
+  switch (view) {
+    case "room":
+      return (
+        <RoomMainPane
+          roomId={roomId}
+          companyId={companyId}
+          onOpenMembers={onOpenMembers}
+        />
+      );
+    case "command":
+      return (
+        <div className="h-full w-full p-2">
+          <div className="glass-inset relative flex h-full w-full overflow-hidden rounded-2xl">
+            <CommandGraph companyId={companyId} />
+          </div>
+        </div>
+      );
+    case "tasks":
+      return (
+        <div className="flex h-full flex-col overflow-hidden p-3 sm:p-4 lg:p-6">
+          <TaskBoard companyId={companyId} />
+        </div>
+      );
+    case "agents":
+      return (
+        <div className="flex h-full flex-col overflow-hidden p-3 sm:p-4 lg:p-6">
+          <AgentRoster companyId={companyId} />
+        </div>
+      );
+    case "ledger":
+      return (
+        <ScrollArea className="h-full">
+          <div className="p-4 sm:p-6">
+            <CompanyLedger companyId={companyId} />
+          </div>
+        </ScrollArea>
+      );
+    case "upgrades":
+      return (
+        <ScrollArea className="h-full">
+          <div className="p-4 sm:p-6">
+            <UpgradeShop companyId={companyId} />
+          </div>
+        </ScrollArea>
+      );
+    case "integrations":
+      return (
+        <div className="flex h-full flex-col overflow-hidden p-3 sm:p-4 lg:p-6">
+          <IntegrationLibrary companyId={companyId} />
+        </div>
+      );
+    case "traces":
+      return (
+        <div className="flex h-full flex-col overflow-hidden p-3 sm:p-4 lg:p-6">
+          <TraceView companyId={companyId} />
+        </div>
+      );
+    default:
+      return null;
+  }
+}
 
 function CompanyNotFound() {
   const router = useRouter();
   return (
-    <div className="flex flex-1 flex-col items-center justify-center gap-4 p-8 text-center">
-      <div className="glass-panel relative flex h-16 w-16 items-center justify-center rounded-2xl">
+    <div className="flex h-full flex-col items-center justify-center gap-4 p-8 text-center">
+      <div className="glass-panel flex h-16 w-16 items-center justify-center rounded-2xl">
         <Lucide.AlertTriangle className="h-7 w-7 text-muted-foreground/60" />
       </div>
       <div className="space-y-1">
         <h2 className="font-heading text-lg font-semibold">Company not found</h2>
-        <p className="text-sm text-muted-foreground max-w-xs">
+        <p className="max-w-xs text-sm text-muted-foreground">
           This company may have been archived or the link is invalid.
         </p>
       </div>
       <Button
         variant="outline"
         onClick={() => router.push("/command-center")}
-        className="gap-2 rounded-xl hover:-translate-y-0.5 transition-transform"
+        className="gap-2 rounded-xl"
       >
         <Lucide.ArrowLeft className="h-4 w-4" />
         Back to Command Center
@@ -297,140 +314,176 @@ function CompanyNotFound() {
 }
 
 // ---------------------------------------------------------------------------
-// View content
-// ---------------------------------------------------------------------------
-
-function ViewContent({
-  view,
-  companyId,
-}: {
-  view: CompanyView;
-  companyId: Id<"companies">;
-}) {
-  switch (view) {
-    case "office":
-      // Full-bleed command graph — inset frame for depth. The container gives
-      // CommandGraph a bounded flex height (min-h-0 / h-full) with no horizontal
-      // overflow at 375 / 768 / 1280.
-      return (
-        <div className="flex flex-1 min-h-0 overflow-hidden p-2">
-          <div className="glass-inset relative flex flex-1 min-h-0 overflow-hidden rounded-2xl">
-            <CommandGraph companyId={companyId} />
-            {/* Comms HUD floats over the node map (pointer-events scoped to its
-                own chrome so the graph stays pannable underneath). */}
-            <FloatingChat companyId={companyId} />
-          </div>
-        </div>
-      );
-
-    case "tasks":
-      // TaskBoard owns its own internal scroll — bound its parent instead of
-      // wrapping it in an outer ScrollArea.
-      return (
-        <div className="flex flex-1 min-h-0 flex-col overflow-hidden p-3 sm:p-4 lg:p-6">
-          <TaskBoard companyId={companyId} />
-        </div>
-      );
-
-    case "agents":
-      // AgentRoster owns its own internal scroll.
-      return (
-        <div className="flex flex-1 min-h-0 flex-col overflow-hidden p-3 sm:p-4 lg:p-6">
-          <AgentRoster companyId={companyId} />
-        </div>
-      );
-
-    case "ledger":
-      return (
-        <ScrollArea className="flex-1 min-h-0">
-          <div className="p-4 sm:p-6">
-            <CompanyLedger companyId={companyId} />
-          </div>
-        </ScrollArea>
-      );
-
-    case "upgrades":
-      return (
-        <ScrollArea className="flex-1 min-h-0">
-          <div className="p-4 sm:p-6">
-            <UpgradeShop companyId={companyId} />
-          </div>
-        </ScrollArea>
-      );
-
-    case "integrations":
-      // IntegrationLibrary owns its own internal scroll.
-      return (
-        <div className="flex flex-1 min-h-0 flex-col overflow-hidden p-3 sm:p-4 lg:p-6">
-          <IntegrationLibrary companyId={companyId} />
-        </div>
-      );
-
-    case "traces":
-      // TraceView owns its own internal scroll.
-      return (
-        <div className="flex flex-1 min-h-0 flex-col overflow-hidden p-3 sm:p-4 lg:p-6">
-          <TraceView companyId={companyId} />
-        </div>
-      );
-
-    default:
-      return null;
-  }
-}
-
-// ---------------------------------------------------------------------------
 // Page
 // ---------------------------------------------------------------------------
 
 export default function CompanyPage() {
   const params = useParams();
   const searchParams = useSearchParams();
+  const router = useRouter();
   const companyId = params.companyId as Id<"companies">;
-  const view = (searchParams.get("view") ?? "office") as CompanyView;
 
-  // Gate: check if company exists. null = not found, undefined = loading.
   const company = useQuery(api.companies.get, { companyId });
+  const rooms = useQuery(api.rooms.listRooms, { companyId });
+  const ensureRooms = useMutation(api.rooms.ensureRooms);
+
+  const urlView = searchParams.get("view") as ShellView | null;
+  const urlRoom = searchParams.get("room") as Id<"chatRooms"> | null;
+  const view: ShellView = urlView ?? "room";
+
+  // Ensure the company's baseline rooms exist once per company.
+  const ensuredRef = React.useRef<string | null>(null);
+  React.useEffect(() => {
+    if (ensuredRef.current === companyId) return;
+    ensuredRef.current = companyId;
+    void ensureRooms({ companyId }).catch(() => {
+      ensuredRef.current = null;
+    });
+  }, [companyId, ensureRooms]);
+
+  const generalRoom = rooms?.find((r) => r.kind === "general") ?? null;
+  const activeRoomId: Id<"chatRooms"> | null =
+    urlRoom ?? generalRoom?.id ?? null;
+
+  const [mobileShowChannels, setMobileShowChannels] = React.useState(true);
+  const [membersOpen, setMembersOpen] = React.useState(false);
+
+  const setParams = React.useCallback(
+    (next: { view?: ShellView; room?: Id<"chatRooms"> | null }) => {
+      const p = new URLSearchParams(searchParams.toString());
+      if (next.view) p.set("view", next.view);
+      if (next.room !== undefined) {
+        if (next.room) p.set("room", next.room);
+        else p.delete("room");
+      }
+      router.replace(`/company/${companyId}?${p.toString()}`, { scroll: false });
+    },
+    [searchParams, router, companyId],
+  );
+
+  const onSelectView = React.useCallback(
+    (v: string) => {
+      // Global settings lives at its own route.
+      if (v === "settings") {
+        router.push("/settings");
+        return;
+      }
+      setParams({ view: v as ShellView });
+      setMobileShowChannels(false);
+    },
+    [router, setParams],
+  );
+
+  const onSelectRoom = React.useCallback(
+    (id: Id<"chatRooms">) => {
+      setParams({ view: "room", room: id });
+      setMobileShowChannels(false);
+    },
+    [setParams],
+  );
+
+  const isRoomView = view === "room";
 
   return (
-    <div className="flex flex-1 min-h-0 overflow-hidden w-full">
-      {/* Sidebar with company context */}
-      <CompanySidebar companyId={companyId} />
+    <div className="flex min-h-0 w-full flex-1 overflow-hidden">
+      {/* ── Column 2: Channel sidebar (full-width on mobile when browsing) ── */}
+      <div
+        className={cn(
+          "min-h-0 shrink-0",
+          mobileShowChannels ? "flex w-full md:w-auto" : "hidden",
+          "md:flex",
+        )}
+      >
+        <ChannelSidebar
+          companyId={companyId}
+          activeView={view}
+          activeRoomId={activeRoomId}
+          onSelectView={onSelectView}
+          onSelectRoom={onSelectRoom}
+        />
+      </div>
 
-      {/* Main content column */}
-      <div className="flex flex-1 flex-col min-w-0 min-h-0 overflow-hidden">
-        {/* Topbar */}
-        <Topbar companyId={companyId} view={view} />
+      {/* ── Column 3: Main pane ── */}
+      <main
+        className={cn(
+          "min-h-0 min-w-0 flex-1 flex-col overflow-hidden",
+          mobileShowChannels ? "hidden md:flex" : "flex",
+        )}
+      >
+        <SlimHeader
+          companyId={companyId}
+          view={view}
+          onBack={() => setMobileShowChannels(true)}
+          onToggleMembers={() => setMembersOpen((o) => !o)}
+          showMembersToggle={isRoomView}
+        />
 
-        {/* Content area */}
-        {company === undefined ? (
-          // Loading state — skeleton canvas placeholder
-          <div className="flex flex-1 items-center justify-center">
-            <div className="flex flex-col items-center gap-4 text-center">
+        <div className="relative min-h-0 flex-1 overflow-hidden">
+          {company === undefined ? (
+            <div className="flex h-full items-center justify-center">
               <motion.div
                 animate={{ opacity: [0.4, 1, 0.4] }}
                 transition={{ duration: 1.8, repeat: Infinity, ease: "easeInOut" }}
-                className="glass-panel relative flex h-14 w-14 items-center justify-center rounded-2xl"
+                className="glass-panel flex h-14 w-14 items-center justify-center rounded-2xl"
               >
                 <Lucide.Rocket className="h-6 w-6 text-primary" />
               </motion.div>
-              <p className="text-sm text-muted-foreground">Loading company…</p>
             </div>
-          </div>
-        ) : company === null ? (
-          <CompanyNotFound />
-        ) : (
+          ) : company === null ? (
+            <CompanyNotFound />
+          ) : (
+            <motion.div
+              key={view + String(activeRoomId)}
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              transition={{ duration: 0.16, ease: "easeOut" }}
+              className="h-full"
+            >
+              <MainPane
+                view={view}
+                companyId={companyId}
+                roomId={activeRoomId}
+                onOpenMembers={() => setMembersOpen(true)}
+              />
+            </motion.div>
+          )}
+        </div>
+      </main>
+
+      {/* ── Column 4: Members (desktop persistent, room view only) ── */}
+      {isRoomView && (
+        <div className="hidden min-h-0 shrink-0 xl:flex">
+          <MembersPanel roomId={activeRoomId} companyId={companyId} />
+        </div>
+      )}
+
+      {/* ── Members drawer (< xl, toggled) ── */}
+      <AnimatePresence>
+        {isRoomView && membersOpen && (
           <motion.div
-            key={view}
+            className="fixed inset-0 z-[var(--z-overlay)] flex justify-end xl:hidden"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
-            transition={{ duration: 0.18, ease: "easeOut" }}
-            className="flex flex-1 flex-col min-h-0 overflow-hidden"
+            exit={{ opacity: 0 }}
           >
-            <ViewContent view={view} companyId={companyId} />
+            <button
+              type="button"
+              aria-label="Close members"
+              className="absolute inset-0 bg-background/60 backdrop-blur-sm"
+              onClick={() => setMembersOpen(false)}
+            />
+            <motion.div
+              className="relative h-full"
+              initial={{ x: 24 }}
+              animate={{ x: 0 }}
+              exit={{ x: 24 }}
+              transition={{ type: "spring", stiffness: 380, damping: 34 }}
+            >
+              <MembersPanel roomId={activeRoomId} companyId={companyId} />
+            </motion.div>
           </motion.div>
         )}
-      </div>
+      </AnimatePresence>
     </div>
   );
 }

@@ -187,7 +187,7 @@ export const decide = mutation({
             updatedAt: ts,
           });
 
-          await ctx.scheduler.runAfter(0, internal.ai.runTask, {
+          await ctx.scheduler.runAfter(0, internal.taskWorkflow.startTaskWorkflow, {
             taskId: approval.taskId,
           });
         } else {

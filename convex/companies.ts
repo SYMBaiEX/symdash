@@ -320,7 +320,7 @@ export const create = mutation({
       // the whole crew doesn't hit the AI gateway at once. Approval-gated tasks
       // wait for a decision (the reconcile cron / approval flow picks them up).
       if (assignedAgentId && !approvalRequired) {
-        await ctx.scheduler.runAfter(dispatchDelay, internal.ai.runTask, {
+        await ctx.scheduler.runAfter(dispatchDelay, internal.taskWorkflow.startTaskWorkflow, {
           taskId,
         });
         dispatchDelay += 1500;

@@ -222,12 +222,14 @@ export const runTask = internalAction({
     }
 
     try {
-      // 2. Mark running + agent working + telemetry + first step.
-      await ctx.runMutation(internal.tasks.setStatus, {
+      // 2. Atomically claim the task. If another runner (durable-workflow retry,
+      //    the reconcile cron, or the founding-task dispatch) already took it,
+      //    bail so we never double-execute (double cost/currency/artifact).
+      const claimed = await ctx.runMutation(internal.tasks.claimForRun, {
         taskId: args.taskId,
-        status: "running",
-        patch: { startedAt: start },
+        startedAt: start,
       });
+      if (!claimed) return;
 
       await ctx.runMutation(internal.agents.updateState, {
         agentId: agent._id,

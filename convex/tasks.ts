@@ -121,7 +121,7 @@ export const create = mutation({
         updatedAt: ts,
       });
 
-      await ctx.scheduler.runAfter(0, internal.ai.runTask, { taskId });
+      await ctx.scheduler.runAfter(0, internal.taskWorkflow.startTaskWorkflow, { taskId });
     }
 
     return { taskId };
@@ -174,7 +174,7 @@ export const start = mutation({
       });
     }
 
-    await ctx.scheduler.runAfter(0, internal.ai.runTask, {
+    await ctx.scheduler.runAfter(0, internal.taskWorkflow.startTaskWorkflow, {
       taskId: args.taskId,
     });
 
@@ -370,6 +370,29 @@ export const setStatus = internalMutation({
   },
 });
 
+/**
+ * Atomically claim a task for execution. Returns true only if THIS call
+ * transitioned the task from a startable state (queued/draft) into "running" —
+ * making the executor idempotent under retries / double-dispatch (durable
+ * workflow retry, the reconcile cron, and the founding-task dispatch can all
+ * fire for the same task without double-executing it). A claim is a single
+ * mutation (transactional), so concurrent claimers can't both win.
+ */
+export const claimForRun = internalMutation({
+  args: { taskId: v.id("tasks"), startedAt: v.optional(v.number()) },
+  handler: async (ctx, args): Promise<boolean> => {
+    const task = await ctx.db.get(args.taskId);
+    if (!task) return false;
+    if (task.status !== "queued" && task.status !== "draft") return false;
+    await ctx.db.patch(args.taskId, {
+      status: "running",
+      startedAt: args.startedAt ?? now(),
+      updatedAt: now(),
+    });
+    return true;
+  },
+});
+
 // ---------------------------------------------------------------------------
 // internalMutation dispatchStuckTasks — self-healing reconciler (cron)
 // Drains any task that reached "queued" but was never dispatched to the
@@ -424,6 +447,13 @@ export const dispatchStuckTasks = internalMutation({
           });
         }
 
+        // FALLBACK PATH (proven): the reconciler dispatches straight to the
+        // executor via the scheduler, NOT the durable workflow. Primary dispatch
+        // (companies.create / tasks.create / tasks.start / approvals) uses the
+        // durable workflow; this cron is the safety net that drains anything
+        // left "queued" (e.g. if the workflow component ever fails to start a
+        // run). `claimForRun` makes runTask idempotent, so the two paths can
+        // never double-execute the same task.
         await ctx.scheduler.runAfter(delay, internal.ai.runTask, {
           taskId: task._id,
         });
@@ -685,7 +715,7 @@ export const retry = mutation({
       updatedAt: ts,
     });
 
-    await ctx.scheduler.runAfter(0, internal.ai.runTask, {
+    await ctx.scheduler.runAfter(0, internal.taskWorkflow.startTaskWorkflow, {
       taskId: newTaskId,
     });
 

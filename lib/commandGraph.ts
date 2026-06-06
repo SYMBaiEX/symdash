@@ -418,6 +418,126 @@ export function isTraveling(agent: Pick<AgentNodeInput, "state">): boolean {
 }
 
 // ---------------------------------------------------------------------------
+// Live workflow / room activity (api.world.agentActivity) → node + tooltip
+// ---------------------------------------------------------------------------
+
+/**
+ * Workflow-run status as surfaced by `api.world.agentActivity`. The query only
+ * collects `running` + `waiting_approval` runs today, but we accept the full
+ * union so the mapping stays correct if/when `failed` (or other terminals) flow
+ * through. `null` means "no live run for this agent right now".
+ */
+export type WorkflowRunStatus =
+  | "queued"
+  | "running"
+  | "waiting_approval"
+  | "succeeded"
+  | "failed"
+  | "cancelled"
+  | "timed_out";
+
+/**
+ * Minimal structural subset of one `api.world.agentActivity` row this module
+ * relies on. Accepting a subset keeps the pure layer decoupled from the Convex
+ * return type while staying assignable from the real row.
+ */
+export interface AgentActivityInput {
+  state: AgentState;
+  currentTaskId?: string | null;
+  taskTitle?: string | null;
+  roomId?: string | null;
+  roomName?: string | null;
+  workflowId?: string | null;
+  workflowName?: string | null;
+  runStatus?: WorkflowRunStatus | null;
+}
+
+/** A run that is actively executing (drives the pulsing workflow indicator). */
+export function isRunningStatus(status: WorkflowRunStatus | null | undefined): boolean {
+  return status === "running" || status === "queued";
+}
+
+/** A run paused for a human decision (steady amber, gentler than "running"). */
+export function isWaitingStatus(status: WorkflowRunStatus | null | undefined): boolean {
+  return status === "waiting_approval";
+}
+
+/** A run that ended badly (drives the blocked/failed node + ring treatment). */
+export function isFailedStatus(status: WorkflowRunStatus | null | undefined): boolean {
+  return status === "failed" || status === "cancelled" || status === "timed_out";
+}
+
+/** `true` when there is any live (non-terminal-success) run worth surfacing. */
+export function hasLiveRun(activity: AgentActivityInput | null | undefined): boolean {
+  if (!activity) return false;
+  const s = activity.runStatus;
+  return isRunningStatus(s) || isWaitingStatus(s) || isFailedStatus(s);
+}
+
+/**
+ * Real-state node override for an agent that has a *live workflow run*, derived
+ * from `api.world.agentActivity`. Returns `null` when there's no run worth
+ * overriding the station-based mapping for — callers fall back to
+ * {@link nodeForAgent}.
+ *
+ * Rules (only applied when a run is present):
+ *   - failed / cancelled / timed_out → "blocked"  (failed-node treatment)
+ *   - waiting_approval               → "review"    (parks at the approval node)
+ *   - running / queued               → leave routing to {@link nodeForAgent}
+ *     (the station type the agent is actually working at is more specific than
+ *     a generic "work" node); we only nudge running agents that have NO station
+ *     resolution toward {@link DEFAULT_NODE} so a running workflow never sits in
+ *     "rest".
+ */
+export function nodeForActivity(
+  activity: AgentActivityInput | null | undefined,
+  fallbackNode: NodeId,
+): NodeId | null {
+  if (!activity) return null;
+  const s = activity.runStatus;
+  if (isFailedStatus(s)) return "blocked";
+  if (isWaitingStatus(s)) return "review";
+  if (isRunningStatus(s)) {
+    // A running workflow should never read as "idle/rest": if the station-based
+    // mapping parked it at the hub, route it to the default work node instead.
+    return fallbackNode === "rest" ? DEFAULT_NODE : fallbackNode;
+  }
+  return null;
+}
+
+/**
+ * Compact, human tooltip describing an agent's live activity, e.g.
+ *   "running ‘Spotify’ • #task-room"
+ *   "awaiting approval ‘Launch’"
+ *   "in #design-room"
+ * Returns `null` when there's nothing live to add beyond the base state label.
+ */
+export function activityDescriptor(
+  activity: AgentActivityInput | null | undefined,
+): string | null {
+  if (!activity) return null;
+  const parts: string[] = [];
+  const s = activity.runStatus;
+
+  if (activity.workflowName) {
+    let verb = "running";
+    if (isWaitingStatus(s)) verb = "awaiting approval on";
+    else if (isFailedStatus(s)) verb = "failed";
+    parts.push(`${verb} ‘${activity.workflowName}’`);
+  } else if (activity.taskTitle) {
+    parts.push(`on ‘${activity.taskTitle}’`);
+  }
+
+  if (activity.roomName) {
+    // Render as a Discord-style channel handle (strip a leading "#" if present).
+    const handle = activity.roomName.replace(/^#+/, "");
+    parts.push(`#${handle}`);
+  }
+
+  return parts.length > 0 ? parts.join(" • ") : null;
+}
+
+// ---------------------------------------------------------------------------
 // State color / label helpers (reuse the existing conventions in lib/types.ts)
 // ---------------------------------------------------------------------------
 

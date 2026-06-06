@@ -36,6 +36,8 @@ import {
   VIEW_BOX,
   isTraveling,
   nodeForAgent,
+  nodeForActivity,
+  type AgentActivityInput,
   type NodeId,
 } from "@/lib/commandGraph";
 import useGraphViewport from "@/hooks/use-graph-viewport";
@@ -172,6 +174,9 @@ export function CommandGraph({ companyId }: CommandGraphProps) {
   // ── Convex data ───────────────────────────────────────────────────────────
   const agents = useQuery(api.world.agentViews, { companyId });
   const stations = useQuery(api.world.listStations, { companyId });
+  // Live workflow/room/run state per agent. ADDITIVE: the graph renders fully
+  // even when this is undefined (still loading) or [] (no active runs).
+  const activity = useQuery(api.world.agentActivity, { companyId });
 
   // ── Store ─────────────────────────────────────────────────────────────────
   const selectedAgentId = useUIStore((s) => s.selectedAgentId);
@@ -208,7 +213,23 @@ export function CommandGraph({ companyId }: CommandGraphProps) {
     );
   }, [stations]);
 
+  // ── Live activity lookup: agentId → activity row ──────────────────────────
+  // Resilient: tolerates undefined (loading) and []; the structural row from
+  // agentActivity is assignable to AgentActivityInput (Convex Id<> coerces to
+  // string via the optional `…Id?: string | null` fields).
+  const activityByAgentId = React.useMemo(() => {
+    const map = new Map<string, AgentActivityInput>();
+    for (const row of activity ?? []) {
+      map.set(String(row.agentId), row as unknown as AgentActivityInput);
+    }
+    return map;
+  }, [activity]);
+
   // ── Group agents by node + flag which nodes are "active" ──────────────────
+  // Real-state routing: an agent's node comes from its station mapping
+  // (nodeForAgent), then is OVERRIDDEN by any live workflow run
+  // (nodeForActivity) — failed→blocked, waiting_approval→review, running kept
+  // off the rest hub. Falls back cleanly when activity is empty/undefined.
   const { agentsByNode, activeNodes } = React.useMemo(() => {
     // Element type of the agentViews result (a single AgentView).
     type Agent = NonNullable<typeof agents>[number];
@@ -216,14 +237,16 @@ export function CommandGraph({ companyId }: CommandGraphProps) {
     const active = new Set<NodeId>();
 
     for (const agent of agents ?? []) {
-      const nodeId = nodeForAgent(agent, stationTypeById);
+      const stationNode = nodeForAgent(agent, stationTypeById);
+      const act = activityByAgentId.get(String(agent.id));
+      const nodeId = nodeForActivity(act, stationNode) ?? stationNode;
       const bucket = (groups[nodeId] ??= []);
       bucket.push(agent);
       // A node is active once any agent (resident or inbound) maps to it.
       active.add(nodeId);
     }
     return { agentsByNode: groups, activeNodes: active };
-  }, [agents, stationTypeById]);
+  }, [agents, stationTypeById, activityByAgentId]);
 
   // An edge is active when its destination node has agents (resident or inbound).
   const isEdgeActive = React.useCallback(
@@ -338,6 +361,7 @@ export function CommandGraph({ companyId }: CommandGraphProps) {
                     <AgentToken
                       key={agent.id}
                       agent={agent}
+                      activity={activityByAgentId.get(String(agent.id)) ?? null}
                       nodeX={node.x}
                       nodeY={node.y}
                       offset={clusterOffset(i, count)}
