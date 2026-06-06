@@ -21,6 +21,7 @@ import { TraceView } from "@/components/dev/TraceView";
 // (game/*, components/game/OfficeWorld.tsx) are left in place for a later
 // cleanup pass.
 import { CommandGraph } from "@/components/game/CommandGraph";
+import { FloatingChat } from "@/components/chat/FloatingChat";
 
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -313,8 +314,11 @@ function ViewContent({
       // overflow at 375 / 768 / 1280.
       return (
         <div className="flex flex-1 min-h-0 overflow-hidden p-2">
-          <div className="glass-inset flex flex-1 min-h-0 overflow-hidden rounded-2xl">
+          <div className="glass-inset relative flex flex-1 min-h-0 overflow-hidden rounded-2xl">
             <CommandGraph companyId={companyId} />
+            {/* Comms HUD floats over the node map (pointer-events scoped to its
+                own chrome so the graph stays pannable underneath). */}
+            <FloatingChat companyId={companyId} />
           </div>
         </div>
       );

@@ -312,6 +312,10 @@ export const create = mutation({
         updatedAt: ts,
       });
 
+      // Each task gets its own chat room (rooms-as-tasks). Scheduled so it runs
+      // after this mutation commits (agents + ceo are in place by then).
+      await ctx.scheduler.runAfter(0, internal.rooms.ensureTaskRoom, { taskId });
+
       // Dispatch the executor so founding tasks actually run. Stagger them so
       // the whole crew doesn't hit the AI gateway at once. Approval-gated tasks
       // wait for a decision (the reconcile cron / approval flow picks them up).
@@ -322,6 +326,11 @@ export const create = mutation({
         dispatchDelay += 1500;
       }
     }
+
+    // Company-wide "general" room (holds the whole crew).
+    await ctx.scheduler.runAfter(0, internal.rooms.ensureCompanyRooms, {
+      companyId,
+    });
 
     // -----------------------------------------------------------------------
     // 9. Notification

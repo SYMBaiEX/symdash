@@ -1,0 +1,121 @@
+"use client";
+
+import * as React from "react";
+import { motion } from "motion/react";
+import { cn } from "@/lib/utils";
+import { agentHue, type MessageLite } from "./types";
+
+/**
+ * A single room message row. Three author kinds:
+ *  - user:   right-aligned, primary-tinted bubble ("You")
+ *  - agent:  left-aligned, glass bubble with a glowing initial avatar
+ *  - system: centered, muted pill (handoffs, task events)
+ *
+ * `ambient` renders a lighter, background-less variant used by the disappearing
+ * floating stream over the node map.
+ */
+export const RoomMessage = React.memo(function RoomMessage({
+  message,
+  ambient = false,
+}: {
+  message: MessageLite;
+  ambient?: boolean;
+}) {
+  if (message.authorType === "system") {
+    return (
+      <div className="flex justify-center py-1">
+        <span
+          className={cn(
+            "rounded-full px-3 py-1 text-[11px] uppercase tracking-[0.14em] text-muted-foreground",
+            !ambient && "bg-muted/40",
+          )}
+        >
+          {message.kind === "handoff" ? "↳ " : ""}
+          {message.content}
+        </span>
+      </div>
+    );
+  }
+
+  const isUser = message.authorType === "user";
+  const hue = message.authorAgentId ? agentHue(String(message.authorAgentId)) : undefined;
+
+  return (
+    <motion.div
+      initial={{ opacity: 0, y: 6 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.22, ease: "easeOut" }}
+      className={cn("flex w-full gap-2.5", isUser ? "flex-row-reverse" : "flex-row")}
+    >
+      {/* Avatar (agents only) */}
+      {!isUser && (
+        <div
+          aria-hidden
+          className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold"
+          style={{
+            background: hue
+              ? `color-mix(in oklch, ${hue} 24%, transparent)`
+              : "var(--muted)",
+            color: hue,
+            boxShadow: hue ? `0 0 12px color-mix(in oklch, ${hue} 40%, transparent)` : undefined,
+            border: hue ? `1px solid color-mix(in oklch, ${hue} 45%, transparent)` : undefined,
+          }}
+        >
+          {message.authorName.charAt(0).toUpperCase()}
+        </div>
+      )}
+
+      <div className={cn("flex max-w-[78%] flex-col gap-1", isUser ? "items-end" : "items-start")}>
+        {!isUser && (
+          <div className="flex items-center gap-1.5 px-0.5">
+            <span className="text-xs font-medium text-foreground/90" style={{ color: hue }}>
+              {message.authorName}
+            </span>
+            {message.authorIsCeo && (
+              <span className="rounded-sm bg-primary/15 px-1 text-[9px] font-semibold uppercase tracking-wider text-primary">
+                CEO
+              </span>
+            )}
+            {message.authorRole && (
+              <span className="text-[10px] text-muted-foreground">{message.authorRole}</span>
+            )}
+          </div>
+        )}
+        <div
+          className={cn(
+            "rounded-2xl px-3.5 py-2 text-sm leading-relaxed whitespace-pre-wrap break-words",
+            ambient
+              ? "bg-background/55 backdrop-blur-md"
+              : isUser
+                ? "bg-primary/18 text-foreground"
+                : "glass-panel",
+            isUser ? "rounded-tr-sm" : "rounded-tl-sm",
+          )}
+        >
+          {message.pending ? (
+            <span className="inline-flex items-center gap-1.5 text-muted-foreground">
+              <PendingDots />
+            </span>
+          ) : (
+            message.content
+          )}
+        </div>
+      </div>
+    </motion.div>
+  );
+});
+
+function PendingDots() {
+  return (
+    <span className="inline-flex gap-1" aria-label="typing">
+      {[0, 1, 2].map((i) => (
+        <motion.span
+          key={i}
+          className="inline-block size-1.5 rounded-full bg-current"
+          animate={{ opacity: [0.3, 1, 0.3] }}
+          transition={{ duration: 1, repeat: Infinity, delay: i * 0.18, ease: "easeInOut" }}
+        />
+      ))}
+    </span>
+  );
+}

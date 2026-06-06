@@ -696,6 +696,142 @@ export default defineSchema({
     .index("by_agent", ["agentId"])
     .index("by_company", ["companyId"]),
 
+  // -------------------------------------------------------------------------
+  // Chat rooms — the Discord-style comms layer.
+  //
+  // A *room* is a channel you enter. Rooms come in kinds:
+  //   - "general": the company-wide channel (auto-created, holds whole crew)
+  //   - "task":    one room per task (rooms-as-tasks); mirrors task lifecycle
+  //   - "dm":      a 1:1 with a single agent
+  //   - "topic":   a freeform user-created channel
+  // Rooms are grouped under optional *folders* (categories). The floating
+  // composer routes messages by @mention; an un-mentioned message goes to the
+  // CEO agent, who may delegate. All additive — the legacy per-agent
+  // `chatMessages` table is untouched.
+  // -------------------------------------------------------------------------
+  chatFolders: defineTable({
+    companyId: v.id("companies"),
+    name: v.string(),
+    order: v.number(),
+    /** UI accent / icon hint (optional). */
+    icon: v.optional(v.string()),
+    createdByUserId: v.optional(v.id("users")),
+    createdAt: v.number(),
+  }).index("by_company", ["companyId"]),
+
+  chatRooms: defineTable({
+    companyId: v.id("companies"),
+    folderId: v.optional(v.id("chatFolders")),
+    kind: v.union(
+      v.literal("general"),
+      v.literal("task"),
+      v.literal("dm"),
+      v.literal("topic"),
+    ),
+    name: v.string(),
+    topic: v.optional(v.string()),
+    /** Set for kind === "task": the task this room mirrors. */
+    taskId: v.optional(v.id("tasks")),
+    /** Set for kind === "dm": the single agent on the other side. */
+    primaryAgentId: v.optional(v.id("agents")),
+    status: v.union(v.literal("open"), v.literal("archived")),
+    /** Denormalized for cheap room-list sorting + unread badges. */
+    lastMessageAt: v.optional(v.number()),
+    lastMessagePreview: v.optional(v.string()),
+    messageCount: v.number(),
+    order: v.number(),
+    createdBy: v.union(
+      v.literal("user"),
+      v.literal("agent"),
+      v.literal("system"),
+    ),
+    createdByUserId: v.optional(v.id("users")),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_company", ["companyId"])
+    .index("by_company_kind", ["companyId", "kind"])
+    .index("by_task", ["taskId"])
+    .index("by_folder", ["folderId"]),
+
+  /** Which agents/users belong to a room (drives routing + presence). */
+  roomParticipants: defineTable({
+    roomId: v.id("chatRooms"),
+    companyId: v.id("companies"),
+    agentId: v.optional(v.id("agents")),
+    userId: v.optional(v.id("users")),
+    role: v.union(
+      v.literal("owner"),
+      v.literal("member"),
+      v.literal("observer"),
+    ),
+    addedAt: v.number(),
+  })
+    .index("by_room", ["roomId"])
+    .index("by_agent", ["agentId"])
+    .index("by_room_agent", ["roomId", "agentId"]),
+
+  roomMessages: defineTable({
+    roomId: v.id("chatRooms"),
+    companyId: v.id("companies"),
+    authorType: v.union(
+      v.literal("user"),
+      v.literal("agent"),
+      v.literal("system"),
+    ),
+    authorUserId: v.optional(v.id("users")),
+    authorAgentId: v.optional(v.id("agents")),
+    content: v.string(),
+    /** Parsed @agent mentions in this message. */
+    mentions: v.array(v.id("agents")),
+    /** Agents expected to respond (mentions, or the CEO fallback). */
+    routedToAgentIds: v.array(v.id("agents")),
+    replyToMessageId: v.optional(v.id("roomMessages")),
+    taskId: v.optional(v.id("tasks")),
+    kind: v.union(
+      v.literal("text"),
+      v.literal("event"),
+      v.literal("artifact"),
+      v.literal("handoff"),
+    ),
+    /** Pending = an agent reply is scheduled/streaming; done = settled. */
+    pending: v.optional(v.boolean()),
+    meta: v.optional(v.any()),
+    createdAt: v.number(),
+  })
+    .index("by_room", ["roomId"])
+    .index("by_company", ["companyId"]),
+
+  /** Per-user unread tracking (last time the user read each room). */
+  roomReads: defineTable({
+    roomId: v.id("chatRooms"),
+    userId: v.id("users"),
+    lastReadAt: v.number(),
+  })
+    .index("by_user_room", ["userId", "roomId"])
+    .index("by_user", ["userId"]),
+
+  /** Agent → agent delegation / handoff chains (CEO routing to specialists). */
+  agentDelegations: defineTable({
+    companyId: v.id("companies"),
+    roomId: v.optional(v.id("chatRooms")),
+    fromAgentId: v.id("agents"),
+    toAgentId: v.id("agents"),
+    taskId: v.optional(v.id("tasks")),
+    reason: v.string(),
+    status: v.union(
+      v.literal("pending"),
+      v.literal("accepted"),
+      v.literal("completed"),
+      v.literal("declined"),
+    ),
+    createdAt: v.number(),
+    resolvedAt: v.optional(v.number()),
+  })
+    .index("by_company", ["companyId"])
+    .index("by_to_agent", ["toAgentId"])
+    .index("by_room", ["roomId"]),
+
   agentMemory: defineTable({
     agentId: v.optional(v.id("agents")),
     companyId: v.id("companies"),

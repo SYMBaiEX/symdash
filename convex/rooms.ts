@@ -1,0 +1,664 @@
+import {
+  query,
+  mutation,
+  internalQuery,
+  internalMutation,
+  type MutationCtx,
+  type QueryCtx,
+} from "./_generated/server";
+import { v } from "convex/values";
+import type { Doc, Id } from "./_generated/dataModel";
+import { internal } from "./_generated/api";
+import { requireCompany, tryCompany, now } from "./lib/access";
+
+/**
+ * Chat rooms — the Discord-style comms layer.
+ *
+ * A *room* is a channel you enter; each task has its own room (rooms-as-tasks),
+ * plus a company-wide "general" room and optional freeform "topic" rooms and
+ * per-agent "dm" rooms. The floating composer posts here. Messages route by
+ * @mention: mentioned agents respond; an un-mentioned message goes to the CEO
+ * agent, who may delegate to a specialist (see ai.replyInRoom).
+ *
+ * All additive — the legacy per-agent `chatMessages` table is untouched.
+ */
+
+// ---------------------------------------------------------------------------
+// Mention parsing
+// ---------------------------------------------------------------------------
+
+/** Normalize an agent name / role into a comparable @-token. */
+function tokenize(s: string): string {
+  return s.toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+
+/**
+ * Parse `@mentions` out of message text and resolve them to agent ids.
+ * Matches the first whitespace-delimited token after each `@` against each
+ * agent's first name, full name (despaced), and role key.
+ */
+function parseMentions(
+  content: string,
+  agents: Doc<"agents">[],
+): Id<"agents">[] {
+  const raw = content.match(/@([\w-]+)/g) ?? [];
+  if (raw.length === 0) return [];
+  const wanted = new Set(raw.map((m) => tokenize(m.slice(1))));
+  const hits: Id<"agents">[] = [];
+  for (const a of agents) {
+    const firstName = tokenize(a.name.split(/\s+/)[0] ?? a.name);
+    const fullName = tokenize(a.name);
+    const roleKey = tokenize(a.roleKey);
+    if (wanted.has(firstName) || wanted.has(fullName) || wanted.has(roleKey)) {
+      hits.push(a._id);
+    }
+  }
+  return hits;
+}
+
+/** Resolve the company's CEO agent (explicit ceoAgentId, else isCeo flag). */
+async function findCeo(
+  ctx: QueryCtx | MutationCtx,
+  company: Doc<"companies">,
+  agents: Doc<"agents">[],
+): Promise<Doc<"agents"> | null> {
+  if (company.ceoAgentId) {
+    const ceo = await ctx.db.get(company.ceoAgentId);
+    if (ceo) return ceo;
+  }
+  return agents.find((a) => a.isCeo) ?? agents[0] ?? null;
+}
+
+// ---------------------------------------------------------------------------
+// Queries
+// ---------------------------------------------------------------------------
+
+/** Folders (categories) for a company, ordered. */
+export const listFolders = query({
+  args: { companyId: v.id("companies") },
+  handler: async (ctx, args) => {
+    const access = await tryCompany(ctx, args.companyId);
+    if (!access) return [];
+    const folders = await ctx.db
+      .query("chatFolders")
+      .withIndex("by_company", (q) => q.eq("companyId", args.companyId))
+      .collect();
+    return folders.sort((a, b) => a.order - b.order);
+  },
+});
+
+/** Rooms for a company with unread counts for the viewer, newest activity first. */
+export const listRooms = query({
+  args: { companyId: v.id("companies") },
+  handler: async (ctx, args) => {
+    const access = await tryCompany(ctx, args.companyId);
+    if (!access) return [];
+    const { userId } = access;
+
+    const rooms = await ctx.db
+      .query("chatRooms")
+      .withIndex("by_company", (q) => q.eq("companyId", args.companyId))
+      .collect();
+
+    // Resolve unread per room from the viewer's read marks.
+    const reads = await ctx.db
+      .query("roomReads")
+      .withIndex("by_user", (q) => q.eq("userId", userId))
+      .collect();
+    const lastReadByRoom = new Map<string, number>(
+      reads.map((r) => [String(r.roomId), r.lastReadAt]),
+    );
+
+    return rooms
+      .filter((r) => r.status === "open")
+      .map((r) => ({
+        id: r._id,
+        folderId: r.folderId ?? null,
+        kind: r.kind,
+        name: r.name,
+        topic: r.topic ?? null,
+        taskId: r.taskId ?? null,
+        primaryAgentId: r.primaryAgentId ?? null,
+        order: r.order,
+        lastMessageAt: r.lastMessageAt ?? r.createdAt,
+        lastMessagePreview: r.lastMessagePreview ?? null,
+        messageCount: r.messageCount,
+        unread:
+          (r.lastMessageAt ?? 0) > (lastReadByRoom.get(String(r._id)) ?? 0),
+      }))
+      .sort((a, b) => b.lastMessageAt - a.lastMessageAt);
+  },
+});
+
+/** A single room's detail + its participant agents. */
+export const getRoom = query({
+  args: { roomId: v.id("chatRooms") },
+  handler: async (ctx, args) => {
+    const room = await ctx.db.get(args.roomId);
+    if (!room) return null;
+    const access = await tryCompany(ctx, room.companyId);
+    if (!access) return null;
+
+    const participants = await ctx.db
+      .query("roomParticipants")
+      .withIndex("by_room", (q) => q.eq("roomId", args.roomId))
+      .collect();
+    const agentIds = participants
+      .map((p) => p.agentId)
+      .filter((id): id is Id<"agents"> => Boolean(id));
+    const agents = (
+      await Promise.all(agentIds.map((id) => ctx.db.get(id)))
+    ).filter((a): a is Doc<"agents"> => Boolean(a));
+
+    return {
+      id: room._id,
+      companyId: room.companyId,
+      kind: room.kind,
+      name: room.name,
+      topic: room.topic ?? null,
+      taskId: room.taskId ?? null,
+      status: room.status,
+      agents: agents.map((a) => ({
+        id: a._id,
+        name: a.name,
+        role: a.role,
+        roleKey: a.roleKey,
+        isCeo: a.isCeo,
+        state: a.currentState,
+      })),
+    };
+  },
+});
+
+/** Messages in a room, oldest → newest, with resolved author labels. */
+export const listMessages = query({
+  args: { roomId: v.id("chatRooms"), limit: v.optional(v.number()) },
+  handler: async (ctx, args) => {
+    const room = await ctx.db.get(args.roomId);
+    if (!room) return [];
+    const access = await tryCompany(ctx, room.companyId);
+    if (!access) return [];
+
+    const limit = Math.min(args.limit ?? 100, 200);
+    const rows = await ctx.db
+      .query("roomMessages")
+      .withIndex("by_room", (q) => q.eq("roomId", args.roomId))
+      .order("desc")
+      .take(limit);
+    rows.reverse();
+
+    // Resolve agent author names (small set; cache by id).
+    const agentCache = new Map<string, Doc<"agents"> | null>();
+    const getAgent = async (id: Id<"agents">) => {
+      const key = String(id);
+      if (!agentCache.has(key)) agentCache.set(key, await ctx.db.get(id));
+      return agentCache.get(key) ?? null;
+    };
+
+    return await Promise.all(
+      rows.map(async (m) => {
+        const agent = m.authorAgentId ? await getAgent(m.authorAgentId) : null;
+        return {
+          id: m._id,
+          authorType: m.authorType,
+          authorAgentId: m.authorAgentId ?? null,
+          authorName: agent?.name ?? (m.authorType === "user" ? "You" : "System"),
+          authorRole: agent?.role ?? null,
+          authorIsCeo: agent?.isCeo ?? false,
+          content: m.content,
+          kind: m.kind,
+          pending: m.pending ?? false,
+          taskId: m.taskId ?? null,
+          createdAt: m.createdAt,
+        };
+      }),
+    );
+  },
+});
+
+// ---------------------------------------------------------------------------
+// Mutations
+// ---------------------------------------------------------------------------
+
+/**
+ * Ensure a company has its baseline rooms (idempotent): the "general" room plus
+ * a task room for every non-terminal task. Returns the general room id. Called
+ * from the chat UI on mount so existing companies backfill their rooms.
+ */
+const TERMINAL_TASK_STATUS = new Set(["completed", "failed", "cancelled"]);
+
+export const ensureRooms = mutation({
+  args: { companyId: v.id("companies") },
+  handler: async (ctx, args): Promise<Id<"chatRooms">> => {
+    await requireCompany(ctx, args.companyId);
+    const generalId = await ensureCompanyRoomsImpl(ctx, args.companyId);
+
+    // Backfill rooms for active tasks (rooms-as-tasks) for older companies.
+    const tasks = await ctx.db
+      .query("tasks")
+      .withIndex("by_company", (q) => q.eq("companyId", args.companyId))
+      .collect();
+    for (const t of tasks) {
+      if (!TERMINAL_TASK_STATUS.has(t.status)) {
+        await ensureTaskRoomImpl(ctx, t._id);
+      }
+    }
+    return generalId;
+  },
+});
+
+/** Create a freeform topic room. */
+export const createRoom = mutation({
+  args: {
+    companyId: v.id("companies"),
+    name: v.string(),
+    topic: v.optional(v.string()),
+    folderId: v.optional(v.id("chatFolders")),
+    agentIds: v.optional(v.array(v.id("agents"))),
+  },
+  handler: async (ctx, args) => {
+    const { userId } = await requireCompany(ctx, args.companyId);
+    const ts = now();
+    const count = (
+      await ctx.db
+        .query("chatRooms")
+        .withIndex("by_company", (q) => q.eq("companyId", args.companyId))
+        .collect()
+    ).length;
+
+    const roomId = await ctx.db.insert("chatRooms", {
+      companyId: args.companyId,
+      folderId: args.folderId,
+      kind: "topic",
+      name: args.name.trim() || "untitled",
+      topic: args.topic,
+      status: "open",
+      messageCount: 0,
+      order: count,
+      createdBy: "user",
+      createdByUserId: userId,
+      createdAt: ts,
+      updatedAt: ts,
+    });
+
+    // Attach requested agents (default: whole crew so the room is "alive").
+    const agents =
+      args.agentIds && args.agentIds.length > 0
+        ? args.agentIds
+        : (
+            await ctx.db
+              .query("agents")
+              .withIndex("by_company", (q) =>
+                q.eq("companyId", args.companyId),
+              )
+              .collect()
+          ).map((a) => a._id);
+    for (const agentId of agents) {
+      await ctx.db.insert("roomParticipants", {
+        roomId,
+        companyId: args.companyId,
+        agentId,
+        role: "member",
+        addedAt: ts,
+      });
+    }
+    return { roomId };
+  },
+});
+
+/** Create a folder (category). */
+export const createFolder = mutation({
+  args: { companyId: v.id("companies"), name: v.string() },
+  handler: async (ctx, args) => {
+    const { userId } = await requireCompany(ctx, args.companyId);
+    const count = (
+      await ctx.db
+        .query("chatFolders")
+        .withIndex("by_company", (q) => q.eq("companyId", args.companyId))
+        .collect()
+    ).length;
+    const folderId = await ctx.db.insert("chatFolders", {
+      companyId: args.companyId,
+      name: args.name.trim() || "Folder",
+      order: count,
+      createdByUserId: userId,
+      createdAt: now(),
+    });
+    return { folderId };
+  },
+});
+
+/** Archive (soft-hide) a room. */
+export const archiveRoom = mutation({
+  args: { roomId: v.id("chatRooms") },
+  handler: async (ctx, args) => {
+    const room = await ctx.db.get(args.roomId);
+    if (!room) return;
+    await requireCompany(ctx, room.companyId);
+    await ctx.db.patch(args.roomId, { status: "archived", updatedAt: now() });
+  },
+});
+
+/** Mark a room read up to now for the viewer. */
+export const markRead = mutation({
+  args: { roomId: v.id("chatRooms") },
+  handler: async (ctx, args) => {
+    const room = await ctx.db.get(args.roomId);
+    if (!room) return;
+    const { userId } = await requireCompany(ctx, room.companyId);
+    const existing = await ctx.db
+      .query("roomReads")
+      .withIndex("by_user_room", (q) =>
+        q.eq("userId", userId).eq("roomId", args.roomId),
+      )
+      .unique();
+    if (existing) await ctx.db.patch(existing._id, { lastReadAt: now() });
+    else
+      await ctx.db.insert("roomReads", {
+        roomId: args.roomId,
+        userId,
+        lastReadAt: now(),
+      });
+  },
+});
+
+/**
+ * Post a user message into a room and route it to the agent(s) that should
+ * reply: every @mentioned agent, or — if none are mentioned — the CEO agent,
+ * who may then delegate. Schedules the AI responder(s).
+ */
+export const send = mutation({
+  args: { roomId: v.id("chatRooms"), content: v.string() },
+  handler: async (ctx, args) => {
+    const room = await ctx.db.get(args.roomId);
+    if (!room) throw new Error("Room not found");
+    const { userId, company } = await requireCompany(ctx, room.companyId);
+
+    const content = args.content.trim();
+    if (!content) return { messageId: null };
+
+    const agents = await ctx.db
+      .query("agents")
+      .withIndex("by_company", (q) => q.eq("companyId", room.companyId))
+      .collect();
+
+    // Resolve routing targets.
+    const mentioned = parseMentions(content, agents);
+    let routed = mentioned;
+    if (routed.length === 0) {
+      // DM rooms route to their agent; everything else falls back to the CEO.
+      if (room.kind === "dm" && room.primaryAgentId) {
+        routed = [room.primaryAgentId];
+      } else {
+        const ceo = await findCeo(ctx, company, agents);
+        routed = ceo ? [ceo._id] : [];
+      }
+    }
+
+    const ts = now();
+    const messageId = await ctx.db.insert("roomMessages", {
+      roomId: args.roomId,
+      companyId: room.companyId,
+      authorType: "user",
+      authorUserId: userId,
+      content,
+      mentions: mentioned,
+      routedToAgentIds: routed,
+      taskId: room.taskId,
+      kind: "text",
+      createdAt: ts,
+    });
+
+    await touchRoomImpl(ctx, args.roomId, content, ts);
+
+    // Mark the room read for the sender (their own message shouldn't be unread).
+    const existingRead = await ctx.db
+      .query("roomReads")
+      .withIndex("by_user_room", (q) =>
+        q.eq("userId", userId).eq("roomId", args.roomId),
+      )
+      .unique();
+    if (existingRead) await ctx.db.patch(existingRead._id, { lastReadAt: ts });
+    else
+      await ctx.db.insert("roomReads", {
+        roomId: args.roomId,
+        userId,
+        lastReadAt: ts,
+      });
+
+    // Schedule a reply from each routed agent (staggered so they don't all
+    // land in the same instant — feels like a room, not a broadcast).
+    let delay = 250;
+    for (const agentId of routed) {
+      await ctx.scheduler.runAfter(delay, internal.ai.replyInRoom, {
+        roomId: args.roomId,
+        agentId,
+        triggerMessageId: messageId,
+        allowDelegation: mentioned.length === 0, // only the CEO-fallback delegates
+      });
+      delay += 1200;
+    }
+
+    return { messageId };
+  },
+});
+
+// ---------------------------------------------------------------------------
+// Internal: shared helpers used by mutations + AI runtime
+// ---------------------------------------------------------------------------
+
+async function touchRoomImpl(
+  ctx: MutationCtx,
+  roomId: Id<"chatRooms">,
+  preview: string,
+  ts: number,
+): Promise<void> {
+  const room = await ctx.db.get(roomId);
+  if (!room) return;
+  await ctx.db.patch(roomId, {
+    lastMessageAt: ts,
+    lastMessagePreview: preview.slice(0, 140),
+    messageCount: (room.messageCount ?? 0) + 1,
+    updatedAt: ts,
+  });
+}
+
+async function ensureCompanyRoomsImpl(
+  ctx: MutationCtx,
+  companyId: Id<"companies">,
+): Promise<Id<"chatRooms">> {
+  // General room (one per company).
+  const existingGeneral = await ctx.db
+    .query("chatRooms")
+    .withIndex("by_company_kind", (q) =>
+      q.eq("companyId", companyId).eq("kind", "general"),
+    )
+    .first();
+  if (existingGeneral) return existingGeneral._id;
+
+  const ts = now();
+  const roomId: Id<"chatRooms"> = await ctx.db.insert("chatRooms", {
+    companyId,
+    kind: "general",
+    name: "general",
+    topic: "Company-wide comms. @mention an agent, or leave it to the CEO.",
+    status: "open",
+    messageCount: 0,
+    order: 0,
+    createdBy: "system",
+    createdAt: ts,
+    updatedAt: ts,
+  });
+
+  // Whole crew participates in general.
+  const agents = await ctx.db
+    .query("agents")
+    .withIndex("by_company", (q) => q.eq("companyId", companyId))
+    .collect();
+  for (const a of agents) {
+    await ctx.db.insert("roomParticipants", {
+      roomId,
+      companyId,
+      agentId: a._id,
+      role: a.isCeo ? "owner" : "member",
+      addedAt: ts,
+    });
+  }
+  return roomId;
+}
+
+/** Ensure baseline rooms (called from companies.create). */
+export const ensureCompanyRooms = internalMutation({
+  args: { companyId: v.id("companies") },
+  handler: async (ctx, args): Promise<Id<"chatRooms">> =>
+    await ensureCompanyRoomsImpl(ctx, args.companyId),
+});
+
+/**
+ * Ensure a dedicated room exists for a task (rooms-as-tasks). Idempotent.
+ * Seeds it with the assigned agent + CEO as participants.
+ */
+async function ensureTaskRoomImpl(
+  ctx: MutationCtx,
+  taskId: Id<"tasks">,
+): Promise<Id<"chatRooms"> | null> {
+  const task = await ctx.db.get(taskId);
+  if (!task) return null;
+
+  const existing = await ctx.db
+    .query("chatRooms")
+    .withIndex("by_task", (q) => q.eq("taskId", taskId))
+    .first();
+  if (existing) return existing._id;
+
+  const ts = now();
+  const roomId = await ctx.db.insert("chatRooms", {
+    companyId: task.companyId,
+    kind: "task",
+    name: task.title,
+    topic: task.goal,
+    taskId,
+    status: "open",
+    messageCount: 0,
+    order: 0,
+    createdBy: "system",
+    createdAt: ts,
+    updatedAt: ts,
+  });
+
+  const company = await ctx.db.get(task.companyId);
+  const participantIds = new Set<string>();
+  if (task.assignedAgentId) participantIds.add(String(task.assignedAgentId));
+  if (company?.ceoAgentId) participantIds.add(String(company.ceoAgentId));
+  for (const idStr of participantIds) {
+    await ctx.db.insert("roomParticipants", {
+      roomId,
+      companyId: task.companyId,
+      agentId: idStr as Id<"agents">,
+      role: "member",
+      addedAt: ts,
+    });
+  }
+  return roomId;
+}
+
+export const ensureTaskRoom = internalMutation({
+  args: { taskId: v.id("tasks") },
+  handler: async (ctx, args): Promise<Id<"chatRooms"> | null> =>
+    await ensureTaskRoomImpl(ctx, args.taskId),
+});
+
+/** Insert an agent/system message into a room (used by the AI runtime). */
+export const postAgentMessage = internalMutation({
+  args: {
+    roomId: v.id("chatRooms"),
+    authorAgentId: v.optional(v.id("agents")),
+    authorType: v.union(
+      v.literal("agent"),
+      v.literal("system"),
+    ),
+    content: v.string(),
+    kind: v.optional(
+      v.union(
+        v.literal("text"),
+        v.literal("event"),
+        v.literal("artifact"),
+        v.literal("handoff"),
+      ),
+    ),
+    taskId: v.optional(v.id("tasks")),
+  },
+  handler: async (ctx, args): Promise<Id<"roomMessages">> => {
+    const room = await ctx.db.get(args.roomId);
+    if (!room) throw new Error("Room not found");
+    const ts = now();
+    const id = await ctx.db.insert("roomMessages", {
+      roomId: args.roomId,
+      companyId: room.companyId,
+      authorType: args.authorType,
+      authorAgentId: args.authorAgentId,
+      content: args.content,
+      mentions: [],
+      routedToAgentIds: [],
+      taskId: args.taskId ?? room.taskId,
+      kind: args.kind ?? "text",
+      createdAt: ts,
+    });
+    await touchRoomImpl(ctx, args.roomId, args.content, ts);
+    return id;
+  },
+});
+
+/** Record an agent→agent delegation + a handoff system message. */
+export const recordDelegation = internalMutation({
+  args: {
+    companyId: v.id("companies"),
+    roomId: v.id("chatRooms"),
+    fromAgentId: v.id("agents"),
+    toAgentId: v.id("agents"),
+    reason: v.string(),
+    taskId: v.optional(v.id("tasks")),
+  },
+  handler: async (ctx, args): Promise<Id<"agentDelegations">> => {
+    return await ctx.db.insert("agentDelegations", {
+      companyId: args.companyId,
+      roomId: args.roomId,
+      fromAgentId: args.fromAgentId,
+      toAgentId: args.toAgentId,
+      taskId: args.taskId,
+      reason: args.reason,
+      status: "accepted",
+      createdAt: now(),
+    });
+  },
+});
+
+/** Bundle the room + agent + company + recent transcript for the AI responder. */
+export const loadRoomBundle = internalQuery({
+  args: { roomId: v.id("chatRooms"), agentId: v.id("agents") },
+  handler: async (ctx, args) => {
+    const room = await ctx.db.get(args.roomId);
+    const agent = await ctx.db.get(args.agentId);
+    const company = room ? await ctx.db.get(room.companyId) : null;
+
+    const companyAgents = company
+      ? await ctx.db
+          .query("agents")
+          .withIndex("by_company", (q) => q.eq("companyId", company._id))
+          .collect()
+      : [];
+
+    const recentDesc = room
+      ? await ctx.db
+          .query("roomMessages")
+          .withIndex("by_room", (q) => q.eq("roomId", args.roomId))
+          .order("desc")
+          .take(24)
+      : [];
+    const recent = recentDesc.reverse();
+
+    const task = room?.taskId ? await ctx.db.get(room.taskId) : null;
+
+    return { room, agent, company, companyAgents, recent, task };
+  },
+});

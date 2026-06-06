@@ -581,3 +581,187 @@ export const replyToChat = internalAction({
     }
   },
 });
+
+// ---------------------------------------------------------------------------
+// replyInRoom — room-aware responder with CEO delegation.
+// ---------------------------------------------------------------------------
+
+const ceoRoomSchema = z.object({
+  reply: z.string(),
+  /** roleKey of a teammate to hand off to, or null to handle it yourself. */
+  delegateToRoleKey: z.string().nullable(),
+  delegateReason: z.string().nullable(),
+});
+
+export const replyInRoom = internalAction({
+  args: {
+    roomId: v.id("chatRooms"),
+    agentId: v.id("agents"),
+    triggerMessageId: v.optional(v.id("roomMessages")),
+    /** Only the CEO-fallback path may delegate (prevents handoff loops). */
+    allowDelegation: v.boolean(),
+  },
+  handler: async (ctx, args) => {
+    const bundle = await ctx.runQuery(internal.rooms.loadRoomBundle, {
+      roomId: args.roomId,
+      agentId: args.agentId,
+    });
+    const { room, agent, company, companyAgents, recent, task } = bundle;
+    if (!room || !agent || !company) return;
+
+    const nameOf = (id: string | null | undefined): string | null => {
+      if (!id) return null;
+      return companyAgents.find((a) => String(a._id) === String(id))?.name ?? null;
+    };
+
+    // Build the conversation from the recent transcript. The responding agent's
+    // own lines are "assistant"; teammates/operator/system are "user" with a
+    // speaker prefix so the model can follow a multi-party room.
+    const messages = recent.map((m) => {
+      if (m.authorType === "agent" && String(m.authorAgentId) === String(agent._id)) {
+        return { role: "assistant" as const, content: m.content };
+      }
+      const speaker =
+        m.authorType === "agent"
+          ? (nameOf(m.authorAgentId) ?? "Teammate")
+          : m.authorType === "system"
+            ? "System"
+            : "Operator";
+      return { role: "user" as const, content: `${speaker}: ${m.content}` };
+    });
+    if (messages.length === 0) {
+      messages.push({ role: "user", content: "Hello" });
+    }
+
+    const roster = companyAgents
+      .filter((a) => a._id !== agent._id)
+      .map((a) => `${a.name} (${a.role}, roleKey:${a.roleKey})`)
+      .join("; ");
+
+    const roomContext =
+      room.kind === "task" && task
+        ? `This room is the workspace for the task "${task.title}" — ${task.goal} (status: ${task.status}).`
+        : room.kind === "general"
+          ? "This is the company-wide channel."
+          : `This is the "${room.name}" channel${room.topic ? ` — ${room.topic}` : ""}.`;
+
+    const baseSystem =
+      `You are ${agent.name}, the ${agent.role} at ${company.name}, a ` +
+      `${company.archetype} company. Company goal: ${company.goal}. ` +
+      (agent.personality ? `Personality: ${agent.personality}. ` : "") +
+      (roster ? `Teammates: ${roster}. ` : "") +
+      `${roomContext} ` +
+      "Reply to the room concisely and in character. You are chatting/coordinating, " +
+      "not executing — never claim to have spent money, published, emailed, or used " +
+      "integrations; real work happens through an approved task. Keep it to a few sentences.";
+
+    try {
+      // CEO fallback path: decide whether to handle or delegate to a specialist.
+      if (args.allowDelegation && agent.isCeo) {
+        const specialistKeys = companyAgents
+          .filter((a) => a._id !== agent._id)
+          .map((a) => a.roleKey);
+
+        const { object, usage } = await generateObject({
+          model: chatModel(),
+          schema: ceoRoomSchema,
+          system:
+            baseSystem +
+            " As CEO, you may either answer directly or delegate to the most " +
+            "fitting teammate. Set `delegateToRoleKey` to one of [" +
+            specialistKeys.join(", ") +
+            "] when a specialist should own this, otherwise null. Always include " +
+            "a short `reply` to the operator (acknowledge + hand off, or answer).",
+          messages,
+        });
+
+        const costCents = estimateCostCents(usage);
+        if (costCents > 0) {
+          await ctx.runMutation(internal.ledger.recordModelCost, {
+            companyId: company._id,
+            agentId: agent._id,
+            costCents,
+          });
+        }
+
+        // Post the CEO's reply.
+        await ctx.runMutation(internal.rooms.postAgentMessage, {
+          roomId: args.roomId,
+          authorAgentId: agent._id,
+          authorType: "agent",
+          content: object.reply?.trim() || "On it.",
+        });
+
+        // Resolve delegation target.
+        const wantKey = (object.delegateToRoleKey ?? "").trim().toLowerCase();
+        const target =
+          wantKey && wantKey !== "null"
+            ? companyAgents.find(
+                (a) => a._id !== agent._id && a.roleKey.toLowerCase() === wantKey,
+              )
+            : undefined;
+
+        if (target) {
+          await ctx.runMutation(internal.rooms.recordDelegation, {
+            companyId: company._id,
+            roomId: args.roomId,
+            fromAgentId: agent._id,
+            toAgentId: target._id,
+            reason: object.delegateReason?.trim() || "Specialist handoff.",
+            taskId: task?._id,
+          });
+
+          const handoffId = await ctx.runMutation(
+            internal.rooms.postAgentMessage,
+            {
+              roomId: args.roomId,
+              authorType: "system",
+              content: `${agent.name} handed this to ${target.name} (${target.role}).`,
+              kind: "handoff",
+            },
+          );
+
+          await ctx.scheduler.runAfter(700, internal.ai.replyInRoom, {
+            roomId: args.roomId,
+            agentId: target._id,
+            triggerMessageId: handoffId,
+            allowDelegation: false,
+          });
+        }
+        return;
+      }
+
+      // Normal responder.
+      const { text, usage } = await generateText({
+        model: chatModel(),
+        system: baseSystem,
+        messages,
+      });
+
+      const costCents = estimateCostCents(usage);
+      if (costCents > 0) {
+        await ctx.runMutation(internal.ledger.recordModelCost, {
+          companyId: company._id,
+          agentId: agent._id,
+          costCents,
+        });
+      }
+
+      await ctx.runMutation(internal.rooms.postAgentMessage, {
+        roomId: args.roomId,
+        authorAgentId: agent._id,
+        authorType: "agent",
+        content:
+          text?.trim() || "Give me a moment — circling back on that shortly.",
+      });
+    } catch {
+      await ctx.runMutation(internal.rooms.postAgentMessage, {
+        roomId: args.roomId,
+        authorAgentId: agent._id,
+        authorType: "agent",
+        content:
+          "Sorry, I hit a snag reaching the comms array. Try me again in a sec.",
+      });
+    }
+  },
+});

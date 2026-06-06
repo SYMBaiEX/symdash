@@ -1,0 +1,60 @@
+import type { Id } from "@/convex/_generated/dataModel";
+
+/** A room as returned by `api.rooms.listRooms`. */
+export interface RoomLite {
+  id: Id<"chatRooms">;
+  folderId: Id<"chatFolders"> | null;
+  kind: "general" | "task" | "dm" | "topic";
+  name: string;
+  topic: string | null;
+  taskId: Id<"tasks"> | null;
+  primaryAgentId: Id<"agents"> | null;
+  order: number;
+  lastMessageAt: number;
+  lastMessagePreview: string | null;
+  messageCount: number;
+  unread: boolean;
+}
+
+/** A folder as returned by `api.rooms.listFolders`. */
+export interface FolderLite {
+  _id: Id<"chatFolders">;
+  name: string;
+  order: number;
+  icon?: string;
+}
+
+/** A message as returned by `api.rooms.listMessages`. */
+export interface MessageLite {
+  id: Id<"roomMessages">;
+  authorType: "user" | "agent" | "system";
+  authorAgentId: Id<"agents"> | null;
+  authorName: string;
+  authorRole: string | null;
+  authorIsCeo: boolean;
+  content: string;
+  kind: "text" | "event" | "artifact" | "handoff";
+  pending: boolean;
+  taskId: Id<"tasks"> | null;
+  createdAt: number;
+}
+
+/** A crew member for @mention autocomplete (from `api.world.agentViews`). */
+export interface AgentMentionLite {
+  id: Id<"agents">;
+  name: string;
+  roleKey: string;
+  isCeo: boolean;
+}
+
+/**
+ * Deterministic accent hue for an agent, derived from its id so the same agent
+ * always glows the same color across the map + chat. Returns an oklch string.
+ */
+export function agentHue(seed: string): string {
+  let h = 0;
+  for (let i = 0; i < seed.length; i++) h = (h * 31 + seed.charCodeAt(i)) % 360;
+  // Bias toward the cool ice-blue / cyan / violet end to match Starlight.
+  const hue = 190 + (h % 110); // 190–300
+  return `oklch(0.72 0.13 ${hue})`;
+}
