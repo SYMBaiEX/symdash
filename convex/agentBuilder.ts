@@ -15,7 +15,7 @@
  *    escalationBehavior{}, createdVia, createdByUserId).
  */
 
-import { query, mutation } from "./_generated/server";
+import { query, mutation, type MutationCtx } from "./_generated/server";
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import {
@@ -86,7 +86,7 @@ const ZERO_STATS = {
  * the new one. The caller is responsible for setting isCeo:true on `agentId`.
  */
 async function enforceSingleCeo(
-  ctx: { db: any },
+  ctx: MutationCtx,
   company: Doc<"companies">,
   agentId: Id<"agents">,
 ): Promise<void> {
@@ -104,21 +104,21 @@ async function enforceSingleCeo(
 
 /** Add an agent to the company "general" room if such a room exists. Idempotent. */
 async function joinGeneralRoom(
-  ctx: { db: any },
+  ctx: MutationCtx,
   companyId: Id<"companies">,
   agentId: Id<"agents">,
   isCeo: boolean,
 ): Promise<void> {
   const general = await ctx.db
     .query("chatRooms")
-    .withIndex("by_company_kind", (q: any) =>
+    .withIndex("by_company_kind", (q) =>
       q.eq("companyId", companyId).eq("kind", "general"),
     )
     .first();
   if (!general) return;
   const existing = await ctx.db
     .query("roomParticipants")
-    .withIndex("by_room_agent", (q: any) =>
+    .withIndex("by_room_agent", (q) =>
       q.eq("roomId", general._id).eq("agentId", agentId),
     )
     .first();
