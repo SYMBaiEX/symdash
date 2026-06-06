@@ -31,6 +31,25 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
+import {
+  DndContext,
+  closestCorners,
+  MouseSensor,
+  TouchSensor,
+  KeyboardSensor,
+  useSensor,
+  useSensors,
+  useDroppable,
+  type DragEndEvent,
+} from "@dnd-kit/core";
+import {
+  SortableContext,
+  useSortable,
+  sortableKeyboardCoordinates,
+  verticalListSortingStrategy,
+  arrayMove,
+} from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { cn } from "@/lib/utils";
@@ -187,6 +206,7 @@ export function ChannelSidebar({
   const renameFolder = useMutation(api.rooms.renameFolder);
   const deleteFolder = useMutation(api.rooms.deleteFolder);
   const moveRoomToFolder = useMutation(api.rooms.moveRoomToFolder);
+  const reorderRooms = useMutation(api.rooms.reorderRooms);
   const removeMember = useMutation(api.invites.removeMember);
   const viewer = useQuery(api.users.viewer);
   const router = useRouter();
@@ -343,6 +363,71 @@ export function ChannelSidebar({
     onSelectRoom(id);
   };
 
+  // --- Channel drag-reorder (within + across categories) -----------------
+  // Mouse drags after 8px; touch needs a 200ms press-hold so the list still
+  // scrolls. A container is "cat:none" (uncategorized) or "cat:<folderId>".
+  const dndSensors = useSensors(
+    useSensor(MouseSensor, { activationConstraint: { distance: 8 } }),
+    useSensor(TouchSensor, {
+      activationConstraint: { delay: 200, tolerance: 8 },
+    }),
+    useSensor(KeyboardSensor, {
+      coordinateGetter: sortableKeyboardCoordinates,
+    }),
+  );
+
+  const containerOf = React.useCallback(
+    (folderId: Id<"chatFolders"> | null) =>
+      folderId ? `cat:${String(folderId)}` : "cat:none",
+    [],
+  );
+  const roomsInContainer = React.useCallback(
+    (containerId: string): RoomRow[] =>
+      containerId === "cat:none"
+        ? uncategorizedChannels
+        : sortChannels(channelsByFolder.get(containerId.slice(4)) ?? []),
+    [uncategorizedChannels, channelsByFolder, sortChannels],
+  );
+
+  const onChannelDragEnd = (e: DragEndEvent) => {
+    const { active, over } = e;
+    if (!over) return;
+    const activeId = String(active.id) as Id<"chatRooms">;
+    const overId = String(over.id);
+    const activeRoom = channels.find((c) => c.id === activeId);
+    if (!activeRoom) return;
+
+    const src = containerOf(activeRoom.folderId);
+    let dst: string;
+    if (overId.startsWith("cat:")) {
+      dst = overId;
+    } else {
+      const overRoom = channels.find((c) => c.id === overId);
+      dst = overRoom ? containerOf(overRoom.folderId) : src;
+    }
+    const dstFolderId =
+      dst === "cat:none"
+        ? undefined
+        : (dst.slice(4) as Id<"chatFolders">);
+
+    let ids = roomsInContainer(dst).map((r) => r.id);
+    if (src === dst) {
+      const oldIndex = ids.indexOf(activeId);
+      const newIndex = overId.startsWith("cat:")
+        ? ids.length - 1
+        : ids.indexOf(overId as Id<"chatRooms">);
+      if (oldIndex < 0 || newIndex < 0 || oldIndex === newIndex) return;
+      ids = arrayMove(ids, oldIndex, newIndex);
+    } else {
+      ids = ids.filter((id) => id !== activeId);
+      const at = overId.startsWith("cat:")
+        ? ids.length
+        : Math.max(0, ids.indexOf(overId as Id<"chatRooms">));
+      ids.splice(at, 0, activeId);
+    }
+    void reorderRooms({ companyId, roomIds: ids, folderId: dstFolderId });
+  };
+
   return (
     <nav
       aria-label="Channels"
@@ -435,7 +520,12 @@ export function ChannelSidebar({
           <span className="min-w-0 flex-1 truncate">Command Center</span>
         </button>
 
-        {/* CHANNELS -------------------------------------------------------- */}
+        {/* CHANNELS (drag to reorder within + across categories) ---------- */}
+        <DndContext
+          sensors={dndSensors}
+          collisionDetection={closestCorners}
+          onDragEnd={onChannelDragEnd}
+        >
         <CollapsibleSection
           companyId={companyId}
           sectionKey="channels"
@@ -504,11 +594,15 @@ export function ChannelSidebar({
               />
             )
           ) : (
-            uncategorizedChannels.length > 0 && (
-              <ul className="space-y-0.5">
+            <SortableContext
+              items={uncategorizedChannels.map((r) => r.id)}
+              strategy={verticalListSortingStrategy}
+            >
+              <DroppableChannelList id="cat:none">
                 {uncategorizedChannels.map((room) => (
-                  <ChannelRow
+                  <SortableChannelRow
                     key={room.id}
+                    sortableId={room.id}
                     icon={Hash}
                     name={room.name}
                     unread={room.unread}
@@ -525,8 +619,8 @@ export function ChannelSidebar({
                     }
                   />
                 ))}
-              </ul>
-            )
+              </DroppableChannelList>
+            </SortableContext>
           )}
         </CollapsibleSection>
 
@@ -555,6 +649,7 @@ export function ChannelSidebar({
               }
             />
           ))}
+        </DndContext>
 
         {/* TASKS ----------------------------------------------------------- */}
         <CollapsibleSection
@@ -1046,28 +1141,86 @@ function FolderCategory({
               pending={false}
             />
           )}
-          {channels.length === 0 ? (
-            <EmptyHint icon={Hash} text="No channels" />
-          ) : (
-            <ul className="space-y-0.5">
-              {channels.map((room) => (
-                <ChannelRow
-                  key={room.id}
-                  icon={Hash}
-                  name={room.name}
-                  unread={room.unread}
-                  active={activeView === "room" && room.id === activeRoomId}
-                  onClick={() => onSelectRoom(room.id)}
-                  folders={folders}
-                  currentFolderId={room.folderId}
-                  onMoveToFolder={(folderId) => onMoveRoom(room.id, folderId)}
-                />
-              ))}
-            </ul>
-          )}
+          <SortableContext
+            items={channels.map((r) => r.id)}
+            strategy={verticalListSortingStrategy}
+          >
+            <DroppableChannelList id={`cat:${String(folder._id)}`}>
+              {channels.length === 0 ? (
+                <li className="px-2.5 py-2 text-xs text-muted-foreground/55">
+                  Drop a channel here
+                </li>
+              ) : (
+                channels.map((room) => (
+                  <SortableChannelRow
+                    key={room.id}
+                    sortableId={room.id}
+                    icon={Hash}
+                    name={room.name}
+                    unread={room.unread}
+                    active={activeView === "room" && room.id === activeRoomId}
+                    onClick={() => onSelectRoom(room.id)}
+                    folders={folders}
+                    currentFolderId={room.folderId}
+                    onMoveToFolder={(folderId) => onMoveRoom(room.id, folderId)}
+                  />
+                ))
+              )}
+            </DroppableChannelList>
+          </SortableContext>
         </div>
       )}
     </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// SortableChannelRow / DroppableChannelList — the drag wiring around ChannelRow.
+// A row is draggable from its body (mouse: 8px; touch: press-hold); each
+// category is a droppable container so channels can move between categories.
+// ---------------------------------------------------------------------------
+
+function SortableChannelRow({
+  sortableId,
+  ...rest
+}: React.ComponentProps<typeof ChannelRow> & { sortableId: string }) {
+  const {
+    attributes,
+    listeners,
+    setNodeRef,
+    transform,
+    transition,
+    isDragging,
+  } = useSortable({ id: sortableId });
+  return (
+    <ChannelRow
+      {...rest}
+      liRef={setNodeRef}
+      liStyle={{ transform: CSS.Translate.toString(transform), transition }}
+      dragHandleProps={{ ...attributes, ...listeners }}
+      dragging={isDragging}
+    />
+  );
+}
+
+function DroppableChannelList({
+  id,
+  children,
+}: {
+  id: string;
+  children: React.ReactNode;
+}) {
+  const { setNodeRef, isOver } = useDroppable({ id });
+  return (
+    <ul
+      ref={setNodeRef}
+      className={cn(
+        "min-h-[0.5rem] space-y-0.5 rounded-lg transition-colors",
+        isOver && "bg-primary/5 ring-1 ring-primary/20",
+      )}
+    >
+      {children}
+    </ul>
   );
 }
 
@@ -1086,6 +1239,10 @@ function ChannelRow({
   folders,
   currentFolderId,
   onMoveToFolder,
+  liRef,
+  liStyle,
+  dragHandleProps,
+  dragging,
 }: {
   icon: LucideIcon;
   name: string;
@@ -1095,17 +1252,29 @@ function ChannelRow({
   folders?: FolderRow[];
   currentFolderId?: Id<"chatFolders"> | null;
   onMoveToFolder?: (folderId: Id<"chatFolders"> | null) => void;
+  /** Drag wiring (supplied by SortableChannelRow); absent = static row. */
+  liRef?: (node: HTMLElement | null) => void;
+  liStyle?: React.CSSProperties;
+  dragHandleProps?: Record<string, unknown>;
+  dragging?: boolean;
 }) {
   const movable = !!onMoveToFolder;
+  const draggable = !!dragHandleProps;
   return (
-    <li className="group/row relative">
+    <li
+      ref={liRef}
+      style={liStyle}
+      className={cn("group/row relative", dragging && "opacity-40")}
+    >
       <button
         type="button"
         onClick={onClick}
         aria-current={active ? "true" : undefined}
+        {...dragHandleProps}
         className={cn(
           "group flex min-h-10 w-full items-center gap-2 rounded-lg py-2 pl-2.5 text-left text-sm transition-colors",
           movable ? "pr-9" : "pr-2.5",
+          draggable && "touch-none",
           "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
           active
             ? "bg-primary/15 text-foreground"
