@@ -1,0 +1,267 @@
+"use client";
+
+/**
+ * MembersSection — list the server's human members, change each one's role,
+ * remove non-owners, and open the invite flow. Shared by the Server Settings
+ * dialog AND the full in-shell view. All mutating controls are gated on
+ * `canManage`; non-admins see read-only role badges. Preserves every mutation +
+ * error mapping (CANNOT_DEMOTE_OWNER / CANNOT_REMOVE_OWNER) from the original.
+ *
+ * Layout is composable: by default the member list scrolls inside its own
+ * ScrollArea (the dialog's behavior). Pass `scroll="none"` to let the parent own
+ * the scroll (the full view, which scrolls the whole page).
+ */
+
+import * as React from "react";
+import { useQuery, useMutation } from "convex/react";
+import { Loader2, UserPlus, Trash2 } from "lucide-react";
+import { toast } from "sonner";
+import { api } from "@/convex/_generated/api";
+import type { Id } from "@/convex/_generated/dataModel";
+import { agentHue } from "@/components/chat/types";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { ScrollArea } from "@/components/ui/scroll-area";
+import InviteDialog from "@/components/social/InviteDialog";
+import type { MemberRole } from "./index";
+
+interface MemberRow {
+  userId: Id<"users">;
+  name: string | null;
+  email: string | null;
+  role: MemberRole;
+  invitedByName: string | null;
+  joinedAt: number;
+  isViewer: boolean;
+  isOwner: boolean;
+}
+
+const ROLE_OPTIONS: { value: MemberRole; label: string }[] = [
+  { value: "owner", label: "Owner" },
+  { value: "admin", label: "Admin" },
+  { value: "member", label: "Member" },
+  { value: "guest", label: "Guest" },
+];
+
+export function MembersSection({
+  companyId,
+  canManage,
+  /** "self" = list scrolls in its own ScrollArea; "none" = parent owns scroll. */
+  scroll = "self",
+}: {
+  companyId: Id<"companies">;
+  canManage: boolean;
+  scroll?: "self" | "none";
+}) {
+  const members = useQuery(api.invites.listMembers, { companyId }) as
+    | MemberRow[]
+    | undefined;
+  const updateMemberRole = useMutation(api.invites.updateMemberRole);
+  const removeMember = useMutation(api.invites.removeMember);
+  const [inviteOpen, setInviteOpen] = React.useState(false);
+  const [busy, setBusy] = React.useState<string | null>(null);
+
+  const changeRole = async (userId: Id<"users">, role: MemberRole) => {
+    setBusy(`role:${userId}`);
+    try {
+      await updateMemberRole({ companyId, userId, role });
+      toast.success("Member role updated");
+    } catch (err) {
+      const msg = String((err as Error)?.message ?? "");
+      toast.error(
+        msg.includes("CANNOT_DEMOTE_OWNER")
+          ? "The owner can't be demoted."
+          : "Couldn't change that member's role.",
+      );
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const remove = async (userId: Id<"users">, label: string) => {
+    if (
+      typeof window !== "undefined" &&
+      !window.confirm(`Remove ${label} from this server?`)
+    ) {
+      return;
+    }
+    setBusy(`remove:${userId}`);
+    try {
+      await removeMember({ companyId, userId });
+      toast.success(`${label} removed`);
+    } catch (err) {
+      const msg = String((err as Error)?.message ?? "");
+      toast.error(
+        msg.includes("CANNOT_REMOVE_OWNER")
+          ? "The owner can't be removed."
+          : "Couldn't remove that member.",
+      );
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const loading = members === undefined;
+  const count = (members ?? []).length;
+
+  const list = (
+    <ul className="space-y-1" aria-busy={loading || undefined}>
+      {loading ? (
+        Array.from({ length: 4 }).map((_, i) => (
+          <li
+            key={i}
+            className="flex items-center gap-3 rounded-xl px-3 py-2.5"
+            aria-hidden
+          >
+            <span className="size-9 shrink-0 animate-pulse rounded-full bg-muted/50" />
+            <span className="flex-1 space-y-1.5">
+              <span className="block h-3 w-1/3 animate-pulse rounded bg-muted/50" />
+              <span className="block h-2.5 w-1/4 animate-pulse rounded bg-muted/40" />
+            </span>
+          </li>
+        ))
+      ) : count === 0 ? (
+        <li className="rounded-xl border border-dashed border-border/60 px-3 py-6 text-center text-xs text-muted-foreground">
+          No members yet.
+        </li>
+      ) : (
+        (members ?? []).map((m) => {
+          const hue = agentHue(String(m.userId));
+          const label = m.name ?? m.email ?? "Member";
+          const roleBusy = busy === `role:${m.userId}`;
+          const removeBusy = busy === `remove:${m.userId}`;
+          return (
+            <li
+              key={String(m.userId)}
+              className="flex items-center gap-3 rounded-xl bg-muted/15 px-3 py-2.5"
+            >
+              <span
+                aria-hidden
+                className="flex size-9 shrink-0 items-center justify-center rounded-full text-sm font-semibold"
+                style={{
+                  background: `color-mix(in oklch, ${hue} 22%, transparent)`,
+                  color: hue,
+                  border: `1px solid color-mix(in oklch, ${hue} 45%, transparent)`,
+                }}
+              >
+                {label.charAt(0).toUpperCase()}
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="flex items-center gap-1.5">
+                  <span className="truncate text-sm font-medium text-foreground">
+                    {label}
+                  </span>
+                  {m.isViewer && (
+                    <span className="shrink-0 rounded-md bg-muted/40 px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+                      you
+                    </span>
+                  )}
+                </span>
+                {m.email && (
+                  <span className="block truncate text-[11px] text-muted-foreground">
+                    {m.email}
+                  </span>
+                )}
+              </span>
+
+              {canManage ? (
+                <Select
+                  value={m.role}
+                  onValueChange={(v) =>
+                    void changeRole(m.userId, v as MemberRole)
+                  }
+                  disabled={m.isOwner || roleBusy}
+                >
+                  <SelectTrigger
+                    className="glass-inset h-9 w-[7.5rem] shrink-0 rounded-lg border-0 text-xs"
+                    aria-label={`Role for ${label}`}
+                  >
+                    {roleBusy ? (
+                      <Loader2 className="size-3.5 animate-spin" />
+                    ) : (
+                      <SelectValue />
+                    )}
+                  </SelectTrigger>
+                  <SelectContent className="glass-panel">
+                    {ROLE_OPTIONS.map((o) => (
+                      <SelectItem
+                        key={o.value}
+                        value={o.value}
+                        disabled={o.value === "owner" && !m.isOwner}
+                      >
+                        {o.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              ) : (
+                <span className="shrink-0 rounded-md bg-muted/30 px-2 py-1 text-[11px] font-medium capitalize text-muted-foreground">
+                  {m.role}
+                </span>
+              )}
+
+              {canManage && !m.isOwner && (
+                <button
+                  type="button"
+                  onClick={() => void remove(m.userId, label)}
+                  disabled={removeBusy}
+                  aria-label={`Remove ${label}`}
+                  className="flex size-9 shrink-0 items-center justify-center rounded-lg text-muted-foreground/70 transition-colors hover:bg-destructive/15 hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  {removeBusy ? (
+                    <Loader2 className="size-4 animate-spin" />
+                  ) : (
+                    <Trash2 className="size-4" />
+                  )}
+                </button>
+              )}
+            </li>
+          );
+        })
+      )}
+    </ul>
+  );
+
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      <div className="flex items-center justify-between gap-3 pb-2">
+        <p className="text-xs text-muted-foreground">
+          {loading
+            ? "Loading members…"
+            : `${count} member${count === 1 ? "" : "s"}`}
+        </p>
+        {canManage && (
+          <button
+            type="button"
+            onClick={() => setInviteOpen(true)}
+            className="flex h-9 shrink-0 items-center gap-1.5 rounded-xl bg-primary/12 px-3 text-sm font-medium text-primary transition-colors hover:bg-primary/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <UserPlus className="size-4" aria-hidden />
+            Invite people
+          </button>
+        )}
+      </div>
+
+      {scroll === "self" ? (
+        <ScrollArea className="min-h-0 flex-1">
+          <div className="py-1">{list}</div>
+        </ScrollArea>
+      ) : (
+        list
+      )}
+
+      <InviteDialog
+        companyId={companyId}
+        open={inviteOpen}
+        onOpenChange={setInviteOpen}
+      />
+    </div>
+  );
+}
+
+export default MembersSection;

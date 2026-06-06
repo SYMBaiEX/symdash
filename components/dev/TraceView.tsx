@@ -5,7 +5,14 @@
  * Sentry-style two-column waterfall: left ~40% span tree (depth-indented,
  * 30–32px mono rows, chevron expand, aria-tree + roving tabindex + J/K/arrow
  * nav), right ~60% proportional time bars colored by event type, errors
- * co-located in the causing span. Plus Stats + Evals scoreboard tabs.
+ * co-located in the causing span. Plus Stats + Evals scoreboard sub-views.
+ *
+ * NAVIGATION LIVES IN THE SIDEBAR: the Traces / Stats / Evals tabs and the
+ * quick filters now render in the channel sidebar (TracesSidebarBody) when the
+ * Traces view is active. This pane READS the active sub-view from the UI store
+ * (`tracesTab`, default "traces") and the quick filters from the tab-local
+ * filter store (components/dev/tracesFilters.ts), then renders + filters the
+ * matching sub-view. No in-pane TabsList.
  *
  * STARLIGHT only: charcoal neutrals + the icy --primary glow; chart spectrum
  * inside the waterfall data-viz; --destructive (coral) for errors and
@@ -22,6 +29,7 @@ import {
   Bug,
   CheckCircle2,
   ChevronRight,
+  FilterX,
   FlaskConical,
   GitBranch,
   Info,
@@ -36,6 +44,7 @@ import type { LucideIcon } from "lucide-react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { cn } from "@/lib/utils";
+import { useUIStore } from "@/lib/store";
 import {
   HudPanel,
   HudMeta,
@@ -48,13 +57,19 @@ import {
   LoadingPanel,
   SkeletonStat,
 } from "@/components/common/states";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
 import { useIsMobile } from "@/hooks/use-media-query";
 import { useLiveFlash } from "@/hooks/use-live-flash";
 import { announce } from "@/lib/announce";
 import { SPRING_DIAL, DUR } from "@/lib/motion";
+import {
+  useTracesFilters,
+  eventPasses,
+  windowMs,
+  isDefaultFilter,
+  TIME_WINDOWS,
+} from "@/components/dev/tracesFilters";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -456,6 +471,71 @@ function SpanRow({
 }
 
 // ---------------------------------------------------------------------------
+// Filter feedback — a compact "filtered" pill + a dedicated empty state shown
+// when the active sidebar filters exclude everything. Both keep the pane honest
+// about why it might look sparse, and offer a one-tap reset.
+// ---------------------------------------------------------------------------
+
+/** Human-readable summary of the active filters, for the pill + empty state. */
+function useActiveFilterLabel(): string {
+  const errorsOnly = useTracesFilters((s) => s.errorsOnly);
+  const severities = useTracesFilters((s) => s.severities);
+  const typeFilter = useTracesFilters((s) => s.typeFilter);
+  const timeWindow = useTracesFilters((s) => s.timeWindow);
+  const parts: string[] = [];
+  if (errorsOnly) parts.push("errors only");
+  else if (severities) parts.push(`${severities.size} severities`);
+  if (typeFilter) parts.push(typeFilter);
+  if (timeWindow !== "all") {
+    const w = TIME_WINDOWS.find((t) => t.key === timeWindow);
+    if (w) parts.push(`last ${w.label}`);
+  }
+  return parts.join(" · ");
+}
+
+function ActiveFilterPill() {
+  const label = useActiveFilterLabel();
+  const reset = useTracesFilters((s) => s.reset);
+  return (
+    <button
+      type="button"
+      onClick={reset}
+      title="Clear filters"
+      className="inline-flex max-w-[55%] items-center gap-1 rounded-[6px] border border-primary/30 bg-primary/10 px-1.5 py-0.5 font-mono text-[10px] text-primary transition-colors hover:bg-primary/15 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+    >
+      <FilterX aria-hidden className="size-2.5 shrink-0" />
+      <span className="truncate">{label}</span>
+    </button>
+  );
+}
+
+function FilteredEmpty() {
+  const label = useActiveFilterLabel();
+  const reset = useTracesFilters((s) => s.reset);
+  return (
+    <EmptyState
+      icon={FilterX}
+      title="No events match these filters"
+      description={
+        label
+          ? `Nothing in this company matches “${label}”. Widen the time window or clear the filters to see more.`
+          : "Nothing matches the current filters. Clear them to see the full waterfall."
+      }
+      action={
+        <button
+          type="button"
+          onClick={reset}
+          className="inline-flex items-center gap-1.5 rounded-xl border border-primary/30 bg-primary/10 px-3 py-1.5 text-sm font-medium text-primary transition-colors hover:bg-primary/15 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+        >
+          <FilterX aria-hidden className="size-3.5" />
+          Clear filters
+        </button>
+      }
+    />
+  );
+}
+
+// ---------------------------------------------------------------------------
 // TelemetryTab — Sentry-style waterfall span tree
 // ---------------------------------------------------------------------------
 
@@ -466,9 +546,39 @@ function TelemetryTab({ companyId }: { companyId: Id<"companies"> }) {
   const reduce = useReducedMotion();
   const isMobile = useIsMobile();
 
+  // Quick filters (set in the sidebar). Subscribe to each field so the pane
+  // re-renders when any of them changes.
+  const errorsOnly = useTracesFilters((s) => s.errorsOnly);
+  const severities = useTracesFilters((s) => s.severities);
+  const typeFilter = useTracesFilters((s) => s.typeFilter);
+  const timeWindow = useTracesFilters((s) => s.timeWindow);
+  const filtersActive = !isDefaultFilter({
+    errorsOnly,
+    severities,
+    typeFilter,
+    timeWindow,
+  });
+
+  // Apply the filters as a presentation transform over the raw events. The
+  // time window is measured back from the NEWEST event (not wall-clock now) so a
+  // "5m" window still shows data in demo/seeded datasets where the last event
+  // may be well in the past relative to `Date.now()`.
+  const filtered = React.useMemo(() => {
+    if (events == null) return undefined;
+    if (events.length === 0) return events;
+    const anchor = Math.max(...events.map((e) => e.createdAt));
+    return events.filter((ev) =>
+      eventPasses(
+        ev,
+        { errorsOnly, severities, typeFilter, timeWindow },
+        anchor,
+      ),
+    );
+  }, [events, errorsOnly, severities, typeFilter, timeWindow]);
+
   const { groups, windowStart, windowEnd } = React.useMemo(
-    () => buildSpanTree(events ?? []),
-    [events],
+    () => buildSpanTree(filtered ?? []),
+    [filtered],
   );
 
   // Default-expand the first span so the waterfall isn't empty on first paint.
@@ -495,7 +605,8 @@ function TelemetryTab({ companyId }: { companyId: Id<"companies"> }) {
     if (focusIdx > rows.length - 1) setFocusIdx(Math.max(0, rows.length - 1));
   }, [rows.length, focusIdx]);
 
-  // Live flash + announce on new event arrival.
+  // Live flash + announce on new event arrival (tracks the raw stream so the
+  // pulse fires on real ingest, not on filter changes).
   const flash = useLiveFlash(events?.length ?? 0);
   const prevLen = React.useRef<number | null>(null);
   React.useEffect(() => {
@@ -574,18 +685,19 @@ function TelemetryTab({ companyId }: { companyId: Id<"companies"> }) {
           className="size-3.5 text-primary motion-safe:animate-pulse"
         />
         <HudMeta>Trace Waterfall</HudMeta>
-        {events && events.length > 0 ? (
+        {filtersActive ? <ActiveFilterPill /> : null}
+        {filtered && filtered.length > 0 ? (
           <span className="ml-auto inline-flex items-center gap-1.5">
             <span className="hud-stat text-xs text-muted-foreground">
               <NumberRoll value={groups.length} /> spans ·{" "}
-              <NumberRoll value={events.length} /> events
+              <NumberRoll value={filtered.length} /> events
             </span>
           </span>
         ) : null}
       </div>
 
       {/* Column headers */}
-      {events && events.length > 0 ? (
+      {filtered && filtered.length > 0 ? (
         <div className="grid shrink-0 grid-cols-[minmax(0,2fr)_minmax(0,3fr)] border-b border-white/[0.06] bg-card/40">
           <div className="border-r border-white/[0.05] px-3 py-1.5">
             <HudMeta className="text-muted-foreground/55">Span</HudMeta>
@@ -603,7 +715,7 @@ function TelemetryTab({ companyId }: { companyId: Id<"companies"> }) {
 
       <ScrollArea className="min-h-0 flex-1">
         <AnimatePresence mode="wait" initial={false}>
-          {events == null ? (
+          {events == null || filtered == null ? (
             <motion.div
               key="loading"
               initial={{ opacity: 0 }}
@@ -626,6 +738,16 @@ function TelemetryTab({ companyId }: { companyId: Id<"companies"> }) {
                 title="No traces yet"
                 description="As your agents run, every step is captured here as a span waterfall — timing, type, and any errors in the causing span."
               />
+            </motion.div>
+          ) : filtered.length === 0 ? (
+            <motion.div
+              key="filtered-empty"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0, transition: { duration: DUR.fast } }}
+              className="p-4"
+            >
+              <FilteredEmpty />
             </motion.div>
           ) : (
             <motion.div
@@ -723,9 +845,71 @@ function BarRow({
 }
 
 function StatsTab({ companyId }: { companyId: Id<"companies"> }) {
-  const stats = useQuery(api.telemetry.stats, { companyId });
+  // Quick filters set in the sidebar.
+  const errorsOnly = useTracesFilters((s) => s.errorsOnly);
+  const severitiesFilter = useTracesFilters((s) => s.severities);
+  const typeFilter = useTracesFilters((s) => s.typeFilter);
+  const timeWindow = useTracesFilters((s) => s.timeWindow);
+  const filtersActive = !isDefaultFilter({
+    errorsOnly,
+    severities: severitiesFilter,
+    typeFilter,
+    timeWindow,
+  });
 
-  if (stats == null) {
+  // When no filter is active we use the canonical aggregate (api.telemetry.stats,
+  // ~500 events server-side). When a filter is active we recompute from the SAME
+  // event source the waterfall uses (api.telemetry.recent) so the two sub-views
+  // agree under filtering. Both queries are deny-safe (return zeroed/[]).
+  const stats = useQuery(api.telemetry.stats, { companyId });
+  const events = useQuery(
+    api.telemetry.recent,
+    filtersActive ? { companyId, limit: 500 } : "skip",
+  ) as TelemetryEvent[] | undefined;
+
+  // Derive a stats-shaped object from filtered events (mirrors stats' shape).
+  const filteredStats = React.useMemo(() => {
+    if (!filtersActive || events == null) return null;
+    const bySeverity: Record<string, number> = {
+      debug: 0,
+      info: 0,
+      warn: 0,
+      error: 0,
+    };
+    const byType: Record<string, number> = {};
+    // Empty fallback is 0 (not Date.now() — impure during render); when there
+    // are no events the anchor is unused, so the value is immaterial.
+    const anchor =
+      events.length > 0 ? Math.max(...events.map((e) => e.createdAt)) : 0;
+    let total = 0;
+    for (const ev of events) {
+      if (
+        !eventPasses(
+          ev,
+          { errorsOnly, severities: severitiesFilter, typeFilter, timeWindow },
+          anchor,
+        )
+      )
+        continue;
+      total++;
+      const sev = ev.severity ?? "info";
+      bySeverity[sev] = (bySeverity[sev] ?? 0) + 1;
+      byType[ev.type] = (byType[ev.type] ?? 0) + 1;
+    }
+    return { total, bySeverity, byType };
+  }, [
+    filtersActive,
+    events,
+    errorsOnly,
+    severitiesFilter,
+    typeFilter,
+    timeWindow,
+  ]);
+
+  const view = filtersActive ? filteredStats : stats;
+  const isLoading = filtersActive ? filteredStats == null : stats == null;
+
+  if (isLoading || view == null) {
     return (
       <ScrollArea className="h-full">
         <div className="space-y-6 p-4">
@@ -740,19 +924,32 @@ function StatsTab({ companyId }: { companyId: Id<"companies"> }) {
     );
   }
 
+  // When a filter is active but excludes every event, zeroed KPIs would read as
+  // a misleading "Healthy" overview. Show the dedicated filtered-empty surface
+  // (one-tap Clear) instead, mirroring the waterfall + evals sub-views.
+  if (filtersActive && view.total === 0) {
+    return (
+      <ScrollArea className="h-full">
+        <div className="p-4">
+          <FilteredEmpty />
+        </div>
+      </ScrollArea>
+    );
+  }
+
   const severityRows = SEVERITY_ORDER.map((key) => ({
     key,
     cfg: SEVERITY_CONFIG[key],
-    value: stats.bySeverity?.[key] ?? 0,
+    value: view.bySeverity?.[key] ?? 0,
   }));
   const maxBySev = Math.max(...severityRows.map((s) => s.value), 1);
 
-  const typeEntries = Object.entries(stats.byType ?? {}).sort(
+  const typeEntries = Object.entries(view.byType ?? {}).sort(
     (a, b) => b[1] - a[1],
   );
   const maxByType = typeEntries.length > 0 ? typeEntries[0][1] : 1;
-  const errorCount = stats.bySeverity?.error ?? 0;
-  const errorRatio = stats.total > 0 ? errorCount / stats.total : 0;
+  const errorCount = view.bySeverity?.error ?? 0;
+  const errorRatio = view.total > 0 ? errorCount / view.total : 0;
 
   return (
     <ScrollArea className="h-full">
@@ -763,6 +960,7 @@ function StatsTab({ companyId }: { companyId: Id<"companies"> }) {
             <Zap aria-hidden className="size-3.5" />
           </span>
           <span className="font-heading text-sm text-foreground/85">Overview</span>
+          {filtersActive ? <ActiveFilterPill /> : null}
           <StatusBadge
             status={errorCount > 0 ? "error" : "completed"}
             label={errorCount > 0 ? `${errorCount} errors` : "Healthy"}
@@ -878,11 +1076,65 @@ function RewardBar({ value }: { value: number | null }) {
 }
 
 function EvalsTab({ companyId }: { companyId: Id<"companies"> }) {
-  const summary = useQuery(api.evals.datasetSummary, { companyId });
+  const rawSummary = useQuery(api.evals.datasetSummary, { companyId });
   const examples = useQuery(api.evals.listExamples, { companyId, limit: 50 });
   const reduce = useReducedMotion();
 
-  const isLoading = summary == null || examples == null;
+  // Evals has its own reward dimension, so severity/type filters don't apply —
+  // only the time window narrows the dataset here (the sidebar hides the rest).
+  const timeWindow = useTracesFilters((s) => s.timeWindow);
+  const windowFiltered = timeWindow !== "all";
+
+  // Narrow the examples to the active window (anchored to the newest example so
+  // seeded/demo data with old timestamps still shows under a short window).
+  const windowedExamples = React.useMemo(() => {
+    if (examples == null) return undefined;
+    const ms = windowMs(timeWindow);
+    if (ms == null || examples.length === 0) return examples;
+    const anchor = Math.max(...examples.map((e) => e.createdAt));
+    return examples.filter((e) => e.createdAt >= anchor - ms);
+  }, [examples, timeWindow]);
+
+  // Recompute the dataset summary from the windowed examples so the hero +
+  // per-task-type table agree with the (filtered) examples list. With no window
+  // we keep the canonical full-dataset summary from the query.
+  const summary = React.useMemo(() => {
+    if (!windowFiltered) return rawSummary;
+    if (windowedExamples == null) return null;
+    const groups = new Map<
+      string,
+      { count: number; rewardSum: number; rewardCount: number }
+    >();
+    let overallSum = 0;
+    let overallCount = 0;
+    for (const ex of windowedExamples) {
+      const g =
+        groups.get(ex.taskType) ?? {
+          count: 0,
+          rewardSum: 0,
+          rewardCount: 0,
+        };
+      g.count++;
+      if (ex.rewardScore != null) {
+        g.rewardSum += ex.rewardScore;
+        g.rewardCount++;
+        overallSum += ex.rewardScore;
+        overallCount++;
+      }
+      groups.set(ex.taskType, g);
+    }
+    return {
+      byTaskType: Array.from(groups.entries()).map(([taskType, g]) => ({
+        taskType,
+        count: g.count,
+        avgReward: g.rewardCount > 0 ? g.rewardSum / g.rewardCount : null,
+      })),
+      total: windowedExamples.length,
+      avgReward: overallCount > 0 ? overallSum / overallCount : null,
+    };
+  }, [windowFiltered, rawSummary, windowedExamples]);
+
+  const isLoading = summary == null || windowedExamples == null;
   const avgPct =
     summary?.avgReward != null ? Math.round(summary.avgReward * 100) : null;
 
@@ -897,6 +1149,7 @@ function EvalsTab({ companyId }: { companyId: Id<"companies"> }) {
           <span className="font-heading text-sm text-foreground/85">
             Dataset Summary
           </span>
+          {windowFiltered ? <ActiveFilterPill /> : null}
           {summary ? (
             <span className="ml-auto font-mono text-[11px] text-muted-foreground/70 tabular-nums">
               <NumberRoll value={summary.total} /> examples
@@ -980,9 +1233,9 @@ function EvalsTab({ companyId }: { companyId: Id<"companies"> }) {
       <div className="brushed flex shrink-0 items-center gap-2 border-b border-white/[0.06] px-3 py-2">
         <Layers aria-hidden className="size-3.5 text-muted-foreground/55" />
         <HudMeta>Eval Examples</HudMeta>
-        {examples ? (
+        {windowedExamples ? (
           <span className="ml-auto font-mono text-[11px] text-muted-foreground/60 tabular-nums">
-            {examples.length}
+            {windowedExamples.length}
           </span>
         ) : null}
       </div>
@@ -992,13 +1245,17 @@ function EvalsTab({ companyId }: { companyId: Id<"companies"> }) {
           <div className="p-3">
             <LoadingPanel rows={6} label="Loading eval examples…" />
           </div>
-        ) : examples.length === 0 ? (
+        ) : windowedExamples.length === 0 ? (
           <div className="p-4">
-            <EmptyState
-              icon={CheckCircle2}
-              title="No eval examples yet"
-              description="Rated runs and auto-captured outputs land here as a dataset you can score, compare, and learn from."
-            />
+            {windowFiltered ? (
+              <FilteredEmpty />
+            ) : (
+              <EmptyState
+                icon={CheckCircle2}
+                title="No eval examples yet"
+                description="Rated runs and auto-captured outputs land here as a dataset you can score, compare, and learn from."
+              />
+            )}
           </div>
         ) : (
           <table className="w-full font-mono text-xs">
@@ -1026,7 +1283,7 @@ function EvalsTab({ companyId }: { companyId: Id<"companies"> }) {
             </thead>
             <tbody>
               <AnimatePresence initial={false}>
-                {examples.map((ex, i) => (
+                {windowedExamples.map((ex, i) => (
                   <motion.tr
                     key={ex._id}
                     initial={reduce ? false : { opacity: 0, y: -4 }}
@@ -1092,19 +1349,38 @@ function EvalsTab({ companyId }: { companyId: Id<"companies"> }) {
 
 // ---------------------------------------------------------------------------
 // TraceView — public surface (props/export preserved)
+//
+// Navigation now lives in the channel sidebar (TracesSidebarBody): the active
+// sub-view is read from the UI store's `tracesTab` field ("traces" | "stats" |
+// "evals", default "traces"). This pane renders only the selected sub-view and
+// labels it in the header — there is no in-pane TabsList anymore.
 // ---------------------------------------------------------------------------
 
-const TAB_TRIGGER =
-  "flex-1 h-7 gap-1.5 rounded-lg font-mono text-[11px] data-[state=active]:bg-card data-[state=active]:text-primary data-[state=active]:shadow-sm data-[state=active]:ring-1 data-[state=active]:ring-primary/25";
+/** Sub-view registry: the store value → header label/icon + the pane to render. */
+const SUB_VIEW_META: Record<
+  "traces" | "stats" | "evals",
+  { label: string; Icon: LucideIcon }
+> = {
+  traces: { label: "Trace Waterfall", Icon: GitBranch },
+  stats: { label: "Stats", Icon: Zap },
+  evals: { label: "Evals", Icon: FlaskConical },
+};
 
 export function TraceView({ companyId }: { companyId: Id<"companies"> }) {
+  // Read the active sub-view from the store; coerce any unknown value back to
+  // the "traces" default so the pane is never blank.
+  const rawTab = useUIStore((s) => s.tracesTab);
+  const tab: "traces" | "stats" | "evals" =
+    rawTab === "stats" || rawTab === "evals" ? rawTab : "traces";
+  const meta = SUB_VIEW_META[tab];
+
   return (
     <HudPanel
       tone="focus"
       className="flex h-full min-h-0 flex-col overflow-hidden p-0"
       aria-label="Observability console"
     >
-      {/* Header */}
+      {/* Header — title plus the active sub-view (nav lives in the sidebar). */}
       <HudPanel.Header
         className="brushed mx-0 mb-0 border-b border-white/[0.06] px-4 py-3"
         eyebrow="Observability"
@@ -1116,47 +1392,29 @@ export function TraceView({ companyId }: { companyId: Id<"companies"> }) {
             Trace Console
           </span>
         }
+        actions={
+          <span className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.06] bg-muted/30 px-2 py-1 font-mono text-[11px] text-muted-foreground">
+            <meta.Icon aria-hidden className="size-3 text-primary" />
+            {meta.label}
+          </span>
+        }
       />
 
       <HudPanel.Body className="flex min-h-0 flex-1 flex-col">
-        <Tabs
-          defaultValue="telemetry"
-          className="flex min-h-0 flex-1 flex-col"
-        >
-          <TabsList className="mx-3 mt-3 mb-0 h-8 shrink-0 gap-0.5 rounded-xl border border-white/[0.06] bg-muted/30 p-0.5">
-            <TabsTrigger value="telemetry" className={TAB_TRIGGER}>
-              <GitBranch aria-hidden className="size-3" />
-              Traces
-            </TabsTrigger>
-            <TabsTrigger value="stats" className={TAB_TRIGGER}>
-              <Zap aria-hidden className="size-3" />
-              Stats
-            </TabsTrigger>
-            <TabsTrigger value="evals" className={TAB_TRIGGER}>
-              <FlaskConical aria-hidden className="size-3" />
-              Evals
-            </TabsTrigger>
-          </TabsList>
-
-          <TabsContent
-            value="telemetry"
-            className="mt-2 min-h-0 flex-1 data-[state=inactive]:hidden"
-          >
+        {/* Single live region announces the active sub-view for AT users, since
+            the navigation that switched it lives in the separate sidebar. */}
+        <p className="sr-only" role="status" aria-live="polite">
+          {meta.label} view
+        </p>
+        <div className="flex min-h-0 flex-1 flex-col pt-2">
+          {tab === "traces" ? (
             <TelemetryTab companyId={companyId} />
-          </TabsContent>
-          <TabsContent
-            value="stats"
-            className="mt-2 min-h-0 flex-1 data-[state=inactive]:hidden"
-          >
+          ) : tab === "stats" ? (
             <StatsTab companyId={companyId} />
-          </TabsContent>
-          <TabsContent
-            value="evals"
-            className="mt-2 min-h-0 flex-1 data-[state=inactive]:hidden"
-          >
+          ) : (
             <EvalsTab companyId={companyId} />
-          </TabsContent>
-        </Tabs>
+          )}
+        </div>
       </HudPanel.Body>
     </HudPanel>
   );

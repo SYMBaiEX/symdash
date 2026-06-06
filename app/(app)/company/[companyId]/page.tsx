@@ -20,11 +20,12 @@ import * as React from "react";
 import { useParams, useSearchParams, useRouter } from "next/navigation";
 import { useQuery, useMutation } from "convex/react";
 import * as Lucide from "lucide-react";
-import { motion, AnimatePresence } from "motion/react";
+import { motion } from "motion/react";
 
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { cn } from "@/lib/utils";
+import { useUIStore } from "@/lib/store";
 
 import { ChannelSidebar } from "@/components/shell/ChannelSidebar";
 import { RoomMainPane } from "@/components/chat/RoomMainPane";
@@ -40,12 +41,19 @@ import { CommandGraph } from "@/components/game/CommandGraph";
 import { TaskBoard } from "@/components/tasks/TaskBoard";
 import { AgentBuilder } from "@/components/agents/AgentBuilder";
 import { CompanyLedger } from "@/components/company/CompanyLedger";
-import { UpgradeShop } from "@/components/company/UpgradeShop";
 import { CompanyIntegrations } from "@/components/integrations/CompanyIntegrations";
 import { TraceView } from "@/components/dev/TraceView";
+import { ServerSettingsView } from "@/components/company/ServerSettingsView";
 
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetTitle,
+} from "@/components/ui/sheet";
+import { useMediaQuery } from "@/hooks/use-media-query";
 
 // Must mirror ChannelSidebar's local ShellView union exactly.
 type ShellView =
@@ -54,7 +62,6 @@ type ShellView =
   | "tasks"
   | "agents"
   | "ledger"
-  | "upgrades"
   | "integrations"
   | "traces"
   | "settings";
@@ -65,7 +72,6 @@ const VIEW_LABELS: Record<ShellView, string> = {
   tasks: "Tasks",
   agents: "Agents",
   ledger: "Ledger",
-  upgrades: "Upgrades",
   integrations: "Integrations",
   traces: "Traces",
   settings: "Settings",
@@ -200,14 +206,6 @@ function MainPane({
           </div>
         </ScrollArea>
       );
-    case "upgrades":
-      return (
-        <ScrollArea className="h-full">
-          <div className="p-4 sm:p-6">
-            <UpgradeShop companyId={companyId} />
-          </div>
-        </ScrollArea>
-      );
     case "integrations":
       // Full Automations & Integrations experience IN-COMPANY (Workflows +
       // Integrations + Runs) — same shared component as the /integrations page,
@@ -219,6 +217,10 @@ function MainPane({
           <TraceView companyId={companyId} />
         </div>
       );
+    case "settings":
+      // Full Server Settings IN-COMPANY — category nav lives in the channel
+      // sidebar (SettingsSidebarBody); the view reads the active section itself.
+      return <ServerSettingsView companyId={companyId} />;
     default:
       return null;
   }
@@ -283,11 +285,28 @@ export default function CompanyPage() {
   const activeRoom = rooms?.find((r) => r.id === activeRoomId) ?? null;
 
   const [mobileShowChannels, setMobileShowChannels] = React.useState(true);
-  // When the active room/view changes (e.g. selected from the mobile nav
-  // drawer), reveal the content pane on mobile. Reconciled during render — no
-  // effect — so the initial channel-list view + the "back" button still work
-  // (back keeps the same room, so navKey is unchanged and this doesn't fire).
-  const navKey = `${view}:${activeRoomId ?? ""}`;
+  // Each tool view hosts its own nav in the channel sidebar, so a change of its
+  // sub-selection (not the room) is what should reveal the pane on mobile.
+  const builderAgentId = useUIStore((s) => s.builderAgentId);
+  const tasksView = useUIStore((s) => s.tasksView);
+  const integrationsTab = useUIStore((s) => s.integrationsTab);
+  const tracesTab = useUIStore((s) => s.tracesTab);
+  const settingsSection = useUIStore((s) => s.settingsSection);
+  // When the active room/view (or a tool's sub-view) changes, reveal the content
+  // pane on mobile. Reconciled during render — no effect — so the initial
+  // channel-list view + the "back" button still work.
+  const navKey =
+    view === "agents"
+      ? `agents:${builderAgentId ?? ""}`
+      : view === "tasks"
+        ? `tasks:${tasksView}`
+        : view === "integrations"
+          ? `integrations:${integrationsTab}`
+          : view === "traces"
+            ? `traces:${tracesTab}`
+            : view === "settings"
+              ? `settings:${settingsSection}`
+              : `${view}:${activeRoomId ?? ""}`;
   const [prevNavKey, setPrevNavKey] = React.useState(navKey);
   if (prevNavKey !== navKey) {
     setPrevNavKey(navKey);
@@ -298,6 +317,10 @@ export default function CompanyPage() {
   // drawer opened by the same button.
   const [membersVisible, setMembersVisible] = React.useState(true);
   const [membersOpen, setMembersOpen] = React.useState(false);
+  // The right panel is a persistent column at xl+ and a slide-in Sheet below it.
+  // The Sheet portals to <body>, so it needs a JS gate (CSS `xl:hidden` can't
+  // reach portaled content). SSR-default to desktop to match the shell.
+  const isXlUp = useMediaQuery("(min-width: 1280px)", true);
 
   // Artifacts viewer — occupies the right slot (replacing members) when open.
   const artifacts = useArtifactViewerState();
@@ -328,15 +351,18 @@ export default function CompanyPage() {
 
   const onSelectView = React.useCallback(
     (v: string) => {
-      // "settings" is handled in-place by the channel sidebar's
-      // ServerSettingsDialog — it is no longer a routable view, so ignore it
-      // here (MainPane renders null for it as a safety net).
-      if (v === "settings") return;
       setParams({ view: v as ShellView });
       setMobileShowChannels(false);
     },
     [setParams],
   );
+
+  // Home — return to the channel list: reset to the room view AND reveal the
+  // sidebar on mobile (onSelectView hides it, which is the opposite here).
+  const onHome = React.useCallback(() => {
+    setParams({ view: "room" });
+    setMobileShowChannels(true);
+  }, [setParams]);
 
   const onSelectRoom = React.useCallback(
     (id: Id<"chatRooms">) => {
@@ -365,6 +391,7 @@ export default function CompanyPage() {
           activeRoomId={activeRoomId}
           onSelectView={onSelectView}
           onSelectRoom={onSelectRoom}
+          onHome={onHome}
         />
       </div>
 
@@ -432,58 +459,49 @@ export default function CompanyPage() {
         </div>
       ) : null}
 
-      {/* ── Right drawer (< xl): Artifacts viewer OR Members ── */}
-      <AnimatePresence>
-        {artifacts.open ? (
-          <motion.div
-            key="artifacts-drawer"
-            className="fixed inset-0 z-[var(--z-overlay)] flex justify-end xl:hidden"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
+      {/* ── Right drawer (< xl): Artifacts viewer OR Members ──
+           shadcn Sheet handles the slide + backdrop-blur overlay with smooth,
+           symmetric open/close animations (Radix data-state, CSS-driven). The
+           overlay fades its own opacity, so the blur tracks the page from the
+           first frame instead of popping in after the panel settles. The panels
+           render `embedded` (no glass chrome) — SheetContent is the glass card. */}
+      <Sheet
+        open={artifacts.open && !isXlUp}
+        onOpenChange={(open) => {
+          if (!open) artifacts.close();
+        }}
+      >
+        <SheetContent
+          side="right"
+          showCloseButton={false}
+          className="gap-0 overflow-hidden p-0 data-[side=right]:w-[88vw] data-[side=right]:sm:max-w-md"
+        >
+          <SheetTitle className="sr-only">Artifacts</SheetTitle>
+          <SheetDescription className="sr-only">
+            Documents, reports, and other artifacts generated by your agents.
+          </SheetDescription>
+          <ArtifactsPanel companyId={companyId} embedded />
+        </SheetContent>
+      </Sheet>
+
+      {isRoomView && (
+        <Sheet
+          open={membersOpen && !isXlUp}
+          onOpenChange={setMembersOpen}
+        >
+          <SheetContent
+            side="right"
+            showCloseButton={false}
+            className="gap-0 overflow-hidden p-0 data-[side=right]:w-72 data-[side=right]:sm:max-w-xs"
           >
-            <button
-              type="button"
-              aria-label="Close artifacts"
-              className="absolute inset-0 bg-background/60 backdrop-blur-sm"
-              onClick={artifacts.close}
-            />
-            <motion.div
-              className="relative h-full"
-              initial={{ x: 24 }}
-              animate={{ x: 0 }}
-              exit={{ x: 24 }}
-              transition={{ type: "spring", stiffness: 380, damping: 34 }}
-            >
-              <ArtifactsPanel companyId={companyId} />
-            </motion.div>
-          </motion.div>
-        ) : isRoomView && membersOpen ? (
-          <motion.div
-            key="members-drawer"
-            className="fixed inset-0 z-[var(--z-overlay)] flex justify-end xl:hidden"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-          >
-            <button
-              type="button"
-              aria-label="Close members"
-              className="absolute inset-0 bg-background/60 backdrop-blur-sm"
-              onClick={() => setMembersOpen(false)}
-            />
-            <motion.div
-              className="relative h-full"
-              initial={{ x: 24 }}
-              animate={{ x: 0 }}
-              exit={{ x: 24 }}
-              transition={{ type: "spring", stiffness: 380, damping: 34 }}
-            >
-              <MembersPanel roomId={activeRoomId} companyId={companyId} />
-            </motion.div>
-          </motion.div>
-        ) : null}
-      </AnimatePresence>
+            <SheetTitle className="sr-only">Members</SheetTitle>
+            <SheetDescription className="sr-only">
+              Online and offline members and agents in this room.
+            </SheetDescription>
+            <MembersPanel roomId={activeRoomId} companyId={companyId} embedded />
+          </SheetContent>
+        </Sheet>
+      )}
     </div>
     </ArtifactViewerProvider>
   );

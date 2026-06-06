@@ -1,6 +1,25 @@
 "use client";
 
-import { useState, useMemo } from "react";
+/**
+ * Tasks main pane — the surface rendered for the company shell's `tasks` view.
+ *
+ * Navigation now lives in the sidebar (components/shell/TasksSidebarBody.tsx),
+ * which writes the UI store's `tasksView` field; this pane READS that field and
+ * renders the matching sub-view. There is NO top tab bar here.
+ *
+ * Sub-view contract (the exact `tasksView` strings — see {@link parseTasksView}):
+ *   "board"                   — kanban over the canonical statuses (DEFAULT)
+ *   "list"                    — flat list of all tasks
+ *   "status:<TaskStatus>"     — list filtered to one status
+ *   "assignee:<agentId>"      — list filtered to one agent
+ *   "assignee:__unassigned__"  — list of unassigned tasks
+ *
+ * The exported component is still `TaskBoard` (the company page imports it); it
+ * is now the dispatcher. `TaskDetail` is unchanged and opens via the UI store's
+ * `selectTask` from both the board cards and the list rows.
+ */
+
+import { useMemo } from "react";
 import { useQuery, useMutation } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import type { Id, Doc } from "@/convex/_generated/dataModel";
@@ -20,6 +39,8 @@ import {
   ShieldAlert,
   Ban,
   ChevronRight,
+  User as UserIcon,
+  Inbox,
 } from "lucide-react";
 
 import { cn } from "@/lib/utils";
@@ -35,23 +56,8 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
-import { Label } from "@/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
+import { EmptyState } from "@/components/common/states";
 
 import { useUIStore } from "@/lib/store";
 
@@ -61,62 +67,146 @@ import { useUIStore } from "@/lib/store";
 
 type TaskDoc = Doc<"tasks">;
 
+/**
+ * The slim agent shape both views need for the assignee → name map. We source it
+ * from the DENY-SAFE `api.agentBuilder.listAgents` (returns [] on a stale /
+ * inaccessible company id) rather than the throwing `api.agents.listByCompany`,
+ * so the whole pane never crashes on a bad company id. That query maps `_id` to
+ * `id`, hence the `id` field here.
+ */
+interface AgentRef {
+  id: Id<"agents">;
+  name: string;
+}
+
 interface Column {
   status: TaskStatus;
   label: string;
   icon: React.ReactNode;
-  accent: string;
+  /** Status accent token (oklch) — shared with the list status dots. */
+  tint: string;
   emptyMsg: string;
 }
 
 // ---------------------------------------------------------------------------
-// Column definitions
+// Status presentation — ONE source of truth (Starlight tokens, not raw hex).
+// Both the board columns and the list rows read from here so the two views
+// agree on every status' color + icon + label.
 // ---------------------------------------------------------------------------
 
-const COLUMNS: Column[] = [
-  {
-    status: "queued",
+interface StatusMeta {
+  label: string;
+  icon: React.ReactNode;
+  tint: string;
+  emptyMsg: string;
+}
+
+const STATUS_META: Record<TaskStatus, StatusMeta> = {
+  draft: {
+    label: "Draft",
+    icon: <Inbox className="h-3.5 w-3.5" />,
+    tint: "var(--muted-foreground)",
+    emptyMsg: "No drafts",
+  },
+  queued: {
     label: "Queued",
     icon: <Clock className="h-3.5 w-3.5" />,
-    accent: "#d4a843",
+    tint: "var(--color-status-pending)",
     emptyMsg: "No tasks queued",
   },
-  {
-    status: "running",
+  running: {
     label: "Running",
-    icon: <Loader2 className="h-3.5 w-3.5 animate-spin" />,
-    accent: "#f59e0b",
+    icon: <Loader2 className="h-3.5 w-3.5 motion-safe:animate-spin" />,
+    // Canonical "running" accent (matches StatusBadge) — distinct from queued
+    // (which maps to --primary via --color-status-pending).
+    tint: "var(--color-status-running)",
     emptyMsg: "Nothing running",
   },
-  {
-    status: "waiting_approval",
+  waiting_approval: {
     label: "Awaiting Approval",
     icon: <ShieldAlert className="h-3.5 w-3.5" />,
-    accent: "#7fb4a0",
+    tint: "var(--color-status-warning)",
     emptyMsg: "No approvals pending",
   },
-  {
-    status: "blocked",
+  blocked: {
     label: "Blocked",
     icon: <AlertTriangle className="h-3.5 w-3.5" />,
-    accent: "#c0674a",
+    tint: "var(--destructive)",
     emptyMsg: "Nothing blocked",
   },
-  {
-    status: "completed",
+  completed: {
     label: "Completed",
     icon: <CheckCircle2 className="h-3.5 w-3.5" />,
-    accent: "#6aaa80",
+    tint: "var(--chart-4)",
     emptyMsg: "No completed tasks yet",
   },
-  {
-    status: "failed",
+  failed: {
     label: "Failed",
     icon: <XCircle className="h-3.5 w-3.5" />,
-    accent: "#c0674a",
+    tint: "var(--destructive)",
     emptyMsg: "No failures",
   },
+  cancelled: {
+    label: "Cancelled",
+    icon: <Ban className="h-3.5 w-3.5" />,
+    tint: "var(--muted-foreground)",
+    emptyMsg: "Nothing cancelled",
+  },
+};
+
+// The board shows the meaningful lifecycle columns (draft/cancelled live in the
+// List view + filters, matching the sidebar's filter set).
+const BOARD_STATUSES: TaskStatus[] = [
+  "queued",
+  "running",
+  "waiting_approval",
+  "blocked",
+  "completed",
+  "failed",
 ];
+
+const COLUMNS: Column[] = BOARD_STATUSES.map((status) => ({
+  status,
+  label: STATUS_META[status].label,
+  icon: STATUS_META[status].icon,
+  tint: STATUS_META[status].tint,
+  emptyMsg: STATUS_META[status].emptyMsg,
+}));
+
+// ---------------------------------------------------------------------------
+// View parsing — turn the `tasksView` store string into a typed descriptor.
+// ---------------------------------------------------------------------------
+
+type ParsedView =
+  | { kind: "board" }
+  | { kind: "list" }
+  | { kind: "status"; status: TaskStatus }
+  | { kind: "assignee"; agentId: Id<"agents"> }
+  | { kind: "unassigned" };
+
+const UNASSIGNED_KEY = "__unassigned__";
+
+function isTaskStatus(s: string): s is TaskStatus {
+  return s in STATUS_META;
+}
+
+/** Parse a `tasksView` string; unknown values fall back to the board. */
+export function parseTasksView(view: string): ParsedView {
+  if (view === "board") return { kind: "board" };
+  if (view === "list") return { kind: "list" };
+  if (view.startsWith("status:")) {
+    const status = view.slice("status:".length);
+    if (isTaskStatus(status)) return { kind: "status", status };
+    return { kind: "board" };
+  }
+  if (view.startsWith("assignee:")) {
+    const who = view.slice("assignee:".length);
+    if (who === UNASSIGNED_KEY) return { kind: "unassigned" };
+    if (who) return { kind: "assignee", agentId: who as Id<"agents"> };
+    return { kind: "board" };
+  }
+  return { kind: "board" };
+}
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -139,210 +229,61 @@ function priorityLabel(p: Priority) {
   return p.charAt(0).toUpperCase() + p.slice(1);
 }
 
+/** Priority sort weight (urgent first) — used by the list views. */
+const PRIORITY_WEIGHT: Record<Priority, number> = {
+  urgent: 0,
+  high: 1,
+  normal: 2,
+  low: 3,
+};
+
 // ---------------------------------------------------------------------------
-// CreateTaskDialog (inline, kept for TaskBoard usage)
+// useTaskActions — the shared start / cancel / retry mutation trio (one hook so
+// the card and the list row stay behaviorally identical).
 // ---------------------------------------------------------------------------
 
-interface CreateTaskDialogProps {
-  companyId: Id<"companies">;
-  open: boolean;
-  onClose: () => void;
-  agents: Doc<"agents">[];
-}
+function useTaskActions(task: TaskDoc) {
+  const startTask = useMutation(api.tasks.start);
+  const cancelTask = useMutation(api.tasks.cancel);
+  const retryTask = useMutation(api.tasks.retry);
 
-function CreateTaskDialog({ companyId, open, onClose, agents }: CreateTaskDialogProps) {
-  const createTask = useMutation(api.tasks.create);
+  const canStart = task.status === "draft" || task.status === "queued";
+  const canCancel =
+    task.status === "queued" ||
+    task.status === "running" ||
+    task.status === "blocked";
+  const canRetry = task.status === "failed" || task.status === "cancelled";
 
-  const [title, setTitle] = useState("");
-  const [goal, setGoal] = useState("");
-  const [taskType, setTaskType] = useState("research");
-  const [priority, setPriority] = useState<Priority>("normal");
-  const [riskLevel, setRiskLevel] = useState<RiskLevel>("low");
-  const [assignedAgentId, setAssignedAgentId] = useState<string>("__unassigned__");
-  const [approvalRequired, setApprovalRequired] = useState(false);
-  const [saving, setSaving] = useState(false);
-
-  async function handleCreate() {
-    if (!title.trim() || !goal.trim()) {
-      toast.error("Title and goal are required");
-      return;
-    }
-    setSaving(true);
+  const start = async () => {
     try {
-      await createTask({
-        companyId,
-        title: title.trim(),
-        goal: goal.trim(),
-        taskType,
-        priority,
-        riskLevel,
-        assignedAgentId:
-          assignedAgentId !== "__unassigned__"
-            ? (assignedAgentId as Id<"agents">)
-            : undefined,
-        approvalRequired,
-        autostart: false,
-      });
-      toast.success("Task created");
-      setTitle("");
-      setGoal("");
-      setTaskType("research");
-      setPriority("normal");
-      setRiskLevel("low");
-      setAssignedAgentId("__unassigned__");
-      setApprovalRequired(false);
-      onClose();
-    } catch (err) {
-      toast.error("Failed to create task");
-      console.error(err);
-    } finally {
-      setSaving(false);
+      await startTask({ taskId: task._id });
+      toast.success(`Task "${task.title}" started`);
+    } catch {
+      toast.error("Failed to start task");
     }
-  }
+  };
+  const cancel = async () => {
+    try {
+      await cancelTask({ taskId: task._id });
+      toast.success("Task cancelled");
+    } catch {
+      toast.error("Failed to cancel task");
+    }
+  };
+  const retry = async () => {
+    try {
+      await retryTask({ taskId: task._id });
+      toast.success("Task requeued");
+    } catch {
+      toast.error("Failed to retry task");
+    }
+  };
 
-  return (
-    <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
-      <DialogContent className="max-w-lg glass-panel border-primary/20 shadow-2xl p-0 overflow-hidden">
-        {/* Header */}
-        <div className="px-6 pt-6 pb-4 border-b border-primary/15 bg-primary/5">
-          <DialogHeader>
-            <DialogTitle className="font-heading text-lg flex items-center gap-2">
-              <span className="flex items-center justify-center w-7 h-7 rounded-xl bg-primary/15 border border-primary/30 ring-1 ring-primary/10">
-                <Plus className="w-4 h-4 text-primary" />
-              </span>
-              New Task
-            </DialogTitle>
-          </DialogHeader>
-        </div>
-
-        <div className="px-6 py-5 space-y-4">
-          {/* Title */}
-          <div className="space-y-1.5">
-            <Label className="text-[10px] uppercase tracking-widest text-muted-foreground font-semibold">Title</Label>
-            <Input
-              placeholder="Brief task title…"
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              className="glass-inset border-border/40 focus-visible:border-primary/50 focus-visible:ring-primary/20"
-            />
-          </div>
-
-          {/* Goal */}
-          <div className="space-y-1.5">
-            <Label className="text-[10px] uppercase tracking-widest text-muted-foreground font-semibold">Goal</Label>
-            <Textarea
-              placeholder="Describe what the agent should accomplish…"
-              value={goal}
-              onChange={(e) => setGoal(e.target.value)}
-              rows={3}
-              className="glass-inset border-border/40 focus-visible:border-primary/50 focus-visible:ring-primary/20 resize-none"
-            />
-          </div>
-
-          {/* Type + Priority row */}
-          <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-1.5">
-              <Label className="text-[10px] uppercase tracking-widest text-muted-foreground font-semibold">Type</Label>
-              <Select value={taskType} onValueChange={setTaskType}>
-                <SelectTrigger className="glass-inset border-border/40 focus:border-primary/50">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {[
-                    "research", "writing", "design", "coding", "analysis",
-                    "outreach", "marketing", "support", "finance", "strategy", "other",
-                  ].map((t) => (
-                    <SelectItem key={t} value={t}>
-                      {t.charAt(0).toUpperCase() + t.slice(1)}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div className="space-y-1.5">
-              <Label className="text-[10px] uppercase tracking-widest text-muted-foreground font-semibold">Priority</Label>
-              <Select value={priority} onValueChange={(v) => setPriority(v as Priority)}>
-                <SelectTrigger className="glass-inset border-border/40 focus:border-primary/50">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {(["urgent", "high", "normal", "low"] as Priority[]).map((p) => (
-                    <SelectItem key={p} value={p}>{priorityLabel(p)}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-          </div>
-
-          {/* Risk + Agent row */}
-          <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-1.5">
-              <Label className="text-[10px] uppercase tracking-widest text-muted-foreground font-semibold">Risk</Label>
-              <Select value={riskLevel} onValueChange={(v) => setRiskLevel(v as RiskLevel)}>
-                <SelectTrigger className="glass-inset border-border/40 focus:border-primary/50">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {(["low", "medium", "high"] as RiskLevel[]).map((r) => (
-                    <SelectItem key={r} value={r}>
-                      {r.charAt(0).toUpperCase() + r.slice(1)}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div className="space-y-1.5">
-              <Label className="text-[10px] uppercase tracking-widest text-muted-foreground font-semibold">Assign to</Label>
-              <Select value={assignedAgentId} onValueChange={setAssignedAgentId}>
-                <SelectTrigger className="glass-inset border-border/40 focus:border-primary/50">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="__unassigned__">Unassigned</SelectItem>
-                  {agents.map((a) => (
-                    <SelectItem key={a._id} value={a._id}>{a.name}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-          </div>
-
-          {/* Approval toggle */}
-          <div className="flex items-center gap-2.5 rounded-xl glass-inset border border-border/30 px-3.5 py-2.5">
-            <input
-              type="checkbox"
-              id="approvalRequired"
-              checked={approvalRequired}
-              onChange={(e) => setApprovalRequired(e.target.checked)}
-              className="rounded border-border/60 bg-muted/40 accent-amber-500 w-4 h-4"
-            />
-            <Label htmlFor="approvalRequired" className="text-sm cursor-pointer">
-              Require approval before execution
-            </Label>
-          </div>
-
-          {/* Actions */}
-          <div className="flex justify-end gap-2 pt-1">
-            <Button variant="outline" size="sm" onClick={onClose} disabled={saving}
-              className="border-border/50 hover:bg-muted/40">
-              Cancel
-            </Button>
-            <Button size="sm" onClick={handleCreate} disabled={saving}
-              className="gap-1.5 ring-glow">
-              {saving && <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />}
-              Create Task
-            </Button>
-          </div>
-        </div>
-      </DialogContent>
-    </Dialog>
-  );
+  return { canStart, canCancel, canRetry, start, cancel, retry };
 }
 
 // ---------------------------------------------------------------------------
-// TaskCard
+// TaskCard — a kanban card.
 // ---------------------------------------------------------------------------
 
 interface TaskCardProps {
@@ -352,43 +293,12 @@ interface TaskCardProps {
 }
 
 function TaskCard({ task, agentName, onSelect }: TaskCardProps) {
-  const startTask = useMutation(api.tasks.start);
-  const cancelTask = useMutation(api.tasks.cancel);
-  const retryTask = useMutation(api.tasks.retry);
+  const { canStart, canCancel, canRetry, start, cancel, retry } = useTaskActions(task);
 
-  const canStart = task.status === "draft" || task.status === "queued";
-  const canCancel = task.status === "queued" || task.status === "running" || task.status === "blocked";
-  const canRetry = task.status === "failed" || task.status === "cancelled";
-
-  async function handleStart(e: React.MouseEvent) {
+  const stop = (fn: () => void) => (e: React.MouseEvent) => {
     e.stopPropagation();
-    try {
-      await startTask({ taskId: task._id });
-      toast.success(`Task "${task.title}" started`);
-    } catch {
-      toast.error("Failed to start task");
-    }
-  }
-
-  async function handleCancel(e: React.MouseEvent) {
-    e.stopPropagation();
-    try {
-      await cancelTask({ taskId: task._id });
-      toast.success("Task cancelled");
-    } catch {
-      toast.error("Failed to cancel task");
-    }
-  }
-
-  async function handleRetry(e: React.MouseEvent) {
-    e.stopPropagation();
-    try {
-      await retryTask({ taskId: task._id });
-      toast.success("Task requeued");
-    } catch {
-      toast.error("Failed to retry task");
-    }
-  }
+    fn();
+  };
 
   const priority = (task.priority ?? "normal") as Priority;
   const risk = (task.riskLevel ?? "low") as RiskLevel;
@@ -402,16 +312,26 @@ function TaskCard({ task, agentName, onSelect }: TaskCardProps) {
       transition={{ duration: 0.18, ease: "easeOut" }}
       onClick={onSelect}
       whileHover={{ y: -2 }}
+      role="button"
+      tabIndex={0}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          onSelect();
+        }
+      }}
+      aria-label={`Open task: ${task.title}`}
       className={cn(
         "group relative neu rounded-2xl p-3.5 cursor-pointer",
         "border border-border/40",
         "hover:border-primary/35 hover:shadow-lg hover:ring-1 hover:ring-primary/20",
+        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
         "transition-all duration-150 tactile"
       )}
     >
       {/* Top row: task type chip + priority */}
       <div className="flex items-center justify-between gap-2 mb-2.5">
-        <span className="text-[10px] uppercase tracking-widest font-semibold px-2 py-0.5 rounded-xl bg-muted/50 text-muted-foreground border border-border/40">
+        <span className="text-[10px] uppercase tracking-widest font-semibold px-2 py-0.5 rounded-xl bg-muted/50 text-muted-foreground border border-border/40 truncate max-w-[60%]">
           {task.taskType}
         </span>
         <div className="flex items-center gap-1.5">
@@ -429,7 +349,7 @@ function TaskCard({ task, agentName, onSelect }: TaskCardProps) {
               <Button
                 variant="ghost"
                 size="icon"
-                className="h-5 w-5 opacity-0 group-hover:opacity-100 transition-opacity rounded-lg hover:bg-primary/10"
+                className="h-5 w-5 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity rounded-lg hover:bg-primary/10"
                 onClick={(e) => e.stopPropagation()}
                 aria-label="Task actions"
               >
@@ -438,19 +358,19 @@ function TaskCard({ task, agentName, onSelect }: TaskCardProps) {
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-36 glass-panel border-primary/20">
               {canStart && (
-                <DropdownMenuItem onClick={handleStart}>
+                <DropdownMenuItem onClick={stop(start)}>
                   <Play className="h-3.5 w-3.5 mr-2 text-primary" /> Start
                 </DropdownMenuItem>
               )}
               {canRetry && (
-                <DropdownMenuItem onClick={handleRetry}>
+                <DropdownMenuItem onClick={stop(retry)}>
                   <RotateCcw className="h-3.5 w-3.5 mr-2 text-primary" /> Retry
                 </DropdownMenuItem>
               )}
               {(canStart || canRetry) && canCancel && <DropdownMenuSeparator />}
               {canCancel && (
                 <DropdownMenuItem
-                  onClick={handleCancel}
+                  onClick={stop(cancel)}
                   className="text-destructive focus:text-destructive"
                 >
                   <X className="h-3.5 w-3.5 mr-2" /> Cancel
@@ -483,7 +403,7 @@ function TaskCard({ task, agentName, onSelect }: TaskCardProps) {
           {risk !== "low" && (
             <Tooltip>
               <TooltipTrigger asChild>
-                <AlertTriangle className={cn("h-3 w-3", RISK_COLOR[risk])} />
+                <AlertTriangle className={cn("h-3 w-3", RISK_COLOR[risk])} aria-hidden />
               </TooltipTrigger>
               <TooltipContent side="top">
                 <span className="text-xs">{risk.charAt(0).toUpperCase() + risk.slice(1)} risk</span>
@@ -491,8 +411,8 @@ function TaskCard({ task, agentName, onSelect }: TaskCardProps) {
             </Tooltip>
           )}
 
-          {/* Quick action icon-buttons — visible on hover */}
-          <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
+          {/* Quick action icon-buttons — visible on hover/focus */}
+          <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity">
             {canStart && (
               <Tooltip>
                 <TooltipTrigger asChild>
@@ -500,7 +420,7 @@ function TaskCard({ task, agentName, onSelect }: TaskCardProps) {
                     variant="ghost"
                     size="icon"
                     className="h-6 w-6 rounded-xl bg-primary/10 hover:bg-primary/20 text-primary border border-primary/20 hover:border-primary/40"
-                    onClick={handleStart}
+                    onClick={stop(start)}
                     aria-label="Start task"
                   >
                     <Play className="h-3 w-3" />
@@ -516,7 +436,7 @@ function TaskCard({ task, agentName, onSelect }: TaskCardProps) {
                     variant="ghost"
                     size="icon"
                     className="h-6 w-6 rounded-xl bg-primary/10 hover:bg-primary/20 text-primary border border-primary/20 hover:border-primary/40"
-                    onClick={handleRetry}
+                    onClick={stop(retry)}
                     aria-label="Retry task"
                   >
                     <RotateCcw className="h-3 w-3" />
@@ -532,7 +452,7 @@ function TaskCard({ task, agentName, onSelect }: TaskCardProps) {
                     variant="ghost"
                     size="icon"
                     className="h-6 w-6 rounded-xl bg-destructive/10 hover:bg-destructive/20 text-destructive border border-destructive/20 hover:border-destructive/40"
-                    onClick={handleCancel}
+                    onClick={stop(cancel)}
                     aria-label="Cancel task"
                   >
                     <Ban className="h-3 w-3" />
@@ -547,7 +467,7 @@ function TaskCard({ task, agentName, onSelect }: TaskCardProps) {
 
       {/* Expand indicator */}
       <div className="absolute right-2.5 bottom-2.5 opacity-0 group-hover:opacity-50 transition-opacity">
-        <ChevronRight className="h-3 w-3 text-primary" />
+        <ChevronRight className="h-3 w-3 text-primary" aria-hidden />
       </div>
     </motion.div>
   );
@@ -570,33 +490,33 @@ function KanbanColumn({ column, tasks, agentMap, onSelectTask }: KanbanColumnPro
       {/* Column header — neumorphic pill */}
       <div className="mb-3">
         <div
-          className="flex items-center justify-between px-3 py-2 rounded-2xl neu border border-border/30"
-          style={{ borderColor: `${column.accent}25` }}
+          className="flex items-center justify-between px-3 py-2 rounded-2xl neu border"
+          style={{ borderColor: `color-mix(in oklch, ${column.tint} 25%, transparent)` }}
         >
           <div className="flex items-center gap-2">
             <span
               className="flex items-center justify-center w-6 h-6 rounded-xl border"
               style={{
-                background: `${column.accent}18`,
-                borderColor: `${column.accent}35`,
-                color: column.accent,
+                background: `color-mix(in oklch, ${column.tint} 16%, transparent)`,
+                borderColor: `color-mix(in oklch, ${column.tint} 32%, transparent)`,
+                color: column.tint,
               }}
             >
               {column.icon}
             </span>
             <span
               className="text-[11px] font-bold uppercase tracking-widest"
-              style={{ color: column.accent }}
+              style={{ color: column.tint }}
             >
               {column.label}
             </span>
           </div>
           <span
-            className="text-[11px] font-bold tabular-nums px-2 py-0.5 rounded-full"
+            className="text-[11px] font-bold tabular-nums px-2 py-0.5 rounded-full border"
             style={{
-              background: `${column.accent}18`,
-              color: column.accent,
-              border: `1px solid ${column.accent}30`,
+              background: `color-mix(in oklch, ${column.tint} 16%, transparent)`,
+              color: column.tint,
+              borderColor: `color-mix(in oklch, ${column.tint} 28%, transparent)`,
             }}
           >
             {tasks.length}
@@ -642,62 +562,394 @@ function KanbanColumn({ column, tasks, agentMap, onSelectTask }: KanbanColumnPro
 }
 
 // ---------------------------------------------------------------------------
-// TaskBoard (main export)
+// TaskListRow — a dense, full-width row for the list / filtered views.
 // ---------------------------------------------------------------------------
 
-export function TaskBoard({ companyId }: { companyId: Id<"companies"> }) {
-  const [createOpen, setCreateOpen] = useState(false);
+function TaskListRow({
+  task,
+  agentName,
+  onSelect,
+}: {
+  task: TaskDoc;
+  agentName?: string;
+  onSelect: () => void;
+}) {
+  const { canStart, canCancel, canRetry, start, cancel, retry } = useTaskActions(task);
+  const meta = STATUS_META[task.status as TaskStatus] ?? STATUS_META.draft;
+  const priority = (task.priority ?? "normal") as Priority;
+  const risk = (task.riskLevel ?? "low") as RiskLevel;
+
+  const stop = (fn: () => void) => (e: React.MouseEvent) => {
+    e.stopPropagation();
+    fn();
+  };
+
+  return (
+    <motion.div
+      layout
+      initial={{ opacity: 0, y: 6 }}
+      animate={{ opacity: 1, y: 0 }}
+      exit={{ opacity: 0, scale: 0.98 }}
+      transition={{ duration: 0.16, ease: "easeOut" }}
+      onClick={onSelect}
+      role="button"
+      tabIndex={0}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          onSelect();
+        }
+      }}
+      aria-label={`Open task: ${task.title}`}
+      className={cn(
+        "group neu flex items-center gap-3 rounded-2xl border border-border/40 px-3.5 py-3 cursor-pointer",
+        "hover:border-primary/35 hover:ring-1 hover:ring-primary/20",
+        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        "transition-all duration-150 tactile",
+      )}
+    >
+      {/* Status dot + icon */}
+      <span
+        aria-hidden
+        className="flex size-8 shrink-0 items-center justify-center rounded-xl border"
+        style={{
+          background: `color-mix(in oklch, ${meta.tint} 14%, transparent)`,
+          borderColor: `color-mix(in oklch, ${meta.tint} 30%, transparent)`,
+          color: meta.tint,
+        }}
+      >
+        {meta.icon}
+      </span>
+
+      {/* Title + meta line */}
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-sm font-semibold text-foreground">{task.title}</p>
+        <div className="mt-0.5 flex items-center gap-2 text-[11px] text-muted-foreground">
+          <span className="truncate" style={{ color: meta.tint }}>
+            {meta.label}
+          </span>
+          <span aria-hidden className="text-muted-foreground/40">·</span>
+          <span className="truncate capitalize">{task.taskType.replace(/_/g, " ")}</span>
+          {agentName ? (
+            <>
+              <span aria-hidden className="text-muted-foreground/40">·</span>
+              <span className="inline-flex min-w-0 items-center gap-1 truncate">
+                <UserIcon className="size-3 shrink-0" aria-hidden />
+                {agentName}
+              </span>
+            </>
+          ) : null}
+        </div>
+      </div>
+
+      {/* Risk */}
+      {risk !== "low" ? (
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <AlertTriangle className={cn("size-3.5 shrink-0", RISK_COLOR[risk])} aria-hidden />
+          </TooltipTrigger>
+          <TooltipContent side="top">
+            <span className="text-xs">{risk.charAt(0).toUpperCase() + risk.slice(1)} risk</span>
+          </TooltipContent>
+        </Tooltip>
+      ) : null}
+
+      {/* Priority chip */}
+      <span
+        className={cn(
+          "hidden shrink-0 rounded-xl border px-2 py-0.5 text-[10px] font-bold uppercase tracking-widest sm:inline-block",
+          PRIORITY_COLOR[priority],
+        )}
+      >
+        {priorityLabel(priority)}
+      </span>
+
+      {/* Quick actions (hover/focus) */}
+      <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
+        {canStart && (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="h-7 w-7 rounded-xl bg-primary/10 text-primary hover:bg-primary/20"
+                onClick={stop(start)}
+                aria-label="Start task"
+              >
+                <Play className="h-3.5 w-3.5" />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent side="top"><span className="text-xs">Start</span></TooltipContent>
+          </Tooltip>
+        )}
+        {canRetry && (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="h-7 w-7 rounded-xl bg-primary/10 text-primary hover:bg-primary/20"
+                onClick={stop(retry)}
+                aria-label="Retry task"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent side="top"><span className="text-xs">Retry</span></TooltipContent>
+          </Tooltip>
+        )}
+        {canCancel && (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="h-7 w-7 rounded-xl bg-destructive/10 text-destructive hover:bg-destructive/20"
+                onClick={stop(cancel)}
+                aria-label="Cancel task"
+              >
+                <Ban className="h-3.5 w-3.5" />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent side="top"><span className="text-xs">Cancel</span></TooltipContent>
+          </Tooltip>
+        )}
+      </div>
+
+      <ChevronRight
+        aria-hidden
+        className="size-4 shrink-0 text-muted-foreground/40 transition-colors group-hover:text-primary"
+      />
+    </motion.div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// TaskListView — the list / status-filtered / assignee-filtered surface.
+// ---------------------------------------------------------------------------
+
+function TaskListView({
+  companyId,
+  parsed,
+  agents,
+}: {
+  companyId: Id<"companies">;
+  parsed: Extract<ParsedView, { kind: "list" | "status" | "assignee" | "unassigned" }>;
+  agents: AgentRef[] | undefined;
+}) {
   const selectTask = useUIStore((s) => s.selectTask);
+  const openCreateTask = useUIStore((s) => s.openCreateTask);
 
-  const board = useQuery(api.tasks.board, { companyId });
-  const agents = useQuery(api.agents.listByCompany, { companyId });
+  // Status-filtered views push the filter into the indexed query; the broader
+  // views fetch all and filter client-side.
+  const statusArg = parsed.kind === "status" ? parsed.status : undefined;
+  const tasks = useQuery(api.tasks.listByCompany, {
+    companyId,
+    ...(statusArg ? { status: statusArg } : {}),
+  }) as TaskDoc[] | undefined;
 
-  // Build a fast agent-id → name lookup map
   const agentMap = useMemo(() => {
     const map = new Map<string, string>();
-    if (agents) {
-      for (const a of agents) {
-        map.set(a._id, a.name);
+    for (const a of agents ?? []) map.set(String(a.id), a.name);
+    return map;
+  }, [agents]);
+
+  const { title, subtitle } = useMemo(() => {
+    switch (parsed.kind) {
+      case "list":
+        return { title: "All tasks", subtitle: "Every task in this company" };
+      case "status":
+        return {
+          title: STATUS_META[parsed.status].label,
+          subtitle: "Filtered by status",
+        };
+      case "assignee": {
+        const name = agentMap.get(String(parsed.agentId));
+        return {
+          title: name ?? "Assignee",
+          subtitle: "Tasks assigned to this agent",
+        };
       }
+      case "unassigned":
+        return { title: "Unassigned", subtitle: "Tasks with no assignee" };
     }
+  }, [parsed, agentMap]);
+
+  // Apply the assignee filters (status is already applied server-side), then
+  // sort by priority then recency for a sensible work order.
+  const rows = useMemo(() => {
+    if (!tasks) return undefined;
+    let filtered = tasks;
+    if (parsed.kind === "assignee") {
+      filtered = tasks.filter(
+        (t) => t.assignedAgentId && String(t.assignedAgentId) === String(parsed.agentId),
+      );
+    } else if (parsed.kind === "unassigned") {
+      filtered = tasks.filter((t) => !t.assignedAgentId);
+    }
+    return [...filtered].sort((a, b) => {
+      const pw =
+        PRIORITY_WEIGHT[(a.priority ?? "normal") as Priority] -
+        PRIORITY_WEIGHT[(b.priority ?? "normal") as Priority];
+      if (pw !== 0) return pw;
+      return b.createdAt - a.createdAt;
+    });
+  }, [tasks, parsed]);
+
+  const loading = rows === undefined;
+
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      <ViewHeader
+        title={title}
+        subtitle={subtitle}
+        count={loading ? undefined : rows!.length}
+        onCreate={() => openCreateTask()}
+      />
+
+      <div className="min-h-0 flex-1 overflow-hidden">
+        <ScrollArea className="h-full">
+          {loading ? (
+            <div
+              role="status"
+              aria-busy="true"
+              aria-live="polite"
+              className="space-y-2.5 pb-4 pr-1"
+            >
+              <span className="sr-only">Loading tasks…</span>
+              {[0, 1, 2, 3, 4].map((i) => (
+                <Skeleton key={i} className="h-[68px] w-full rounded-2xl" />
+              ))}
+            </div>
+          ) : rows!.length === 0 ? (
+            <div className="flex h-full items-center justify-center py-8">
+              <EmptyState
+                icon={Inbox}
+                title="No tasks here"
+                description={
+                  parsed.kind === "list"
+                    ? "Create a task to get your agents working."
+                    : "Nothing matches this filter right now."
+                }
+                action={
+                  parsed.kind === "list" ? (
+                    <Button
+                      size="sm"
+                      className="gap-1.5 rounded-xl ring-glow"
+                      onClick={() => openCreateTask()}
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      New Task
+                    </Button>
+                  ) : undefined
+                }
+              />
+            </div>
+          ) : (
+            <motion.div layout className="space-y-2.5 pb-4 pr-1">
+              <AnimatePresence initial={false} mode="popLayout">
+                {rows!.map((task) => (
+                  <TaskListRow
+                    key={task._id}
+                    task={task}
+                    agentName={
+                      task.assignedAgentId
+                        ? agentMap.get(task.assignedAgentId)
+                        : undefined
+                    }
+                    onSelect={() => selectTask(task._id)}
+                  />
+                ))}
+              </AnimatePresence>
+            </motion.div>
+          )}
+        </ScrollArea>
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// ViewHeader — the shared pane header (title + count + New Task). The board and
+// every list view share this so the surface has a consistent top line.
+// ---------------------------------------------------------------------------
+
+function ViewHeader({
+  title,
+  subtitle,
+  count,
+  countLabel = "tasks",
+  onCreate,
+}: {
+  title: string;
+  subtitle?: string;
+  count?: number;
+  countLabel?: string;
+  onCreate: () => void;
+}) {
+  return (
+    <div className="mb-3 flex flex-shrink-0 items-center justify-between gap-3 sm:mb-5">
+      <div className="flex min-w-0 items-center gap-3">
+        <div className="min-w-0">
+          <h2 className="truncate font-heading text-lg font-semibold text-glow">{title}</h2>
+          {subtitle ? (
+            <p className="truncate text-[11px] text-muted-foreground">{subtitle}</p>
+          ) : null}
+        </div>
+        {count != null ? (
+          <span className="neu shrink-0 rounded-full border border-primary/25 px-2.5 py-0.5 text-[11px] font-bold tabular-nums text-primary">
+            {count} {countLabel}
+          </span>
+        ) : null}
+      </div>
+      <Button
+        size="sm"
+        className="h-11 shrink-0 gap-1.5 rounded-xl ring-glow sm:h-9"
+        onClick={onCreate}
+        aria-label="Create new task"
+      >
+        <Plus className="h-3.5 w-3.5" />
+        <span className="hidden sm:inline">New Task</span>
+        <span className="sm:hidden">New</span>
+      </Button>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// BoardView — the kanban.
+// ---------------------------------------------------------------------------
+
+function BoardView({ companyId, agents }: { companyId: Id<"companies">; agents: AgentRef[] | undefined }) {
+  const selectTask = useUIStore((s) => s.selectTask);
+  const openCreateTask = useUIStore((s) => s.openCreateTask);
+  const board = useQuery(api.tasks.board, { companyId });
+
+  const agentMap = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const a of agents ?? []) map.set(String(a.id), a.name);
     return map;
   }, [agents]);
 
   const loading = board === undefined || agents === undefined;
 
-  // Total active tasks across the meaningful statuses
   const totalActive = useMemo(() => {
     if (!board) return 0;
     return (["queued", "running", "waiting_approval", "blocked"] as TaskStatus[]).reduce(
       (sum, s) => sum + (board[s]?.length ?? 0),
-      0
+      0,
     );
   }, [board]);
 
   return (
-    <div className="flex flex-col h-full min-h-0">
-      {/* Board header */}
-      <div className="flex items-center justify-between mb-3 sm:mb-5 flex-shrink-0">
-        <div className="flex items-center gap-3">
-          <h2 className="font-heading text-lg font-semibold text-glow">Task Board</h2>
-          {!loading && (
-            <span className="neu text-[11px] text-primary font-bold border border-primary/25 rounded-full px-2.5 py-0.5 tabular-nums">
-              {totalActive} active
-            </span>
-          )}
-        </div>
-        <Button
-          size="sm"
-          className="gap-1.5 rounded-xl ring-glow h-11 sm:h-9"
-          onClick={() => setCreateOpen(true)}
-          aria-label="Create new task"
-        >
-          <Plus className="h-3.5 w-3.5" />
-          New Task
-        </Button>
-      </div>
+    <div className="flex h-full min-h-0 flex-col">
+      <ViewHeader
+        title="Task Board"
+        count={loading ? undefined : totalActive}
+        countLabel="active"
+        onCreate={() => openCreateTask()}
+      />
 
-      {/* Kanban columns — horizontal scroll */}
       {loading ? (
         <div className="flex gap-4 overflow-x-auto pb-2">
           {COLUMNS.map((col) => (
@@ -710,7 +962,7 @@ export function TaskBoard({ companyId }: { companyId: Id<"companies"> }) {
           ))}
         </div>
       ) : (
-        <div className="flex gap-3 sm:gap-4 overflow-x-auto pb-3 flex-1 min-h-0 snap-x snap-mandatory">
+        <div className="flex flex-1 min-h-0 gap-3 overflow-x-auto pb-3 snap-x snap-mandatory sm:gap-4">
           {COLUMNS.map((col) => (
             <KanbanColumn
               key={col.status}
@@ -722,14 +974,36 @@ export function TaskBoard({ companyId }: { companyId: Id<"companies"> }) {
           ))}
         </div>
       )}
-
-      {/* Create task dialog */}
-      <CreateTaskDialog
-        companyId={companyId}
-        open={createOpen}
-        onClose={() => setCreateOpen(false)}
-        agents={agents ?? []}
-      />
     </div>
   );
 }
+
+// ---------------------------------------------------------------------------
+// TaskBoard (main export) — dispatcher: reads `tasksView` and renders the view.
+// ---------------------------------------------------------------------------
+
+export function TaskBoard({ companyId }: { companyId: Id<"companies"> }) {
+  const tasksView = useUIStore((s) => s.tasksView);
+  const parsed = parseTasksView(tasksView);
+
+  // The agent roster is shared across views (board cards + list rows) only to
+  // resolve assignee names. One subscription, reused everywhere. We read the
+  // DENY-SAFE roster query (returns [] on a stale/inaccessible company id) so
+  // the pane degrades to an empty state instead of throwing. Creation is handled
+  // by the app-wide GlobalCreateTaskDialog (opened via the store's openCreateTask).
+  const agents = useQuery(api.agentBuilder.listAgents, { companyId }) as
+    | AgentRef[]
+    | undefined;
+
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      {parsed.kind === "board" ? (
+        <BoardView companyId={companyId} agents={agents} />
+      ) : (
+        <TaskListView companyId={companyId} parsed={parsed} agents={agents} />
+      )}
+    </div>
+  );
+}
+
+export default TaskBoard;

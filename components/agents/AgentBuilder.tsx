@@ -52,6 +52,7 @@ import { spriteForRole } from "@/lib/sprites";
 import { cn } from "@/lib/utils";
 import { announce } from "@/lib/announce";
 import { fadeRise, STAGGER } from "@/lib/motion";
+import { useUIStore } from "@/lib/store";
 import { useIsMobile } from "@/hooks/use-media-query";
 
 import { Button } from "@/components/ui/button";
@@ -710,9 +711,18 @@ export function AgentBuilder({
   const router = useRouter();
   const isMobile = useIsMobile();
 
-  // Which agent is in the form. null = create mode.
-  const [activeAgentId, setActiveAgentId] = useState<Id<"agents"> | null>(
-    initialAgentId ?? null,
+  // Embedded in the company shell, the channel sidebar hosts the roster and
+  // drives selection through the UI store; the standalone /agents/builder route
+  // keeps its own internal selection + deep-linkable URL.
+  const builderAgentId = useUIStore((s) => s.builderAgentId);
+  const setBuilderAgentId = useUIStore((s) => s.setBuilderAgentId);
+
+  // Which agent is in the form. null = create mode. When embedded, seed from
+  // the store so the sidebar's selection survives a remount of this component.
+  const [activeAgentId, setActiveAgentId] = useState<Id<"agents"> | null>(() =>
+    embedded
+      ? (useUIStore.getState().builderAgentId as Id<"agents"> | null)
+      : (initialAgentId ?? null),
   );
 
   // --- Queries (resilient). ---
@@ -1052,6 +1062,7 @@ export function AgentBuilder({
         announce(`${state.name} created.`);
         hydratedFor.current = newId; // form is already in sync; don't re-hydrate
         setActiveAgentId(newId);
+        if (embedded) setBuilderAgentId(newId); // reflect in the sidebar roster
         if (!embedded)
           router.replace(`/agents/builder?companyId=${companyId}&agentId=${newId}`);
       }
@@ -1072,6 +1083,7 @@ export function AgentBuilder({
     reconcilePermissions,
     router,
     embedded,
+    setBuilderAgentId,
   ]);
 
   // --- Archive. ---
@@ -1084,12 +1096,21 @@ export function AgentBuilder({
       announce(`${state.name} archived.`);
       hydratedFor.current = null;
       setActiveAgentId(null);
+      if (embedded) setBuilderAgentId(null); // clear the sidebar selection
       if (!embedded) router.replace(`/agents/builder?companyId=${companyId}`);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       toast.error("Archive failed — " + msg);
     }
-  }, [activeAgentId, archiveAgent, state.name, companyId, router, embedded]);
+  }, [
+    activeAgentId,
+    archiveAgent,
+    state.name,
+    companyId,
+    router,
+    embedded,
+    setBuilderAgentId,
+  ]);
 
   // Commit a deferred navigation (after the discard guard, or immediately when
   // the form is clean).
@@ -1159,6 +1180,27 @@ export function AgentBuilder({
       setState(snapshot);
     }
   }, [doStartNew, doSelect, snapshot]);
+
+  // --- Embedded selection bridge: store (sidebar roster) ⇄ internal state. ---
+  // The sidebar writes builderAgentId; mirror it into the form through the SAME
+  // guarded handlers the rail used, so the unsaved-changes confirm still fires.
+  // When dirty, selectAgent/startNew open the discard dialog WITHOUT changing
+  // activeAgentId; the effect deps stay stable so this doesn't loop.
+  useEffect(() => {
+    if (!embedded) return;
+    if (builderAgentId === (activeAgentId ?? null)) return;
+    if (builderAgentId === null) startNew();
+    else selectAgent(builderAgentId);
+  }, [embedded, builderAgentId, activeAgentId, startNew, selectAgent]);
+
+  // If the persisted selection isn't in this company's roster (e.g. switched
+  // companies), clear it so the form falls back to the create state.
+  useEffect(() => {
+    if (!embedded || !agents) return;
+    if (builderAgentId && !agents.some((a) => a.id === builderAgentId)) {
+      setBuilderAgentId(null);
+    }
+  }, [embedded, agents, builderAgentId, setBuilderAgentId]);
 
   const agentsLoading = agents === undefined;
   const agentsError = agents === null;
@@ -1841,43 +1883,49 @@ export function AgentBuilder({
   return (
     <div className="@container/builder flex h-full min-h-0 w-full flex-1 gap-0 sm:gap-2.5">
       {/* ── Column: agent roster rail (secondary nav). Full-width on mobile
-           when browsing the roster; a fixed rail from sm up. ── */}
-      <div
-        className={cn(
-          "min-h-0",
-          mobileShowRoster ? "flex w-full sm:w-auto" : "hidden",
-          "sm:flex",
-        )}
-      >
-        <AgentRosterRail
-          agents={agents ?? undefined}
-          activeId={activeAgentId}
-          isCreate={!isEdit}
-          onSelect={selectAgent}
-          onNew={startNew}
-          loading={agentsLoading}
-          error={agentsError}
-          onRetry={() => router.refresh()}
-        />
-      </div>
+           when browsing the roster; a fixed rail from sm up. Hidden when
+           embedded — the company shell's channel sidebar hosts the roster. ── */}
+      {!embedded && (
+        <div
+          className={cn(
+            "min-h-0",
+            mobileShowRoster ? "flex w-full sm:w-auto" : "hidden",
+            "sm:flex",
+          )}
+        >
+          <AgentRosterRail
+            agents={agents ?? undefined}
+            activeId={activeAgentId}
+            isCreate={!isEdit}
+            onSelect={selectAgent}
+            onNew={startNew}
+            loading={agentsLoading}
+            error={agentsError}
+            onRetry={() => router.refresh()}
+          />
+        </div>
+      )}
 
       {/* ── Column: config form in a glass pane (full-height own scroll). ── */}
       <section
         className={cn(
           "glass-panel min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-none sm:rounded-2xl",
-          mobileShowRoster ? "hidden sm:flex" : "flex",
+          // Embedded: the sidebar owns the roster, so the form is always shown.
+          embedded ? "flex" : mobileShowRoster ? "hidden sm:flex" : "flex",
         )}
       >
         {/* Slim glass header — mobile back + agent identity + actions. */}
         <header className="flex h-13 shrink-0 items-center gap-2.5 border-b border-border/60 px-3 sm:px-4">
-          <button
-            type="button"
-            onClick={() => setMobileShowRoster(true)}
-            aria-label="Back to roster"
-            className="flex size-9 shrink-0 items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-muted/40 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:hidden"
-          >
-            <Lucide.ChevronLeft aria-hidden className="size-5" />
-          </button>
+          {!embedded && (
+            <button
+              type="button"
+              onClick={() => setMobileShowRoster(true)}
+              aria-label="Back to roster"
+              className="flex size-9 shrink-0 items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-muted/40 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:hidden"
+            >
+              <Lucide.ChevronLeft aria-hidden className="size-5" />
+            </button>
+          )}
           <AvatarTile
             roleKey={state.roleKey}
             accentColor={state.accentColor || undefined}
@@ -2108,8 +2156,17 @@ export function AgentBuilder({
       <AlertDialog
         open={confirmDiscard}
         onOpenChange={(open) => {
+          if (!open) {
+            // Closing without confirming = "Keep editing". If a sidebar-driven
+            // switch is still pending, revert the store so the roster highlight
+            // snaps back to the agent we're actually editing (handleDiscard has
+            // already cleared the ref on the confirm path, so this won't fire).
+            if (embedded && pendingSelectRef.current) {
+              setBuilderAgentId(activeAgentId ?? null);
+            }
+            pendingSelectRef.current = null;
+          }
           setConfirmDiscard(open);
-          if (!open) pendingSelectRef.current = null;
         }}
       >
         <AlertDialogContent className="glass-panel rounded-2xl border-white/[0.12]">

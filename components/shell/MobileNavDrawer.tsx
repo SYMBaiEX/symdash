@@ -38,7 +38,6 @@ type ShellView =
   | "tasks"
   | "agents"
   | "ledger"
-  | "upgrades"
   | "integrations"
   | "traces"
   | "settings";
@@ -157,15 +156,17 @@ function DrawerChannelNav({
 
   const onSelectView = React.useCallback(
     (v: string) => {
-      if (v === "settings") {
-        router.push("/settings");
-      } else {
-        router.push(`/company/${companyId}?view=${v}`);
-      }
+      router.push(`/company/${companyId}?view=${v}`);
       onNavigate();
     },
     [companyId, router, onNavigate],
   );
+
+  // Home — return to the channel list (room view) and close the drawer.
+  const onHome = React.useCallback(() => {
+    router.push(`/company/${companyId}?view=room`);
+    onNavigate();
+  }, [companyId, router, onNavigate]);
 
   const onSelectRoom = React.useCallback(
     (id: Id<"chatRooms">) => {
@@ -183,6 +184,7 @@ function DrawerChannelNav({
         activeRoomId={room}
         onSelectView={onSelectView}
         onSelectRoom={onSelectRoom}
+        onHome={onHome}
       />
     </div>
   );

@@ -53,7 +53,7 @@ export default function IntegrationsPage() {
           />
         </div>
       ) : (
-        <CompanyIntegrations companyId={activeCompanyId} />
+        <CompanyIntegrations companyId={activeCompanyId} showInlineNav />
       )}
     </section>
   );

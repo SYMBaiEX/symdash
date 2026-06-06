@@ -30,6 +30,21 @@ interface UIState {
   createTaskOpen: boolean;
   /** Agent to preselect as assignee when the create-task dialog opens. */
   presetTaskAgentId: string | null;
+  /**
+   * Agent currently open in the in-shell Agent Builder. The channel sidebar
+   * hosts the roster (when the Agents view is active) and writes this; the
+   * embedded AgentBuilder reads it as its selection (null = the create form).
+   */
+  builderAgentId: string | null;
+  /**
+   * Active sub-view for each in-shell tool tab. The tool's sidebar nav (which
+   * replaces the channel list when that view is active) writes these; the tool's
+   * main pane reads them — same store-bridge pattern as builderAgentId.
+   */
+  tasksView: string;
+  integrationsTab: string;
+  tracesTab: string;
+  settingsSection: string;
   /** Mobile/tablet nav drawer (company switcher + sidebar nav + crew). */
   navDrawerOpen: boolean;
   /** Desktop/tablet sidebar collapsed to an icon-rail (persisted). */
@@ -50,6 +65,11 @@ interface UIState {
   setCreateCompanyOpen: (open: boolean) => void;
   openCreateTask: (agentId?: string | null) => void;
   closeCreateTask: () => void;
+  setBuilderAgentId: (id: string | null) => void;
+  setTasksView: (v: string) => void;
+  setIntegrationsTab: (v: string) => void;
+  setTracesTab: (v: string) => void;
+  setSettingsSection: (v: string) => void;
   setNavDrawerOpen: (open: boolean) => void;
   toggleNavDrawer: () => void;
   setSidebarCollapsed: (collapsed: boolean) => void;
@@ -74,6 +94,11 @@ export const useUIStore = create<UIState>()(
       createCompanyOpen: false,
       createTaskOpen: false,
       presetTaskAgentId: null,
+      builderAgentId: null,
+      tasksView: "board",
+      integrationsTab: "workflows",
+      tracesTab: "traces",
+      settingsSection: "overview",
       navDrawerOpen: false,
       sidebarCollapsed: false,
       worldPaused: false,
@@ -111,6 +136,11 @@ export const useUIStore = create<UIState>()(
         set({ createTaskOpen: true, presetTaskAgentId: agentId ?? null }),
       closeCreateTask: () =>
         set({ createTaskOpen: false, presetTaskAgentId: null }),
+      setBuilderAgentId: (id) => set({ builderAgentId: id }),
+      setTasksView: (v) => set({ tasksView: v }),
+      setIntegrationsTab: (v) => set({ integrationsTab: v }),
+      setTracesTab: (v) => set({ tracesTab: v }),
+      setSettingsSection: (v) => set({ settingsSection: v }),
       setNavDrawerOpen: (open) => set({ navDrawerOpen: open }),
       toggleNavDrawer: () => set((s) => ({ navDrawerOpen: !s.navDrawerOpen })),
       setSidebarCollapsed: (collapsed) => set({ sidebarCollapsed: collapsed }),

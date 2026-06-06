@@ -40,9 +40,9 @@ type CompanyView =
   | "tasks"
   | "agents"
   | "ledger"
-  | "upgrades"
   | "integrations"
-  | "traces";
+  | "traces"
+  | "settings";
 
 type IconName = keyof typeof Lucide;
 
@@ -55,9 +55,9 @@ const PRIMARY_VIEWS: { view: CompanyView; label: string; icon: IconName }[] = [
 
 const OVERFLOW_VIEWS: { view: CompanyView; label: string; icon: IconName }[] = [
   { view: "command", label: "Command", icon: "LayoutDashboard" },
-  { view: "upgrades", label: "Upgrades", icon: "Zap" },
   { view: "integrations", label: "Integrations", icon: "Plug" },
   { view: "traces", label: "Traces", icon: "Activity" },
+  { view: "settings", label: "Settings", icon: "Settings" },
 ];
 
 // Global (non-company) primary nav — the lean set of slots from the shared

@@ -13,7 +13,6 @@ import {
   Loader2,
   ListTodo,
   Bot,
-  Sparkles,
   Workflow,
   Activity,
   Settings,
@@ -29,6 +28,7 @@ import {
   Lock,
   ShieldCheck,
   Crown,
+  Home,
   type LucideIcon,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -64,6 +64,10 @@ import InviteDialog from "@/components/social/InviteDialog";
 import { ServerSettingsDialog } from "@/components/company/ServerSettingsDialog";
 import { AddAgentDialog } from "@/components/rooms/AddAgentDialog";
 import { ChannelRolesDialog } from "@/components/rooms/ChannelRolesDialog";
+import { TasksSidebarBody } from "@/components/shell/TasksSidebarBody";
+import { IntegrationsSidebarBody } from "@/components/shell/IntegrationsSidebarBody";
+import { TracesSidebarBody } from "@/components/shell/TracesSidebarBody";
+import { SettingsSidebarBody } from "@/components/shell/SettingsSidebarBody";
 import {
   Tooltip,
   TooltipContent,
@@ -130,7 +134,6 @@ type ShellView =
   | "tasks"
   | "agents"
   | "ledger"
-  | "upgrades"
   | "integrations"
   | "traces"
   | "settings";
@@ -141,6 +144,9 @@ export interface ChannelSidebarProps {
   activeRoomId: Id<"chatRooms"> | null;
   onSelectView: (view: string) => void;
   onSelectRoom: (roomId: Id<"chatRooms">) => void;
+  /** Return to the channel list (Home) — resets to the room view and reveals
+   *  the sidebar on mobile. */
+  onHome: () => void;
 }
 
 // ---------------------------------------------------------------------------
@@ -158,7 +164,6 @@ const FOOTER_TOOLS: {
 }[] = [
   { key: "tasks", label: "Tasks", icon: ListTodo },
   { key: "agents", label: "Agent Builder", icon: Bot },
-  { key: "upgrades", label: "Upgrades", icon: Sparkles },
   { key: "integrations", label: "Integrations", icon: Workflow },
   { key: "traces", label: "Traces", icon: Activity },
   { key: "settings", label: "Settings", icon: Settings },
@@ -181,6 +186,7 @@ export function ChannelSidebar({
   activeRoomId,
   onSelectView,
   onSelectRoom,
+  onHome,
 }: ChannelSidebarProps) {
   const company = useQuery(api.companies.get, { companyId });
   const serverIconUrl = useQuery(api.companies.serverIconUrl, { companyId });
@@ -514,6 +520,14 @@ export function ChannelSidebar({
           // footer tool row + identity stay). Selecting an agent drives the
           // embedded AgentBuilder in the main pane via the UI store.
           <AgentRosterBody companyId={companyId} />
+        ) : activeView === "tasks" ? (
+          <TasksSidebarBody companyId={companyId} />
+        ) : activeView === "integrations" ? (
+          <IntegrationsSidebarBody companyId={companyId} />
+        ) : activeView === "traces" ? (
+          <TracesSidebarBody companyId={companyId} />
+        ) : activeView === "settings" ? (
+          <SettingsSidebarBody companyId={companyId} />
         ) : (
           <>
         {/* Pinned Command Center */}
@@ -864,11 +878,40 @@ export function ChannelSidebar({
       {/* Footer utility row — demoted company tools ----------------------- */}
       <footer className="border-t border-border/60 px-2 py-2">
         <div className="flex items-center justify-between gap-0.5">
+          {/* Home — back to the channel list (exits any tool view). */}
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <button
+                type="button"
+                onClick={onHome}
+                aria-label="Home — channels"
+                aria-current={
+                  activeView === "room" || activeView === "command"
+                    ? "page"
+                    : undefined
+                }
+                className={cn(
+                  "flex size-10 items-center justify-center rounded-lg transition-colors",
+                  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  activeView === "room" || activeView === "command"
+                    ? "bg-primary/15 text-primary"
+                    : "text-muted-foreground/80 hover:bg-muted/40 hover:text-foreground",
+                )}
+              >
+                <Home className="size-4" />
+              </button>
+            </TooltipTrigger>
+            <TooltipContent
+              side="top"
+              className="glass-panel border-primary/20 text-xs text-foreground"
+            >
+              Home
+            </TooltipContent>
+          </Tooltip>
           {FOOTER_TOOLS.map((tool) => {
-            // Settings opens the in-place Server Settings dialog (it is no
-            // longer a routable view); every other tool flips the shell view.
-            const isSettings = tool.key === "settings";
-            const active = !isSettings && activeView === tool.key;
+            // Every footer tool flips the in-company shell view (Settings is
+            // now a routable full view, not a dialog).
+            const active = activeView === tool.key;
             const Icon = tool.icon;
             const buttonClass = cn(
               "flex size-10 items-center justify-center rounded-lg transition-colors",
@@ -893,11 +936,7 @@ export function ChannelSidebar({
                   ) : (
                     <button
                       type="button"
-                      onClick={() =>
-                        isSettings
-                          ? setSettingsOpen(true)
-                          : onSelectView(tool.key)
-                      }
+                      onClick={() => onSelectView(tool.key)}
                       aria-label={tool.label}
                       aria-current={active ? "page" : undefined}
                       className={buttonClass}

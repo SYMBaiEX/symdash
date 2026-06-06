@@ -15,6 +15,9 @@ import {
   Clock,
   Zap,
   MousePointerClick,
+  MoreVertical,
+  Copy,
+  Archive,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -23,6 +26,13 @@ import type { Id } from "@/convex/_generated/dataModel";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { StatusBadge } from "@/components/ui/status-badge";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { EmptyState, SkeletonCard } from "@/components/common/states";
 import { listContainer, listItem, TAP } from "@/lib/motion";
 
@@ -79,6 +89,8 @@ function RunBadge({
 export function WorkflowList({ companyId, onOpen }: WorkflowListProps) {
   const workflows = useQuery(api.workflows.listWorkflows, { companyId });
   const createWorkflow = useMutation(api.workflows.createWorkflow);
+  const duplicateWorkflow = useMutation(api.workflows.duplicateWorkflow);
+  const archiveWorkflow = useMutation(api.workflows.archiveWorkflow);
   const [creating, setCreating] = React.useState(false);
 
   const handleCreate = React.useCallback(async () => {
@@ -96,6 +108,37 @@ export function WorkflowList({ companyId, onOpen }: WorkflowListProps) {
       setCreating(false);
     }
   }, [companyId, createWorkflow, onOpen]);
+
+  // Clone a workflow + its live graph into a new draft, then jump into the copy.
+  const handleDuplicate = React.useCallback(
+    async (workflowId: Id<"workflows">) => {
+      try {
+        const result = await duplicateWorkflow({ workflowId });
+        toast.success("Workflow duplicated");
+        onOpen(result.workflowId);
+      } catch (err) {
+        toast.error(
+          err instanceof Error ? err.message : "Failed to duplicate workflow",
+        );
+      }
+    },
+    [duplicateWorkflow, onOpen],
+  );
+
+  // Soft-archive (kept for run history); the list re-queries live via Convex.
+  const handleArchive = React.useCallback(
+    async (workflowId: Id<"workflows">, name: string) => {
+      try {
+        await archiveWorkflow({ workflowId });
+        toast.success(`Archived "${name}"`);
+      } catch (err) {
+        toast.error(
+          err instanceof Error ? err.message : "Failed to archive workflow",
+        );
+      }
+    },
+    [archiveWorkflow],
+  );
 
   return (
     <div className="space-y-4">
@@ -149,71 +192,116 @@ export function WorkflowList({ companyId, onOpen }: WorkflowListProps) {
             const TriggerIcon = TRIGGER_ICON[wf.triggerType] ?? Zap;
             return (
               <motion.li key={wf._id} variants={listItem}>
-                <motion.button
-                  type="button"
+                <motion.div
                   whileTap={TAP}
-                  onClick={() => onOpen(wf._id)}
                   className={cn(
-                    "glass-panel group flex h-full w-full flex-col gap-3 rounded-2xl p-4 text-left transition-shadow",
+                    "glass-panel group relative flex h-full w-full flex-col rounded-2xl transition-shadow",
                     "hover:shadow-[0_0_24px_-8px_color-mix(in_oklch,var(--glow)_40%,transparent)]",
-                    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    "focus-within:shadow-[0_0_24px_-8px_color-mix(in_oklch,var(--glow)_40%,transparent)]",
                   )}
                 >
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="flex min-w-0 items-center gap-2.5">
-                      <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-primary/12 text-primary">
-                        <TriggerIcon className="size-4" aria-hidden strokeWidth={1.75} />
-                      </span>
-                      <div className="min-w-0">
-                        <p className="truncate text-sm font-semibold text-foreground">
-                          {wf.name}
-                        </p>
-                        <p className="truncate text-[11px] capitalize text-muted-foreground">
-                          {wf.triggerType} trigger
-                        </p>
+                  {/* Clickable open-area — the whole card except the menu corner. */}
+                  <button
+                    type="button"
+                    onClick={() => onOpen(wf._id)}
+                    aria-label={`Open ${wf.name}`}
+                    className={cn(
+                      "flex h-full w-full flex-col gap-3 rounded-2xl p-4 text-left",
+                      "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    )}
+                  >
+                    <div className="flex items-start justify-between gap-2 pr-7">
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-primary/12 text-primary">
+                          <TriggerIcon className="size-4" aria-hidden strokeWidth={1.75} />
+                        </span>
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-semibold text-foreground">
+                            {wf.name}
+                          </p>
+                          <p className="truncate text-[11px] capitalize text-muted-foreground">
+                            {wf.triggerType} trigger
+                          </p>
+                        </div>
                       </div>
+                      <StatusBadge
+                        status={
+                          wf.status === "active"
+                            ? "active"
+                            : wf.status === "paused"
+                              ? "paused"
+                              : wf.status === "archived"
+                                ? "offline"
+                                : "working"
+                        }
+                        label={
+                          wf.status === "active"
+                            ? "Live"
+                            : wf.status === "paused"
+                              ? "Paused"
+                              : wf.status === "archived"
+                                ? "Archived"
+                                : "Draft"
+                        }
+                        size="sm"
+                      />
                     </div>
-                    <StatusBadge
-                      status={
-                        wf.status === "active"
-                          ? "active"
-                          : wf.status === "paused"
-                            ? "paused"
-                            : wf.status === "archived"
-                              ? "offline"
-                              : "working"
-                      }
-                      label={
-                        wf.status === "active"
-                          ? "Live"
-                          : wf.status === "paused"
-                            ? "Paused"
-                            : wf.status === "archived"
-                              ? "Archived"
-                              : "Draft"
-                      }
-                      size="sm"
-                    />
-                  </div>
 
-                  {wf.description ? (
-                    <p className="line-clamp-2 text-xs text-muted-foreground">
-                      {wf.description}
-                    </p>
-                  ) : null}
+                    {wf.description ? (
+                      <p className="line-clamp-2 text-xs text-muted-foreground">
+                        {wf.description}
+                      </p>
+                    ) : null}
 
-                  <div className="mt-auto flex flex-wrap items-center gap-x-3 gap-y-1.5 border-t border-border/40 pt-2.5">
-                    <span className="inline-flex items-center gap-1 text-[11px] text-muted-foreground">
-                      <Boxes className="size-3" aria-hidden />
-                      {wf.nodeCount} {wf.nodeCount === 1 ? "node" : "nodes"}
-                    </span>
-                    <span className="inline-flex items-center gap-1 text-[11px] text-muted-foreground">
-                      <Play className="size-3" aria-hidden />
-                      {wf.runCount} {wf.runCount === 1 ? "run" : "runs"}
-                    </span>
-                    <RunBadge status={wf.lastRunStatus} />
-                  </div>
-                </motion.button>
+                    <div className="mt-auto flex flex-wrap items-center gap-x-3 gap-y-1.5 border-t border-border/40 pt-2.5">
+                      <span className="inline-flex items-center gap-1 text-[11px] text-muted-foreground">
+                        <Boxes className="size-3" aria-hidden />
+                        {wf.nodeCount} {wf.nodeCount === 1 ? "node" : "nodes"}
+                      </span>
+                      <span className="inline-flex items-center gap-1 text-[11px] text-muted-foreground">
+                        <Play className="size-3" aria-hidden />
+                        {wf.runCount} {wf.runCount === 1 ? "run" : "runs"}
+                      </span>
+                      <RunBadge status={wf.lastRunStatus} />
+                    </div>
+                  </button>
+
+                  {/* Overflow menu — sibling of the open-area, never nested in it. */}
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <button
+                        type="button"
+                        aria-label={`${wf.name} options`}
+                        onClick={(e) => e.stopPropagation()}
+                        className={cn(
+                          "absolute right-2 top-2 flex size-7 items-center justify-center rounded-lg",
+                          "text-muted-foreground/70 opacity-0 transition-opacity",
+                          "hover:bg-muted/50 hover:text-foreground",
+                          "focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                          "group-hover:opacity-100 data-[state=open]:opacity-100",
+                        )}
+                      >
+                        <MoreVertical className="size-4" aria-hidden />
+                      </button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end" className="min-w-[9rem]">
+                      <DropdownMenuItem
+                        onSelect={() => void handleDuplicate(wf._id)}
+                      >
+                        <Copy className="size-4" />
+                        Duplicate
+                      </DropdownMenuItem>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem
+                        variant="destructive"
+                        onSelect={() => void handleArchive(wf._id, wf.name)}
+                      >
+                        <Archive className="size-4" />
+                        Archive
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                </motion.div>
               </motion.li>
             );
           })}
