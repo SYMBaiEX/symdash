@@ -65,20 +65,18 @@ export default function DmsPage() {
       <CompanySidebar companyId={companyId ?? undefined} />
 
       <div className="flex flex-1 min-w-0 min-h-0 flex-col overflow-hidden">
-        {/* Page header — brushed machined bar */}
-        <header className="brushed flex h-14 shrink-0 items-center gap-3 border-b border-border/50 px-6 backdrop-blur-sm">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-accent/15 border border-accent/25 ring-1 ring-accent/10">
-              <AtSign className="h-3.5 w-3.5 text-accent" />
-            </div>
-            <div>
-              <h1 className="font-heading text-sm font-semibold text-foreground leading-none tracking-tight">
-                Direct Messages
-              </h1>
-              <p className="text-[11px] text-muted-foreground mt-0.5 uppercase tracking-widest">
-                Private 1:1 threads with your crew
-              </p>
-            </div>
+        {/* Page header — brushed machined bar (matches the Discord shell) */}
+        <header className="brushed flex h-13 shrink-0 items-center gap-2.5 border-b border-border/60 px-4 backdrop-blur-sm sm:px-6">
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-accent/25 bg-accent/15 ring-1 ring-accent/10">
+            <AtSign className="h-3.5 w-3.5 text-accent" />
+          </div>
+          <div className="min-w-0">
+            <h1 className="truncate font-heading text-sm font-semibold leading-none tracking-tight text-foreground">
+              Direct Messages
+            </h1>
+            <p className="mt-0.5 truncate text-[11px] uppercase tracking-widest text-muted-foreground">
+              Private 1:1 threads with your crew
+            </p>
           </div>
         </header>
 
@@ -143,7 +141,7 @@ function DmWorkspace({ companyId }: { companyId: Id<"companies"> }) {
   return (
     <div className="flex min-h-0 flex-1 overflow-hidden">
       {/* Left rail — DM list + start picker */}
-      <aside className="hidden w-72 shrink-0 border-r border-border/40 bg-card/40 backdrop-blur-sm sm:flex sm:flex-col">
+      <aside className="hidden w-72 shrink-0 border-r border-border/60 bg-card/40 backdrop-blur-sm sm:flex sm:flex-col">
         <DmList
           companyId={companyId}
           activeRoomId={activeRoomId}
@@ -243,7 +241,7 @@ function DmTranscript({
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
       {/* Transcript header */}
-      <header className="flex items-center gap-3 border-b border-border/50 px-4 py-3">
+      <header className="flex shrink-0 items-center gap-3 border-b border-border/60 px-4 py-2.5">
         {/* Back (mobile only) */}
         <button
           type="button"
@@ -344,7 +342,7 @@ function DmTranscript({
       </div>
 
       {/* Composer — full crew passed for cross-mentions */}
-      <div className="border-t border-border/50 px-4 py-3">
+      <div className="shrink-0 border-t border-border/60 px-4 py-3">
         <ChatComposer
           roomId={roomId}
           agents={mentionAgents}
@@ -383,7 +381,7 @@ function EmptyTranscript() {
 function LoadingBody() {
   return (
     <div className="flex min-h-0 flex-1 overflow-hidden">
-      <aside className="hidden w-72 shrink-0 border-r border-border/40 bg-card/40 p-3 sm:block">
+      <aside className="hidden w-72 shrink-0 border-r border-border/60 bg-card/40 p-3 sm:block">
         <div className="space-y-1">
           {Array.from({ length: 6 }).map((_, i) => (
             <div key={i} className="flex items-center gap-3 rounded-xl px-2.5 py-2.5">

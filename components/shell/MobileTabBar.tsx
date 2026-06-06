@@ -31,8 +31,12 @@ import {
 // View config
 // ---------------------------------------------------------------------------
 
+// Mirrors the company page's ShellView union (chat-first IA). `room` is the
+// default landing surface — the channel sidebar owns deeper navigation, so the
+// tab bar exposes just the top-level company destinations.
 type CompanyView =
-  | "office"
+  | "command"
+  | "room"
   | "tasks"
   | "agents"
   | "ledger"
@@ -43,13 +47,14 @@ type CompanyView =
 type IconName = keyof typeof Lucide;
 
 const PRIMARY_VIEWS: { view: CompanyView; label: string; icon: IconName }[] = [
-  { view: "office", label: "Office", icon: "LayoutDashboard" },
+  { view: "room", label: "Rooms", icon: "Hash" },
   { view: "tasks", label: "Tasks", icon: "ListTodo" },
   { view: "agents", label: "Agents", icon: "Users" },
   { view: "ledger", label: "Ledger", icon: "DollarSign" },
 ];
 
 const OVERFLOW_VIEWS: { view: CompanyView; label: string; icon: IconName }[] = [
+  { view: "command", label: "Command", icon: "LayoutDashboard" },
   { view: "upgrades", label: "Upgrades", icon: "Zap" },
   { view: "integrations", label: "Integrations", icon: "Plug" },
   { view: "traces", label: "Traces", icon: "Activity" },
@@ -157,7 +162,7 @@ export function MobileTabBar() {
   const isAdmin = viewer?.isAdmin ?? false;
 
   const companyId = (params?.companyId as Id<"companies"> | undefined) ?? undefined;
-  const currentView = (searchParams.get("view") ?? "office") as CompanyView;
+  const currentView = (searchParams.get("view") ?? "room") as CompanyView;
 
   const [moreOpen, setMoreOpen] = useState(false);
   const [globalMoreOpen, setGlobalMoreOpen] = useState(false);

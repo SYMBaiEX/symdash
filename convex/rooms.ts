@@ -4,7 +4,6 @@ import {
   internalQuery,
   internalMutation,
   type MutationCtx,
-  type QueryCtx,
 } from "./_generated/server";
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -54,19 +53,6 @@ function parseMentions(
     }
   }
   return hits;
-}
-
-/** Resolve the company's CEO agent (explicit ceoAgentId, else isCeo flag). */
-async function findCeo(
-  ctx: QueryCtx | MutationCtx,
-  company: Doc<"companies">,
-  agents: Doc<"agents">[],
-): Promise<Doc<"agents"> | null> {
-  if (company.ceoAgentId) {
-    const ceo = await ctx.db.get(company.ceoAgentId);
-    if (ceo) return ceo;
-  }
-  return agents.find((a) => a.isCeo) ?? agents[0] ?? null;
 }
 
 // ---------------------------------------------------------------------------
@@ -656,7 +642,7 @@ export const send = mutation({
   handler: async (ctx, args) => {
     const room = await ctx.db.get(args.roomId);
     if (!room) throw new Error("Room not found");
-    const { userId, company } = await requireCompany(ctx, room.companyId);
+    const { userId } = await requireCompany(ctx, room.companyId);
 
     const content = args.content.trim();
     if (!content) return { messageId: null };
@@ -666,17 +652,14 @@ export const send = mutation({
       .withIndex("by_company", (q) => q.eq("companyId", room.companyId))
       .collect();
 
-    // Resolve routing targets.
+    // Resolve routing targets. Discord-style: an agent only responds when it's
+    // @mentioned — so humans (you + invited friends) can chat freely without an
+    // agent jumping in. The ONLY exception is a DM room, where every message is
+    // addressed to that one agent (no tag needed).
     const mentioned = parseMentions(content, agents);
     let routed = mentioned;
-    if (routed.length === 0) {
-      // DM rooms route to their agent; everything else falls back to the CEO.
-      if (room.kind === "dm" && room.primaryAgentId) {
-        routed = [room.primaryAgentId];
-      } else {
-        const ceo = await findCeo(ctx, company, agents);
-        routed = ceo ? [ceo._id] : [];
-      }
+    if (routed.length === 0 && room.kind === "dm" && room.primaryAgentId) {
+      routed = [room.primaryAgentId];
     }
 
     const ts = now();
@@ -839,7 +822,7 @@ async function ensureCompanyRoomsImpl(
     companyId,
     kind: "general",
     name: "general",
-    topic: "Company-wide comms. @mention an agent, or leave it to the CEO.",
+    topic: "Company-wide comms. Chat freely — @mention an agent to bring them in.",
     status: "open",
     messageCount: 0,
     order: 0,

@@ -6,9 +6,10 @@ import { api } from "@/convex/_generated/api";
 import { useAuthActions } from "@convex-dev/auth/react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { motion } from "motion/react";
+import { motion, useReducedMotion } from "motion/react";
 import * as Lucide from "lucide-react";
 
+import { cn } from "@/lib/utils";
 import { CompanySidebar } from "@/components/shell/CompanySidebar";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -29,40 +30,57 @@ function SettingsSection({
   description,
   children,
   delay = 0,
+  tone = "primary",
 }: {
   icon: React.ReactNode;
   title: string;
   description?: string;
   children: React.ReactNode;
   delay?: number;
+  tone?: "primary" | "destructive";
 }) {
+  const reduceMotion = useReducedMotion();
+  const destructive = tone === "destructive";
   return (
     <motion.div
-      initial={{ opacity: 0, y: 14 }}
+      initial={reduceMotion ? false : { opacity: 0, y: 14 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.28, delay, ease: "easeOut" }}
       className="relative"
     >
-      <div className="glass-panel specular relative rounded-2xl overflow-hidden">
+      <div className="glass-panel specular relative overflow-hidden rounded-2xl">
         {/* Header */}
-        <div className="px-4 pt-4 pb-3 sm:px-6 sm:pt-5">
-          <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary/15 border border-primary/25 ring-1 ring-primary/10">
+        <header className="hud-sheen relative px-4 pb-3 pt-4 sm:px-6 sm:pt-5">
+          <div className="flex min-w-0 items-center gap-3">
+            <span
+              aria-hidden
+              className={cn(
+                "flex size-9 shrink-0 items-center justify-center rounded-xl ring-1",
+                destructive
+                  ? "bg-destructive/12 text-destructive ring-destructive/25"
+                  : "bg-primary/15 text-primary ring-primary/25",
+              )}
+              style={{
+                boxShadow: destructive
+                  ? "0 0 16px -6px var(--destructive)"
+                  : "0 0 16px -6px var(--glow)",
+              }}
+            >
               {icon}
-            </div>
-            <div>
-              <h2 className="font-heading text-sm font-semibold text-foreground tracking-tight">
+            </span>
+            <div className="min-w-0">
+              <h2 className="truncate font-heading text-sm font-semibold tracking-tight text-foreground">
                 {title}
               </h2>
               {description && (
-                <p className="text-[11px] text-muted-foreground mt-0.5 uppercase tracking-widest">
+                <p className="mt-0.5 truncate text-[10px] uppercase tracking-[0.16em] text-muted-foreground/70">
                   {description}
                 </p>
               )}
             </div>
           </div>
-        </div>
-        <Separator className="opacity-30 mx-4 sm:mx-6 w-auto" />
+        </header>
+        <Separator className="mx-4 w-auto opacity-30 sm:mx-6" />
         <div className="px-4 py-4 sm:px-6 sm:py-5">{children}</div>
       </div>
     </motion.div>
@@ -316,6 +334,7 @@ function DangerZoneSection() {
       title="Account"
       description="Session and account actions"
       delay={0.2}
+      tone="destructive"
     >
       <div className="flex items-center justify-between gap-4">
         <div>
@@ -356,17 +375,21 @@ export default function SettingsPage() {
 
       {/* Main content */}
       <div className="flex flex-1 flex-col min-w-0 min-h-0 overflow-hidden">
-        {/* Page header */}
-        <header className="brushed flex h-14 shrink-0 items-center gap-3 border-b border-border/50 px-6 backdrop-blur-sm">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-primary/15 border border-primary/25 ring-1 ring-primary/10">
-              <Lucide.Settings className="h-3.5 w-3.5 text-primary" />
-            </div>
-            <div>
-              <h1 className="font-heading text-sm font-semibold text-foreground leading-none tracking-tight">
+        {/* Page header — matches the Discord shell's brushed app-bar */}
+        <header className="brushed relative z-10 flex h-14 shrink-0 items-center gap-3 border-b border-border/60 px-4 backdrop-blur-sm sm:px-6">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <span
+              aria-hidden
+              className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-primary/15 text-primary ring-1 ring-primary/25"
+              style={{ boxShadow: "0 0 16px -6px var(--glow)" }}
+            >
+              <Lucide.Settings className="size-3.5" />
+            </span>
+            <div className="min-w-0">
+              <h1 className="truncate font-heading text-sm font-semibold leading-none tracking-tight text-foreground">
                 Settings
               </h1>
-              <p className="text-[10px] text-muted-foreground mt-0.5 uppercase tracking-widest">
+              <p className="mt-0.5 truncate text-[10px] uppercase tracking-[0.16em] text-muted-foreground/70">
                 Profile, workspace &amp; preferences
               </p>
             </div>

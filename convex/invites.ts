@@ -1,0 +1,355 @@
+import { query, mutation } from "./_generated/server";
+import type { MutationCtx } from "./_generated/server";
+import { v } from "convex/values";
+import type { Doc, Id } from "./_generated/dataModel";
+import {
+  requireCompany,
+  requireViewer,
+  getViewerId,
+  getUserEmail,
+  getProfile,
+  now,
+} from "./lib/access";
+
+// ---------------------------------------------------------------------------
+// Discord-style server invites for HUMAN friends.
+//
+// A `companyInvites` row is a shareable link (origin + "/invite/" + code) that
+// grants the redeemer scoped access to ONE company by inserting a
+// `companyMembers` row — no workspace membership required. Codes are minted
+// from crypto.randomUUID() (never the JS pseudo-random API) sliced to a short
+// url-safe token. The preview query is PUBLIC + resilient so anyone holding the
+// link can see the server name + inviter before deciding to join; it leaks no
+// sensitive data. Accept/list/revoke/member management require company access.
+// ---------------------------------------------------------------------------
+
+/** Roles an invite link may grant (humans only). */
+const INVITE_ROLE = v.union(v.literal("member"), v.literal("guest"));
+
+/** companyMembers roles (a superset, includes owner/admin used elsewhere). */
+type MemberRole = Doc<"companyMembers">["role"];
+
+/**
+ * Mint a short, url-safe, collision-checked invite code. Uses
+ * crypto.randomUUID() (allowed in Convex mutations) — NOT Math.random. We strip
+ * the dashes and take the leading 8 chars, retrying on the (astronomically
+ * rare) by_code collision so a live link can never be shadowed.
+ */
+async function mintCode(ctx: MutationCtx): Promise<string> {
+  for (let attempt = 0; attempt < 8; attempt++) {
+    const code = crypto.randomUUID().replace(/-/g, "").slice(0, 8);
+    const existing = await ctx.db
+      .query("companyInvites")
+      .withIndex("by_code", (q) => q.eq("code", code))
+      .first();
+    if (!existing) return code;
+  }
+  // Fallback: a longer slice is effectively guaranteed unique.
+  return crypto.randomUUID().replace(/-/g, "").slice(0, 16);
+}
+
+/** Resolve a user's best display name (auth name -> profile -> email -> null). */
+async function displayNameFor(
+  ctx: Parameters<typeof getUserEmail>[0],
+  userId: Id<"users">,
+): Promise<string | null> {
+  const user = await (ctx as { db: { get: (id: Id<"users">) => Promise<unknown> } }).db.get(
+    userId,
+  );
+  const authName = (user as { name?: string } | null)?.name;
+  if (authName && authName.trim()) return authName.trim();
+  const profile = await getProfile(ctx, userId);
+  if (profile?.displayName && profile.displayName.trim()) {
+    return profile.displayName.trim();
+  }
+  const email = await getUserEmail(ctx, userId);
+  if (email) return email.split("@")[0];
+  return null;
+}
+
+/** Whether an invite is currently spent (revoked / expired / at maxUses). */
+function inviteStatus(invite: Doc<"companyInvites">): {
+  expired: boolean;
+  revoked: boolean;
+  full: boolean;
+  usable: boolean;
+} {
+  const expired = invite.expiresAt != null && invite.expiresAt <= now();
+  const revoked = invite.revokedAt != null;
+  const full = invite.maxUses != null && invite.uses >= invite.maxUses;
+  return { expired, revoked, full, usable: !expired && !revoked && !full };
+}
+
+// ---------------------------------------------------------------------------
+// createInvite — mint a shareable link for a company the viewer can access.
+// ---------------------------------------------------------------------------
+
+export const createInvite = mutation({
+  args: {
+    companyId: v.id("companies"),
+    role: v.optional(INVITE_ROLE),
+    maxUses: v.optional(v.number()),
+    expiresInHours: v.optional(v.number()),
+  },
+  handler: async (ctx, args) => {
+    const { userId, company } = await requireCompany(ctx, args.companyId);
+
+    const maxUses =
+      args.maxUses != null && args.maxUses > 0
+        ? Math.floor(args.maxUses)
+        : undefined;
+    const expiresAt =
+      args.expiresInHours != null && args.expiresInHours > 0
+        ? now() + Math.floor(args.expiresInHours) * 60 * 60 * 1000
+        : undefined;
+
+    const code = await mintCode(ctx);
+
+    await ctx.db.insert("companyInvites", {
+      code,
+      companyId: company._id,
+      workspaceId: company.workspaceId,
+      role: args.role ?? "member",
+      createdByUserId: userId,
+      maxUses,
+      uses: 0,
+      expiresAt,
+      createdAt: now(),
+    });
+
+    return { code };
+  },
+});
+
+// ---------------------------------------------------------------------------
+// getInviteByCode — PUBLIC, resilient preview. No company auth: anyone holding
+// the link can preview it. Never throws; leaks no sensitive data.
+// ---------------------------------------------------------------------------
+
+export const getInviteByCode = query({
+  args: { code: v.string() },
+  handler: async (ctx, { code }) => {
+    const notFound = {
+      valid: false as const,
+      companyName: null as string | null,
+      inviterName: null as string | null,
+      role: null as "member" | "guest" | null,
+      expired: false,
+      full: false,
+    };
+
+    const invite = await ctx.db
+      .query("companyInvites")
+      .withIndex("by_code", (q) => q.eq("code", code))
+      .first();
+    if (!invite) return notFound;
+
+    const { expired, revoked, full, usable } = inviteStatus(invite);
+    // A revoked link is treated as not-found so we don't even reveal the server.
+    if (revoked) return notFound;
+
+    const company = await ctx.db.get(invite.companyId);
+    if (!company) return notFound;
+
+    const inviterName = await displayNameFor(ctx, invite.createdByUserId);
+
+    return {
+      valid: usable,
+      companyName: company.name,
+      inviterName,
+      role: invite.role,
+      expired,
+      full,
+    };
+  },
+});
+
+// ---------------------------------------------------------------------------
+// acceptInvite — redeem a link: requires auth, validates, inserts membership.
+// ---------------------------------------------------------------------------
+
+export const acceptInvite = mutation({
+  args: { code: v.string() },
+  handler: async (ctx, { code }) => {
+    const userId = await requireViewer(ctx);
+
+    const invite = await ctx.db
+      .query("companyInvites")
+      .withIndex("by_code", (q) => q.eq("code", code))
+      .first();
+    if (!invite) throw new Error("INVITE_NOT_FOUND");
+
+    const { expired, revoked, full } = inviteStatus(invite);
+    if (revoked) throw new Error("INVITE_REVOKED");
+    if (expired) throw new Error("INVITE_EXPIRED");
+    if (full) throw new Error("INVITE_FULL");
+
+    const company = await ctx.db.get(invite.companyId);
+    if (!company) throw new Error("INVITE_NOT_FOUND");
+
+    // Idempotent: if already a member, just route them in (don't burn a use).
+    const existing = await ctx.db
+      .query("companyMembers")
+      .withIndex("by_company_user", (q) =>
+        q.eq("companyId", invite.companyId).eq("userId", userId),
+      )
+      .unique();
+
+    if (!existing) {
+      await ctx.db.insert("companyMembers", {
+        companyId: invite.companyId,
+        workspaceId: invite.workspaceId,
+        userId,
+        role: invite.role,
+        invitedByUserId: invite.createdByUserId,
+        createdAt: now(),
+      });
+      await ctx.db.patch(invite._id, { uses: invite.uses + 1 });
+    }
+
+    return { companyId: invite.companyId };
+  },
+});
+
+// ---------------------------------------------------------------------------
+// listInvites — pending links for a company (company access required).
+// ---------------------------------------------------------------------------
+
+export const listInvites = query({
+  args: { companyId: v.id("companies") },
+  handler: async (ctx, { companyId }) => {
+    // Resilient: a stale/inaccessible id yields an empty list, not a crash.
+    const userId = await getViewerId(ctx);
+    if (!userId) return [];
+    const company = await ctx.db.get(companyId);
+    if (!company) return [];
+
+    let access = false;
+    try {
+      await requireCompany(ctx, companyId);
+      access = true;
+    } catch {
+      access = false;
+    }
+    if (!access) return [];
+
+    const invites = await ctx.db
+      .query("companyInvites")
+      .withIndex("by_company", (q) => q.eq("companyId", companyId))
+      .collect();
+
+    const rows = await Promise.all(
+      invites
+        .filter((i) => i.revokedAt == null)
+        .map(async (i) => {
+          const { expired, full } = inviteStatus(i);
+          return {
+            id: i._id,
+            code: i.code,
+            role: i.role,
+            uses: i.uses,
+            maxUses: i.maxUses ?? null,
+            expiresAt: i.expiresAt ?? null,
+            createdAt: i.createdAt,
+            createdByName: await displayNameFor(ctx, i.createdByUserId),
+            expired,
+            full,
+          };
+        }),
+    );
+
+    return rows.sort((a, b) => b.createdAt - a.createdAt);
+  },
+});
+
+// ---------------------------------------------------------------------------
+// revokeInvite — kill a link (company access required).
+// ---------------------------------------------------------------------------
+
+export const revokeInvite = mutation({
+  args: { inviteId: v.id("companyInvites") },
+  handler: async (ctx, { inviteId }) => {
+    const invite = await ctx.db.get(inviteId);
+    if (!invite) throw new Error("INVITE_NOT_FOUND");
+    // Authorize against the invite's company.
+    await requireCompany(ctx, invite.companyId);
+    if (invite.revokedAt == null) {
+      await ctx.db.patch(inviteId, { revokedAt: now() });
+    }
+    return { ok: true };
+  },
+});
+
+// ---------------------------------------------------------------------------
+// listMembers — human members of a company (company access required).
+// ---------------------------------------------------------------------------
+
+export const listMembers = query({
+  args: { companyId: v.id("companies") },
+  handler: async (ctx, { companyId }) => {
+    const userId = await getViewerId(ctx);
+    if (!userId) return [];
+    const company = await ctx.db.get(companyId);
+    if (!company) return [];
+
+    let access = false;
+    try {
+      await requireCompany(ctx, companyId);
+      access = true;
+    } catch {
+      access = false;
+    }
+    if (!access) return [];
+
+    const members = await ctx.db
+      .query("companyMembers")
+      .withIndex("by_company", (q) => q.eq("companyId", companyId))
+      .collect();
+
+    const rows = await Promise.all(
+      members.map(async (m) => ({
+        userId: m.userId,
+        name: await displayNameFor(ctx, m.userId),
+        email: await getUserEmail(ctx, m.userId),
+        role: m.role as MemberRole,
+        invitedByName: m.invitedByUserId
+          ? await displayNameFor(ctx, m.invitedByUserId)
+          : null,
+        joinedAt: m.createdAt,
+        isViewer: m.userId === userId,
+        isOwner: company.createdBy === m.userId,
+      })),
+    );
+
+    // Owner-ish roles first, then alphabetical by name/email.
+    const rank: Record<string, number> = { owner: 0, admin: 1, member: 2, guest: 3 };
+    return rows.sort(
+      (a, b) =>
+        (rank[a.role] ?? 9) - (rank[b.role] ?? 9) ||
+        (a.name ?? a.email ?? "").localeCompare(b.name ?? b.email ?? ""),
+    );
+  },
+});
+
+// ---------------------------------------------------------------------------
+// removeMember — eject a human member (company access required).
+// ---------------------------------------------------------------------------
+
+export const removeMember = mutation({
+  args: { companyId: v.id("companies"), userId: v.id("users") },
+  handler: async (ctx, { companyId, userId: targetUserId }) => {
+    const { company } = await requireCompany(ctx, companyId);
+    // The company owner (workspace creator) cannot be removed via this path.
+    if (company.createdBy === targetUserId) {
+      throw new Error("CANNOT_REMOVE_OWNER");
+    }
+    const row = await ctx.db
+      .query("companyMembers")
+      .withIndex("by_company_user", (q) =>
+        q.eq("companyId", companyId).eq("userId", targetUserId),
+      )
+      .unique();
+    if (row) await ctx.db.delete(row._id);
+    return { ok: true };
+  },
+});

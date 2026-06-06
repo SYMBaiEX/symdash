@@ -40,13 +40,8 @@ function CompanySwitcher({
 }) {
   const pathname = usePathname();
   const setCreateCompanyOpen = useUIStore((s) => s.setCreateCompanyOpen);
-  const viewer = useQuery(api.users.viewer);
-  const companies = useQuery(
-    api.companies.list,
-    viewer?.activeWorkspaceId
-      ? { workspaceId: viewer.activeWorkspaceId }
-      : "skip",
-  );
+  // Match the desktop rail: every reachable server (owned + invited).
+  const companies = useQuery(api.companies.listAccessible);
 
   const isCommandCenter =
     pathname === "/command-center" || pathname === "/";

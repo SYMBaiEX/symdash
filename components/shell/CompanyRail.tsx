@@ -25,6 +25,10 @@ import {
   destinationsFor,
   isDestinationActive,
 } from "@/components/shell/PrimaryNav";
+// Authored by the SOCIAL agent in this same run — imported by path; exists by build time.
+import InviteDialog from "@/components/social/InviteDialog";
+
+import type { Id } from "@/convex/_generated/dataModel";
 
 const LucideIcons = Lucide as unknown as Record<string, LucideIcon>;
 
@@ -52,12 +56,9 @@ export function CompanyRail() {
 
   const viewer = useQuery(api.users.viewer);
   const isAdmin = viewer?.isAdmin ?? false;
-  const companies = useQuery(
-    api.companies.list,
-    viewer?.activeWorkspaceId
-      ? { workspaceId: viewer.activeWorkspaceId }
-      : "skip",
-  );
+  // Every server the viewer can reach — owned workspaces + invited companies
+  // (companyMembers). Takes no args; resilient to signed-out / stale state.
+  const companies = useQuery(api.companies.listAccessible);
 
   async function handleSignOut() {
     await signOut();
@@ -65,6 +66,11 @@ export function CompanyRail() {
   }
 
   const isCommandCenter = pathname === "/command-center" || pathname === "/";
+
+  // Derive the active company id from the path so "Invite people" can scope to
+  // the current server. `/company/<id>` (and any nested view) → id; else null.
+  const companyMatch = pathname.match(/^\/company\/([^/]+)/);
+  const activeCompanyId = (companyMatch?.[1] as Id<"companies"> | undefined) ?? null;
 
   // Global destinations split by rail placement (single source of truth).
   const midDestinations = destinationsFor("mid");
@@ -204,6 +210,24 @@ export function CompanyRail() {
               size="md"
             />
           ))}
+
+          {/* ── Invite people — only on a /company/[id] route; no-ops off ── */}
+          {activeCompanyId && (
+            <InviteDialog
+              companyId={activeCompanyId}
+              trigger={
+                <RailTooltip label="Invite people">
+                  <button
+                    type="button"
+                    aria-label="Invite people to this company"
+                    className="relative flex h-10 w-10 items-center justify-center rounded-2xl text-muted-foreground outline-none transition-all duration-150 hover:-translate-y-0.5 hover:bg-primary/10 hover:text-primary active:translate-y-0 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background"
+                  >
+                    <Lucide.UserPlus className="h-5 w-5" />
+                  </button>
+                </RailTooltip>
+              }
+            />
+          )}
         </div>
 
         {/* ── Bottom cluster (Agent Builder, Admin, account) ──────── */}

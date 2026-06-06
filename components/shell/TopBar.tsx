@@ -1,6 +1,6 @@
 "use client";
 
-import { useParams } from "next/navigation";
+import { useParams, usePathname } from "next/navigation";
 import { useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
@@ -17,6 +17,28 @@ import { NotificationsButton } from "@/components/shell/NotificationsButton";
 
 const LucideIcons = Lucide as unknown as Record<string, LucideIcon>;
 
+// Off-company route → {title, icon}. Keeps the mobile/tablet app bar labelled
+// consistently with the global IA (matches CompanyRail + MobileTabBar).
+const ROUTE_TITLES: { prefix: string; title: string; icon: string }[] = [
+  { prefix: "/command-center", title: "Command Center", icon: "Rocket" },
+  { prefix: "/dms", title: "Direct Messages", icon: "MessageCircle" },
+  { prefix: "/integrations", title: "Integrations", icon: "Workflow" },
+  { prefix: "/agents/builder", title: "Agent Builder", icon: "Bot" },
+  { prefix: "/analytics", title: "Analytics", icon: "BarChart3" },
+  { prefix: "/admin", title: "Admin", icon: "ShieldCheck" },
+  { prefix: "/settings", title: "Settings", icon: "Settings" },
+];
+
+function routeMeta(pathname: string): { title: string; icon: string } {
+  // Longest prefix first so /agents/builder beats a hypothetical /agents.
+  const match = [...ROUTE_TITLES]
+    .sort((a, b) => b.prefix.length - a.prefix.length)
+    .find((r) => pathname === r.prefix || pathname.startsWith(`${r.prefix}/`));
+  return match
+    ? { title: match.title, icon: match.icon }
+    : { title: "Space Case", icon: "Rocket" };
+}
+
 /**
  * Mobile + tablet top app-bar (DESIGN_BIBLE §5.2).
  *
@@ -30,6 +52,7 @@ const LucideIcons = Lucide as unknown as Record<string, LucideIcon>;
  */
 export function TopBar() {
   const params = useParams();
+  const pathname = usePathname();
   const companyId = (params?.companyId as Id<"companies"> | undefined) ?? undefined;
 
   const { toggleNavDrawer, setCommandOpen } = useUIStore();
@@ -40,9 +63,13 @@ export function TopBar() {
   );
 
   const archetype = company ? archetypeByKey(company.archetype) : undefined;
-  // Index the Lucide namespace directly (static-component safe) and fall back to
-  // a module-level component — mirrors the accepted pattern in Inspector/Sidebar.
-  const ArchIcon = LucideIcons[archetype?.icon ?? "Rocket"] ?? Lucide.Rocket;
+  // On a company route, show the company archetype glyph; otherwise resolve the
+  // global route's icon. Index the Lucide namespace directly (static-component
+  // safe) with a module-level fallback — mirrors Inspector/Sidebar.
+  const meta = routeMeta(pathname);
+  const ArchIcon =
+    LucideIcons[archetype?.icon ?? (companyId ? "Rocket" : meta.icon)] ??
+    Lucide.Rocket;
 
   return (
     <header
@@ -80,7 +107,7 @@ export function TopBar() {
           )
         ) : (
           <h1 className="truncate font-heading text-sm font-semibold tracking-tight text-foreground">
-            Space Case
+            {meta.title}
           </h1>
         )}
       </div>

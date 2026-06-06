@@ -1286,4 +1286,67 @@ export default defineSchema({
     .index("by_provider", ["providerKey"])
     .index("by_provider_trigger", ["providerKey", "triggerKey"])
     .index("by_company", ["companyId"]),
+
+  // -------------------------------------------------------------------------
+  // Social: per-company ("server") human membership + invites + voice presence
+  // -------------------------------------------------------------------------
+
+  /**
+   * Explicit human membership in a company ("server"). Workspace owners/members
+   * keep access via workspaceMembers (see lib/access.tryCompany); this table
+   * grants invited friends scoped access to a SPECIFIC company without joining
+   * the whole workspace.
+   */
+  companyMembers: defineTable({
+    companyId: v.id("companies"),
+    workspaceId: v.id("workspaces"),
+    userId: v.id("users"),
+    role: v.union(
+      v.literal("owner"),
+      v.literal("admin"),
+      v.literal("member"),
+      v.literal("guest"),
+    ),
+    invitedByUserId: v.optional(v.id("users")),
+    createdAt: v.number(),
+  })
+    .index("by_company", ["companyId"])
+    .index("by_user", ["userId"])
+    .index("by_company_user", ["companyId", "userId"]),
+
+  /** Shareable invite links to a company ("server"). */
+  companyInvites: defineTable({
+    code: v.string(),
+    companyId: v.id("companies"),
+    workspaceId: v.id("workspaces"),
+    role: v.union(v.literal("member"), v.literal("guest")),
+    createdByUserId: v.id("users"),
+    maxUses: v.optional(v.number()), // null = unlimited
+    uses: v.number(),
+    expiresAt: v.optional(v.number()), // null = never
+    revokedAt: v.optional(v.number()),
+    createdAt: v.number(),
+  })
+    .index("by_code", ["code"])
+    .index("by_company", ["companyId"]),
+
+  /**
+   * Live voice-room presence (Discord-style voice channels). LiveKit owns the
+   * media; this table mirrors who's connected so the channel sidebar + member
+   * list can show "in voice" + speaking state without joining.
+   */
+  voicePresence: defineTable({
+    roomId: v.id("chatRooms"),
+    companyId: v.id("companies"),
+    userId: v.optional(v.id("users")),
+    identity: v.string(), // LiveKit participant identity
+    displayName: v.string(),
+    muted: v.optional(v.boolean()),
+    speaking: v.optional(v.boolean()),
+    joinedAt: v.number(),
+    lastSeenAt: v.number(),
+  })
+    .index("by_room", ["roomId"])
+    .index("by_company", ["companyId"])
+    .index("by_room_identity", ["roomId", "identity"]),
 });

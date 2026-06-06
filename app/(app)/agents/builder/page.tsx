@@ -30,19 +30,17 @@ import { cn } from "@/lib/utils";
 
 function BuilderHeader({ subtitle }: { subtitle: string }) {
   return (
-    <header className="brushed flex h-14 shrink-0 items-center gap-3 border-b border-border/50 px-6 backdrop-blur-sm">
-      <div className="flex items-center gap-2.5">
-        <div className="flex h-8 w-8 items-center justify-center rounded-xl border border-primary/25 bg-primary/15 ring-1 ring-primary/10">
-          <Lucide.Bot className="h-3.5 w-3.5 text-primary" />
-        </div>
-        <div>
-          <h1 className="font-heading text-sm font-semibold leading-none tracking-tight text-foreground">
-            Agent Builder
-          </h1>
-          <p className="mt-0.5 text-[11px] uppercase tracking-widest text-muted-foreground">
-            {subtitle}
-          </p>
-        </div>
+    <header className="brushed flex h-13 shrink-0 items-center gap-2.5 border-b border-border/60 px-4 backdrop-blur-sm sm:px-6">
+      <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-primary/25 bg-primary/15 ring-1 ring-primary/10">
+        <Lucide.Bot className="h-3.5 w-3.5 text-primary" />
+      </div>
+      <div className="min-w-0">
+        <h1 className="truncate font-heading text-sm font-semibold leading-none tracking-tight text-foreground">
+          Agent Builder
+        </h1>
+        <p className="mt-0.5 truncate text-[11px] uppercase tracking-widest text-muted-foreground">
+          {subtitle}
+        </p>
       </div>
     </header>
   );
@@ -169,7 +167,7 @@ function AgentBuilderPageInner() {
     return (
       <div className="flex flex-1 min-h-0 w-full overflow-hidden">
         <CompanySidebar companyId={resolvedCompanyId ?? undefined} />
-        <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+        <div className="flex min-w-0 min-h-0 flex-1 flex-col overflow-hidden">
           <BuilderHeader subtitle="Loading workspace…" />
           <BuilderSkeleton />
         </div>
@@ -184,7 +182,7 @@ function AgentBuilderPageInner() {
     <div className="flex flex-1 min-h-0 w-full overflow-hidden">
       <CompanySidebar companyId={resolvedCompanyId ?? undefined} />
 
-      <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+      <div className="flex min-w-0 min-h-0 flex-1 flex-col overflow-hidden">
         <BuilderHeader
           subtitle={
             resolvedCompanyId
@@ -213,7 +211,7 @@ export default function AgentBuilderPage() {
       fallback={
         <div className="flex flex-1 min-h-0 w-full overflow-hidden">
           <CompanySidebar />
-          <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+          <div className="flex min-w-0 min-h-0 flex-1 flex-col overflow-hidden">
             <BuilderHeader subtitle="Loading…" />
             <BuilderSkeleton />
           </div>

@@ -7,9 +7,11 @@ import {
   requireWorkspaceMember,
   tryCompany,
   tryWorkspaceMember,
+  getViewerId,
   now,
   generateAgentName,
 } from "./lib/access";
+import type { Doc } from "./_generated/dataModel";
 import { archetypeByKey, roleTemplateByKey, stationForTaskType } from "@/lib/catalog";
 import { generateWorld, stationTypesForRoles } from "./lib/worldgen";
 import type { ProposedRole, ProposedTask } from "@/lib/types";
@@ -368,6 +370,56 @@ export const list = query({
       .query("companies")
       .withIndex("by_workspace", (q) => q.eq("workspaceId", args.workspaceId))
       .collect();
+  },
+});
+
+/**
+ * Every company ("server") the viewer can reach: those in any workspace they
+ * belong to (owned/team), PLUS companies they were explicitly invited to
+ * (companyMembers) — possibly across other people's workspaces. Powers the
+ * Discord-style server rail. Resilient: returns [] when signed out.
+ */
+export const listAccessible = query({
+  args: {},
+  handler: async (ctx) => {
+    const userId = await getViewerId(ctx);
+    if (!userId) return [];
+
+    const byId = new Map<string, Doc<"companies">>();
+
+    // Companies in workspaces the viewer is a member of.
+    const memberships = await ctx.db
+      .query("workspaceMembers")
+      .withIndex("by_user", (q) => q.eq("userId", userId))
+      .collect();
+    for (const m of memberships) {
+      const companies = await ctx.db
+        .query("companies")
+        .withIndex("by_workspace", (q) => q.eq("workspaceId", m.workspaceId))
+        .collect();
+      for (const c of companies) byId.set(String(c._id), c);
+    }
+
+    // Companies the viewer was invited to (scoped membership).
+    const invited = await ctx.db
+      .query("companyMembers")
+      .withIndex("by_user", (q) => q.eq("userId", userId))
+      .collect();
+    for (const cm of invited) {
+      if (byId.has(String(cm.companyId))) continue;
+      const c = await ctx.db.get(cm.companyId);
+      if (c && c.status !== "archived") byId.set(String(c._id), c);
+    }
+
+    return [...byId.values()]
+      .filter((c) => c.status !== "archived")
+      .map((c) => ({
+        _id: c._id,
+        name: c.name,
+        archetype: c.archetype,
+        status: c.status,
+        workspaceId: c.workspaceId,
+      }));
   },
 });
 

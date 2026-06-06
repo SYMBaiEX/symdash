@@ -66,20 +66,18 @@ export default function IntegrationsPage() {
       <CompanySidebar />
 
       <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-        {/* Header — brushed machined bar */}
-        <header className="brushed flex h-14 shrink-0 items-center gap-3 border-b border-border/50 px-6 backdrop-blur-sm">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-8 w-8 items-center justify-center rounded-xl border border-accent/25 bg-accent/15 ring-1 ring-accent/10">
-              <WorkflowIcon className="h-3.5 w-3.5 text-accent" />
-            </div>
-            <div>
-              <h1 className="font-heading text-sm font-semibold leading-none tracking-tight text-foreground">
-                Automations & Integrations
-              </h1>
-              <p className="mt-0.5 text-[11px] uppercase tracking-widest text-muted-foreground">
-                Build workflows · connect services
-              </p>
-            </div>
+        {/* Header — brushed machined bar (matches the Discord shell) */}
+        <header className="brushed flex h-13 shrink-0 items-center gap-2.5 border-b border-border/60 px-4 backdrop-blur-sm sm:px-6">
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-accent/25 bg-accent/15 ring-1 ring-accent/10">
+            <WorkflowIcon className="h-3.5 w-3.5 text-accent" />
+          </div>
+          <div className="min-w-0">
+            <h1 className="truncate font-heading text-sm font-semibold leading-none tracking-tight text-foreground">
+              Automations & Integrations
+            </h1>
+            <p className="mt-0.5 truncate text-[11px] uppercase tracking-widest text-muted-foreground">
+              Build workflows · connect services
+            </p>
           </div>
         </header>
 
@@ -98,7 +96,7 @@ export default function IntegrationsPage() {
           </div>
         ) : (
           <Tabs defaultValue="workflows" className="flex min-h-0 flex-1 flex-col">
-            <div className="shrink-0 border-b border-border/50 px-6 pt-3">
+            <div className="shrink-0 border-b border-border/60 px-4 pt-3 sm:px-6">
               <TabsList>
                 <TabsTrigger value="workflows">
                   <WorkflowIcon className="size-4" aria-hidden />
@@ -113,7 +111,7 @@ export default function IntegrationsPage() {
 
             <TabsContent value="workflows" className="min-h-0 flex-1">
               <ScrollArea className="h-full min-h-0">
-                <div className="p-6">
+                <div className="p-4 sm:p-6">
                   <WorkflowList
                     companyId={activeCompanyId}
                     onOpen={setOpenWorkflowId}
@@ -124,7 +122,7 @@ export default function IntegrationsPage() {
 
             <TabsContent value="integrations" className="min-h-0 flex-1">
               <ScrollArea className="h-full min-h-0">
-                <div className="p-6">
+                <div className="p-4 sm:p-6">
                   <IntegrationLibrary companyId={activeCompanyId} />
                 </div>
               </ScrollArea>

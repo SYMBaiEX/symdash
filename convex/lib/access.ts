@@ -64,15 +64,41 @@ export async function requireWorkspaceMember(
   return { userId, membership };
 }
 
-/** Assert the viewer can access a company; returns the company doc. */
+/**
+ * Whether `userId` is an explicit member of `companyId` (invited friend).
+ * Scoped, additive access that does NOT require workspace membership.
+ */
+export async function isCompanyMember(
+  ctx: AnyCtx,
+  companyId: Id<"companies">,
+  userId: Id<"users">,
+): Promise<boolean> {
+  const row = await ctx.db
+    .query("companyMembers")
+    .withIndex("by_company_user", (q) =>
+      q.eq("companyId", companyId).eq("userId", userId),
+    )
+    .unique();
+  return Boolean(row);
+}
+
+/**
+ * Assert the viewer can access a company; returns the company doc. Access is
+ * granted to workspace members (owners/team) OR explicit company members
+ * (invited friends — companyMembers). Additive: existing workspace-member
+ * access is unchanged.
+ */
 export async function requireCompany(
   ctx: AnyCtx,
   companyId: Id<"companies">,
 ): Promise<{ userId: Id<"users">; company: Doc<"companies"> }> {
   const company = await ctx.db.get(companyId);
   if (!company) throw new Error("Company not found");
-  const { userId } = await requireWorkspaceMember(ctx, company.workspaceId);
-  return { userId, company };
+  const userId = await requireViewer(ctx);
+  const ws = await tryWorkspaceMember(ctx, company.workspaceId);
+  if (ws) return { userId, company };
+  if (await isCompanyMember(ctx, companyId, userId)) return { userId, company };
+  throw new Error("No access to this company");
 }
 
 /** Assert the viewer can access an agent; returns agent + company. */
@@ -115,16 +141,22 @@ export async function tryWorkspaceMember(
   return { userId, membership };
 }
 
-/** Like requireCompany, but returns null instead of throwing. */
+/**
+ * Like requireCompany, but returns null instead of throwing. Grants access to
+ * workspace members OR explicit company members (invited friends).
+ */
 export async function tryCompany(
   ctx: AnyCtx,
   companyId: Id<"companies">,
 ): Promise<{ userId: Id<"users">; company: Doc<"companies"> } | null> {
   const company = await ctx.db.get(companyId);
   if (!company) return null;
-  const access = await tryWorkspaceMember(ctx, company.workspaceId);
-  if (!access) return null;
-  return { userId: access.userId, company };
+  const userId = await getViewerId(ctx);
+  if (!userId) return null;
+  const ws = await tryWorkspaceMember(ctx, company.workspaceId);
+  if (ws) return { userId, company };
+  if (await isCompanyMember(ctx, companyId, userId)) return { userId, company };
+  return null;
 }
 
 /** Like requireAgent, but returns null instead of throwing. */

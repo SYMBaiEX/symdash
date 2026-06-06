@@ -19,17 +19,21 @@ export default function AnalyticsPage() {
       <CompanySidebar />
 
       <div className="flex flex-1 flex-col min-w-0 min-h-0 overflow-hidden">
-        {/* Page header */}
-        <header className="brushed flex h-14 shrink-0 items-center gap-3 border-b border-border/50 px-4 backdrop-blur-sm sm:px-6">
-          <div className="flex items-center gap-2.5">
-            <span className="flex h-8 w-8 items-center justify-center rounded-xl border border-primary/25 bg-primary/15 ring-1 ring-primary/10">
-              <Lucide.BarChart3 aria-hidden className="h-3.5 w-3.5 text-primary" />
+        {/* Page header — matches the Discord shell's brushed app-bar */}
+        <header className="brushed relative z-10 flex h-14 shrink-0 items-center gap-3 border-b border-border/60 px-4 backdrop-blur-sm sm:px-6">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <span
+              aria-hidden
+              className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-primary/15 text-primary ring-1 ring-primary/25"
+              style={{ boxShadow: "0 0 16px -6px var(--glow)" }}
+            >
+              <Lucide.BarChart3 className="size-3.5" />
             </span>
-            <div>
-              <h1 className="font-heading text-sm font-semibold leading-none tracking-tight text-foreground">
+            <div className="min-w-0">
+              <h1 className="truncate font-heading text-sm font-semibold leading-none tracking-tight text-foreground">
                 Analytics
               </h1>
-              <p className="mt-0.5 text-[10px] uppercase tracking-widest text-muted-foreground">
+              <p className="mt-0.5 truncate text-[10px] uppercase tracking-[0.16em] text-muted-foreground/70">
                 Workspace performance
               </p>
             </div>

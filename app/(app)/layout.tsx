@@ -1,5 +1,6 @@
 "use client";
 
+import { usePathname } from "next/navigation";
 import { Authenticated, AuthLoading, Unauthenticated } from "convex/react";
 import { BootstrapGate } from "@/components/shell/BootstrapGate";
 import { CompanyRail } from "@/components/shell/CompanyRail";
@@ -54,7 +55,18 @@ function AuthSkeleton() {
 // Redirect shell for unauthenticated users
 // ---------------------------------------------------------------------------
 
-function UnauthRedirect() {
+/**
+ * Signed-out gate. Public invite-accept links (`/invite/*`) render bare (no
+ * authed shell) so a friend can preview the server + sign in to join; every
+ * other (app) route bounces to the landing.
+ */
+function UnauthGate({ children }: { children: React.ReactNode }) {
+  const pathname = usePathname();
+  if (pathname?.startsWith("/invite/")) {
+    return (
+      <div className="fixed inset-0 overflow-y-auto bg-background">{children}</div>
+    );
+  }
   if (typeof window !== "undefined") {
     window.location.replace("/");
   }
@@ -73,7 +85,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
       </AuthLoading>
 
       <Unauthenticated>
-        <UnauthRedirect />
+        <UnauthGate>{children}</UnauthGate>
       </Unauthenticated>
 
       <Authenticated>
@@ -117,12 +129,15 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
                 never hidden behind the fixed MobileTabBar.
               */}
               <div className="flex flex-1 min-h-0 overflow-hidden pb-[calc(3.5rem+env(safe-area-inset-bottom))] md:pb-0">
-                {/* Page content — each page is responsible for its own sidebar */}
+                {/* Page content — each page is responsible for its own sidebar.
+                    `min-h-0` + `min-w-0` let this flex child shrink below its
+                    content so pages own their scroll instead of blowing the box
+                    out (no off-shape pages / double scrollbars). */}
                 <main
                   id="main-content"
                   tabIndex={-1}
                   role="main"
-                  className="flex flex-1 min-w-0 overflow-hidden outline-none"
+                  className="flex min-h-0 min-w-0 flex-1 overflow-hidden outline-none"
                 >
                   {children}
                 </main>
