@@ -3,6 +3,7 @@ import { z } from "zod";
 import { internal } from "./_generated/api";
 import type { ActionCtx } from "./_generated/server";
 import type { Id } from "./_generated/dataModel";
+import { resolveApiKey } from "./lib/integrationAuth";
 
 /**
  * Agent chat tools — the real, in-chat capabilities an agent can call while
@@ -146,7 +147,12 @@ export function buildAgentTools(
         query: z.string().describe("The search query"),
       }),
       execute: safe(async ({ query }) => {
-        const apiKey = process.env.TINYFISH_API_KEY;
+        const apiKey = await resolveApiKey(
+          ctx,
+          companyId,
+          "tinyfish",
+          "TINYFISH_API_KEY",
+        );
         if (!apiKey) return { error: "Web search is not configured." };
         const u = new URL("https://api.search.tinyfish.ai");
         u.searchParams.set("query", query);

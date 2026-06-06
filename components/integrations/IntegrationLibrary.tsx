@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useMemo, useId } from "react";
-import { useQuery, useMutation } from "convex/react";
+import { useQuery, useMutation, useAction } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { INTEGRATIONS, type IntegrationDef } from "@/lib/catalog";
@@ -131,6 +131,298 @@ function getIcon(name: string, className?: string) {
 }
 
 // ---------------------------------------------------------------------------
+// Credential Vault — encrypted API keys, stored in Convex (no env vars).
+// Add a key, pick the active one from the list, delete keys. Secrets are
+// AES-256-GCM encrypted server-side and never returned — only label + last-4.
+// ---------------------------------------------------------------------------
+
+function CredentialVault({
+  integration,
+  companyId,
+}: {
+  integration: MergedIntegration;
+  companyId: Id<"companies">;
+}) {
+  const credentials = useQuery(api.credentials.listCredentials, {
+    companyId,
+    integrationKey: integration.key,
+  });
+  const saveCredential = useAction(api.credentials.saveCredential);
+  const setActive = useMutation(api.credentials.setActiveCredential);
+  const deleteCred = useMutation(api.credentials.deleteCredential);
+
+  const [label, setLabel] = useState("");
+  const [apiKey, setApiKey] = useState("");
+  const [showKey, setShowKey] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const labelId = useId();
+  const keyId = useId();
+
+  const isLoading = credentials === undefined;
+  const list = Array.isArray(credentials) ? credentials : [];
+
+  async function handleAdd(e: React.FormEvent) {
+    e.preventDefault();
+    const key = apiKey.trim();
+    if (!key || saving) return;
+    setSaving(true);
+    try {
+      await saveCredential({
+        companyId,
+        integrationKey: integration.key,
+        label: label.trim() || "Default",
+        apiKey: key,
+      });
+      toast.success(`Key saved to ${integration.name}.`, {
+        description: "Encrypted and set as the active credential.",
+      });
+      announce(`API key saved for ${integration.name}.`);
+      setLabel("");
+      setApiKey("");
+      setShowKey(false);
+    } catch (err) {
+      const detail = err instanceof Error ? err.message : undefined;
+      toast.error("Couldn’t save key", { description: detail });
+      announce(`Failed to save key for ${integration.name}.`, "assertive");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleSetActive(id: Id<"integrationCredentials">) {
+    setBusyId(id);
+    try {
+      await setActive({
+        companyId,
+        integrationKey: integration.key,
+        credentialId: id,
+      });
+      announce("Active credential updated.");
+    } catch (err) {
+      const detail = err instanceof Error ? err.message : undefined;
+      toast.error("Couldn’t switch active key", { description: detail });
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function handleDelete(id: Id<"integrationCredentials">) {
+    setBusyId(id);
+    try {
+      await deleteCred({ credentialId: id });
+      toast.success("Key removed.");
+      announce("API key removed.");
+    } catch (err) {
+      const detail = err instanceof Error ? err.message : undefined;
+      toast.error("Couldn’t remove key", { description: detail });
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  return (
+    <div className="space-y-3">
+      <div className="flex items-center gap-2">
+        <p className="hud-meta text-muted-foreground">API keys</p>
+        <div className="h-px flex-1 bg-white/[0.06]" />
+        {!isLoading && list.length > 0 && (
+          <span className="text-[10px] tabular-nums text-muted-foreground/60">
+            {list.length} stored
+          </span>
+        )}
+      </div>
+
+      {/* Stored credentials */}
+      {isLoading ? (
+        <div className="space-y-2" role="status" aria-busy="true">
+          <span className="sr-only">Loading stored keys…</span>
+          {[0, 1].map((i) => (
+            <div
+              key={i}
+              className="h-11 animate-pulse rounded-xl border border-white/[0.06] bg-white/[0.03]"
+            />
+          ))}
+        </div>
+      ) : list.length === 0 ? (
+        <div className="flex items-center gap-2 rounded-xl border border-dashed border-white/[0.1] bg-white/[0.02] px-3 py-3 text-xs text-muted-foreground">
+          <Lucide.KeyRound aria-hidden className="size-3.5 shrink-0 text-primary/60" />
+          No keys yet — add one below to activate {integration.name}.
+        </div>
+      ) : (
+        <ul
+          className="space-y-2"
+          role="radiogroup"
+          aria-label={`Active ${integration.name} key`}
+        >
+          {list.map((cred) => {
+            const rowBusy = busyId === cred.id;
+            return (
+              <li key={cred.id}>
+                <div
+                  className={cn(
+                    "flex items-center gap-3 rounded-xl border px-3 py-2",
+                    "[transition:border-color_var(--dur-fast)_var(--ease-enter),background-color_var(--dur-fast)_var(--ease-enter)]",
+                    cred.isActive
+                      ? "border-[var(--color-status-running)]/45 bg-[var(--color-status-running)]/[0.08]"
+                      : "border-white/[0.08] bg-white/[0.03]",
+                  )}
+                >
+                  {/* Active selector (radio) */}
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={cred.isActive}
+                    aria-label={
+                      cred.isActive
+                        ? `${cred.label} is the active key`
+                        : `Use ${cred.label} as the active key`
+                    }
+                    disabled={rowBusy || cred.isActive}
+                    onClick={() => handleSetActive(cred.id)}
+                    className={cn(
+                      "flex size-5 shrink-0 items-center justify-center rounded-full border",
+                      "focus-visible:ring-2 focus-visible:ring-primary/50 focus-visible:outline-none",
+                      cred.isActive
+                        ? "border-[var(--color-status-running)] bg-[var(--color-status-running)]/20"
+                        : "border-white/20 hover:border-primary/50",
+                      rowBusy && "opacity-50",
+                    )}
+                  >
+                    {cred.isActive && (
+                      <span className="size-2 rounded-full bg-[var(--color-status-running)]" />
+                    )}
+                  </button>
+
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2">
+                      <span className="truncate text-sm font-medium text-foreground">
+                        {cred.label}
+                      </span>
+                      {cred.isActive && (
+                        <span className="inline-flex h-4 shrink-0 items-center rounded-[4px] border border-[var(--color-status-running)]/35 bg-[var(--color-status-running)]/12 px-1 text-[9px] font-semibold tracking-[0.06em] text-[var(--color-status-running)] uppercase">
+                          Active
+                        </span>
+                      )}
+                    </div>
+                    <span className="font-mono text-[11px] text-muted-foreground">
+                      ••••&thinsp;{cred.last4 || "????"}
+                    </span>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => handleDelete(cred.id)}
+                    disabled={rowBusy}
+                    aria-label={`Delete ${cred.label}`}
+                    className={cn(
+                      "flex size-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground",
+                      "focus-visible:ring-2 focus-visible:ring-destructive/50 focus-visible:outline-none",
+                      "[transition:color_var(--dur-fast)_var(--ease-enter),background-color_var(--dur-fast)_var(--ease-enter)]",
+                      "hover:bg-destructive/10 hover:text-destructive",
+                      rowBusy && "opacity-50",
+                    )}
+                  >
+                    {rowBusy ? (
+                      <Lucide.Loader2 aria-hidden className="size-3.5 animate-spin" />
+                    ) : (
+                      <Lucide.Trash2 aria-hidden className="size-3.5" />
+                    )}
+                  </button>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+
+      {/* Add-key form */}
+      <form
+        onSubmit={handleAdd}
+        className="space-y-2 rounded-xl border border-white/[0.06] bg-white/[0.02] p-3"
+      >
+        <div className="space-y-1.5">
+          <label htmlFor={labelId} className="hud-meta text-muted-foreground/80">
+            Label
+          </label>
+          <input
+            id={labelId}
+            type="text"
+            value={label}
+            onChange={(e) => setLabel(e.target.value)}
+            placeholder="e.g. Production key"
+            autoComplete="off"
+            className={cn(
+              "glass-inset h-10 w-full rounded-lg border border-white/[0.08] px-3 text-sm",
+              "text-foreground placeholder:text-muted-foreground/50",
+              "focus:border-primary/45 focus:ring-1 focus:ring-primary/45 focus:outline-none",
+            )}
+          />
+        </div>
+        <div className="space-y-1.5">
+          <label htmlFor={keyId} className="hud-meta text-muted-foreground/80">
+            API key
+          </label>
+          <div className="relative">
+            <input
+              id={keyId}
+              type={showKey ? "text" : "password"}
+              value={apiKey}
+              onChange={(e) => setApiKey(e.target.value)}
+              placeholder="Paste the secret key"
+              autoComplete="off"
+              spellCheck={false}
+              className={cn(
+                "glass-inset h-10 w-full rounded-lg border border-white/[0.08] pr-10 pl-3 font-mono text-sm",
+                "text-foreground placeholder:text-muted-foreground/50 placeholder:font-sans",
+                "focus:border-primary/45 focus:ring-1 focus:ring-primary/45 focus:outline-none",
+              )}
+            />
+            <button
+              type="button"
+              onClick={() => setShowKey((s) => !s)}
+              aria-label={showKey ? "Hide key" : "Show key"}
+              className={cn(
+                "absolute top-1/2 right-1 flex size-8 -translate-y-1/2 items-center justify-center rounded-lg text-muted-foreground",
+                "focus-visible:ring-2 focus-visible:ring-primary/50 focus-visible:outline-none hover:text-foreground",
+              )}
+            >
+              {showKey ? (
+                <Lucide.EyeOff aria-hidden className="size-3.5" />
+              ) : (
+                <Lucide.Eye aria-hidden className="size-3.5" />
+              )}
+            </button>
+          </div>
+        </div>
+        <div className="flex items-center gap-2 pt-0.5">
+          <Lucide.ShieldCheck
+            aria-hidden
+            className="size-3 shrink-0 text-[var(--chart-4)]"
+          />
+          <p className="text-[10px] leading-tight text-muted-foreground">
+            Encrypted at rest. The full key is never shown again.
+          </p>
+          <Button
+            type="submit"
+            size="sm"
+            disabled={!apiKey.trim() || saving}
+            className="ml-auto h-8 gap-1.5 text-xs"
+          >
+            {saving ? (
+              <Lucide.Loader2 aria-hidden className="size-3.5 animate-spin" />
+            ) : (
+              <Lucide.Plus aria-hidden className="size-3.5" />
+            )}
+            Add key
+          </Button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
 // Connect Dialog
 // ---------------------------------------------------------------------------
 
@@ -150,6 +442,7 @@ function ConnectDialog({ integration, companyId, onClose }: ConnectDialogProps) 
 
   const isConnected = integration.status !== "not_connected";
   const prodLocked = integration.approvalPolicy === "never";
+  const isApiKey = integration.authMethod === "api_key";
 
   async function handleConnect() {
     setBusy(true);
@@ -218,8 +511,13 @@ function ConnectDialog({ integration, companyId, onClose }: ConnectDialogProps) 
           </div>
         </div>
 
+        {/* API-key vault — store/select/manage encrypted keys (no env vars). */}
+        {isApiKey && (
+          <CredentialVault integration={integration} companyId={companyId} />
+        )}
+
         {/* Mode selector — radiogroup (color + icon + label, keyboard-reachable) */}
-        {!isConnected && (
+        {!isApiKey && !isConnected && (
           <div className="space-y-2">
             <p id={groupId} className="hud-meta pl-0.5 text-muted-foreground">
               Connection mode
@@ -314,7 +612,7 @@ function ConnectDialog({ integration, companyId, onClose }: ConnectDialogProps) 
 
         {/* Production warning */}
         <AnimatePresence initial={false}>
-          {!isConnected && mode === "prod" && (
+          {!isApiKey && !isConnected && mode === "prod" && (
             <motion.div
               key="prod-warning"
               variants={fadeRise}
@@ -337,9 +635,18 @@ function ConnectDialog({ integration, companyId, onClose }: ConnectDialogProps) 
         <div className="flex gap-2 rounded-xl border border-white/[0.06] bg-white/[0.02] px-3 py-2.5">
           <Lucide.Repeat2 aria-hidden className="mt-0.5 size-4 shrink-0 text-primary/70" />
           <p className="text-xs leading-relaxed text-muted-foreground">
-            Once connected, this integration is{" "}
-            <span className="font-medium text-foreground">reusable by all agents</span> in your
-            company — no per-agent setup needed.
+            {isApiKey ? (
+              <>
+                The <span className="font-medium text-foreground">active key</span> is shared by
+                every agent and workflow in your company — switch or revoke it here anytime.
+              </>
+            ) : (
+              <>
+                Once connected, this integration is{" "}
+                <span className="font-medium text-foreground">reusable by all agents</span> in your
+                company — no per-agent setup needed.
+              </>
+            )}
           </p>
         </div>
 
@@ -365,32 +672,41 @@ function ConnectDialog({ integration, companyId, onClose }: ConnectDialogProps) 
         <Separator className="bg-white/[0.06]" />
 
         <DialogFooter className="gap-2">
-          <Button type="button" variant="outline" onClick={onClose}>
-            Cancel
-          </Button>
-          {isConnected ? (
-            <Button
-              type="button"
-              variant="destructive"
-              onClick={handleDisconnect}
-              disabled={busy}
-            >
-              {busy ? (
-                <Lucide.Loader2 aria-hidden className="size-3.5 animate-spin" />
-              ) : (
-                <Lucide.Unplug aria-hidden className="size-3.5" />
-              )}
-              Disconnect
+          {isApiKey ? (
+            <Button type="button" onClick={onClose}>
+              <Lucide.Check aria-hidden className="size-3.5" />
+              Done
             </Button>
           ) : (
-            <Button type="button" onClick={handleConnect} disabled={busy}>
-              {busy ? (
-                <Lucide.Loader2 aria-hidden className="size-3.5 animate-spin" />
+            <>
+              <Button type="button" variant="outline" onClick={onClose}>
+                Cancel
+              </Button>
+              {isConnected ? (
+                <Button
+                  type="button"
+                  variant="destructive"
+                  onClick={handleDisconnect}
+                  disabled={busy}
+                >
+                  {busy ? (
+                    <Lucide.Loader2 aria-hidden className="size-3.5 animate-spin" />
+                  ) : (
+                    <Lucide.Unplug aria-hidden className="size-3.5" />
+                  )}
+                  Disconnect
+                </Button>
               ) : (
-                <Lucide.Plug aria-hidden className="size-3.5" />
+                <Button type="button" onClick={handleConnect} disabled={busy}>
+                  {busy ? (
+                    <Lucide.Loader2 aria-hidden className="size-3.5 animate-spin" />
+                  ) : (
+                    <Lucide.Plug aria-hidden className="size-3.5" />
+                  )}
+                  {mode === "prod" ? "Submit for approval" : "Connect sandbox"}
+                </Button>
               )}
-              {mode === "prod" ? "Submit for approval" : "Connect sandbox"}
-            </Button>
+            </>
           )}
         </DialogFooter>
       </DialogContent>

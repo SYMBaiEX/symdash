@@ -20,6 +20,7 @@ import {
 
 import { cn } from "@/lib/utils";
 import type { MessagePart } from "./types";
+import { Markdown } from "./Markdown";
 
 // ---------------------------------------------------------------------------
 // MessageParts — renders the ordered parts of a rich agent turn, modeled on
@@ -43,12 +44,9 @@ export function MessageParts({ parts }: { parts: MessagePart[] }) {
       {parts.map((part, i) => {
         if (part.type === "text") {
           return part.text.trim() ? (
-            <p
-              key={i}
-              className="whitespace-pre-wrap break-words text-sm leading-relaxed"
-            >
-              {part.text}
-            </p>
+            <div key={i} className="break-words">
+              <Markdown>{part.text}</Markdown>
+            </div>
           ) : null;
         }
         if (part.type === "reasoning") {

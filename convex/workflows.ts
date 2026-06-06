@@ -12,6 +12,7 @@ import { internal } from "./_generated/api";
 import { generateText } from "ai";
 import { chatModel, DEFAULT_MODEL } from "./lib/ai";
 import { estimateCostCents } from "./lib/agentContext";
+import { resolveApiKey } from "./lib/integrationAuth";
 import {
   requireCompany,
   tryCompany,
@@ -1218,11 +1219,16 @@ export const runWorkflow = internalAction({
             // Auth is the platform-shared TINYFISH_API_KEY (env); search is free
             // + read-only, so no per-company credential or approval is needed.
             if (integrationKey === "tinyfish") {
-              const apiKey = process.env.TINYFISH_API_KEY;
+              const apiKey = await resolveApiKey(
+                ctx,
+                workflow.companyId,
+                "tinyfish",
+                "TINYFISH_API_KEY",
+              );
               if (!apiKey) {
                 stepStatus = "failed";
                 stepError =
-                  "TinyFish is not configured (missing TINYFISH_API_KEY).";
+                  "TinyFish is not configured — add an API key in the credential vault.";
                 log("error", stepError);
                 break;
               }

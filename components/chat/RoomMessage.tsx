@@ -5,6 +5,7 @@ import { motion } from "motion/react";
 import { cn } from "@/lib/utils";
 import { agentHue, type MessageLite, type MessagePart } from "./types";
 import { MessageParts } from "./MessageParts";
+import { Markdown } from "./Markdown";
 
 /**
  * A single room message row. Three author kinds:
@@ -54,6 +55,8 @@ export const RoomMessage = React.memo(function RoomMessage({
         .join("\n\n")
     : "";
   const text = textFromParts || message.content;
+  // Agent prose auto-formats as Markdown; user + ambient stay plain text.
+  const renderMarkdown = !isUser && !ambient;
 
   return (
     <motion.div
@@ -113,7 +116,9 @@ export const RoomMessage = React.memo(function RoomMessage({
         {(text || message.pending || toolParts.length === 0) && (
           <div
             className={cn(
-              "rounded-2xl px-3.5 py-2 text-sm leading-relaxed whitespace-pre-wrap break-words",
+              "rounded-2xl px-3.5 py-2 text-sm leading-relaxed break-words",
+              // Markdown manages its own whitespace; only plain text needs pre-wrap.
+              !renderMarkdown && "whitespace-pre-wrap",
               ambient
                 ? "bg-background/55 backdrop-blur-md"
                 : isUser
@@ -122,7 +127,7 @@ export const RoomMessage = React.memo(function RoomMessage({
               isUser ? "rounded-tr-sm" : "rounded-tl-sm",
             )}
           >
-            {text}
+            {renderMarkdown && text ? <Markdown>{text}</Markdown> : text}
             {message.pending && (
               <span className="inline-flex items-center gap-1.5 align-middle text-muted-foreground">
                 {text ? "  " : null}
