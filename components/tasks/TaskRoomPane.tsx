@@ -78,13 +78,15 @@ export function TaskRoomPane({
           {loadingRoom ? (
             <div className="h-4 w-32 animate-pulse rounded bg-muted/50" />
           ) : (
-            <p className="truncate text-sm font-semibold text-foreground sm:text-base">
-              {room?.name ?? "Task"}
-            </p>
+            <>
+              <p className="truncate text-sm font-semibold text-foreground sm:text-base">
+                {room?.name ?? "Task"}
+              </p>
+              <p className="truncate text-[11px] text-muted-foreground">
+                Task workspace
+              </p>
+            </>
           )}
-          <p className="truncate text-[11px] text-muted-foreground">
-            Task workspace
-          </p>
         </div>
 
         {/* Details ⇄ Conversation toggle (only with a linked task) */}
@@ -142,7 +144,7 @@ export function TaskRoomPane({
         >
           <Users className="size-4" aria-hidden />
           <span className="tabular-nums">{memberCount}</span>
-          <span className="sr-only sm:not-sr-only">Members</span>
+          <span className="sr-only">Members</span>
         </button>
       </header>
 
@@ -184,6 +186,8 @@ function TabButton({
       type="button"
       role="tab"
       aria-selected={active}
+      aria-label={label}
+      title={label}
       onClick={onClick}
       className={cn(
         "flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium transition-colors",
@@ -194,7 +198,7 @@ function TabButton({
       )}
     >
       <Icon className="size-3.5 shrink-0" aria-hidden />
-      <span className="hidden sm:inline">{label}</span>
+      <span className="hidden lg:inline">{label}</span>
     </button>
   );
 }
