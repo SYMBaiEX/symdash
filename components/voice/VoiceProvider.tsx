@@ -39,6 +39,20 @@ export interface VoiceParticipant {
   screenOn: boolean;
   videoTrack: MediaStreamTrack | null;
   screenTrack: MediaStreamTrack | null;
+  /** True when the SDK reports a poor connection for this peer. */
+  weak: boolean;
+}
+
+export interface MediaDevices {
+  audio: MediaDeviceInfo[];
+  video: MediaDeviceInfo[];
+  speaker: MediaDeviceInfo[];
+}
+
+export interface CurrentDeviceIds {
+  audioId: string | null;
+  videoId: string | null;
+  speakerId: string | null;
 }
 
 interface VoiceContextValue {
@@ -62,6 +76,12 @@ interface VoiceContextValue {
   isActive: (target: VoiceTarget) => boolean;
   /** Optimistically mint a join token on intent (hover) to speed up joining. */
   prewarm: (target: VoiceTarget) => void;
+  /** Available input/output devices (populated while connected). */
+  devices: MediaDevices;
+  /** Currently-selected device ids. */
+  currentDevices: CurrentDeviceIds;
+  /** Switch the active mic / camera / speaker. */
+  setDevice: (device: MediaDeviceInfo) => Promise<void>;
 }
 
 const VoiceContext = React.createContext<VoiceContextValue | null>(null);
@@ -149,6 +169,16 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
   const [cameraOn, setCameraOn] = React.useState(false);
   const [screenSharing, setScreenSharing] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
+  const [devices, setDevices] = React.useState<MediaDevices>({
+    audio: [],
+    video: [],
+    speaker: [],
+  });
+  const [currentDevices, setCurrentDevices] = React.useState<CurrentDeviceIds>({
+    audioId: null,
+    videoId: null,
+    speakerId: null,
+  });
 
   const meetingRef = React.useRef<RTKClient | null>(null);
   const identityRef = React.useRef<string | null>(null);
@@ -157,6 +187,11 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
   const deafenedRef = React.useRef(false);
   const leavingRef = React.useRef(false);
   const heartbeatRef = React.useRef<ReturnType<typeof setInterval> | null>(null);
+  // Peer ids the SDK flagged as poorly-connected (auto-expire after ~12s).
+  const weakRef = React.useRef<Set<string>>(new Set());
+  const weakTimersRef = React.useRef<Map<string, ReturnType<typeof setTimeout>>>(
+    new Map(),
+  );
 
   const speakingIds = React.useCallback((m: RTKClient): Set<string> => {
     const peers =
@@ -185,6 +220,7 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
         screenTrack: self.screenShareEnabled
           ? self.screenShareTracks?.video ?? null
           : null,
+        weak: weakRef.current.has(selfId),
       });
 
       for (const p of m.participants.joined.toArray()) {
@@ -201,6 +237,7 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
           screenTrack: p.screenShareEnabled
             ? p.screenShareTracks?.video ?? null
             : null,
+          weak: weakRef.current.has(p.id),
         });
       }
 
@@ -214,6 +251,61 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
       setScreenSharing(self.screenShareEnabled);
     },
     [speakingIds],
+  );
+
+  // Flag a peer as poorly-connected; auto-clears after ~12s (no "recovered"
+  // event, so we expire optimistically and re-flag if it fires again).
+  const markWeak = React.useCallback(
+    (peerId: string) => {
+      weakRef.current.add(peerId);
+      const prev = weakTimersRef.current.get(peerId);
+      if (prev) clearTimeout(prev);
+      weakTimersRef.current.set(
+        peerId,
+        setTimeout(() => {
+          weakRef.current.delete(peerId);
+          weakTimersRef.current.delete(peerId);
+          const m = meetingRef.current;
+          if (m) sync(m);
+        }, 12_000),
+      );
+      const m = meetingRef.current;
+      if (m) sync(m);
+    },
+    [sync],
+  );
+
+  const refreshDevices = React.useCallback(async (m: RTKClient) => {
+    try {
+      const [audio, video, speaker] = await Promise.all([
+        m.self.getAudioDevices(),
+        m.self.getVideoDevices(),
+        m.self.getSpeakerDevices(),
+      ]);
+      setDevices({ audio, video, speaker });
+      const cur = m.self.getCurrentDevices();
+      setCurrentDevices({
+        audioId: cur.audio?.deviceId ?? null,
+        videoId: cur.video?.deviceId ?? null,
+        speakerId: cur.speaker?.deviceId ?? null,
+      });
+    } catch {
+      /* devices unavailable (no permission / headless) */
+    }
+  }, []);
+
+  const setDevice = React.useCallback(
+    async (device: MediaDeviceInfo) => {
+      const m = meetingRef.current;
+      if (!m) return;
+      try {
+        await m.self.setDevice(device);
+      } catch {
+        /* device switch failed */
+      }
+      void refreshDevices(m);
+    },
+    [refreshDevices],
   );
 
   const syncAudio = React.useCallback((m: RTKClient) => {
@@ -320,6 +412,11 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
     setParticipants([]);
     setCameraOn(false);
     setScreenSharing(false);
+    for (const t of weakTimersRef.current.values()) clearTimeout(t);
+    weakTimersRef.current.clear();
+    weakRef.current.clear();
+    setDevices({ audio: [], video: [], speaker: [] });
+    setCurrentDevices({ audioId: null, videoId: null, speakerId: null });
   }, [clearAudio]);
 
   const leave = React.useCallback(async () => {
@@ -430,6 +527,11 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
         meeting.self.on("roomLeft", () => {
           void leave();
         });
+        meeting.meta.on("poorConnection", () => markWeak(meeting.self.id));
+        meeting.participants.on("poorConnection", (payload) =>
+          markWeak(payload.participantId),
+        );
+        meeting.self.on("deviceListUpdate", () => void refreshDevices(meeting));
 
         await meeting.join();
         const tJoin = perfNow();
@@ -437,6 +539,7 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
         setConnected(true);
         setConnecting(false);
         resync();
+        void refreshDevices(meeting);
 
         // Phase timings (ms) — pinpoint where join latency lives:
         //   token = Convex getToken action (REST: create-meeting? + add-participant)
@@ -503,6 +606,8 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
       pushHeartbeat,
       leave,
       teardown,
+      markWeak,
+      refreshDevices,
     ],
   );
 
@@ -603,6 +708,9 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
       toggleScreenShare,
       isActive,
       prewarm,
+      devices,
+      currentDevices,
+      setDevice,
     }),
     [
       activeTarget,
@@ -624,6 +732,9 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
       toggleScreenShare,
       isActive,
       prewarm,
+      devices,
+      currentDevices,
+      setDevice,
     ],
   );
 

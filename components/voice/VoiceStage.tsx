@@ -15,6 +15,9 @@ import {
   Volume2,
   Loader2,
   PhoneOff,
+  Settings,
+  WifiOff,
+  Check,
 } from "lucide-react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
@@ -25,6 +28,13 @@ import {
   type VoiceParticipant,
   type VoiceTarget,
 } from "./VoiceProvider";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 
 /**
  * CallStage — the participant grid + controls for ANY call target (a company
@@ -45,6 +55,7 @@ interface StageTile {
   screenOn: boolean;
   videoTrack: MediaStreamTrack | null;
   screenTrack: MediaStreamTrack | null;
+  weak: boolean;
 }
 
 function fromParticipant(p: VoiceParticipant): StageTile {
@@ -57,6 +68,7 @@ function fromParticipant(p: VoiceParticipant): StageTile {
     screenOn: p.screenOn,
     videoTrack: p.videoTrack,
     screenTrack: p.screenTrack,
+    weak: p.weak,
   };
 }
 
@@ -101,6 +113,7 @@ export function CallStage({
         screenOn: Boolean(p.screenshare),
         videoTrack: null,
         screenTrack: null,
+        weak: false,
       }));
 
   const sharer = tiles.find((t) => t.screenOn);
@@ -233,6 +246,7 @@ export function ControlBar() {
       <CtrlButton label={voice.deafened ? "Undeafen" : "Deafen"} active={voice.deafened} onClick={() => void voice.toggleDeafen()}>
         {voice.deafened ? <HeadphoneOff className="size-5" /> : <Headphones className="size-5" />}
       </CtrlButton>
+      <DeviceMenu />
       <button
         type="button"
         onClick={() => void voice.leave()}
@@ -279,6 +293,79 @@ function CtrlButton({
   );
 }
 
+function DeviceMenu() {
+  const { devices, currentDevices, setDevice } = useVoice();
+  const hasAny =
+    devices.audio.length + devices.video.length + devices.speaker.length > 0;
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <button
+          type="button"
+          aria-label="Audio & video settings"
+          title="Audio & video settings"
+          className="flex size-10 items-center justify-center rounded-xl bg-muted/40 text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <Settings className="size-5" />
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent side="top" align="center" className="w-64">
+        <DeviceGroup label="Microphone" list={devices.audio} currentId={currentDevices.audioId} onPick={setDevice} />
+        <DropdownMenuSeparator />
+        <DeviceGroup label="Camera" list={devices.video} currentId={currentDevices.videoId} onPick={setDevice} />
+        <DropdownMenuSeparator />
+        <DeviceGroup label="Speaker" list={devices.speaker} currentId={currentDevices.speakerId} onPick={setDevice} />
+        {!hasAny && (
+          <div className="px-2 py-1.5 text-xs text-muted-foreground">
+            No devices detected
+          </div>
+        )}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+function DeviceGroup({
+  label,
+  list,
+  currentId,
+  onPick,
+}: {
+  label: string;
+  list: MediaDeviceInfo[];
+  currentId: string | null;
+  onPick: (d: MediaDeviceInfo) => void;
+}) {
+  return (
+    <>
+      <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/70">
+        {label}
+      </div>
+      {list.length === 0 ? (
+        <div className="px-2 pb-1 text-xs text-muted-foreground/60">None</div>
+      ) : (
+        list.map((d) => (
+          <DropdownMenuItem
+            key={d.deviceId}
+            onSelect={() => onPick(d)}
+            className="gap-2 text-xs"
+          >
+            <Check
+              className={cn(
+                "size-3.5 shrink-0",
+                d.deviceId === currentId
+                  ? "text-emerald-400 opacity-100"
+                  : "opacity-0",
+              )}
+            />
+            <span className="truncate">{d.label || "Unnamed device"}</span>
+          </DropdownMenuItem>
+        ))
+      )}
+    </>
+  );
+}
+
 function MediaSurface({ track, className }: { track: MediaStreamTrack; className?: string }) {
   const ref = React.useRef<HTMLVideoElement | null>(null);
   React.useEffect(() => {
@@ -294,7 +381,7 @@ function MediaSurface({ track, className }: { track: MediaStreamTrack; className
 }
 
 function Tile({ tile }: { tile: StageTile }) {
-  const { name, speaking, muted, videoTrack } = tile;
+  const { name, speaking, muted, videoTrack, weak } = tile;
   const hue = agentHue(name);
 
   if (videoTrack) {
@@ -311,6 +398,9 @@ function Tile({ tile }: { tile: StageTile }) {
         <MediaSurface track={videoTrack} className="size-full object-cover" />
         <span className="absolute bottom-1.5 left-1.5 flex items-center gap-1 rounded-md bg-black/60 px-1.5 py-0.5 text-[11px] font-medium text-white">
           {muted && <MicOff className="size-3" aria-label="muted" />}
+          {weak && (
+            <WifiOff className="size-3 text-amber-400" aria-label="weak connection" />
+          )}
           <span className="max-w-[10rem] truncate">{name}</span>
         </span>
       </motion.div>
@@ -333,6 +423,11 @@ function Tile({ tile }: { tile: StageTile }) {
         {muted && (
           <span className="absolute -bottom-0.5 -right-0.5 flex size-6 items-center justify-center rounded-full bg-destructive text-white ring-2 ring-background">
             <MicOff className="size-3.5" aria-label="muted" />
+          </span>
+        )}
+        {weak && (
+          <span className="absolute -top-0.5 -right-0.5 flex size-5 items-center justify-center rounded-full bg-amber-500 text-white ring-2 ring-background">
+            <WifiOff className="size-3" aria-label="weak connection" />
           </span>
         )}
       </motion.div>
