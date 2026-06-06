@@ -95,6 +95,10 @@ interface VoiceContextValue {
   captionsEnabled: boolean;
   /** Toggle the caption overlay. */
   toggleCaptions: () => void;
+  /** Whether camera background blur is active. */
+  blurOn: boolean;
+  /** Toggle camera background blur (lazy-loads the model on first use). */
+  toggleBlur: () => Promise<void>;
 }
 
 const VoiceContext = React.createContext<VoiceContextValue | null>(null);
@@ -194,6 +198,7 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
   });
   const [captions, setCaptions] = React.useState<Caption[]>([]);
   const [captionsEnabled, setCaptionsEnabled] = React.useState(true);
+  const [blurOn, setBlurOn] = React.useState(false);
 
   const meetingRef = React.useRef<RTKClient | null>(null);
   const identityRef = React.useRef<string | null>(null);
@@ -214,6 +219,11 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
   const captionTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(
     null,
   );
+  // Background-blur transformer + its active video middleware (lazy-loaded).
+  const blurRef = React.useRef<{
+    transformer: { destruct?: () => void };
+    middleware: unknown;
+  } | null>(null);
 
   const speakingIds = React.useCallback((m: RTKClient): Set<string> => {
     const peers =
@@ -364,6 +374,34 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
     [],
   );
 
+  // Background blur via the official virtual-background middleware (lazy import
+  // — it pulls a TFLite model). Fully guarded so a failure can't break video.
+  const toggleBlur = React.useCallback(async () => {
+    const m = meetingRef.current;
+    if (!m) return;
+    type VideoMW = Parameters<RTKClient["self"]["addVideoMiddleware"]>[0];
+    try {
+      if (blurRef.current) {
+        await m.self.removeVideoMiddleware(blurRef.current.middleware as VideoMW);
+        blurRef.current.transformer.destruct?.();
+        blurRef.current = null;
+        setBlurOn(false);
+        return;
+      }
+      const mod = await import("@cloudflare/realtimekit-virtual-background");
+      const Transformer = mod.default;
+      if (!Transformer.isSupported()) return;
+      const transformer = await Transformer.init({ meeting: m });
+      const middleware = await transformer.createBackgroundBlurVideoMiddleware(15);
+      await m.self.addVideoMiddleware(middleware as VideoMW);
+      blurRef.current = { transformer, middleware };
+      setBlurOn(true);
+    } catch {
+      blurRef.current = null;
+      setBlurOn(false);
+    }
+  }, []);
+
   const syncAudio = React.useCallback((m: RTKClient) => {
     const { sink, byPid } = audioSinkEls();
     if (!sink) return;
@@ -474,6 +512,11 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
     if (captionTimerRef.current) clearTimeout(captionTimerRef.current);
     captionsRef.current.clear();
     setCaptions([]);
+    if (blurRef.current) {
+      blurRef.current.transformer.destruct?.();
+      blurRef.current = null;
+    }
+    setBlurOn(false);
     setDevices({ audio: [], video: [], speaker: [] });
     setCurrentDevices({ audioId: null, videoId: null, speakerId: null });
   }, [clearAudio]);
@@ -775,6 +818,8 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
       captions,
       captionsEnabled,
       toggleCaptions,
+      blurOn,
+      toggleBlur,
     }),
     [
       activeTarget,
@@ -802,6 +847,8 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
       captions,
       captionsEnabled,
       toggleCaptions,
+      blurOn,
+      toggleBlur,
     ],
   );
 

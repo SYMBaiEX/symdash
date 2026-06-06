@@ -20,6 +20,7 @@ import {
   Check,
   Captions,
   CaptionsOff,
+  Aperture,
 } from "lucide-react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
@@ -264,6 +265,9 @@ export function ControlBar() {
       </CtrlButton>
       <CtrlButton label={voice.captionsEnabled ? "Hide captions" : "Show captions"} active={voice.captionsEnabled} accent onClick={() => voice.toggleCaptions()}>
         {voice.captionsEnabled ? <Captions className="size-5" /> : <CaptionsOff className="size-5" />}
+      </CtrlButton>
+      <CtrlButton label={voice.blurOn ? "Disable background blur" : "Blur background"} active={voice.blurOn} accent onClick={() => void voice.toggleBlur()}>
+        <Aperture className="size-5" />
       </CtrlButton>
       <DeviceMenu />
       <button
