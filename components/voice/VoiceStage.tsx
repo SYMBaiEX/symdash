@@ -14,8 +14,8 @@ import { useVoice } from "./VoiceProvider";
  * VoiceStage — the main-pane view for a voice channel (Discord's voice "stage").
  * Shows participant tiles (live from LiveKit when you're connected here, else
  * from `voicePresence` so you can see who's in before joining), with a Join CTA.
- * You can navigate away to a text channel and stay connected (the VoiceDock
- * persists).
+ * You can navigate away to a text channel and stay connected (the sidebar
+ * UserArea voice panel persists).
  */
 export function VoiceStage({
   roomId,

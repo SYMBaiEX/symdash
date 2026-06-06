@@ -5,7 +5,6 @@ import { Authenticated, AuthLoading, Unauthenticated } from "convex/react";
 import { cn } from "@/lib/utils";
 import { BootstrapGate } from "@/components/shell/BootstrapGate";
 import { VoiceProvider } from "@/components/voice/VoiceProvider";
-import { VoiceDock } from "@/components/voice/VoiceDock";
 import { CompanyRail } from "@/components/shell/CompanyRail";
 import { HomeSidebar } from "@/components/shell/HomeSidebar";
 import { Inspector } from "@/components/shell/Inspector";
@@ -183,8 +182,6 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
           <AgentChat />
           <CreateCompanyDialog />
           <GlobalCreateTaskDialog />
-          {/* Global voice status — persists across every page while connected */}
-          <VoiceDock />
           </VoiceProvider>
         </BootstrapGate>
       </Authenticated>

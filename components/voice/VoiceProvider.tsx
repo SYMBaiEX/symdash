@@ -18,8 +18,8 @@ import type { Id } from "@/convex/_generated/dataModel";
  * navigate text channels and pages (Discord-style). Switching to a different
  * voice channel disconnects the old and connects the new.
  *
- * Consumers: the channel sidebar's VOICE CHANNELS section (join), the persistent
- * VoiceDock status bar (mute/deafen/leave), and the VoiceStage (participant
+ * Consumers: the channel sidebar's VOICE CHANNELS section (join), the sidebar
+ * UserArea voice panel (mute/deafen/leave), and the VoiceStage (participant
  * tiles) in the main pane.
  */
 
