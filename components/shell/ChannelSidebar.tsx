@@ -28,6 +28,7 @@ import {
   LogOut,
   Lock,
   ShieldCheck,
+  Crown,
   type LucideIcon,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -508,6 +509,13 @@ export function ChannelSidebar({
 
       {/* Scroll body ------------------------------------------------------ */}
       <div className="min-h-0 flex-1 overflow-y-auto px-2 py-2.5">
+        {activeView === "agents" ? (
+          // Agents view: the roster REPLACES the channels/tasks/voice list (the
+          // footer tool row + identity stay). Selecting an agent drives the
+          // embedded AgentBuilder in the main pane via the UI store.
+          <AgentRosterBody companyId={companyId} />
+        ) : (
+          <>
         {/* Pinned Command Center */}
         <button
           type="button"
@@ -760,6 +768,9 @@ export function ChannelSidebar({
                     <button
                       type="button"
                       onClick={() => enterVoice(room.id, room.name)}
+                      onPointerEnter={() =>
+                        voice.prewarm({ scope: "room", id: room.id })
+                      }
                       aria-current={selected ? "page" : undefined}
                       className={cn(
                         "group flex min-h-10 w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-sm font-medium transition-colors",
@@ -842,6 +853,8 @@ export function ChannelSidebar({
             </ul>
           )}
         </CollapsibleSection>
+          </>
+        )}
       </div>
 
       {/* Voice-connected panel — sits in the channel panel just ABOVE the
@@ -908,6 +921,118 @@ export function ChannelSidebar({
       {/* User area — identity + voice controls + account ------------------- */}
       <UserArea />
     </nav>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// AgentRosterBody — the Agents-view replacement for the channel list. Lists the
+// company's agents (api.agentBuilder.listAgents) and drives the embedded
+// AgentBuilder's selection through the UI store (builderAgentId). Mirrors the
+// channel-row styling so it reads as a native part of the sidebar.
+// ---------------------------------------------------------------------------
+
+function AgentRosterBody({ companyId }: { companyId: Id<"companies"> }) {
+  const agents = useQuery(api.agentBuilder.listAgents, { companyId });
+  const activeId = useUIStore((s) => s.builderAgentId);
+  const setBuilderAgentId = useUIStore((s) => s.setBuilderAgentId);
+  const setNavDrawerOpen = useUIStore((s) => s.setNavDrawerOpen);
+
+  // Selecting an agent (or "New") closes the mobile nav drawer so the builder
+  // form is revealed; on desktop the drawer isn't used, so this is a no-op.
+  const select = (id: string | null) => {
+    setBuilderAgentId(id);
+    setNavDrawerOpen(false);
+  };
+
+  const loading = agents === undefined;
+
+  return (
+    <div>
+      {/* New agent — pinned action row. */}
+      <button
+        type="button"
+        onClick={() => select(null)}
+        aria-current={activeId === null ? "page" : undefined}
+        className={cn(
+          "group mb-1.5 flex min-h-10 w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-sm font-semibold transition-colors",
+          "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+          activeId === null
+            ? "bg-primary/15 text-foreground"
+            : "text-primary hover:bg-primary/10",
+        )}
+      >
+        <span className="flex size-6 shrink-0 items-center justify-center rounded-lg bg-primary/12 text-primary ring-1 ring-primary/25">
+          <Plus className="size-3.5" aria-hidden />
+        </span>
+        <span className="min-w-0 flex-1 truncate">New agent</span>
+      </button>
+
+      <p className="px-2 pb-1 pt-0.5 text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground/70">
+        Crew
+      </p>
+
+      {loading ? (
+        <RowSkeletons count={5} avatar />
+      ) : !agents || agents.length === 0 ? (
+        <EmptyHint icon={Bot} text="No agents yet" />
+      ) : (
+        <ul className="space-y-0.5">
+          {agents.map((a) => {
+            const active = a.id === activeId;
+            const hue = a.accentColor || agentHue(a.id);
+            return (
+              <li key={a.id}>
+                <button
+                  type="button"
+                  onClick={() => select(a.id)}
+                  aria-current={active ? "page" : undefined}
+                  className={cn(
+                    "group flex min-h-10 w-full items-center gap-2.5 rounded-xl px-2 py-1.5 text-left text-sm transition-colors",
+                    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    active
+                      ? "bg-primary/15 text-foreground"
+                      : "text-muted-foreground hover:bg-muted/40 hover:text-foreground",
+                    a.status === "archived" && "opacity-55",
+                  )}
+                >
+                  <span
+                    aria-hidden
+                    className="flex size-7 shrink-0 items-center justify-center rounded-lg text-[11px] font-semibold"
+                    style={{
+                      background: `color-mix(in oklch, ${hue} 22%, var(--background))`,
+                      color: hue,
+                    }}
+                  >
+                    {a.name.charAt(0).toUpperCase()}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="flex items-center gap-1.5">
+                      <span
+                        className={cn(
+                          "truncate font-medium",
+                          active ? "text-foreground" : "text-foreground/90",
+                        )}
+                      >
+                        {a.name}
+                      </span>
+                      {a.isCeo ? (
+                        <Crown
+                          className="size-3 shrink-0 text-primary"
+                          aria-label="Founder"
+                        />
+                      ) : null}
+                    </span>
+                    <span className="block truncate text-[11px] text-muted-foreground">
+                      {a.tagline || a.role}
+                    </span>
+                  </span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
   );
 }
 

@@ -60,6 +60,8 @@ interface VoiceContextValue {
   toggleCamera: () => Promise<void>;
   toggleScreenShare: () => Promise<void>;
   isActive: (target: VoiceTarget) => boolean;
+  /** Optimistically mint a join token on intent (hover) to speed up joining. */
+  prewarm: (target: VoiceTarget) => void;
 }
 
 const VoiceContext = React.createContext<VoiceContextValue | null>(null);
@@ -106,6 +108,27 @@ function setSinkMuted(muted: boolean) {
   const { byPid } = audioSinkEls();
   for (const el of byPid.values()) el.muted = muted;
 }
+
+/** A successfully-minted join token (the configured branch of getToken). */
+type PrewarmToken = {
+  configured: true;
+  token: string;
+  identity: string;
+  displayName: string;
+};
+
+/** RealtimeKit modules we don't use — disabled to trim SDK init work. */
+const RTK_MODULES = {
+  chat: false,
+  poll: false,
+  plugin: false,
+  stage: false,
+  recording: false,
+  livestream: false,
+  connectedMeetings: false,
+  pip: false,
+  theme: false,
+} as const;
 
 export function VoiceProvider({ children }: { children: React.ReactNode }) {
   const getToken = useAction(api.voice.getToken);
@@ -237,6 +260,30 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  // Tokens minted optimistically on intent (hover), keyed by scope:id.
+  const prewarmRef = React.useRef<
+    Map<string, { at: number; promise: Promise<PrewarmToken | null> }>
+  >(new Map());
+
+  /**
+   * Optimistically mint a join token on intent (hover/pointer-down) so the
+   * click→connect path can SKIP the token-mint phase (Convex action +
+   * Cloudflare add-participant). Single-use, ~45s TTL; never throws.
+   */
+  const prewarm = React.useCallback(
+    (target: VoiceTarget) => {
+      if (sameTarget(activeTargetRef.current, target)) return;
+      const key = `${target.scope}:${target.id}`;
+      const existing = prewarmRef.current.get(key);
+      if (existing && perfNow() - existing.at < 45_000) return;
+      const promise = getToken({ scope: target.scope, scopeId: target.id })
+        .then((r) => (r.configured ? (r as PrewarmToken) : null))
+        .catch(() => null);
+      prewarmRef.current.set(key, { at: perfNow(), promise });
+    },
+    [getToken],
+  );
+
   const pushHeartbeat = React.useCallback(() => {
     const m = meetingRef.current;
     const target = activeTargetRef.current;
@@ -318,16 +365,29 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
 
       const t0 = perfNow();
       try {
-        const result = await getToken({ scope: target.scope, scopeId: target.id });
-        const tToken = perfNow();
-        if (!result.configured) {
-          setConfigured(false);
-          setConnecting(false);
-          setActiveTarget(null);
-          setActiveRoomName(null);
-          activeTargetRef.current = null;
-          return;
+        // Use a token prewarmed on hover if one is still fresh; else mint now.
+        const key = `${target.scope}:${target.id}`;
+        const pre = prewarmRef.current.get(key);
+        prewarmRef.current.delete(key);
+        let result: PrewarmToken | null =
+          pre && perfNow() - pre.at < 45_000 ? await pre.promise : null;
+        const prewarmed = result != null;
+        if (!result) {
+          const fresh = await getToken({
+            scope: target.scope,
+            scopeId: target.id,
+          });
+          if (!fresh.configured) {
+            setConfigured(false);
+            setConnecting(false);
+            setActiveTarget(null);
+            setActiveRoomName(null);
+            activeTargetRef.current = null;
+            return;
+          }
+          result = fresh;
         }
+        const tToken = perfNow();
         setConfigured(true);
         identityRef.current = result.identity;
         displayNameRef.current = result.displayName || name;
@@ -339,6 +399,7 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
         const meeting = await RealtimeKitClient.init({
           authToken: result.token,
           defaults: { audio: false, video: false },
+          modules: RTK_MODULES,
         });
         const tInit = perfNow();
         meetingRef.current = meeting;
@@ -384,6 +445,7 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
         // One concise line per join; also stashed on window.__voiceTimings.
         const timings = {
           scope: target.scope,
+          prewarmed,
           token: Math.round(tToken - t0),
           init: Math.round(tInit - tToken),
           join: Math.round(tJoin - tInit),
@@ -394,7 +456,7 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
             timings;
         }
         console.info(
-          `[voice] join ${timings.scope}: token=${timings.token}ms init=${timings.init}ms join=${timings.join}ms total=${timings.total}ms`,
+          `[voice] join ${timings.scope}${prewarmed ? " (prewarmed)" : ""}: token=${timings.token}ms init=${timings.init}ms join=${timings.join}ms total=${timings.total}ms`,
         );
 
         // Now that we're connected, turn the mic on in the BACKGROUND. The
@@ -540,6 +602,7 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
       toggleCamera,
       toggleScreenShare,
       isActive,
+      prewarm,
     }),
     [
       activeTarget,
@@ -560,6 +623,7 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
       toggleCamera,
       toggleScreenShare,
       isActive,
+      prewarm,
     ],
   );
 

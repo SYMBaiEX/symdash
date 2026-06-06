@@ -192,6 +192,7 @@ export function CallStage({
             type="button"
             disabled={hereConnecting}
             onClick={() => void voice.joinCall(target, title)}
+            onPointerEnter={() => voice.prewarm(target)}
             className={cn(
               "flex h-11 items-center gap-2.5 rounded-2xl px-6 text-sm font-semibold transition-all",
               "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",

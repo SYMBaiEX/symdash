@@ -30,7 +30,10 @@ export function DmCallControls({
   };
 
   return (
-    <div className="flex shrink-0 items-center gap-1">
+    <div
+      className="flex shrink-0 items-center gap-1"
+      onPointerEnter={() => voice.prewarm(target)}
+    >
       <CallIconButton
         label="Start voice call"
         disabled={here}
