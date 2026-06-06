@@ -361,3 +361,36 @@ export const reorderFolders = mutation({
     }
   },
 });
+
+/**
+ * Reorder the TOP-LEVEL rail in one pass — folders and top-level servers share
+ * one order space (a folder occupies a single slot). Each entry gets
+ * `order = index`; folder rows patch `serverFolders.order`, company rows upsert a
+ * top-level (folderId=undefined) `serverFolderItems` row. Used to commit a
+ * drag-reorder of the rail. Entries must already be top-level (nested servers are
+ * reordered with `reorderServers`).
+ */
+export const reorderRail = mutation({
+  args: {
+    entries: v.array(
+      v.object({
+        kind: v.union(v.literal("folder"), v.literal("company")),
+        id: v.string(),
+      }),
+    ),
+  },
+  handler: async (ctx, args) => {
+    const userId = await requireViewer(ctx);
+    for (let i = 0; i < args.entries.length; i++) {
+      const e = args.entries[i];
+      if (e.kind === "folder") {
+        const folder = await ctx.db.get(e.id as Id<"serverFolders">);
+        if (folder && folder.userId === userId) {
+          await ctx.db.patch(folder._id, { order: i });
+        }
+      } else {
+        await upsertItem(ctx, userId, e.id as Id<"companies">, undefined, i);
+      }
+    }
+  },
+});

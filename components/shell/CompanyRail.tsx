@@ -2,26 +2,20 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useQuery, useMutation } from "convex/react";
+import { useQuery } from "convex/react";
 import { useAuthActions } from "@convex-dev/auth/react";
 import { api } from "@/convex/_generated/api";
 import * as Lucide from "lucide-react";
-import { motion } from "motion/react";
 
 import { cn } from "@/lib/utils";
 import { useUIStore } from "@/lib/store";
-import { SPRING_SNAP, STAGGER, TAP } from "@/lib/motion";
 
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { NotificationsButton } from "@/components/shell/NotificationsButton";
 import { RailTooltip } from "@/components/shell/PrimaryNav";
-import {
-  ServerRailItem,
-  ServerFolderItem,
-  type RailCompany,
-} from "@/components/shell/ServerRailItem";
+import { RailServers, type RailEntry } from "@/components/shell/RailServers";
 
 import type { Id } from "@/convex/_generated/dataModel";
 
@@ -50,7 +44,6 @@ export function CompanyRail() {
   const setCreateCompanyOpen = useUIStore((s) => s.setCreateCompanyOpen);
 
   const layout = useQuery(api.nav.listRailLayout);
-  const setFolderCollapsed = useMutation(api.nav.setFolderCollapsed);
 
   async function handleSignOut() {
     await signOut();
@@ -116,46 +109,19 @@ export function CompanyRail() {
 
         {/* ── Servers + folders ────────────────────────────────────── */}
         <div className="flex w-full min-h-0 flex-1 flex-col items-center gap-2 overflow-y-auto px-2 py-1 scrollbar-none">
-          {layout === undefined
-            ? Array.from({ length: 3 }).map((_, i) => (
-                <div
-                  key={i}
-                  className="size-12 animate-pulse rounded-[22px] bg-muted/30"
-                />
-              ))
-            : entries.map((entry, idx) => (
-                <motion.div
-                  key={entry.id}
-                  initial={{ opacity: 0, scale: 0.85 }}
-                  animate={{ opacity: 1, scale: 1 }}
-                  transition={{ ...SPRING_SNAP, delay: idx * STAGGER.base }}
-                  whileTap={TAP}
-                  className="w-full"
-                >
-                  {entry.type === "folder" ? (
-                    <ServerFolderItem
-                      name={entry.folder.name}
-                      color={entry.folder.color}
-                      collapsed={entry.folder.collapsed}
-                      companies={entry.companies as RailCompany[]}
-                      activeCompanyId={activeCompanyId}
-                      onToggle={() =>
-                        void setFolderCollapsed({
-                          folderId: entry.folder.id,
-                          collapsed: !entry.folder.collapsed,
-                        })
-                      }
-                    />
-                  ) : (
-                    <div className="flex justify-center">
-                      <ServerRailItem
-                        company={entry.company as RailCompany}
-                        active={entry.company._id === activeCompanyId}
-                      />
-                    </div>
-                  )}
-                </motion.div>
-              ))}
+          {layout === undefined ? (
+            Array.from({ length: 3 }).map((_, i) => (
+              <div
+                key={i}
+                className="size-12 animate-pulse rounded-[22px] bg-muted/30"
+              />
+            ))
+          ) : (
+            <RailServers
+              entries={entries as RailEntry[]}
+              activeCompanyId={activeCompanyId}
+            />
+          )}
 
           {/* ── Create company ──────────────────────────────────────── */}
           <RailTooltip label="Add a server">

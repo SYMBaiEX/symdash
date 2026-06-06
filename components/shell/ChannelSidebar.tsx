@@ -10,6 +10,7 @@ import {
   Plus,
   Crown,
   ChevronRight,
+  ChevronDown,
   Loader2,
   ListTodo,
   Users,
@@ -20,6 +21,11 @@ import {
   Settings,
   Volume2,
   MicOff,
+  FolderPlus,
+  Folder,
+  MoreVertical,
+  Pencil,
+  Trash2,
   type LucideIcon,
 } from "lucide-react";
 import { api } from "@/convex/_generated/api";
@@ -28,11 +34,22 @@ import { cn } from "@/lib/utils";
 import { agentHue } from "@/components/chat/types";
 import { useVoice } from "@/components/voice/VoiceProvider";
 import { useUIStore } from "@/lib/store";
+import { useCollapsed } from "@/hooks/use-collapsed";
 import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 
 // ---------------------------------------------------------------------------
 // Types — mirror the exact return shapes of the rooms queries we consume.
@@ -62,6 +79,17 @@ interface RoomRow {
   lastMessagePreview: string | null;
   messageCount: number;
   unread: boolean;
+}
+
+/** Row from `api.rooms.listFolders` (a `chatFolders` document). */
+interface FolderRow {
+  _id: Id<"chatFolders">;
+  companyId: Id<"companies">;
+  name: string;
+  order: number;
+  icon?: string;
+  createdByUserId?: Id<"users">;
+  createdAt: number;
 }
 
 /** Row from `api.rooms.listDms`. */
@@ -146,7 +174,14 @@ export function ChannelSidebar({
   const dms = useQuery(api.rooms.listDms, { companyId }) as
     | DmRow[]
     | undefined;
+  const folders = useQuery(api.rooms.listFolders, { companyId }) as
+    | FolderRow[]
+    | undefined;
   const createRoom = useMutation(api.rooms.createRoom);
+  const createFolder = useMutation(api.rooms.createFolder);
+  const renameFolder = useMutation(api.rooms.renameFolder);
+  const deleteFolder = useMutation(api.rooms.deleteFolder);
+  const moveRoomToFolder = useMutation(api.rooms.moveRoomToFolder);
   const voice = useVoice();
   const openCreateTask = useUIStore((s) => s.openCreateTask);
   const voicePresence = useQuery(api.voiceData.listCompanyVoicePresence, {
@@ -180,6 +215,9 @@ export function ChannelSidebar({
   const [creatingVoice, setCreatingVoice] = React.useState(false);
   const [newVoiceName, setNewVoiceName] = React.useState("");
   const [pendingVoice, setPendingVoice] = React.useState(false);
+  const [creatingFolder, setCreatingFolder] = React.useState(false);
+  const [newFolderName, setNewFolderName] = React.useState("");
+  const [pendingFolder, setPendingFolder] = React.useState(false);
 
   const roomsLoading = rooms === undefined;
   const dmsLoading = dms === undefined;
@@ -199,6 +237,37 @@ export function ChannelSidebar({
     () => (rooms ?? []).filter((r) => r.kind === "voice"),
     [rooms],
   );
+
+  // Sorted folders + a helper to order channels within a category.
+  const sortedFolders = React.useMemo(
+    () => [...(folders ?? [])].sort((a, b) => a.order - b.order),
+    [folders],
+  );
+  const sortChannels = React.useCallback(
+    (list: RoomRow[]) =>
+      [...list].sort((a, b) => a.order - b.order || a.name.localeCompare(b.name)),
+    [],
+  );
+
+  // Text channels with no folder render under the default CHANNELS group.
+  const uncategorizedChannels = React.useMemo(
+    () => sortChannels(channels.filter((c) => c.folderId === null)),
+    [channels, sortChannels],
+  );
+
+  // Text channels grouped by folder id (only valid, existing folders).
+  const channelsByFolder = React.useMemo(() => {
+    const valid = new Set(sortedFolders.map((f) => String(f._id)));
+    const m = new Map<string, RoomRow[]>();
+    for (const c of channels) {
+      if (c.folderId === null || !valid.has(String(c.folderId))) continue;
+      const k = String(c.folderId);
+      const arr = m.get(k) ?? [];
+      arr.push(c);
+      m.set(k, arr);
+    }
+    return m;
+  }, [channels, sortedFolders]);
 
   const submitNewChannel = async () => {
     const name = newName.trim();
@@ -231,6 +300,22 @@ export function ChannelSidebar({
       onSelectRoom(res.roomId);
     } finally {
       setPendingVoice(false);
+    }
+  };
+
+  const submitNewFolder = async () => {
+    const name = newFolderName.trim();
+    if (!name || pendingFolder) {
+      if (!name) setCreatingFolder(false);
+      return;
+    }
+    setPendingFolder(true);
+    try {
+      await createFolder({ companyId, name });
+      setNewFolderName("");
+      setCreatingFolder(false);
+    } finally {
+      setPendingFolder(false);
     }
   };
 
@@ -295,81 +380,133 @@ export function ChannelSidebar({
         </button>
 
         {/* CHANNELS -------------------------------------------------------- */}
-        <SectionHeader
+        <CollapsibleSection
+          companyId={companyId}
+          sectionKey="channels"
           label="Channels"
-          action={
-            <button
-              type="button"
-              onClick={() => setCreating(true)}
-              aria-label="Create a channel"
-              className="flex size-5 items-center justify-center rounded text-muted-foreground/70 transition-colors hover:bg-muted/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              <Plus className="size-3.5" />
-            </button>
+          actions={
+            <>
+              <button
+                type="button"
+                onClick={() => setCreatingFolder(true)}
+                aria-label="Create a category"
+                className="flex size-5 items-center justify-center rounded text-muted-foreground/70 transition-colors hover:bg-muted/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <FolderPlus className="size-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setCreating(true)}
+                aria-label="Create a channel"
+                className="flex size-5 items-center justify-center rounded text-muted-foreground/70 transition-colors hover:bg-muted/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <Plus className="size-3.5" />
+              </button>
+            </>
           }
-        />
-
-        {creating && (
-          <div className="mb-1 px-1">
-            <div className="glass-inset flex h-9 items-center gap-2 rounded-lg px-2.5">
-              <Hash className="size-3.5 shrink-0 text-muted-foreground/70" aria-hidden />
-              <input
-                autoFocus
-                value={newName}
-                onChange={(e) => setNewName(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") void submitNewChannel();
-                  if (e.key === "Escape") {
-                    setCreating(false);
-                    setNewName("");
-                  }
-                }}
-                onBlur={() => void submitNewChannel()}
-                placeholder="new-channel"
-                aria-label="New channel name"
-                disabled={pendingCreate}
-                className="h-full min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground/60 disabled:opacity-60"
-              />
-              {pendingCreate && (
-                <Loader2 className="size-3.5 shrink-0 animate-spin text-muted-foreground" />
-              )}
-            </div>
-          </div>
-        )}
-
-        {roomsLoading ? (
-          <RowSkeletons count={4} />
-        ) : channels.length === 0 ? (
-          !creating && (
-            <EmptyHint
-              icon={Hash}
-              text="No channels yet"
-              actionLabel="Create one"
-              onAction={() => setCreating(true)}
+        >
+          {creatingFolder && (
+            <InlineCreateInput
+              icon={Folder}
+              value={newFolderName}
+              onChange={setNewFolderName}
+              onSubmit={() => void submitNewFolder()}
+              onCancel={() => {
+                setCreatingFolder(false);
+                setNewFolderName("");
+              }}
+              placeholder="new-category"
+              ariaLabel="New category name"
+              pending={pendingFolder}
             />
-          )
-        ) : (
-          <ul className="space-y-0.5">
-            {channels.map((room) => (
-              <ChannelRow
-                key={room.id}
+          )}
+          {creating && (
+            <InlineCreateInput
+              icon={Hash}
+              value={newName}
+              onChange={setNewName}
+              onSubmit={() => void submitNewChannel()}
+              onCancel={() => {
+                setCreating(false);
+                setNewName("");
+              }}
+              placeholder="new-channel"
+              ariaLabel="New channel name"
+              pending={pendingCreate}
+            />
+          )}
+
+          {roomsLoading ? (
+            <RowSkeletons count={4} />
+          ) : channels.length === 0 ? (
+            !creating && (
+              <EmptyHint
                 icon={Hash}
-                name={room.name}
-                unread={room.unread}
-                active={
-                  activeView === "room" && room.id === activeRoomId
-                }
-                onClick={() => onSelectRoom(room.id)}
+                text="No channels yet"
+                actionLabel="Create one"
+                onAction={() => setCreating(true)}
               />
-            ))}
-          </ul>
-        )}
+            )
+          ) : (
+            uncategorizedChannels.length > 0 && (
+              <ul className="space-y-0.5">
+                {uncategorizedChannels.map((room) => (
+                  <ChannelRow
+                    key={room.id}
+                    icon={Hash}
+                    name={room.name}
+                    unread={room.unread}
+                    active={activeView === "room" && room.id === activeRoomId}
+                    onClick={() => onSelectRoom(room.id)}
+                    folders={sortedFolders}
+                    currentFolderId={room.folderId}
+                    onMoveToFolder={(folderId) =>
+                      void moveRoomToFolder(
+                        folderId
+                          ? { roomId: room.id, folderId }
+                          : { roomId: room.id },
+                      )
+                    }
+                  />
+                ))}
+              </ul>
+            )
+          )}
+        </CollapsibleSection>
+
+        {/* CUSTOM CATEGORIES (chatFolders) --------------------------------- */}
+        {!roomsLoading &&
+          sortedFolders.map((folder) => (
+            <FolderCategory
+              key={String(folder._id)}
+              companyId={companyId}
+              folder={folder}
+              channels={sortChannels(
+                channelsByFolder.get(String(folder._id)) ?? [],
+              )}
+              folders={sortedFolders}
+              activeView={activeView}
+              activeRoomId={activeRoomId}
+              onSelectRoom={onSelectRoom}
+              onRename={(name) =>
+                void renameFolder({ folderId: folder._id, name })
+              }
+              onDelete={() => void deleteFolder({ folderId: folder._id })}
+              onMoveRoom={(roomId, folderId) =>
+                void moveRoomToFolder(
+                  folderId ? { roomId, folderId } : { roomId },
+                )
+              }
+            />
+          ))}
 
         {/* TASKS ----------------------------------------------------------- */}
-        <SectionHeader
+        <CollapsibleSection
+          companyId={companyId}
+          sectionKey="tasks"
           label="Tasks"
           className="mt-4"
-          action={
+          actions={
             <button
               type="button"
               onClick={() => openCreateTask()}
@@ -379,33 +516,34 @@ export function ChannelSidebar({
               <Plus className="size-3.5" />
             </button>
           }
-        />
-        {roomsLoading ? (
-          <RowSkeletons count={3} />
-        ) : taskRooms.length === 0 ? (
-          <EmptyHint icon={ClipboardList} text="No task rooms" />
-        ) : (
-          <ul className="space-y-0.5">
-            {taskRooms.map((room) => (
-              <ChannelRow
-                key={room.id}
-                icon={ClipboardList}
-                name={room.name}
-                unread={room.unread}
-                active={
-                  activeView === "room" && room.id === activeRoomId
-                }
-                onClick={() => onSelectRoom(room.id)}
-              />
-            ))}
-          </ul>
-        )}
+        >
+          {roomsLoading ? (
+            <RowSkeletons count={3} />
+          ) : taskRooms.length === 0 ? (
+            <EmptyHint icon={ClipboardList} text="No task rooms" />
+          ) : (
+            <ul className="space-y-0.5">
+              {taskRooms.map((room) => (
+                <ChannelRow
+                  key={room.id}
+                  icon={ClipboardList}
+                  name={room.name}
+                  unread={room.unread}
+                  active={activeView === "room" && room.id === activeRoomId}
+                  onClick={() => onSelectRoom(room.id)}
+                />
+              ))}
+            </ul>
+          )}
+        </CollapsibleSection>
 
         {/* VOICE CHANNELS -------------------------------------------------- */}
-        <SectionHeader
+        <CollapsibleSection
+          companyId={companyId}
+          sectionKey="voice"
           label="Voice Channels"
           className="mt-4"
-          action={
+          actions={
             <button
               type="button"
               onClick={() => setCreatingVoice(true)}
@@ -415,154 +553,152 @@ export function ChannelSidebar({
               <Plus className="size-3.5" />
             </button>
           }
-        />
-        {creatingVoice && (
-          <div className="mb-1 px-1">
-            <div className="glass-inset flex h-9 items-center gap-2 rounded-lg px-2.5">
-              <Volume2 className="size-3.5 shrink-0 text-muted-foreground/70" aria-hidden />
-              <input
-                autoFocus
-                value={newVoiceName}
-                onChange={(e) => setNewVoiceName(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") void submitNewVoice();
-                  if (e.key === "Escape") {
-                    setCreatingVoice(false);
-                    setNewVoiceName("");
-                  }
-                }}
-                onBlur={() => void submitNewVoice()}
-                placeholder="voice-channel"
-                aria-label="New voice channel name"
-                disabled={pendingVoice}
-                className="h-full min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground/60 disabled:opacity-60"
-              />
-              {pendingVoice && (
-                <Loader2 className="size-3.5 shrink-0 animate-spin text-muted-foreground" />
-              )}
-            </div>
-          </div>
-        )}
-        {roomsLoading ? (
-          <RowSkeletons count={2} />
-        ) : voiceChannels.length === 0 ? (
-          !creatingVoice && (
-            <EmptyHint
+        >
+          {creatingVoice && (
+            <InlineCreateInput
               icon={Volume2}
-              text="No voice channels"
-              actionLabel="Create one"
-              onAction={() => setCreatingVoice(true)}
+              value={newVoiceName}
+              onChange={setNewVoiceName}
+              onSubmit={() => void submitNewVoice()}
+              onCancel={() => {
+                setCreatingVoice(false);
+                setNewVoiceName("");
+              }}
+              placeholder="voice-channel"
+              ariaLabel="New voice channel name"
+              pending={pendingVoice}
             />
-          )
-        ) : (
-          <ul className="space-y-0.5">
-            {voiceChannels.map((room) => {
-              const connectedHere = voice.isActive(room.id);
-              const selected = activeView === "room" && room.id === activeRoomId;
-              const members = presenceByRoom.get(String(room.id)) ?? [];
-              return (
-                <li key={room.id}>
-                  <button
-                    type="button"
-                    onClick={() => enterVoice(room.id, room.name)}
-                    aria-current={selected ? "page" : undefined}
-                    className={cn(
-                      "group flex min-h-10 w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-sm font-medium transition-colors",
-                      "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                      selected
-                        ? "bg-primary/15 text-foreground"
-                        : "text-muted-foreground hover:bg-muted/40 hover:text-foreground",
-                    )}
-                  >
-                    <Volume2
+          )}
+          {roomsLoading ? (
+            <RowSkeletons count={2} />
+          ) : voiceChannels.length === 0 ? (
+            !creatingVoice && (
+              <EmptyHint
+                icon={Volume2}
+                text="No voice channels"
+                actionLabel="Create one"
+                onAction={() => setCreatingVoice(true)}
+              />
+            )
+          ) : (
+            <ul className="space-y-0.5">
+              {voiceChannels.map((room) => {
+                const connectedHere = voice.isActive(room.id);
+                const selected =
+                  activeView === "room" && room.id === activeRoomId;
+                const members = presenceByRoom.get(String(room.id)) ?? [];
+                return (
+                  <li key={room.id}>
+                    <button
+                      type="button"
+                      onClick={() => enterVoice(room.id, room.name)}
+                      aria-current={selected ? "page" : undefined}
                       className={cn(
-                        "size-4 shrink-0",
-                        connectedHere
-                          ? "text-emerald-400"
-                          : selected
-                            ? "text-primary"
-                            : "text-muted-foreground/70 group-hover:text-foreground",
+                        "group flex min-h-10 w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-sm font-medium transition-colors",
+                        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                        selected
+                          ? "bg-primary/15 text-foreground"
+                          : "text-muted-foreground hover:bg-muted/40 hover:text-foreground",
                       )}
-                    />
-                    <span className="min-w-0 flex-1 truncate">{room.name}</span>
-                    {members.length > 0 && (
-                      <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">
-                        {members.length}
+                    >
+                      <Volume2
+                        className={cn(
+                          "size-4 shrink-0",
+                          connectedHere
+                            ? "text-emerald-400"
+                            : selected
+                              ? "text-primary"
+                              : "text-muted-foreground/70 group-hover:text-foreground",
+                        )}
+                      />
+                      <span className="min-w-0 flex-1 truncate">
+                        {room.name}
                       </span>
-                    )}
-                  </button>
+                      {members.length > 0 && (
+                        <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">
+                          {members.length}
+                        </span>
+                      )}
+                    </button>
 
-                  {/* Connected participants (Discord nests them under the channel) */}
-                  {members.length > 0 && (
-                    <ul className="mb-0.5 ml-3.5 space-y-0.5 border-l border-border/50 pl-2.5 pt-0.5">
-                      {members.map((m) => {
-                        const hue = agentHue(m.identity);
-                        return (
-                          <li
-                            key={m.identity}
-                            className="flex items-center gap-2 rounded-md px-1.5 py-1"
-                          >
-                            <span
-                              aria-hidden
-                              className={cn(
-                                "flex size-5 shrink-0 items-center justify-center rounded-full text-[9px] font-semibold transition-shadow",
-                                m.speaking && "ring-2",
-                              )}
-                              style={{
-                                background: `color-mix(in oklch, ${hue} 22%, var(--background))`,
-                                color: hue,
-                                boxShadow: m.speaking
-                                  ? `0 0 0 2px ${hue}`
-                                  : undefined,
-                              }}
+                    {/* Connected participants (Discord nests them under the channel) */}
+                    {members.length > 0 && (
+                      <ul className="mb-0.5 ml-3.5 space-y-0.5 border-l border-border/50 pl-2.5 pt-0.5">
+                        {members.map((m) => {
+                          const hue = agentHue(m.identity);
+                          return (
+                            <li
+                              key={m.identity}
+                              className="flex items-center gap-2 rounded-md px-1.5 py-1"
                             >
-                              {m.displayName.charAt(0).toUpperCase()}
-                            </span>
-                            <span
-                              className={cn(
-                                "min-w-0 flex-1 truncate text-xs",
-                                m.isSelf
-                                  ? "font-medium text-foreground"
-                                  : "text-muted-foreground",
+                              <span
+                                aria-hidden
+                                className={cn(
+                                  "flex size-5 shrink-0 items-center justify-center rounded-full text-[9px] font-semibold transition-shadow",
+                                  m.speaking && "ring-2",
+                                )}
+                                style={{
+                                  background: `color-mix(in oklch, ${hue} 22%, var(--background))`,
+                                  color: hue,
+                                  boxShadow: m.speaking
+                                    ? `0 0 0 2px ${hue}`
+                                    : undefined,
+                                }}
+                              >
+                                {m.displayName.charAt(0).toUpperCase()}
+                              </span>
+                              <span
+                                className={cn(
+                                  "min-w-0 flex-1 truncate text-xs",
+                                  m.isSelf
+                                    ? "font-medium text-foreground"
+                                    : "text-muted-foreground",
+                                )}
+                              >
+                                {m.displayName}
+                              </span>
+                              {m.muted && (
+                                <MicOff
+                                  className="size-3 shrink-0 text-destructive/80"
+                                  aria-label="muted"
+                                />
                               )}
-                            >
-                              {m.displayName}
-                            </span>
-                            {m.muted && (
-                              <MicOff
-                                className="size-3 shrink-0 text-destructive/80"
-                                aria-label="muted"
-                              />
-                            )}
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        )}
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </CollapsibleSection>
 
         {/* DIRECT MESSAGES ------------------------------------------------- */}
-        <SectionHeader label="Direct Messages" className="mt-4" />
-        {dmsLoading ? (
-          <RowSkeletons count={3} avatar />
-        ) : (dms ?? []).length === 0 ? (
-          <EmptyHint icon={Crown} text="No DMs yet" />
-        ) : (
-          <ul className="space-y-0.5">
-            {(dms ?? []).map((dm) => (
-              <DmRowItem
-                key={dm.id}
-                dm={dm}
-                active={activeView === "room" && dm.id === activeRoomId}
-                onClick={() => onSelectRoom(dm.id)}
-              />
-            ))}
-          </ul>
-        )}
+        <CollapsibleSection
+          companyId={companyId}
+          sectionKey="dms"
+          label="Direct Messages"
+          className="mt-4"
+        >
+          {dmsLoading ? (
+            <RowSkeletons count={3} avatar />
+          ) : (dms ?? []).length === 0 ? (
+            <EmptyHint icon={Crown} text="No DMs yet" />
+          ) : (
+            <ul className="space-y-0.5">
+              {(dms ?? []).map((dm) => (
+                <DmRowItem
+                  key={dm.id}
+                  dm={dm}
+                  active={activeView === "room" && dm.id === activeRoomId}
+                  onClick={() => onSelectRoom(dm.id)}
+                />
+              ))}
+            </ul>
+          )}
+        </CollapsibleSection>
       </div>
 
       {/* Footer utility row — demoted company tools ----------------------- */}
@@ -619,35 +755,267 @@ export function ChannelSidebar({
 }
 
 // ---------------------------------------------------------------------------
-// SectionHeader — the small uppercase category label with an optional action.
+// CollapsibleSection — a category whose body collapses via a chevron button.
+// The header is a real <button> (toggles collapse) with optional action icon
+// buttons rendered as SEPARATE siblings beside it. Collapsed state persists to
+// localStorage, keyed per company + section.
 // ---------------------------------------------------------------------------
 
-function SectionHeader({
+function CollapsibleSection({
+  companyId,
+  sectionKey,
   label,
-  action,
+  actions,
   className,
+  children,
 }: {
+  companyId: Id<"companies">;
+  sectionKey: string;
   label: string;
-  action?: React.ReactNode;
+  actions?: React.ReactNode;
   className?: string;
+  children: React.ReactNode;
 }) {
+  const [collapsed, toggle] = useCollapsed(String(companyId), sectionKey);
   return (
-    <div
-      className={cn(
-        "flex items-center justify-between px-2 pb-1 pt-0.5",
-        className,
-      )}
-    >
-      <span className="text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground/70">
-        {label}
-      </span>
-      {action}
+    <div className={className}>
+      <CategoryHeaderBar
+        label={label}
+        collapsed={collapsed}
+        onToggle={toggle}
+        actions={actions}
+      />
+      {!collapsed && <div className="pt-0.5">{children}</div>}
     </div>
   );
 }
 
 // ---------------------------------------------------------------------------
-// ChannelRow — a #-prefixed channel / task room button.
+// CategoryHeaderBar — the shared header row: a chevron+label toggle button and
+// a separate cluster of action buttons. Used by both system sections and
+// custom folder categories so the styling stays identical.
+// ---------------------------------------------------------------------------
+
+function CategoryHeaderBar({
+  label,
+  collapsed,
+  onToggle,
+  actions,
+}: {
+  label: string;
+  collapsed: boolean;
+  onToggle: () => void;
+  actions?: React.ReactNode;
+}) {
+  return (
+    <div className="flex items-center justify-between gap-1 px-2 pb-1 pt-0.5">
+      <button
+        type="button"
+        onClick={onToggle}
+        aria-expanded={!collapsed}
+        className="group flex min-w-0 flex-1 items-center gap-1 rounded text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        <ChevronDown
+          aria-hidden
+          className={cn(
+            "size-3 shrink-0 text-muted-foreground/60 transition-transform duration-150 group-hover:text-muted-foreground",
+            collapsed && "-rotate-90",
+          )}
+        />
+        <span className="min-w-0 truncate text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground/70 group-hover:text-muted-foreground">
+          {label}
+        </span>
+      </button>
+      {actions && <div className="flex shrink-0 items-center gap-0.5">{actions}</div>}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// InlineCreateInput — the shared glass-inset text field used to name a new
+// channel / voice channel / category. Submits on Enter or blur, cancels on Esc.
+// ---------------------------------------------------------------------------
+
+function InlineCreateInput({
+  icon: Icon,
+  value,
+  onChange,
+  onSubmit,
+  onCancel,
+  placeholder,
+  ariaLabel,
+  pending,
+}: {
+  icon: LucideIcon;
+  value: string;
+  onChange: (v: string) => void;
+  onSubmit: () => void;
+  onCancel: () => void;
+  placeholder: string;
+  ariaLabel: string;
+  pending: boolean;
+}) {
+  return (
+    <div className="mb-1 px-1">
+      <div className="glass-inset flex h-9 items-center gap-2 rounded-lg px-2.5">
+        <Icon className="size-3.5 shrink-0 text-muted-foreground/70" aria-hidden />
+        <input
+          autoFocus
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") onSubmit();
+            if (e.key === "Escape") onCancel();
+          }}
+          onBlur={onSubmit}
+          placeholder={placeholder}
+          aria-label={ariaLabel}
+          disabled={pending}
+          className="h-full min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground/60 disabled:opacity-60"
+        />
+        {pending && (
+          <Loader2 className="size-3.5 shrink-0 animate-spin text-muted-foreground" />
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// FolderCategory — a custom channel category (chatFolders). Collapsible like
+// the system sections, with a context menu (Rename / Delete) on its header and
+// its own inline rename input.
+// ---------------------------------------------------------------------------
+
+function FolderCategory({
+  companyId,
+  folder,
+  channels,
+  folders,
+  activeView,
+  activeRoomId,
+  onSelectRoom,
+  onRename,
+  onDelete,
+  onMoveRoom,
+}: {
+  companyId: Id<"companies">;
+  folder: FolderRow;
+  channels: RoomRow[];
+  folders: FolderRow[];
+  activeView: ShellView;
+  activeRoomId: Id<"chatRooms"> | null;
+  onSelectRoom: (roomId: Id<"chatRooms">) => void;
+  onRename: (name: string) => void;
+  onDelete: () => void;
+  onMoveRoom: (
+    roomId: Id<"chatRooms">,
+    folderId: Id<"chatFolders"> | null,
+  ) => void;
+}) {
+  const [collapsed, toggle] = useCollapsed(
+    String(companyId),
+    `folder:${String(folder._id)}`,
+  );
+  const [renaming, setRenaming] = React.useState(false);
+  const [draftName, setDraftName] = React.useState(folder.name);
+
+  const submitRename = () => {
+    const name = draftName.trim();
+    if (name && name !== folder.name) onRename(name);
+    setRenaming(false);
+  };
+
+  const confirmDelete = () => {
+    if (
+      typeof window === "undefined" ||
+      window.confirm(
+        `Delete category "${folder.name}"? Its channels move to Uncategorized.`,
+      )
+    ) {
+      onDelete();
+    }
+  };
+
+  return (
+    <div className="mt-2">
+      <CategoryHeaderBar
+        label={folder.name}
+        collapsed={collapsed}
+        onToggle={toggle}
+        actions={
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button
+                type="button"
+                aria-label={`${folder.name} category options`}
+                className="flex size-5 items-center justify-center rounded text-muted-foreground/70 transition-colors hover:bg-muted/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <MoreVertical className="size-3.5" />
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="min-w-[9rem]">
+              <DropdownMenuItem
+                onSelect={() => {
+                  setDraftName(folder.name);
+                  setRenaming(true);
+                }}
+              >
+                <Pencil className="size-4" />
+                Rename
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem variant="destructive" onSelect={confirmDelete}>
+                <Trash2 className="size-4" />
+                Delete
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        }
+      />
+      {!collapsed && (
+        <div className="pt-0.5">
+          {renaming && (
+            <InlineCreateInput
+              icon={Folder}
+              value={draftName}
+              onChange={setDraftName}
+              onSubmit={submitRename}
+              onCancel={() => setRenaming(false)}
+              placeholder="category-name"
+              ariaLabel="Rename category"
+              pending={false}
+            />
+          )}
+          {channels.length === 0 ? (
+            <EmptyHint icon={Hash} text="No channels" />
+          ) : (
+            <ul className="space-y-0.5">
+              {channels.map((room) => (
+                <ChannelRow
+                  key={room.id}
+                  icon={Hash}
+                  name={room.name}
+                  unread={room.unread}
+                  active={activeView === "room" && room.id === activeRoomId}
+                  onClick={() => onSelectRoom(room.id)}
+                  folders={folders}
+                  currentFolderId={room.folderId}
+                  onMoveToFolder={(folderId) => onMoveRoom(room.id, folderId)}
+                />
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// ChannelRow — a #-prefixed channel / task room button. When `onMoveToFolder`
+// is supplied (text channels only), a hover ⋯ menu offers "Move to →" a
+// category. The primary click always opens the channel.
 // ---------------------------------------------------------------------------
 
 function ChannelRow({
@@ -656,21 +1024,29 @@ function ChannelRow({
   unread,
   active,
   onClick,
+  folders,
+  currentFolderId,
+  onMoveToFolder,
 }: {
   icon: LucideIcon;
   name: string;
   unread: boolean;
   active: boolean;
   onClick: () => void;
+  folders?: FolderRow[];
+  currentFolderId?: Id<"chatFolders"> | null;
+  onMoveToFolder?: (folderId: Id<"chatFolders"> | null) => void;
 }) {
+  const movable = !!onMoveToFolder;
   return (
-    <li>
+    <li className="group/row relative">
       <button
         type="button"
         onClick={onClick}
         aria-current={active ? "true" : undefined}
         className={cn(
-          "group flex min-h-10 w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm transition-colors",
+          "group flex min-h-10 w-full items-center gap-2 rounded-lg py-2 pl-2.5 text-left text-sm transition-colors",
+          movable ? "pr-9" : "pr-2.5",
           "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
           active
             ? "bg-primary/15 text-foreground"
@@ -699,6 +1075,47 @@ function ChannelRow({
           />
         )}
       </button>
+
+      {movable && (
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <button
+              type="button"
+              aria-label={`${name} channel options`}
+              className="absolute right-1.5 top-1/2 flex size-6 -translate-y-1/2 items-center justify-center rounded text-muted-foreground/70 opacity-0 transition-opacity hover:bg-muted/50 hover:text-foreground focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring group-hover/row:opacity-100 data-[state=open]:opacity-100"
+            >
+              <MoreVertical className="size-3.5" />
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="min-w-[9rem]">
+            <DropdownMenuSub>
+              <DropdownMenuSubTrigger>
+                <Folder className="size-4" />
+                Move to
+              </DropdownMenuSubTrigger>
+              <DropdownMenuSubContent>
+                <DropdownMenuItem
+                  disabled={!currentFolderId}
+                  onSelect={() => onMoveToFolder?.(null)}
+                >
+                  Uncategorized
+                </DropdownMenuItem>
+                {(folders ?? []).length > 0 && <DropdownMenuSeparator />}
+                {(folders ?? []).map((f) => (
+                  <DropdownMenuItem
+                    key={String(f._id)}
+                    disabled={currentFolderId === f._id}
+                    onSelect={() => onMoveToFolder?.(f._id)}
+                  >
+                    <Folder className="size-4" />
+                    {f.name}
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuSubContent>
+            </DropdownMenuSub>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
     </li>
   );
 }

@@ -1,0 +1,463 @@
+"use client";
+
+import * as React from "react";
+import { useMutation } from "convex/react";
+import { motion } from "motion/react";
+import {
+  DndContext,
+  DragOverlay,
+  PointerSensor,
+  KeyboardSensor,
+  useSensor,
+  useSensors,
+  useDroppable,
+  closestCenter,
+  pointerWithin,
+  type CollisionDetection,
+  type DragStartEvent,
+  type DragEndEvent,
+} from "@dnd-kit/core";
+import {
+  SortableContext,
+  useSortable,
+  sortableKeyboardCoordinates,
+  verticalListSortingStrategy,
+  arrayMove,
+} from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
+
+import { api } from "@/convex/_generated/api";
+import type { Id } from "@/convex/_generated/dataModel";
+import { cn } from "@/lib/utils";
+import { SPRING_SNAP, STAGGER, TAP } from "@/lib/motion";
+import {
+  ServerRailItem,
+  ServerFolderItem,
+  type RailCompany,
+} from "@/components/shell/ServerRailItem";
+import {
+  ContextMenu,
+  ContextMenuTrigger,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuLabel,
+  ContextMenuSeparator,
+  ContextMenuSub,
+  ContextMenuSubTrigger,
+  ContextMenuSubContent,
+} from "@/components/ui/context-menu";
+import { FolderPlus, FolderInput, FolderMinus, Pencil, Trash2 } from "lucide-react";
+
+// ---------------------------------------------------------------------------
+// RailServers — the drag-and-drop server list (Discord folders + reordering).
+//
+// Top-level entries (folders + servers) are sortable; dropping a server onto
+// another server creates a folder, dropping it onto a folder adds it. Right-
+// click a server/folder for the same operations + remove/rename/delete (the
+// non-drag path). Reorder commits via nav.reorderRail; folder ops via the
+// folder mutations.
+// ---------------------------------------------------------------------------
+
+type FolderEntry = {
+  type: "folder";
+  id: string;
+  folder: {
+    id: Id<"serverFolders">;
+    name: string;
+    color: string | null;
+    collapsed: boolean;
+  };
+  companies: RailCompany[];
+};
+type CompanyEntry = { type: "company"; id: string; company: RailCompany };
+export type RailEntry = FolderEntry | CompanyEntry;
+
+const COMBINE = "combine:";
+const FOLDER = "folder:";
+
+export function RailServers({
+  entries,
+  activeCompanyId,
+}: {
+  entries: RailEntry[];
+  activeCompanyId: Id<"companies"> | null;
+}) {
+  const createServerFolder = useMutation(api.nav.createServerFolder);
+  const moveServer = useMutation(api.nav.moveServer);
+  const reorderRail = useMutation(api.nav.reorderRail);
+  const setFolderCollapsed = useMutation(api.nav.setFolderCollapsed);
+  const renameServerFolder = useMutation(api.nav.renameServerFolder);
+  const deleteServerFolder = useMutation(api.nav.deleteServerFolder);
+
+  // Local optimistic order so a reorder/fold feels instant before the query
+  // round-trips. Re-synced (during render, not in an effect) whenever the server
+  // layout changes — Convex returns a stable `entries` reference between updates,
+  // so a local drag reorder is preserved until the real data changes.
+  const [order, setOrder] = React.useState<RailEntry[]>(entries);
+  const [syncedEntries, setSyncedEntries] = React.useState(entries);
+  if (syncedEntries !== entries) {
+    setSyncedEntries(entries);
+    setOrder(entries);
+  }
+
+  const [activeId, setActiveId] = React.useState<string | null>(null);
+
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(KeyboardSensor, {
+      coordinateGetter: sortableKeyboardCoordinates,
+    }),
+  );
+
+  const folders = order.flatMap((e) =>
+    e.type === "folder" ? [e.folder] : [],
+  );
+
+  // Custom collision: drop targets that COMBINE (onto a server) or ADD-TO-FOLDER
+  // win over plain reorder when the pointer is inside them; else closest-center.
+  const collision: CollisionDetection = React.useCallback((args) => {
+    const pointerHits = pointerWithin(args).filter(
+      (c) =>
+        String(c.id).startsWith(COMBINE) || String(c.id).startsWith(FOLDER),
+    );
+    if (pointerHits.length > 0) return pointerHits;
+    return closestCenter(args);
+  }, []);
+
+  const onDragStart = (e: DragStartEvent) => setActiveId(String(e.active.id));
+
+  const onDragEnd = async (e: DragEndEvent) => {
+    setActiveId(null);
+    const { active, over } = e;
+    if (!over) return;
+    const activeEntry = order.find((x) => x.id === String(active.id));
+    if (!activeEntry) return;
+    const overId = String(over.id);
+
+    // Combine two servers into a new folder.
+    if (overId.startsWith(COMBINE) && activeEntry.type === "company") {
+      const targetId = overId.slice(COMBINE.length);
+      if (targetId !== activeEntry.company._id) {
+        await createServerFolder({
+          companyIds: [
+            activeEntry.company._id,
+            targetId as Id<"companies">,
+          ],
+        });
+      }
+      return;
+    }
+
+    // Add a server to an existing folder.
+    if (overId.startsWith(FOLDER) && activeEntry.type === "company") {
+      const folderId = overId.slice(FOLDER.length) as Id<"serverFolders">;
+      await moveServer({
+        companyId: activeEntry.company._id,
+        folderId,
+        order: 9999,
+      });
+      return;
+    }
+
+    // Reorder top-level entries.
+    if (overId !== active.id) {
+      const oldIndex = order.findIndex((x) => x.id === String(active.id));
+      const newIndex = order.findIndex((x) => x.id === overId);
+      if (oldIndex < 0 || newIndex < 0) return;
+      const next = arrayMove(order, oldIndex, newIndex);
+      setOrder(next);
+      await reorderRail({
+        entries: next.map((x) => ({ kind: x.type, id: x.id })),
+      });
+    }
+  };
+
+  const activeEntry = activeId
+    ? order.find((x) => x.id === activeId) ?? null
+    : null;
+
+  return (
+    <DndContext
+      sensors={sensors}
+      collisionDetection={collision}
+      onDragStart={onDragStart}
+      onDragEnd={onDragEnd}
+      onDragCancel={() => setActiveId(null)}
+    >
+      <SortableContext
+        items={order.map((e) => e.id)}
+        strategy={verticalListSortingStrategy}
+      >
+        {order.map((entry, idx) => (
+          <SortableEntry
+            key={entry.id}
+            entry={entry}
+            index={idx}
+            activeCompanyId={activeCompanyId}
+            folders={folders}
+            dragging={activeId === entry.id}
+            onToggleFolder={(fid, collapsed) =>
+              void setFolderCollapsed({ folderId: fid, collapsed })
+            }
+            onMoveToFolder={(companyId, folderId) =>
+              void moveServer({ companyId, folderId, order: 9999 })
+            }
+            onRemoveFromFolder={(companyId) =>
+              void moveServer({ companyId, order: 9999 })
+            }
+            onNewFolder={(companyId) =>
+              void createServerFolder({ companyIds: [companyId] })
+            }
+            onRenameFolder={(fid, current) => {
+              const name = window.prompt("Folder name", current);
+              if (name && name.trim())
+                void renameServerFolder({ folderId: fid, name: name.trim() });
+            }}
+            onDeleteFolder={(fid) => void deleteServerFolder({ folderId: fid })}
+          />
+        ))}
+      </SortableContext>
+
+      <DragOverlay dropAnimation={null}>
+        {activeEntry ? (
+          activeEntry.type === "company" ? (
+            <div className="opacity-90">
+              <ServerRailItem
+                company={activeEntry.company}
+                active={activeEntry.company._id === activeCompanyId}
+              />
+            </div>
+          ) : (
+            <div className="grid size-12 place-items-center rounded-2xl bg-primary/15 opacity-90 ring-1 ring-primary/40">
+              <FolderInput className="size-5 text-primary" />
+            </div>
+          )
+        ) : null}
+      </DragOverlay>
+    </DndContext>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// SortableEntry — one draggable rail slot (server or folder) + its context menu.
+// ---------------------------------------------------------------------------
+
+function SortableEntry({
+  entry,
+  index,
+  activeCompanyId,
+  folders,
+  dragging,
+  onToggleFolder,
+  onMoveToFolder,
+  onRemoveFromFolder,
+  onNewFolder,
+  onRenameFolder,
+  onDeleteFolder,
+}: {
+  entry: RailEntry;
+  index: number;
+  activeCompanyId: Id<"companies"> | null;
+  folders: FolderEntry["folder"][];
+  dragging: boolean;
+  onToggleFolder: (folderId: Id<"serverFolders">, collapsed: boolean) => void;
+  onMoveToFolder: (
+    companyId: Id<"companies">,
+    folderId: Id<"serverFolders">,
+  ) => void;
+  onRemoveFromFolder: (companyId: Id<"companies">) => void;
+  onNewFolder: (companyId: Id<"companies">) => void;
+  onRenameFolder: (folderId: Id<"serverFolders">, current: string) => void;
+  onDeleteFolder: (folderId: Id<"serverFolders">) => void;
+}) {
+  const { attributes, listeners, setNodeRef, transform, transition } =
+    useSortable({ id: entry.id });
+
+  const style: React.CSSProperties = {
+    transform: CSS.Translate.toString(transform),
+    transition,
+    opacity: dragging ? 0.4 : 1,
+  };
+
+  return (
+    <motion.div
+      ref={setNodeRef}
+      style={style}
+      {...attributes}
+      {...listeners}
+      initial={{ opacity: 0, scale: 0.85 }}
+      animate={{ opacity: dragging ? 0.4 : 1, scale: 1 }}
+      transition={{ ...SPRING_SNAP, delay: Math.min(index, 8) * STAGGER.base }}
+      whileTap={TAP}
+      className="w-full cursor-grab touch-none active:cursor-grabbing"
+    >
+      {entry.type === "folder" ? (
+        <FolderSlot
+          entry={entry}
+          activeCompanyId={activeCompanyId}
+          onToggle={() =>
+            onToggleFolder(entry.folder.id, !entry.folder.collapsed)
+          }
+          onRename={() => onRenameFolder(entry.folder.id, entry.folder.name)}
+          onDelete={() => onDeleteFolder(entry.folder.id)}
+          onRemoveChild={onRemoveFromFolder}
+        />
+      ) : (
+        <CompanySlot
+          company={entry.company}
+          active={entry.company._id === activeCompanyId}
+          folders={folders}
+          onMoveToFolder={onMoveToFolder}
+          onNewFolder={onNewFolder}
+        />
+      )}
+    </motion.div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// CompanySlot — a server pill with its "combine" drop zone + right-click menu.
+// ---------------------------------------------------------------------------
+
+function CompanySlot({
+  company,
+  active,
+  folders,
+  onMoveToFolder,
+  onNewFolder,
+}: {
+  company: RailCompany;
+  active: boolean;
+  folders: FolderEntry["folder"][];
+  onMoveToFolder: (
+    companyId: Id<"companies">,
+    folderId: Id<"serverFolders">,
+  ) => void;
+  onNewFolder: (companyId: Id<"companies">) => void;
+}) {
+  const { setNodeRef, isOver } = useDroppable({
+    id: `${COMBINE}${company._id}`,
+  });
+
+  return (
+    <ContextMenu>
+      <ContextMenuTrigger asChild>
+        <div className="relative flex justify-center">
+          <ServerRailItem company={company} active={active} />
+          {/* Centered "combine into folder" drop zone (hot only while a drag
+              hovers its center). */}
+          <span
+            ref={setNodeRef}
+            aria-hidden
+            className={cn(
+              "pointer-events-none absolute left-1/2 top-1/2 size-8 -translate-x-1/2 -translate-y-1/2 rounded-2xl transition-all",
+              isOver && "ring-2 ring-primary scale-110 bg-primary/20",
+            )}
+          />
+        </div>
+      </ContextMenuTrigger>
+      <ContextMenuContent>
+        <ContextMenuLabel>{company.name}</ContextMenuLabel>
+        <ContextMenuItem onSelect={() => onNewFolder(company._id)}>
+          <FolderPlus />
+          New folder
+        </ContextMenuItem>
+        {folders.length > 0 && (
+          <ContextMenuSub>
+            <ContextMenuSubTrigger>
+              <FolderInput />
+              Move to folder
+            </ContextMenuSubTrigger>
+            <ContextMenuSubContent>
+              {folders.map((f) => (
+                <ContextMenuItem
+                  key={String(f.id)}
+                  onSelect={() => onMoveToFolder(company._id, f.id)}
+                >
+                  {f.name}
+                </ContextMenuItem>
+              ))}
+            </ContextMenuSubContent>
+          </ContextMenuSub>
+        )}
+      </ContextMenuContent>
+    </ContextMenu>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// FolderSlot — a folder square that accepts drops + its right-click menu.
+// ---------------------------------------------------------------------------
+
+function FolderSlot({
+  entry,
+  activeCompanyId,
+  onToggle,
+  onRename,
+  onDelete,
+  onRemoveChild,
+}: {
+  entry: FolderEntry;
+  activeCompanyId: Id<"companies"> | null;
+  onToggle: () => void;
+  onRename: () => void;
+  onDelete: () => void;
+  onRemoveChild: (companyId: Id<"companies">) => void;
+}) {
+  const { setNodeRef, isOver } = useDroppable({
+    id: `${FOLDER}${entry.folder.id}`,
+  });
+
+  return (
+    <ContextMenu>
+      <ContextMenuTrigger asChild>
+        <div
+          ref={setNodeRef}
+          className={cn(
+            "w-full rounded-2xl transition-all",
+            isOver && "bg-primary/15 ring-2 ring-primary",
+          )}
+        >
+          <ServerFolderItem
+            name={entry.folder.name}
+            color={entry.folder.color}
+            collapsed={entry.folder.collapsed}
+            companies={entry.companies}
+            activeCompanyId={activeCompanyId}
+            onToggle={onToggle}
+          />
+        </div>
+      </ContextMenuTrigger>
+      <ContextMenuContent>
+        <ContextMenuLabel>{entry.folder.name}</ContextMenuLabel>
+        <ContextMenuItem onSelect={onRename}>
+          <Pencil />
+          Rename folder
+        </ContextMenuItem>
+        {entry.companies.length > 0 && (
+          <ContextMenuSub>
+            <ContextMenuSubTrigger>
+              <FolderMinus />
+              Remove a server
+            </ContextMenuSubTrigger>
+            <ContextMenuSubContent>
+              {entry.companies.map((c) => (
+                <ContextMenuItem
+                  key={String(c._id)}
+                  onSelect={() => onRemoveChild(c._id)}
+                >
+                  {c.name}
+                </ContextMenuItem>
+              ))}
+            </ContextMenuSubContent>
+          </ContextMenuSub>
+        )}
+        <ContextMenuSeparator />
+        <ContextMenuItem variant="destructive" onSelect={onDelete}>
+          <Trash2 />
+          Delete folder
+        </ContextMenuItem>
+      </ContextMenuContent>
+    </ContextMenu>
+  );
+}
