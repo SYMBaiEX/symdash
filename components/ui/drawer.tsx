@@ -56,7 +56,7 @@ function DrawerContent({
       <DrawerPrimitive.Content
         data-slot="drawer-content"
         className={cn(
-          "glass-panel group/drawer-content fixed z-50 flex h-auto flex-col text-sm text-popover-foreground",
+          "glass-panel group/drawer-content fixed z-50 flex h-auto flex-col overflow-hidden text-sm text-popover-foreground",
           // Bottom drawer — chunky top radius, glowing top edge
           "data-[vaul-drawer-direction=bottom]:inset-x-0 data-[vaul-drawer-direction=bottom]:bottom-0 data-[vaul-drawer-direction=bottom]:mt-24 data-[vaul-drawer-direction=bottom]:max-h-[80vh] data-[vaul-drawer-direction=bottom]:rounded-t-[1.75rem] data-[vaul-drawer-direction=bottom]:border-b-0 data-[vaul-drawer-direction=bottom]:border-t data-[vaul-drawer-direction=bottom]:border-t-white/12",
           // Top drawer
