@@ -26,6 +26,8 @@ import {
   Trash2,
   UserPlus,
   LogOut,
+  Lock,
+  ShieldCheck,
   type LucideIcon,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -59,6 +61,7 @@ import { UserArea } from "@/components/shell/UserArea";
 import InviteDialog from "@/components/social/InviteDialog";
 import { ServerSettingsDialog } from "@/components/company/ServerSettingsDialog";
 import { AddAgentDialog } from "@/components/rooms/AddAgentDialog";
+import { ChannelRolesDialog } from "@/components/rooms/ChannelRolesDialog";
 import {
   Tooltip,
   TooltipContent,
@@ -98,6 +101,8 @@ interface RoomRow {
   topic: string | null;
   taskId: Id<"tasks"> | null;
   primaryAgentId: Id<"agents"> | null;
+  /** True when the channel is role-restricted (drives the lock icon). */
+  gated: boolean;
   order: number;
   lastMessageAt: number;
   lastMessagePreview: string | null;
@@ -183,6 +188,12 @@ export function ChannelSidebar({
   const folders = useQuery(api.rooms.listFolders, { companyId }) as
     | FolderRow[]
     | undefined;
+  // Whether the viewer can manage the server (admin) — gates the "Channel
+  // permissions" menu item. Defaults to false until the query resolves.
+  const roleSummary = useQuery(api.roles.myRoleSummary, { companyId }) as
+    | { canManage: boolean; roleIds: Id<"companyRoles">[] }
+    | undefined;
+  const canManage = roleSummary?.canManage ?? false;
   const createRoom = useMutation(api.rooms.createRoom);
   const createFolder = useMutation(api.rooms.createFolder);
   const renameFolder = useMutation(api.rooms.renameFolder);
@@ -606,6 +617,8 @@ export function ChannelSidebar({
                     icon={Hash}
                     name={room.name}
                     unread={room.unread}
+                    gated={room.gated}
+                    canManage={canManage}
                     active={activeView === "room" && room.id === activeRoomId}
                     onClick={() => onSelectRoom(room.id)}
                     roomId={room.id}
@@ -637,6 +650,7 @@ export function ChannelSidebar({
                 channelsByFolder.get(String(folder._id)) ?? [],
               )}
               folders={sortedFolders}
+              canManage={canManage}
               activeView={activeView}
               activeRoomId={activeRoomId}
               onSelectRoom={onSelectRoom}
@@ -1030,6 +1044,7 @@ function FolderCategory({
   folder,
   channels,
   folders,
+  canManage,
   activeView,
   activeRoomId,
   onSelectRoom,
@@ -1041,6 +1056,7 @@ function FolderCategory({
   folder: FolderRow;
   channels: RoomRow[];
   folders: FolderRow[];
+  canManage: boolean;
   activeView: ShellView;
   activeRoomId: Id<"chatRooms"> | null;
   onSelectRoom: (roomId: Id<"chatRooms">) => void;
@@ -1142,6 +1158,8 @@ function FolderCategory({
                     icon={Hash}
                     name={room.name}
                     unread={room.unread}
+                    gated={room.gated}
+                    canManage={canManage}
                     active={activeView === "room" && room.id === activeRoomId}
                     onClick={() => onSelectRoom(room.id)}
                     roomId={room.id}
@@ -1220,6 +1238,8 @@ function ChannelRow({
   icon: Icon,
   name,
   unread,
+  gated,
+  canManage,
   active,
   onClick,
   roomId,
@@ -1235,6 +1255,10 @@ function ChannelRow({
   icon: LucideIcon;
   name: string;
   unread: boolean;
+  /** True when the channel is role-restricted — draws a small lock. */
+  gated?: boolean;
+  /** True when the viewer is a server admin — unlocks the permissions item. */
+  canManage?: boolean;
   active: boolean;
   onClick: () => void;
   /** When set (text channels), the ⋯ menu offers "Add agents" to this room. */
@@ -1252,7 +1276,9 @@ function ChannelRow({
   const movable = !!onMoveToFolder;
   const draggable = !!dragHandleProps;
   const canAddAgents = !!roomId && !!companyId;
+  const canEditRoles = !!roomId && !!companyId && !!canManage;
   const [addOpen, setAddOpen] = React.useState(false);
+  const [rolesOpen, setRolesOpen] = React.useState(false);
   return (
     <li
       ref={liRef}
@@ -1288,6 +1314,15 @@ function ChannelRow({
         >
           {name}
         </span>
+        {gated && (
+          <Lock
+            className={cn(
+              "size-3 shrink-0",
+              active ? "text-primary" : "text-muted-foreground/55",
+            )}
+            aria-label="Restricted channel"
+          />
+        )}
         {unread && !active && (
           <span
             className="size-2 shrink-0 rounded-full bg-primary"
@@ -1310,14 +1345,18 @@ function ChannelRow({
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="min-w-[9rem]">
             {canAddAgents && (
-              <>
-                <DropdownMenuItem onSelect={() => setAddOpen(true)}>
-                  <UserPlus className="size-4" />
-                  Add agents
-                </DropdownMenuItem>
-                <DropdownMenuSeparator />
-              </>
+              <DropdownMenuItem onSelect={() => setAddOpen(true)}>
+                <UserPlus className="size-4" />
+                Add agents
+              </DropdownMenuItem>
             )}
+            {canEditRoles && (
+              <DropdownMenuItem onSelect={() => setRolesOpen(true)}>
+                <ShieldCheck className="size-4" />
+                Channel permissions
+              </DropdownMenuItem>
+            )}
+            {(canAddAgents || canEditRoles) && <DropdownMenuSeparator />}
             <DropdownMenuSub>
               <DropdownMenuSubTrigger>
                 <Folder className="size-4" />
@@ -1353,6 +1392,16 @@ function ChannelRow({
           companyId={companyId!}
           open={addOpen}
           onOpenChange={setAddOpen}
+        />
+      )}
+
+      {canEditRoles && (
+        <ChannelRolesDialog
+          roomId={roomId ?? null}
+          companyId={companyId!}
+          channelName={name}
+          open={rolesOpen}
+          onOpenChange={setRolesOpen}
         />
       )}
     </li>

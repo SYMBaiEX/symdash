@@ -2,11 +2,9 @@
 
 import { usePathname } from "next/navigation";
 import { Authenticated, AuthLoading, Unauthenticated } from "convex/react";
-import { cn } from "@/lib/utils";
 import { BootstrapGate } from "@/components/shell/BootstrapGate";
 import { VoiceProvider } from "@/components/voice/VoiceProvider";
 import { CompanyRail } from "@/components/shell/CompanyRail";
-import { HomeSidebar } from "@/components/shell/HomeSidebar";
 import { Inspector } from "@/components/shell/Inspector";
 import { CommandMenu } from "@/components/shell/CommandMenu";
 import { TopBar } from "@/components/shell/TopBar";
@@ -16,6 +14,7 @@ import { ApprovalsInbox } from "@/components/approvals/ApprovalsInbox";
 import { AgentChat } from "@/components/agents/AgentChat";
 import { CreateCompanyDialog } from "@/components/shell/CreateCompanyDialog";
 import { GlobalCreateTaskDialog } from "@/components/tasks/GlobalCreateTaskDialog";
+import { PresenceHeartbeat } from "@/components/PresenceHeartbeat";
 import { Skeleton } from "@/components/ui/skeleton";
 
 // ---------------------------------------------------------------------------
@@ -81,13 +80,10 @@ function UnauthGate({ children }: { children: React.ReactNode }) {
 // ---------------------------------------------------------------------------
 
 export default function AppLayout({ children }: { children: React.ReactNode }) {
-  const pathname = usePathname() ?? "";
-  // Server routes render their own channel sidebar in-page; every other route
-  // gets the unified Home nav (HomeSidebar) as col-2. Public invite pages render
-  // bare. (Mobile shows neither here — the MobileNavDrawer carries nav.)
-  const showHomeSidebar =
-    !pathname.startsWith("/company/") && !pathname.startsWith("/invite/");
-
+  // The shell is now just the far-left CompanyRail + a full-width content
+  // column. There is no global second sidebar: every route — global tools, the
+  // DM home, and company pages — renders its own in-page chrome (panel /
+  // sidebar) into <main>. Public invite pages render bare via UnauthGate.
   return (
     <>
       <AuthLoading>
@@ -101,6 +97,8 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
       <Authenticated>
         <BootstrapGate>
           <VoiceProvider>
+          {/* Presence heartbeat — keeps the viewer marked online (renders null). */}
+          <PresenceHeartbeat />
           {/*
             Root shell: full-viewport flex row.
             Starlight ambiance — faint ice-blue crown glow fading to deep charcoal.
@@ -134,27 +132,17 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
               <TopBar />
 
               {/*
-                Inner row: sidebar + page content + inspector.
+                Inner row: full-width page content + inspector. No global
+                second sidebar — every page renders its own in-page chrome.
                 On mobile, reserve the bottom-bar height (56px + safe area) so the
                 office canvas / scroll areas fill the remaining height and are
                 never hidden behind the fixed MobileTabBar.
               */}
-              <div
-                className={cn(
-                  "flex flex-1 min-h-0 overflow-hidden pb-[calc(3.5rem+env(safe-area-inset-bottom))] md:pb-0",
-                  // Gutter only when the Home nav is shown (server routes bring
-                  // their own gutter in-page).
-                  showHomeSidebar && "md:gap-2.5 md:p-2.5",
-                )}
-              >
-                {/* Unified Home nav (col-2) on non-server routes — desktop only;
-                    mobile reaches it via the MobileNavDrawer. */}
-                {showHomeSidebar && <HomeSidebar className="hidden md:flex" />}
-
-                {/* Page content — each page is responsible for its own sidebar.
-                    `min-h-0` + `min-w-0` let this flex child shrink below its
-                    content so pages own their scroll instead of blowing the box
-                    out (no off-shape pages / double scrollbars). */}
+              <div className="flex flex-1 min-h-0 overflow-hidden pb-[calc(3.5rem+env(safe-area-inset-bottom))] md:pb-0">
+                {/* Page content — each page is responsible for its own panel /
+                    sidebar. `min-h-0` + `min-w-0` let this flex child shrink
+                    below its content so pages own their scroll instead of
+                    blowing the box out (no off-shape pages / double scrollbars). */}
                 <main
                   id="main-content"
                   tabIndex={-1}

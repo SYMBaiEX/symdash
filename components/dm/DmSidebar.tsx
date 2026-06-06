@@ -1,0 +1,301 @@
+"use client";
+
+import * as React from "react";
+import * as Lucide from "lucide-react";
+
+import type { Id } from "@/convex/_generated/dataModel";
+import { cn } from "@/lib/utils";
+import { agentHue } from "@/components/chat/types";
+import { isOnline, useNowTick } from "@/lib/presence";
+import { ScrollArea } from "@/components/ui/scroll-area";
+
+/** Agent DM row (subset of `api.rooms.listAllDms`). */
+export interface AgentDmRow {
+  id: Id<"chatRooms">;
+  companyId: Id<"companies">;
+  companyName: string;
+  agentId: Id<"agents"> | null;
+  agentName: string;
+  agentRole: string | null;
+  agentIsCeo: boolean;
+  agentState: string | null;
+  avatarUrl: string | null;
+  accentColor: string | null;
+  lastMessageAt: number;
+  lastMessagePreview: string | null;
+  messageCount: number;
+  unread: boolean;
+}
+
+/** User DM thread (subset of `api.directMessages.listDirectThreads`). */
+export interface UserDmThread {
+  threadId: Id<"directThreads">;
+  otherUserId: Id<"users">;
+  name: string;
+  username: string | null;
+  avatarUrl: string | null;
+  lastActiveAt: number | null;
+  lastMessageAt: number;
+  lastMessagePreview: string | null;
+  messageCount: number;
+  unread: boolean;
+}
+
+export type DmView =
+  | { kind: "none" }
+  | { kind: "friends" }
+  | { kind: "agent"; row: AgentDmRow }
+  | { kind: "user"; threadId: Id<"directThreads">; otherUserId: Id<"users"> };
+
+type Convo =
+  | { kind: "user"; key: string; sort: number; thread: UserDmThread }
+  | { kind: "agent"; key: string; sort: number; row: AgentDmRow };
+
+export function DmSidebar({
+  agentDms,
+  userThreads,
+  view,
+  pendingCount,
+  onSelectFriends,
+  onSelectAgent,
+  onSelectUser,
+  onNewDm,
+}: {
+  agentDms: AgentDmRow[] | undefined;
+  userThreads: UserDmThread[] | undefined;
+  view: DmView;
+  pendingCount: number;
+  onSelectFriends: () => void;
+  onSelectAgent: (row: AgentDmRow) => void;
+  onSelectUser: (thread: UserDmThread) => void;
+  onNewDm: () => void;
+}) {
+  const now = useNowTick();
+  const loading = agentDms === undefined || userThreads === undefined;
+
+  const convos: Convo[] = React.useMemo(() => {
+    const out: Convo[] = [];
+    for (const t of userThreads ?? []) {
+      // Hide brand-new empty threads from the list until there's a message.
+      if (t.messageCount === 0) continue;
+      out.push({ kind: "user", key: `u:${t.threadId}`, sort: t.lastMessageAt, thread: t });
+    }
+    for (const r of agentDms ?? []) {
+      out.push({ kind: "agent", key: `a:${r.id}`, sort: r.lastMessageAt, row: r });
+    }
+    return out.sort((a, b) => b.sort - a.sort);
+  }, [agentDms, userThreads]);
+
+  const activeUserThread = view.kind === "user" ? view.threadId : null;
+  const activeAgentRoom = view.kind === "agent" ? view.row.id : null;
+
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      {/* Header */}
+      <header className="flex h-13 shrink-0 items-center gap-2.5 border-b border-border/60 px-4">
+        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-accent/25 bg-accent/15 ring-1 ring-accent/10">
+          <Lucide.AtSign className="h-3.5 w-3.5 text-accent" />
+        </div>
+        <h1 className="min-w-0 flex-1 truncate font-heading text-sm font-semibold tracking-tight text-foreground">
+          Messages
+        </h1>
+      </header>
+
+      {/* Friends nav button */}
+      <div className="shrink-0 px-2 pt-2">
+        <button
+          type="button"
+          onClick={onSelectFriends}
+          aria-current={view.kind === "friends" ? "page" : undefined}
+          className={cn(
+            "flex min-h-11 w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+            view.kind === "friends"
+              ? "bg-primary/15 text-primary"
+              : "text-muted-foreground hover:bg-muted/40 hover:text-foreground",
+          )}
+        >
+          <Lucide.Users className="size-5 shrink-0" aria-hidden />
+          <span className="flex-1">Friends</span>
+          {pendingCount > 0 && (
+            <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-destructive px-1.5 text-[11px] font-semibold text-destructive-foreground">
+              {pendingCount}
+            </span>
+          )}
+        </button>
+      </div>
+
+      {/* Direct messages label + new */}
+      <div className="flex shrink-0 items-center justify-between px-4 pb-1 pt-3">
+        <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground/70">
+          Direct Messages
+        </span>
+        <button
+          type="button"
+          onClick={onNewDm}
+          aria-label="Start a new conversation"
+          className="flex size-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <Lucide.Plus className="size-4" aria-hidden />
+        </button>
+      </div>
+
+      {/* Conversation list */}
+      <ScrollArea className="min-h-0 flex-1">
+        <div className="px-2 pb-3">
+          {loading ? (
+            <ul className="space-y-1">
+              {Array.from({ length: 6 }).map((_, i) => (
+                <li key={i} className="flex items-center gap-3 rounded-xl px-2 py-2">
+                  <span className="size-9 shrink-0 animate-pulse rounded-full bg-muted/50" />
+                  <span className="flex-1 space-y-1.5">
+                    <span className="block h-3 w-1/2 animate-pulse rounded bg-muted/50" />
+                    <span className="block h-2.5 w-2/3 animate-pulse rounded bg-muted/40" />
+                  </span>
+                </li>
+              ))}
+            </ul>
+          ) : convos.length === 0 ? (
+            <div className="flex flex-col items-center gap-2 px-4 py-10 text-center">
+              <Lucide.MessageSquarePlus className="size-6 text-muted-foreground/50" aria-hidden />
+              <p className="text-xs text-muted-foreground">
+                No conversations yet. Tap <span className="font-medium text-foreground">+</span> to
+                message a friend or an agent.
+              </p>
+            </div>
+          ) : (
+            <ul className="space-y-0.5">
+              {convos.map((c) =>
+                c.kind === "user" ? (
+                  <ConvoRow
+                    key={c.key}
+                    active={activeUserThread === c.thread.threadId}
+                    name={c.thread.name}
+                    avatarUrl={c.thread.avatarUrl}
+                    hueSeed={String(c.thread.otherUserId)}
+                    online={isOnline(c.thread.lastActiveAt, now)}
+                    subtitle={c.thread.lastMessagePreview ?? "Direct message"}
+                    unread={c.thread.unread}
+                    onClick={() => onSelectUser(c.thread)}
+                  />
+                ) : (
+                  <ConvoRow
+                    key={c.key}
+                    active={activeAgentRoom === c.row.id}
+                    name={c.row.agentName}
+                    avatarUrl={c.row.avatarUrl}
+                    hueSeed={c.row.accentColor ?? String(c.row.agentId ?? c.row.id)}
+                    accent={c.row.accentColor}
+                    ceo={c.row.agentIsCeo}
+                    badge={c.row.companyName}
+                    subtitle={c.row.lastMessagePreview ?? c.row.agentRole ?? "Agent"}
+                    unread={c.row.unread}
+                    onClick={() => onSelectAgent(c.row)}
+                  />
+                ),
+              )}
+            </ul>
+          )}
+        </div>
+      </ScrollArea>
+    </div>
+  );
+}
+
+function ConvoRow({
+  active,
+  name,
+  avatarUrl,
+  hueSeed,
+  accent,
+  online,
+  ceo,
+  badge,
+  subtitle,
+  unread,
+  onClick,
+}: {
+  active: boolean;
+  name: string;
+  avatarUrl: string | null;
+  hueSeed: string;
+  accent?: string | null;
+  online?: boolean;
+  ceo?: boolean;
+  badge?: string | null;
+  subtitle: string;
+  unread: boolean;
+  onClick: () => void;
+}) {
+  const hue = accent ?? agentHue(hueSeed);
+  return (
+    <li>
+      <button
+        type="button"
+        onClick={onClick}
+        aria-current={active ? "page" : undefined}
+        className={cn(
+          "group flex min-h-12 w-full items-center gap-3 rounded-xl px-2 py-1.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+          active ? "bg-muted/60" : "hover:bg-muted/40",
+        )}
+      >
+        <span className="relative shrink-0">
+          <span
+            aria-hidden
+            className="flex size-9 items-center justify-center overflow-hidden rounded-full text-sm font-semibold"
+            style={{
+              background: avatarUrl ? undefined : `color-mix(in oklch, ${hue} 22%, transparent)`,
+              color: hue,
+              border: `1px solid color-mix(in oklch, ${hue} 45%, transparent)`,
+            }}
+          >
+            {avatarUrl ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={avatarUrl} alt="" className="size-full object-cover" />
+            ) : (
+              name.charAt(0).toUpperCase()
+            )}
+          </span>
+          {online !== undefined && (
+            <span
+              aria-hidden
+              className={cn(
+                "absolute -bottom-0.5 -right-0.5 size-3 rounded-full ring-2 ring-background",
+                online ? "bg-emerald-400" : "bg-muted-foreground/50",
+              )}
+            />
+          )}
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="flex items-center gap-1.5">
+            <span
+              className={cn(
+                "truncate text-sm",
+                unread ? "font-semibold text-foreground" : "font-medium text-foreground/90",
+              )}
+            >
+              {name}
+            </span>
+            {ceo && <Lucide.Crown className="size-3 shrink-0 text-primary" aria-label="CEO" />}
+          </span>
+          <span className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+            {badge && (
+              <span className="inline-flex max-w-[8rem] shrink-0 items-center gap-0.5 truncate rounded bg-muted/50 px-1 py-px text-[10px] ring-1 ring-border/40">
+                <Lucide.Hash className="size-2.5 shrink-0" aria-hidden />
+                <span className="truncate">{badge}</span>
+              </span>
+            )}
+            <span className="truncate">{subtitle}</span>
+          </span>
+        </span>
+        {unread && (
+          <span
+            aria-label="Unread"
+            className="size-2.5 shrink-0 rounded-full bg-primary shadow-[0_0_8px_var(--glow)]"
+          />
+        )}
+      </button>
+    </li>
+  );
+}
+
+export default DmSidebar;

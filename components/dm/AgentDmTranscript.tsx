@@ -1,0 +1,211 @@
+"use client";
+
+import * as React from "react";
+import { useQuery, useMutation } from "convex/react";
+import { AtSign, Crown, MessageSquare, Hash, ChevronLeft } from "lucide-react";
+
+import { api } from "@/convex/_generated/api";
+import type { Id } from "@/convex/_generated/dataModel";
+import { RoomMessage } from "@/components/chat/RoomMessage";
+import { ChatComposer } from "@/components/chat/ChatComposer";
+import { agentHue, type AgentMentionLite, type MessageLite } from "@/components/chat/types";
+import { cn } from "@/lib/utils";
+
+interface CrewView {
+  id: Id<"agents">;
+  name: string;
+  roleKey: string;
+  isCeo: boolean;
+}
+
+/**
+ * AgentDmTranscript — a 1:1 human↔agent DM transcript + composer, backed by the
+ * company-scoped `chatRooms`/`roomMessages` model. @mention pulls in other crew.
+ * (User↔user DMs use UserDmTranscript / `api.directMessages.*` instead.)
+ */
+export function AgentDmTranscript({
+  roomId,
+  companyId,
+  agentId,
+  agentName,
+  agentRole,
+  agentIsCeo,
+  agentState,
+  avatarUrl,
+  accentColor,
+  companyName,
+  onBack,
+}: {
+  roomId: Id<"chatRooms">;
+  companyId: Id<"companies">;
+  agentId: Id<"agents"> | null;
+  agentName: string;
+  agentRole: string | null;
+  agentIsCeo: boolean;
+  agentState: string | null;
+  avatarUrl: string | null;
+  accentColor: string | null;
+  companyName: string | null;
+  onBack: () => void;
+}) {
+  const messages = useQuery(api.rooms.listMessages, { roomId, limit: 120 }) as
+    | MessageLite[]
+    | undefined;
+  const crew = useQuery(api.world.agentViews, { companyId }) as CrewView[] | undefined;
+  const markRead = useMutation(api.rooms.markRead);
+
+  const mentionAgents: AgentMentionLite[] = React.useMemo(
+    () =>
+      (crew ?? []).map((a) => ({
+        id: a.id,
+        name: a.name,
+        roleKey: a.roleKey,
+        isCeo: a.isCeo,
+      })),
+    [crew],
+  );
+
+  const scrollRef = React.useRef<HTMLDivElement | null>(null);
+  const count = messages?.length ?? 0;
+  const lastId = count ? messages![count - 1].id : null;
+
+  React.useEffect(() => {
+    const el = scrollRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [count]);
+
+  React.useEffect(() => {
+    void markRead({ roomId });
+  }, [roomId, lastId, markRead]);
+
+  const hue = accentColor ?? agentHue(String(agentId ?? roomId));
+  const loading = messages === undefined;
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+      <header className="flex shrink-0 items-center gap-3 border-b border-border/60 px-4 py-2.5">
+        <button
+          type="button"
+          onClick={onBack}
+          aria-label="Back to messages"
+          className="flex size-9 items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:hidden"
+        >
+          <ChevronLeft className="size-5" />
+        </button>
+
+        <span
+          aria-hidden
+          className="flex size-9 shrink-0 items-center justify-center overflow-hidden rounded-full text-sm font-semibold"
+          style={{
+            background: avatarUrl ? undefined : `color-mix(in oklch, ${hue} 22%, transparent)`,
+            color: hue,
+            border: `1px solid color-mix(in oklch, ${hue} 45%, transparent)`,
+            boxShadow: `0 0 12px color-mix(in oklch, ${hue} 32%, transparent)`,
+          }}
+        >
+          {avatarUrl ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={avatarUrl} alt="" className="size-full object-cover" />
+          ) : (
+            agentName.charAt(0).toUpperCase()
+          )}
+        </span>
+
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-1.5">
+            <p className="truncate text-sm font-semibold text-foreground">{agentName}</p>
+            {agentIsCeo && <Crown className="size-3 shrink-0 text-primary" aria-label="CEO" />}
+          </div>
+          <p className="flex items-center gap-1.5 truncate text-xs text-muted-foreground">
+            {companyName && (
+              <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-muted/50 px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground ring-1 ring-border/40">
+                <Hash className="size-2.5" aria-hidden />
+                <span className="max-w-[10rem] truncate">{companyName}</span>
+              </span>
+            )}
+            <span className="truncate">
+              {agentState ? (
+                <span className="capitalize">{agentState.replace(/_/g, " ")}</span>
+              ) : (
+                agentRole ?? "Direct message"
+              )}
+              {agentState && agentRole && (
+                <span className="text-muted-foreground/60"> · {agentRole}</span>
+              )}
+            </span>
+          </p>
+        </div>
+      </header>
+
+      <div ref={scrollRef} className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-4">
+        {loading ? (
+          <div className="space-y-3">
+            {Array.from({ length: 4 }).map((_, i) => (
+              <div
+                key={i}
+                className={cn("flex gap-2.5", i % 2 === 0 ? "flex-row" : "flex-row-reverse")}
+              >
+                {i % 2 === 0 && (
+                  <div className="size-7 shrink-0 animate-pulse rounded-full bg-muted/50" />
+                )}
+                <div className="h-12 w-2/5 animate-pulse rounded-2xl bg-muted/40" />
+              </div>
+            ))}
+          </div>
+        ) : count === 0 ? (
+          <div className="flex h-full flex-col items-center justify-center gap-2 text-center">
+            <span
+              aria-hidden
+              className="flex size-12 items-center justify-center rounded-2xl"
+              style={{
+                background: `color-mix(in oklch, ${hue} 14%, transparent)`,
+                border: `1px solid color-mix(in oklch, ${hue} 30%, transparent)`,
+              }}
+            >
+              <MessageSquare className="size-5" style={{ color: hue }} />
+            </span>
+            <p className="text-sm font-medium text-foreground">
+              This is the start of your DM with {agentName.split(/\s+/)[0]}
+            </p>
+            <p className="max-w-xs text-xs text-muted-foreground">
+              Send a message to get going. @mention another agent to pull them in.
+            </p>
+          </div>
+        ) : (
+          messages!.map((m) => <RoomMessage key={m.id} message={m} />)
+        )}
+      </div>
+
+      <div className="shrink-0 border-t border-border/60 px-4 py-3">
+        <ChatComposer
+          roomId={roomId}
+          agents={mentionAgents}
+          placeholder={`Message ${agentName.split(/\s+/)[0]}…  @mention to pull in crew`}
+        />
+      </div>
+    </div>
+  );
+}
+
+/** Shared empty-state for the DM home main pane when nothing is open. */
+export function DmEmptyState({ hasDms }: { hasDms: boolean }) {
+  return (
+    <div className="flex h-full flex-col items-center justify-center gap-3 px-6 text-center">
+      <span className="flex size-14 items-center justify-center rounded-2xl bg-muted/30 ring-1 ring-border/40">
+        <AtSign className="size-6 text-muted-foreground/60" />
+      </span>
+      <div className="space-y-1">
+        <p className="text-sm font-medium text-foreground">
+          {hasDms ? "No conversation selected" : "No conversations yet"}
+        </p>
+        <p className="max-w-xs text-xs text-muted-foreground">
+          {hasDms
+            ? "Pick a conversation from the list, or start a new one with the + button."
+            : "Add a friend or message an agent — use the + button to begin."}
+        </p>
+      </div>
+    </div>
+  );
+}
+
+export default AgentDmTranscript;

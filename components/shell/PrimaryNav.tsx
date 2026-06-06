@@ -40,22 +40,27 @@ export type GlobalDestination = {
 /**
  * First-class global destinations, in rail order.
  *
+ * The global nav is intentionally lean: Command Center + Direct Messages +
+ * Discover up top, Settings (+ Admin) at the bottom near the account controls.
+ *
  * - Home / Command Center sits at the very top (rendered separately by the rail
  *   as the logo button, but listed here for the mobile surfaces).
- * - DMs + Integrations are the "mid" cluster, directly under the server list.
- *   Integrations is intentionally ordered ABOVE Agent Builder.
- * - Agent Builder + Settings (+ Admin) live at the bottom near the account
- *   controls.
- * - Analytics is overflow-only (reachable from the drawer / "More" sheet).
+ * - DMs + Discover are the "mid" cluster, directly under the server list.
+ * - Settings (+ Admin) live at the bottom.
+ * - Integrations / Agent Builder / Analytics are `overflow` only — they're
+ *   reached in-company and from Settings → Workspace tools, so they never show
+ *   on the rail or primary mobile tabs (kept here so helpers still resolve them
+ *   for active-state matching + the mobile "More" sheet).
  */
 export const GLOBAL_DESTINATIONS: GlobalDestination[] = [
   { key: "command-center", href: "/command-center", icon: "Rocket", label: "Command Center", placement: "top" },
   { key: "dms", href: "/dms", icon: "MessageCircle", label: "Direct Messages", placement: "mid" },
-  { key: "integrations", href: "/integrations", icon: "Workflow", label: "Integrations", placement: "mid" },
-  { key: "agent-builder", href: "/agents/builder", icon: "Bot", label: "Agent Builder", placement: "bottom" },
-  { key: "analytics", href: "/analytics", icon: "BarChart3", label: "Analytics", placement: "overflow" },
-  { key: "admin", href: "/admin", icon: "ShieldCheck", label: "Admin", placement: "bottom", adminOnly: true },
+  { key: "discover", href: "/discover", icon: "Compass", label: "Discover", placement: "mid" },
   { key: "settings", href: "/settings", icon: "Settings", label: "Settings", placement: "bottom" },
+  { key: "admin", href: "/admin", icon: "ShieldCheck", label: "Admin", placement: "bottom", adminOnly: true },
+  { key: "integrations", href: "/integrations", icon: "Workflow", label: "Integrations", placement: "overflow" },
+  { key: "agent-builder", href: "/agents/builder", icon: "Bot", label: "Agent Builder", placement: "overflow" },
+  { key: "analytics", href: "/analytics", icon: "BarChart3", label: "Analytics", placement: "overflow" },
 ];
 
 /** Convenience selectors. */

@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { useState, useEffect } from "react";
+import Link from "next/link";
 import { useQuery, useMutation } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import { useAuthActions } from "@convex-dev/auth/react";
@@ -416,6 +417,7 @@ function WorkspaceSection() {
   const active = workspaces?.find((w) => w != null && w._id === activeId) ?? null;
 
   return (
+    <>
     <Card>
       <CardHead
         icon={Lucide.Building2}
@@ -460,6 +462,101 @@ function WorkspaceSection() {
             soon.
           </p>
         )}
+      </div>
+    </Card>
+
+    <WorkspaceToolsCard isAdmin={viewer?.isAdmin ?? false} />
+    </>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Workspace tools — links to the deeper destinations that used to live in the
+// global nav (Analytics, Integrations, Agent Builder, Admin). Keeping them here
+// preserves access now that the global rail is decluttered. Admin is gated on
+// `viewer.isAdmin`.
+// ---------------------------------------------------------------------------
+
+function WorkspaceToolsCard({ isAdmin }: { isAdmin: boolean }) {
+  const TOOLS: {
+    href: string;
+    icon: LucideIcon;
+    title: string;
+    blurb: string;
+    adminOnly?: boolean;
+  }[] = [
+    {
+      href: "/analytics",
+      icon: Lucide.BarChart3,
+      title: "Analytics",
+      blurb: "Revenue, cost & throughput across your workspace.",
+    },
+    {
+      href: "/integrations",
+      icon: Lucide.Workflow,
+      title: "Integrations",
+      blurb: "Connect external tools and data sources.",
+    },
+    {
+      href: "/agents/builder",
+      icon: Lucide.Bot,
+      title: "Agent Builder",
+      blurb: "Design and configure your AI agents.",
+    },
+    {
+      href: "/admin",
+      icon: Lucide.ShieldCheck,
+      title: "Admin",
+      blurb: "Workspace administration and controls.",
+      adminOnly: true,
+    },
+  ];
+
+  const visible = TOOLS.filter((t) => !t.adminOnly || isAdmin);
+
+  return (
+    <Card>
+      <CardHead
+        icon={Lucide.LayoutGrid}
+        title="Workspace tools"
+        description="Analytics, integrations & more"
+      />
+      <div className="px-4 py-4 sm:px-6 sm:py-5">
+        <ul className="grid gap-2 sm:grid-cols-2">
+          {visible.map((tool) => {
+            const Icon = tool.icon;
+            return (
+              <li key={tool.href}>
+                <Link
+                  href={tool.href}
+                  className={cn(
+                    "glass-inset group flex min-h-[44px] items-center gap-3 rounded-xl px-4 py-3 transition-colors",
+                    "hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  )}
+                >
+                  <span
+                    aria-hidden
+                    className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-primary/12 text-primary ring-1 ring-primary/25 transition-colors group-hover:bg-primary/20"
+                  >
+                    <Icon className="size-4" />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-medium text-foreground">
+                      {tool.title}
+                    </p>
+                    <p className="mt-0.5 truncate text-[11px] text-muted-foreground">
+                      {tool.blurb}
+                    </p>
+                  </div>
+                  <Lucide.ChevronRight
+                    aria-hidden
+                    className="size-4 shrink-0 text-muted-foreground/50 transition-colors group-hover:text-muted-foreground"
+                  />
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
       </div>
     </Card>
   );

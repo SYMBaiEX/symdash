@@ -109,6 +109,8 @@ export default defineSchema({
   profiles: defineTable({
     userId: v.id("users"),
     displayName: v.optional(v.string()),
+    /** Unique handle for friend-by-username + @people. Lowercased on write. */
+    username: v.optional(v.string()),
     avatarUrl: v.optional(v.string()),
     activeWorkspaceId: v.optional(v.id("workspaces")),
     onboardedAt: v.optional(v.number()),
@@ -117,7 +119,11 @@ export default defineSchema({
     role: v.optional(v.union(v.literal("admin"), v.literal("user"))),
     /** Set when an admin suspends this account (sign-in still works, app is locked). */
     bannedAt: v.optional(v.number()),
-  }).index("by_user", ["userId"]),
+    /** Lightweight presence — updated by a client heartbeat; online if recent. */
+    lastActiveAt: v.optional(v.number()),
+  })
+    .index("by_user", ["userId"])
+    .index("by_username", ["username"]),
 
   // -------------------------------------------------------------------------
   // Platform administration (global config + admin invites)
@@ -864,6 +870,12 @@ export default defineSchema({
     taskId: v.optional(v.id("tasks")),
     /** Set for kind === "dm": the single agent on the other side. */
     primaryAgentId: v.optional(v.id("agents")),
+    /**
+     * Role-gated channel: when set + non-empty, only members/agents holding one
+     * of these roles (companyRoles via roleAssignments) can see/enter the
+     * channel. Empty/unset = open to everyone (default).
+     */
+    allowedRoleIds: v.optional(v.array(v.id("companyRoles"))),
     status: v.union(v.literal("open"), v.literal("archived")),
     /** Denormalized for cheap room-list sorting + unread badges. */
     lastMessageAt: v.optional(v.number()),
@@ -940,6 +952,63 @@ export default defineSchema({
     lastReadAt: v.number(),
   })
     .index("by_user_room", ["userId", "roomId"])
+    .index("by_user", ["userId"]),
+
+  // -------------------------------------------------------------------------
+  // Friends + user↔user direct messages (Discord-style; workspace-global,
+  // independent of servers/agents). Agent DMs stay on chatRooms (kind "dm").
+  // -------------------------------------------------------------------------
+
+  /**
+   * A friendship edge. Stored as ONE row per relationship, keyed by the sorted
+   * user-id pair (`pairKey`) so a pair is unique. `requestedByUserId` is the
+   * sender; status flips to "accepted" when the other side accepts.
+   */
+  friendships: defineTable({
+    pairKey: v.string(), // `${minUserId}__${maxUserId}`
+    userAId: v.id("users"),
+    userBId: v.id("users"),
+    requestedByUserId: v.id("users"),
+    status: v.union(
+      v.literal("pending"),
+      v.literal("accepted"),
+      v.literal("blocked"),
+    ),
+    createdAt: v.number(),
+    acceptedAt: v.optional(v.number()),
+  })
+    .index("by_pair", ["pairKey"])
+    .index("by_userA", ["userAId"])
+    .index("by_userB", ["userBId"]),
+
+  /** A 1:1 user↔user DM thread, unique per sorted user-id pair. */
+  directThreads: defineTable({
+    pairKey: v.string(),
+    userAId: v.id("users"),
+    userBId: v.id("users"),
+    lastMessageAt: v.optional(v.number()),
+    lastMessagePreview: v.optional(v.string()),
+    lastMessageByUserId: v.optional(v.id("users")),
+    messageCount: v.number(),
+    createdAt: v.number(),
+  })
+    .index("by_pair", ["pairKey"])
+    .index("by_userA", ["userAId"])
+    .index("by_userB", ["userBId"]),
+
+  directMessages: defineTable({
+    threadId: v.id("directThreads"),
+    authorUserId: v.id("users"),
+    content: v.string(),
+    createdAt: v.number(),
+  }).index("by_thread", ["threadId"]),
+
+  directReads: defineTable({
+    threadId: v.id("directThreads"),
+    userId: v.id("users"),
+    lastReadAt: v.number(),
+  })
+    .index("by_thread_user", ["threadId", "userId"])
     .index("by_user", ["userId"]),
 
   /** Agent → agent delegation / handoff chains (CEO routing to specialists). */

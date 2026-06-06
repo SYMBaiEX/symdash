@@ -60,14 +60,14 @@ const OVERFLOW_VIEWS: { view: CompanyView; label: string; icon: IconName }[] = [
   { view: "traces", label: "Traces", icon: "Activity" },
 ];
 
-// Global (non-company) primary nav — first 4 slots from the shared
+// Global (non-company) primary nav — the lean set of slots from the shared
 // GLOBAL_DESTINATIONS source of truth, with shorter labels for the tab bar.
-// The 5th slot is a "More" sheet holding everything else (Settings, Analytics).
+// The trailing "More" sheet holds everything else (Settings, Admin, and the
+// overflow Workspace tools: Integrations / Builder / Analytics).
 const GLOBAL_TAB_LABELS: Record<string, string> = {
   "command-center": "Center",
   dms: "DMs",
-  integrations: "Integrations",
-  "agent-builder": "Builder",
+  discover: "Discover",
 };
 
 const GLOBAL_PRIMARY = GLOBAL_DESTINATIONS.filter(

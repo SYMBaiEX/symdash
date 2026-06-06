@@ -8,7 +8,16 @@ import {
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
-import { requireCompany, tryCompany, getViewerId, now } from "./lib/access";
+import {
+  requireCompany,
+  tryCompany,
+  getViewerId,
+  requireCompanyRole,
+  hasCompanyRole,
+  now,
+  type AnyCtx,
+  type DbCtx,
+} from "./lib/access";
 
 /**
  * Chat rooms — the Discord-style comms layer.
@@ -56,6 +65,71 @@ function parseMentions(
 }
 
 // ---------------------------------------------------------------------------
+// Role-gated channels — visibility + access
+//
+// A channel is "gated" when `allowedRoleIds` is set + non-empty. Only members /
+// agents holding one of those roles (via roleAssignments) may SEE + ENTER it;
+// server admins (manage tier) always pass. Unset/empty = open to everyone
+// (today's behavior). Helpers are resilient: a missing/stale id resolves to
+// "no access" for the viewer guard, never throws — read queries that consume
+// them just drop the channel rather than crash.
+// ---------------------------------------------------------------------------
+
+/** Is this room role-gated (has a non-empty allowedRoleIds set)? */
+function isGated(room: Doc<"chatRooms">): boolean {
+  return Array.isArray(room.allowedRoleIds) && room.allowedRoleIds.length > 0;
+}
+
+/**
+ * May the *viewing user* access this channel? Open channels: always. Gated
+ * channels: the viewer must be a server admin (manage tier) OR hold one of the
+ * channel's allowed roles via their member roleAssignments. Never throws.
+ */
+async function viewerCanAccessChannel(
+  ctx: AnyCtx,
+  room: Doc<"chatRooms">,
+): Promise<boolean> {
+  if (!isGated(room)) return true;
+
+  // Admins (owner/admin tier) always see every channel.
+  if (await hasCompanyRole(ctx, room.companyId, "admin")) return true;
+
+  const userId = await getViewerId(ctx);
+  if (!userId) return false;
+
+  const assignments = await ctx.db
+    .query("roleAssignments")
+    .withIndex("by_company_user", (q) =>
+      q.eq("companyId", room.companyId).eq("userId", userId),
+    )
+    .collect();
+  const held = new Set(assignments.map((a) => String(a.roleId)));
+  return (room.allowedRoleIds ?? []).some((id) => held.has(String(id)));
+}
+
+/**
+ * May a specific *agent* participate in this channel? Open channels: always.
+ * Gated channels: the agent must hold one of the allowed roles via its agent
+ * roleAssignments. Used to keep @mention routing honest (a gated channel never
+ * routes to an agent that couldn't be a member). Never throws.
+ */
+async function agentCanAccessChannel(
+  ctx: DbCtx,
+  room: Doc<"chatRooms">,
+  agentId: Id<"agents">,
+): Promise<boolean> {
+  if (!isGated(room)) return true;
+  const assignments = await ctx.db
+    .query("roleAssignments")
+    .withIndex("by_company_agent", (q) =>
+      q.eq("companyId", room.companyId).eq("agentId", agentId),
+    )
+    .collect();
+  const held = new Set(assignments.map((a) => String(a.roleId)));
+  return (room.allowedRoleIds ?? []).some((id) => held.has(String(id)));
+}
+
+// ---------------------------------------------------------------------------
 // Queries
 // ---------------------------------------------------------------------------
 
@@ -95,8 +169,28 @@ export const listRooms = query({
       reads.map((r) => [String(r.roomId), r.lastReadAt]),
     );
 
+    // Role gating: drop any channel the viewer can't access. #general is always
+    // visible (company-wide). Admins + role-holders keep gated channels — for
+    // those, surface a `gated` flag so the UI can draw a lock. Resolve viewer
+    // role context ONCE (not per-room) so the filter stays O(rooms).
+    const isAdmin = await hasCompanyRole(ctx, args.companyId, "admin");
+    const myAssignments = await ctx.db
+      .query("roleAssignments")
+      .withIndex("by_company_user", (q) =>
+        q.eq("companyId", args.companyId).eq("userId", userId),
+      )
+      .collect();
+    const myRoleIds = new Set(myAssignments.map((a) => String(a.roleId)));
+    const canSee = (r: Doc<"chatRooms">): boolean => {
+      if (r.kind === "general") return true; // company-wide, never gated away
+      if (!isGated(r)) return true;
+      if (isAdmin) return true;
+      return (r.allowedRoleIds ?? []).some((id) => myRoleIds.has(String(id)));
+    };
+
     return rooms
       .filter((r) => r.status === "open")
+      .filter(canSee)
       .map((r) => ({
         id: r._id,
         folderId: r.folderId ?? null,
@@ -105,6 +199,8 @@ export const listRooms = query({
         topic: r.topic ?? null,
         taskId: r.taskId ?? null,
         primaryAgentId: r.primaryAgentId ?? null,
+        /** True when the channel is role-restricted (drives the lock icon). */
+        gated: isGated(r),
         order: r.order,
         lastMessageAt: r.lastMessageAt ?? r.createdAt,
         lastMessagePreview: r.lastMessagePreview ?? null,
@@ -290,6 +386,9 @@ export const getRoom = query({
     if (!room) return null;
     const access = await tryCompany(ctx, room.companyId);
     if (!access) return null;
+    // Role-gated channel: deny (null) when the viewer lacks an allowed role and
+    // isn't an admin — the client treats null as "channel not found / no access".
+    if (!(await viewerCanAccessChannel(ctx, room))) return null;
 
     const participants = await ctx.db
       .query("roomParticipants")
@@ -310,6 +409,9 @@ export const getRoom = query({
       topic: room.topic ?? null,
       taskId: room.taskId ?? null,
       status: room.status,
+      /** Role gate (null when open). Lets the channel header show a lock. */
+      allowedRoleIds: isGated(room) ? room.allowedRoleIds ?? [] : null,
+      gated: isGated(room),
       agents: agents.map((a) => ({
         id: a._id,
         name: a.name,
@@ -410,6 +512,8 @@ export const listMessages = query({
     if (!room) return [];
     const access = await tryCompany(ctx, room.companyId);
     if (!access) return [];
+    // Role-gated channel: no transcript for viewers without an allowed role.
+    if (!(await viewerCanAccessChannel(ctx, room))) return [];
 
     const limit = Math.min(args.limit ?? 100, 200);
     const rows = await ctx.db
@@ -494,6 +598,12 @@ export const createRoom = mutation({
     agentIds: v.optional(v.array(v.id("agents"))),
     /** "topic" (text channel, default) or "voice" (voice channel). */
     kind: v.optional(v.union(v.literal("topic"), v.literal("voice"))),
+    /**
+     * Optional role gate at creation. When provided + non-empty, the channel is
+     * restricted to members/agents holding one of these roles. Empty/omitted =
+     * open to everyone (default).
+     */
+    allowedRoleIds: v.optional(v.array(v.id("companyRoles"))),
   },
   handler: async (ctx, args) => {
     const { userId } = await requireCompany(ctx, args.companyId);
@@ -505,12 +615,19 @@ export const createRoom = mutation({
         .collect()
     ).length;
 
+    // Persist a gate only when non-empty; an empty array stays open (undefined).
+    const allowedRoleIds =
+      args.allowedRoleIds && args.allowedRoleIds.length > 0
+        ? args.allowedRoleIds
+        : undefined;
+
     const roomId = await ctx.db.insert("chatRooms", {
       companyId: args.companyId,
       folderId: args.folderId,
       kind: args.kind ?? "topic",
       name: args.name.trim() || "untitled",
       topic: args.topic,
+      allowedRoleIds,
       status: "open",
       messageCount: 0,
       order: count,
@@ -534,6 +651,43 @@ export const createRoom = mutation({
       });
     }
     return { roomId };
+  },
+});
+
+/**
+ * Set (or clear) a channel's role gate. Admin-only (manage tier). An empty
+ * array clears the gate → the channel becomes open to everyone again. A
+ * non-empty array restricts the channel to members/agents holding one of those
+ * roles. Validates each role belongs to the channel's company and de-dupes.
+ */
+export const setChannelRoles = mutation({
+  args: {
+    roomId: v.id("chatRooms"),
+    allowedRoleIds: v.array(v.id("companyRoles")),
+  },
+  handler: async (ctx, args): Promise<{ gated: boolean; count: number }> => {
+    const room = await ctx.db.get(args.roomId);
+    if (!room) throw new Error("Channel not found");
+    await requireCompanyRole(ctx, room.companyId, "admin");
+
+    // De-dupe and keep only roles that actually belong to this company server.
+    const seen = new Set<string>();
+    const valid: Id<"companyRoles">[] = [];
+    for (const roleId of args.allowedRoleIds) {
+      const key = String(roleId);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const role = await ctx.db.get(roleId);
+      if (role && role.companyId === room.companyId) valid.push(roleId);
+    }
+
+    // Empty → clear the gate (open channel); else persist the restriction.
+    const next = valid.length > 0 ? valid : undefined;
+    await ctx.db.patch(args.roomId, {
+      allowedRoleIds: next,
+      updatedAt: now(),
+    });
+    return { gated: next !== undefined, count: valid.length };
   },
 });
 
@@ -841,6 +995,11 @@ export const send = mutation({
     const room = await ctx.db.get(args.roomId);
     if (!room) throw new Error("Room not found");
     const { userId } = await requireCompany(ctx, room.companyId);
+    // Role-gated channel: deny posting unless the viewer holds an allowed role
+    // (or is an admin). Friendly message — the client can surface it as a toast.
+    if (!(await viewerCanAccessChannel(ctx, room))) {
+      throw new Error("You don't have access to this channel.");
+    }
 
     const content = args.content.trim();
     if (!content) return { messageId: null };
@@ -859,6 +1018,17 @@ export const send = mutation({
     let routed = mentioned;
     if (routed.length === 0 && room.kind === "dm" && room.primaryAgentId) {
       routed = [room.primaryAgentId];
+    }
+
+    // In a role-gated channel, only route to agents that can access it (i.e.
+    // hold an allowed role). An @mention of an agent without an allowed role is
+    // dropped from routing — it never replies in a channel it couldn't join.
+    if (isGated(room) && routed.length > 0) {
+      const allowed: Id<"agents">[] = [];
+      for (const agentId of routed) {
+        if (await agentCanAccessChannel(ctx, room, agentId)) allowed.push(agentId);
+      }
+      routed = allowed;
     }
 
     const ts = now();
