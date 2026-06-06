@@ -39,7 +39,7 @@ import { useQuery, useMutation } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import * as Lucide from "lucide-react";
-import { motion } from "motion/react";
+import { motion, AnimatePresence } from "motion/react";
 import { toast } from "sonner";
 
 import {
@@ -52,6 +52,7 @@ import { spriteForRole } from "@/lib/sprites";
 import { cn } from "@/lib/utils";
 import { announce } from "@/lib/announce";
 import { fadeRise, STAGGER } from "@/lib/motion";
+import { useIsMobile } from "@/hooks/use-media-query";
 
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -89,10 +90,12 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { HudMeta } from "@/components/ui/hud-panel";
 import { ErrorState } from "@/components/common/states";
 
 import { PermissionBoundaryCard } from "./builder/PermissionBoundaryCard";
+import { AgentPreviewPanel } from "./builder/AgentPreviewPanel";
 import {
   type BuilderState,
   emptyBuilderState,
@@ -101,6 +104,12 @@ import {
   toUpdatePatch,
   validateBuilder,
   isBuilderValid,
+  builderStateEqual,
+  firstInvalidReason,
+  counterTone,
+  isLikelyImageUrl,
+  FIELD_LIMITS,
+  TAG_CAP,
   MODEL_OPTIONS,
   SENIORITY_OPTIONS,
   STATUS_BEHAVIOR_OPTIONS,
@@ -113,24 +122,60 @@ import {
 // Small building blocks
 // ===========================================================================
 
-/** Avatar tile — accentColor glow + sprite glyph, sized by `size`. */
+/** Avatar load status for a remote URL — verifies the image actually loads. */
+type AvatarStatus = "idle" | "loading" | "ok" | "error";
+function useAvatarStatus(url: string): AvatarStatus {
+  const [status, setStatus] = useState<AvatarStatus>("idle");
+  useEffect(() => {
+    const trimmed = url.trim();
+    if (!trimmed || !isLikelyImageUrl(trimmed)) {
+      setStatus("idle");
+      return;
+    }
+    setStatus("loading");
+    let alive = true;
+    const img = new window.Image();
+    img.onload = () => {
+      if (alive) setStatus("ok");
+    };
+    img.onerror = () => {
+      if (alive) setStatus("error");
+    };
+    img.src = trimmed;
+    return () => {
+      alive = false;
+      img.onload = null;
+      img.onerror = null;
+    };
+  }, [url]);
+  return status;
+}
+
+/**
+ * Avatar tile — a verified remote image when it loads, else the accentColor
+ * glow + sprite glyph. `avatarUrl` is only used once it loads successfully.
+ */
 function AvatarTile({
   roleKey,
   accentColor,
   name,
+  avatarUrl,
   size = 44,
 }: {
   roleKey: string;
   accentColor?: string;
   name?: string;
+  avatarUrl?: string;
   size?: number;
 }) {
   const sprite = spriteForRole(roleKey);
   const glow = accentColor || sprite.body;
   const initial = (name ?? "").trim().charAt(0).toUpperCase();
+  const status = useAvatarStatus(avatarUrl ?? "");
+  const showImage = !!avatarUrl?.trim() && status === "ok";
   return (
     <div
-      className="flex shrink-0 items-center justify-center rounded-2xl text-lg font-bold"
+      className="relative flex shrink-0 items-center justify-center overflow-hidden rounded-2xl text-lg font-bold"
       style={{
         width: size,
         height: size,
@@ -139,20 +184,80 @@ function AvatarTile({
         color: sprite.accent,
       }}
     >
-      <span style={{ textShadow: `0 0 8px ${sprite.accent}` }}>
-        {initial || sprite.glyph}
-      </span>
+      {showImage ? (
+        // eslint-disable-next-line @next/next/no-img-element -- arbitrary remote avatar; not a Next-optimized asset
+        <img
+          src={avatarUrl}
+          alt=""
+          className="absolute inset-0 size-full object-cover"
+        />
+      ) : (
+        <span style={{ textShadow: `0 0 8px ${sprite.accent}` }}>
+          {initial || sprite.glyph}
+        </span>
+      )}
     </div>
   );
 }
 
-/** A field block: label + optional hint + control. */
+/** Inline note under the avatar URL field reflecting the verified load state. */
+function AvatarStatusNote({ url }: { url: string }) {
+  const status = useAvatarStatus(url);
+  if (status === "loading") {
+    return (
+      <p className="flex items-center gap-1.5 text-[11px] text-muted-foreground/70">
+        <Lucide.Loader2 aria-hidden className="size-3 animate-spin" />
+        Checking image…
+      </p>
+    );
+  }
+  if (status === "ok") {
+    return (
+      <p className="flex items-center gap-1.5 text-[11px] text-[var(--chart-4)]">
+        <Lucide.CheckCircle2 aria-hidden className="size-3" />
+        Image loads — using it for the avatar.
+      </p>
+    );
+  }
+  if (status === "error") {
+    return (
+      <p role="alert" className="flex items-center gap-1.5 text-[11px] text-amber-400">
+        <Lucide.TriangleAlert aria-hidden className="size-3" />
+        Couldn’t load that image — falling back to the glyph.
+      </p>
+    );
+  }
+  return null;
+}
+
+/** Live char counter — turns amber near the limit, red when over. */
+function CharCounter({ length, max }: { length: number; max: number }) {
+  const tone = counterTone(length, max);
+  return (
+    <span
+      aria-hidden
+      className={cn(
+        "font-mono text-[10px] tabular-nums transition-colors",
+        tone === "over"
+          ? "text-destructive"
+          : tone === "warn"
+            ? "text-amber-400"
+            : "text-muted-foreground/45",
+      )}
+    >
+      {length}/{max}
+    </span>
+  );
+}
+
+/** A field block: label (+ optional trailing slot) + optional hint + control. */
 function Field({
   label,
   htmlFor,
   hint,
   optional,
   error,
+  trailing,
   children,
 }: {
   label: string;
@@ -160,18 +265,23 @@ function Field({
   hint?: string;
   optional?: boolean;
   error?: string;
+  /** Right-aligned slot on the label row (e.g. a char counter). */
+  trailing?: ReactNode;
   children: ReactNode;
 }) {
   return (
     <div className="space-y-1.5">
-      <Label htmlFor={htmlFor} className="hud-meta flex items-center gap-1.5">
-        {label}
-        {optional ? (
-          <span className="text-[10px] font-normal normal-case tracking-normal text-muted-foreground/50">
-            (optional)
-          </span>
-        ) : null}
-      </Label>
+      <div className="flex items-center gap-2">
+        <Label htmlFor={htmlFor} className="hud-meta flex items-center gap-1.5">
+          {label}
+          {optional ? (
+            <span className="text-[10px] font-normal normal-case tracking-normal text-muted-foreground/50">
+              (optional)
+            </span>
+          ) : null}
+        </Label>
+        {trailing ? <span className="ml-auto">{trailing}</span> : null}
+      </div>
       {hint ? (
         <p className="text-[11px] leading-snug text-muted-foreground/70">{hint}</p>
       ) : null}
@@ -185,30 +295,35 @@ function Field({
   );
 }
 
-/** Tag/chip input — Enter or comma to add, click ✕ to remove. */
+/** Tag/chip input — Enter or comma to add, click ✕ to remove. Caps at `max`. */
 function ChipInput({
   id,
   values,
   onChange,
   placeholder,
   ariaLabel,
+  max,
 }: {
   id: string;
   values: string[];
   onChange: (v: string[]) => void;
   placeholder?: string;
   ariaLabel: string;
+  /** Max number of chips; further input is ignored once reached. */
+  max?: number;
 }) {
   const [draft, setDraft] = useState("");
+  const atCap = max !== undefined && values.length >= max;
   const add = useCallback(
     (raw: string) => {
       const t = raw.trim();
       if (!t) return;
+      if (max !== undefined && values.length >= max) return;
       if (values.some((v) => v.toLowerCase() === t.toLowerCase())) return;
       onChange([...values, t]);
       setDraft("");
     },
-    [values, onChange],
+    [values, onChange, max],
   );
   return (
     <div className="glass-inset flex flex-wrap items-center gap-1.5 rounded-xl border border-white/[0.08] p-2">
@@ -232,6 +347,7 @@ function ChipInput({
         id={id}
         aria-label={ariaLabel}
         value={draft}
+        disabled={atCap}
         onChange={(e) => setDraft(e.target.value)}
         onKeyDown={(e) => {
           if (e.key === "Enter" || e.key === ",") {
@@ -242,8 +358,10 @@ function ChipInput({
           }
         }}
         onBlur={() => add(draft)}
-        placeholder={values.length ? "" : placeholder}
-        className="min-w-[8ch] flex-1 bg-transparent px-1 py-0.5 text-sm text-foreground outline-none placeholder:text-muted-foreground/50"
+        placeholder={
+          atCap ? "Limit reached" : values.length ? "" : placeholder
+        }
+        className="min-w-[8ch] flex-1 bg-transparent px-1 py-0.5 text-sm text-foreground outline-none placeholder:text-muted-foreground/50 disabled:cursor-not-allowed disabled:opacity-50"
       />
     </div>
   );
@@ -451,20 +569,23 @@ function AgentRosterRail({
           Crew
         </p>
         {loading ? (
-          <ul className="space-y-0.5" aria-hidden>
-            {Array.from({ length: 5 }).map((_, i) => (
-              <li
-                key={i}
-                className="flex items-center gap-2.5 rounded-lg px-2 py-1.5"
-              >
-                <span className="size-8 shrink-0 animate-pulse rounded-xl bg-muted/50" />
-                <span
-                  className="h-3 animate-pulse rounded bg-muted/50"
-                  style={{ width: `${50 + ((i * 13) % 35)}%` }}
-                />
-              </li>
-            ))}
-          </ul>
+          <div role="status" aria-busy="true">
+            <span className="sr-only">Loading agent roster…</span>
+            <ul className="space-y-0.5" aria-hidden>
+              {Array.from({ length: 5 }).map((_, i) => (
+                <li
+                  key={i}
+                  className="flex items-center gap-2.5 rounded-lg px-2 py-1.5"
+                >
+                  <span className="size-8 shrink-0 animate-pulse rounded-xl bg-muted/50" />
+                  <span
+                    className="h-3 animate-pulse rounded bg-muted/50"
+                    style={{ width: `${50 + ((i * 13) % 35)}%` }}
+                  />
+                </li>
+              ))}
+            </ul>
+          </div>
         ) : error ? (
           <div className="px-1 py-2">
             <ErrorState
@@ -587,6 +708,7 @@ export function AgentBuilder({
   embedded?: boolean;
 }) {
   const router = useRouter();
+  const isMobile = useIsMobile();
 
   // Which agent is in the form. null = create mode.
   const [activeAgentId, setActiveAgentId] = useState<Id<"agents"> | null>(
@@ -617,9 +739,21 @@ export function AgentBuilder({
   const [state, setState] = useState<BuilderState>(() =>
     emptyBuilderState("research"),
   );
+  // The pristine snapshot the form was last loaded/saved with — dirty = state
+  // differs from this. Re-seeded on hydrate, role re-seed, create, and save.
+  const [snapshot, setSnapshot] = useState<BuilderState>(() =>
+    emptyBuilderState("research"),
+  );
   const [saving, setSaving] = useState(false);
   const [confirmCeo, setConfirmCeo] = useState(false);
   const [confirmArchive, setConfirmArchive] = useState(false);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
+  // Configure vs. Test (live sandbox) panes.
+  const [activeTab, setActiveTab] = useState<"configure" | "test">("configure");
+  // A pending agent selection deferred behind the unsaved-changes guard.
+  const pendingSelectRef = useRef<{ kind: "select" | "new"; id?: string } | null>(
+    null,
+  );
   // Mobile: roster ↔ form swap full-screen (Discord-style). Open an agent or
   // start a new one to reveal the form; the form header has a back button.
   const [mobileShowRoster, setMobileShowRoster] = useState(true);
@@ -632,6 +766,12 @@ export function AgentBuilder({
 
   const isEdit = activeAgentId !== null;
   const errors = validateBuilder(state);
+  const isDirty = useMemo(
+    () => !builderStateEqual(state, snapshot),
+    [state, snapshot],
+  );
+  // The reason Save is blocked (validation), or null when the form is valid.
+  const saveBlockedReason = useMemo(() => firstInvalidReason(state), [state]);
 
   // Patch helper.
   const patch = useCallback(
@@ -639,13 +779,26 @@ export function AgentBuilder({
     [],
   );
 
+  // --- Unsaved-changes: warn on browser-level navigation while dirty. ---
+  useEffect(() => {
+    if (!isDirty) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [isDirty]);
+
   // --- Hydrate the form when the selected agent's full doc arrives. ---
   useEffect(() => {
     if (!isEdit) {
       if (hydratedFor.current !== null) {
         // Switched to create mode — reset once.
         hydratedFor.current = null;
-        setState(emptyBuilderState("research"));
+        const fresh = emptyBuilderState("research");
+        setState(fresh);
+        setSnapshot(fresh);
         initialIntegrations.current = [];
         initialWorkflowIds.current = [];
       }
@@ -668,13 +821,13 @@ export function AgentBuilder({
     hydratedFor.current = full.agent._id;
     initialWorkflowIds.current = wfIds;
     initialIntegrations.current = intKeys;
-    setState(
-      builderStateFromAgent(
-        full.agent as unknown as AgentFullDoc,
-        wfIds,
-        intKeys,
-      ),
+    const hydrated = builderStateFromAgent(
+      full.agent as unknown as AgentFullDoc,
+      wfIds,
+      intKeys,
     );
+    setState(hydrated);
+    setSnapshot(hydrated);
   }, [isEdit, full]);
 
   // --- Role change in CREATE mode re-seeds template defaults. ---
@@ -693,6 +846,11 @@ export function AgentBuilder({
       });
     },
     [isEdit, patch],
+  );
+
+  const activeRole = useMemo(
+    () => roleTemplateByKey(state.roleKey) ?? null,
+    [state.roleKey],
   );
 
   const grouped = useMemo(
@@ -743,6 +901,23 @@ export function AgentBuilder({
     }));
   }, [state.roleKey]);
 
+  // Integrations NOT available to this role — surfaced as locked hints (P1 #6)
+  // so an empty list explains itself ("available to <roles>") rather than going
+  // blank. Skips already-selected keys (those still show in the active grid).
+  const lockedIntegrations = useMemo(() => {
+    return INTEGRATIONS.filter(
+      (i) =>
+        !i.allowedRoles.includes("*") &&
+        !i.allowedRoles.includes(state.roleKey) &&
+        !state.integrationsAllowed.includes(i.key),
+    ).map((i) => {
+      const roleNames = i.allowedRoles
+        .map((rk) => roleTemplateByKey(rk)?.name ?? rk)
+        .join(", ");
+      return { key: i.key, name: i.name, roleNames };
+    });
+  }, [state.roleKey, state.integrationsAllowed]);
+
   // --- CEO toggle guard. ---
   const currentCeoName = useMemo(() => {
     if (!agents) return null;
@@ -759,6 +934,33 @@ export function AgentBuilder({
       patch({ isCeo: next });
     },
     [currentCeoName, patch],
+  );
+
+  // --- Spend ceiling: clamp the auto-approve threshold + flag when we did. ---
+  const [autoApproveClamped, setAutoApproveClamped] = useState(false);
+  const clampTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (clampTimer.current) clearTimeout(clampTimer.current);
+    },
+    [],
+  );
+  const handleSpendCeilingChange = useCallback(
+    (v: number) => {
+      setState((s) => {
+        if (s.autoApproveUnderCents > v) {
+          setAutoApproveClamped(true);
+          if (clampTimer.current) clearTimeout(clampTimer.current);
+          clampTimer.current = setTimeout(
+            () => setAutoApproveClamped(false),
+            3200,
+          );
+          return { ...s, spendLimitCents: v, autoApproveUnderCents: v };
+        }
+        return { ...s, spendLimitCents: v };
+      });
+    },
+    [],
   );
 
   // --- Reconcile workflow grants + tool permissions after a save. ---
@@ -838,15 +1040,17 @@ export function AgentBuilder({
       if (isEdit && activeAgentId) {
         await updateAgent(toUpdatePatch(state, activeAgentId));
         await reconcilePermissions(activeAgentId);
+        setSnapshot(state); // committed — the form is now clean.
         toast.success(`${state.name} updated.`);
         announce(`${state.name} saved.`);
       } else {
         const res = await createAgent(toCreateArgs(state, companyId));
         const newId = (res as { agentId: Id<"agents"> }).agentId;
         await reconcilePermissions(newId);
+        setSnapshot(state); // committed — the form is now clean.
         toast.success(`${state.name} created and ready to work.`);
         announce(`${state.name} created.`);
-        hydratedFor.current = null; // force re-hydrate on next push
+        hydratedFor.current = newId; // form is already in sync; don't re-hydrate
         setActiveAgentId(newId);
         if (!embedded)
           router.replace(`/agents/builder?companyId=${companyId}&agentId=${newId}`);
@@ -887,24 +1091,74 @@ export function AgentBuilder({
     }
   }, [activeAgentId, archiveAgent, state.name, companyId, router, embedded]);
 
-  const selectAgent = useCallback(
+  // Commit a deferred navigation (after the discard guard, or immediately when
+  // the form is clean).
+  const doSelect = useCallback(
     (id: string) => {
       setActiveAgentId(id as Id<"agents">);
+      setActiveTab("configure");
       setMobileShowRoster(false);
       if (!embedded)
         router.replace(`/agents/builder?companyId=${companyId}&agentId=${id}`);
     },
     [companyId, router, embedded],
   );
-  const startNew = useCallback(() => {
+  const doStartNew = useCallback(() => {
     hydratedFor.current = null;
     setActiveAgentId(null);
-    setState(emptyBuilderState("research"));
+    const fresh = emptyBuilderState("research");
+    setState(fresh);
+    setSnapshot(fresh);
     initialIntegrations.current = [];
     initialWorkflowIds.current = [];
+    setActiveTab("configure");
     setMobileShowRoster(false);
     if (!embedded) router.replace(`/agents/builder?companyId=${companyId}`);
   }, [companyId, router, embedded]);
+
+  const selectAgent = useCallback(
+    (id: string) => {
+      if (id === activeAgentId) {
+        setMobileShowRoster(false);
+        return;
+      }
+      if (isDirty) {
+        pendingSelectRef.current = { kind: "select", id };
+        setConfirmDiscard(true);
+        return;
+      }
+      doSelect(id);
+    },
+    [activeAgentId, isDirty, doSelect],
+  );
+  const startNew = useCallback(() => {
+    if (!isEdit && !isDirty) {
+      // Already on a clean create form — just reveal it on mobile.
+      setMobileShowRoster(false);
+      return;
+    }
+    if (isDirty) {
+      pendingSelectRef.current = { kind: "new" };
+      setConfirmDiscard(true);
+      return;
+    }
+    doStartNew();
+  }, [isEdit, isDirty, doStartNew]);
+
+  // Discard pending edits + run the deferred navigation.
+  const handleDiscard = useCallback(() => {
+    setConfirmDiscard(false);
+    const pending = pendingSelectRef.current;
+    pendingSelectRef.current = null;
+    if (pending?.kind === "new") {
+      doStartNew();
+    } else if (pending?.kind === "select" && pending.id) {
+      doSelect(pending.id);
+    } else {
+      // No pending nav — just revert the form to its snapshot.
+      setState(snapshot);
+    }
+  }, [doStartNew, doSelect, snapshot]);
 
   const agentsLoading = agents === undefined;
   const agentsError = agents === null;
@@ -929,8 +1183,16 @@ export function AgentBuilder({
         />
       ) : (
         <Accordion
+          // Lazy-expand only the first section on small screens (P1 #8); open
+          // everything on larger viewports. `key` re-seeds the default once the
+          // breakpoint resolves on the client (SSR default = desktop).
+          key={isMobile ? "accordion-mobile" : "accordion-desktop"}
           type="multiple"
-          defaultValue={["identity", "brain", "capabilities", "governance"]}
+          defaultValue={
+            isMobile
+              ? ["identity"]
+              : ["identity", "brain", "capabilities", "governance"]
+          }
           className="space-y-3"
         >
           {/* ---- IDENTITY ---- */}
@@ -951,29 +1213,49 @@ export function AgentBuilder({
                   roleKey={state.roleKey}
                   accentColor={state.accentColor || undefined}
                   name={state.name}
+                  avatarUrl={state.avatarUrl}
                   size={52}
                 />
                 <div className="flex-1 space-y-3">
-                  <Field label="Name" htmlFor="ab-name" error={errors.name}>
+                  <Field
+                    label="Name"
+                    htmlFor="ab-name"
+                    error={errors.name}
+                    trailing={
+                      <CharCounter length={state.name.length} max={FIELD_LIMITS.name} />
+                    }
+                  >
                     <Input
                       id="ab-name"
                       value={state.name}
                       onChange={(e) => patch({ name: e.target.value })}
                       placeholder="e.g. Iris"
-                      maxLength={40}
+                      maxLength={FIELD_LIMITS.name}
+                      aria-invalid={!!errors.name}
                       className="glass-inset rounded-xl border-white/[0.08]"
                     />
                   </Field>
                 </div>
               </div>
 
-              <Field label="Tagline" htmlFor="ab-tagline" optional>
+              <Field
+                label="Tagline"
+                htmlFor="ab-tagline"
+                optional
+                error={errors.tagline}
+                trailing={
+                  <CharCounter
+                    length={state.tagline.length}
+                    max={FIELD_LIMITS.tagline}
+                  />
+                }
+              >
                 <Input
                   id="ab-tagline"
                   value={state.tagline}
                   onChange={(e) => patch({ tagline: e.target.value })}
                   placeholder="One-line role summary"
-                  maxLength={80}
+                  maxLength={FIELD_LIMITS.tagline}
                   className="glass-inset rounded-xl border-white/[0.08]"
                 />
               </Field>
@@ -1023,14 +1305,20 @@ export function AgentBuilder({
                 htmlFor="ab-avatar"
                 optional
                 hint="Remote image overrides the generated glyph."
+                error={errors.avatarUrl}
               >
                 <Input
                   id="ab-avatar"
                   value={state.avatarUrl}
                   onChange={(e) => patch({ avatarUrl: e.target.value })}
                   placeholder="https://…"
+                  maxLength={FIELD_LIMITS.avatarUrl}
+                  aria-invalid={!!errors.avatarUrl}
                   className="glass-inset rounded-xl border-white/[0.08]"
                 />
+                {!errors.avatarUrl && state.avatarUrl.trim() ? (
+                  <AvatarStatusNote url={state.avatarUrl} />
+                ) : null}
               </Field>
 
               <Field label="Role" htmlFor="ab-role" error={errors.roleKey}>
@@ -1038,11 +1326,11 @@ export function AgentBuilder({
                   <SelectTrigger
                     id="ab-role"
                     disabled={isEdit}
-                    className="glass-inset w-full rounded-xl border-white/[0.08]"
+                    className="glass-inset h-auto w-full rounded-xl border-white/[0.08]"
                   >
                     <SelectValue placeholder="Select a role…" />
                   </SelectTrigger>
-                  <SelectContent className="glass-panel rounded-2xl border-white/[0.1]">
+                  <SelectContent className="glass-panel max-h-80 rounded-2xl border-white/[0.1]">
                     {grouped.map(({ cat, roles }, gi) => (
                       <div key={cat}>
                         {gi > 0 ? <Separator className="my-1 opacity-30" /> : null}
@@ -1055,10 +1343,10 @@ export function AgentBuilder({
                           const sp = spriteForRole(r.key);
                           return (
                             <SelectItem key={r.key} value={r.key} className="rounded-xl">
-                              <span className="flex items-center gap-2">
+                              <span className="flex items-start gap-2 py-0.5">
                                 <span
                                   aria-hidden
-                                  className="flex size-5 items-center justify-center rounded-lg text-[11px] font-bold"
+                                  className="mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-lg text-[11px] font-bold"
                                   style={{
                                     background: `${sp.body}22`,
                                     color: sp.accent,
@@ -1067,7 +1355,14 @@ export function AgentBuilder({
                                 >
                                   {sp.glyph}
                                 </span>
-                                {r.name}
+                                <span className="min-w-0">
+                                  <span className="block font-medium text-foreground">
+                                    {r.name}
+                                  </span>
+                                  <span className="block max-w-[34ch] text-[11px] leading-snug text-muted-foreground">
+                                    {r.description}
+                                  </span>
+                                </span>
                               </span>
                             </SelectItem>
                           );
@@ -1076,6 +1371,11 @@ export function AgentBuilder({
                     ))}
                   </SelectContent>
                 </Select>
+                {activeRole ? (
+                  <p className="text-[11px] leading-snug text-muted-foreground/70">
+                    {activeRole.description}
+                  </p>
+                ) : null}
                 {isEdit ? (
                   <p className="text-[11px] text-muted-foreground/60">
                     Role is locked after creation to keep the agent’s station and context stable.
@@ -1083,13 +1383,25 @@ export function AgentBuilder({
                 ) : null}
               </Field>
 
-              <Field label="Personality" htmlFor="ab-personality" optional>
+              <Field
+                label="Personality"
+                htmlFor="ab-personality"
+                optional
+                error={errors.personality}
+                trailing={
+                  <CharCounter
+                    length={state.personality.length}
+                    max={FIELD_LIMITS.personality}
+                  />
+                }
+              >
                 <Textarea
                   id="ab-personality"
                   value={state.personality}
                   onChange={(e) => patch({ personality: e.target.value })}
                   placeholder="Tone, quirks, communication style…"
                   rows={2}
+                  maxLength={FIELD_LIMITS.personality}
                   className="glass-inset resize-none rounded-xl border-white/[0.08]"
                 />
               </Field>
@@ -1137,13 +1449,22 @@ export function AgentBuilder({
               </Field>
 
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <Field label="Skills" optional hint="Press Enter to add.">
+                <Field
+                  label="Skills"
+                  optional
+                  hint="Press Enter to add."
+                  error={errors.skills}
+                  trailing={
+                    <CharCounter length={state.skills.length} max={TAG_CAP.skills} />
+                  }
+                >
                   <ChipInput
                     id="ab-skills"
                     ariaLabel="Skills"
                     values={state.skills}
                     onChange={(skills) => patch({ skills })}
                     placeholder="trend research…"
+                    max={TAG_CAP.skills}
                   />
                 </Field>
                 <Field label="Seniority">
@@ -1167,26 +1488,47 @@ export function AgentBuilder({
                 </Field>
               </div>
 
-              <Field label="Specialties" optional hint="Sharp focus areas.">
+              <Field
+                label="Specialties"
+                optional
+                hint="Sharp focus areas."
+                error={errors.specialties}
+                trailing={
+                  <CharCounter
+                    length={state.specialties.length}
+                    max={TAG_CAP.specialties}
+                  />
+                }
+              >
                 <ChipInput
                   id="ab-specialties"
                   ariaLabel="Specialties"
                   values={state.specialties}
                   onChange={(specialties) => patch({ specialties })}
                   placeholder="ad copy…"
+                  max={TAG_CAP.specialties}
                 />
               </Field>
 
               <Field
                 label="System instructions"
                 htmlFor="ab-prompt"
+                hint="The agent's core directive — be specific about its job and limits."
                 error={errors.systemPrompt}
+                trailing={
+                  <CharCounter
+                    length={state.systemPrompt.length}
+                    max={FIELD_LIMITS.systemPrompt}
+                  />
+                }
               >
                 <Textarea
                   id="ab-prompt"
                   value={state.systemPrompt}
                   onChange={(e) => patch({ systemPrompt: e.target.value })}
                   rows={6}
+                  maxLength={FIELD_LIMITS.systemPrompt}
+                  aria-invalid={!!errors.systemPrompt}
                   className="glass-inset resize-y rounded-xl border-white/[0.08] font-mono text-xs leading-relaxed"
                 />
               </Field>
@@ -1226,8 +1568,10 @@ export function AgentBuilder({
                 hint="Each chip shows its approval policy."
               >
                 {integrationOptions.length === 0 ? (
-                  <p className="text-xs text-muted-foreground/60">
-                    No integrations available for this role.
+                  <p className="flex items-center gap-1.5 text-xs text-muted-foreground/60">
+                    <Lucide.Lock aria-hidden className="size-3 shrink-0" />
+                    No integrations are scoped to{" "}
+                    {activeRole?.name ?? "this role"}. See the locked list below.
                   </p>
                 ) : (
                   <ChipMultiSelect
@@ -1243,6 +1587,36 @@ export function AgentBuilder({
                     }
                   />
                 )}
+
+                {/* Locked integrations — explain WHY they're unavailable (P1 #6). */}
+                {lockedIntegrations.length > 0 ? (
+                  <div className="mt-2 space-y-1.5">
+                    <p className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground/50">
+                      <Lucide.Lock aria-hidden className="size-2.5" />
+                      Locked for this role
+                    </p>
+                    <ul className="flex flex-wrap gap-1.5">
+                      {lockedIntegrations.map((li) => (
+                        <li key={li.key}>
+                          <Tooltip>
+                            <TooltipTrigger asChild>
+                              <span
+                                className="inline-flex cursor-help items-center gap-1.5 rounded-lg border border-white/[0.06] bg-white/[0.02] px-2.5 py-1.5 text-xs font-medium text-muted-foreground/60"
+                                aria-label={`${li.name} — available to ${li.roleNames}`}
+                              >
+                                <Lucide.Lock aria-hidden className="size-3 opacity-50" />
+                                <span className="font-mono">{li.name}</span>
+                              </span>
+                            </TooltipTrigger>
+                            <TooltipContent>
+                              Available to {li.roleNames}
+                            </TooltipContent>
+                          </Tooltip>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : null}
               </Field>
 
               <Field
@@ -1304,32 +1678,49 @@ export function AgentBuilder({
                   min={0}
                   max={10000}
                   step={100}
-                  onValueChange={([v]) =>
-                    patch({
-                      spendLimitCents: v,
-                      autoApproveUnderCents: Math.min(
-                        state.autoApproveUnderCents,
-                        v,
-                      ),
-                    })
-                  }
+                  onValueChange={([v]) => handleSpendCeilingChange(v)}
                   aria-label="Spend ceiling in cents"
                 />
               </Field>
 
-              {/* Auto-approve threshold */}
+              {/* Auto-approve threshold — with a dotted ceiling marker (P1 #7). */}
               <Field
                 label={`Auto-approve under — $${(state.autoApproveUnderCents / 100).toFixed(2)}`}
                 hint="Spend below this runs without asking you."
               >
-                <Slider
-                  value={[state.autoApproveUnderCents]}
-                  min={0}
-                  max={state.spendLimitCents}
-                  step={100}
-                  onValueChange={([v]) => patch({ autoApproveUnderCents: v })}
-                  aria-label="Auto-approve threshold in cents"
-                />
+                <div className="relative">
+                  <Slider
+                    value={[state.autoApproveUnderCents]}
+                    min={0}
+                    max={Math.max(state.spendLimitCents, 100)}
+                    step={100}
+                    onValueChange={([v]) => patch({ autoApproveUnderCents: v })}
+                    aria-label="Auto-approve threshold in cents"
+                  />
+                  {/* Dotted ceiling marker pinned at the spend-ceiling end. */}
+                  <span
+                    aria-hidden
+                    className="pointer-events-none absolute -top-1 bottom-0 right-0 border-l border-dashed border-amber-400/60"
+                  />
+                </div>
+                <AnimatePresence>
+                  {autoApproveClamped ? (
+                    <motion.p
+                      initial={{ opacity: 0, y: -4 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, transition: { duration: 0.12 } }}
+                      role="status"
+                      className="flex items-center gap-1.5 text-[11px] font-medium text-amber-400"
+                    >
+                      <Lucide.ArrowDownToLine aria-hidden className="size-3" />
+                      Lowered to match the new spend ceiling.
+                    </motion.p>
+                  ) : (
+                    <p className="text-[11px] text-muted-foreground/55">
+                      Capped at the spend ceiling above.
+                    </p>
+                  )}
+                </AnimatePresence>
               </Field>
 
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -1405,30 +1796,40 @@ export function AgentBuilder({
               {/* CEO toggle */}
               <div
                 className={cn(
-                  "glass-inset flex items-center justify-between gap-3 rounded-xl border p-3",
+                  "glass-inset rounded-xl border p-3",
                   state.isCeo ? "border-primary/40 bg-primary/[0.05]" : "border-white/[0.06]",
                 )}
               >
-                <div className="min-w-0">
-                  <Label
-                    htmlFor="ab-ceo"
-                    className="flex items-center gap-1.5 text-sm font-medium text-foreground"
-                  >
-                    <Lucide.Crown aria-hidden className="size-3.5 text-primary" />
-                    Founder (CEO)
-                  </Label>
-                  <p className="text-[11px] text-muted-foreground">
-                    {currentCeoName
-                      ? `Currently ${currentCeoName}. Only one founder per company.`
-                      : "Leads the company and routes major decisions."}
-                  </p>
+                <div className="flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <Label
+                      htmlFor="ab-ceo"
+                      className="flex items-center gap-1.5 text-sm font-medium text-foreground"
+                    >
+                      <Lucide.Crown aria-hidden className="size-3.5 text-primary" />
+                      Founder (CEO)
+                    </Label>
+                    <p className="text-[11px] text-muted-foreground">
+                      {currentCeoName
+                        ? `Currently ${currentCeoName}. Only one founder per company.`
+                        : "Leads the company and routes major decisions."}
+                    </p>
+                  </div>
+                  <Switch
+                    id="ab-ceo"
+                    checked={state.isCeo}
+                    onCheckedChange={handleCeoToggle}
+                    aria-label="Founder / CEO"
+                  />
                 </div>
-                <Switch
-                  id="ab-ceo"
-                  checked={state.isCeo}
-                  onCheckedChange={handleCeoToggle}
-                  aria-label="Founder / CEO"
-                />
+                {/* Always-visible founder guard (P1 #7) — not hover-only. */}
+                {isEdit && state.isCeo ? (
+                  <p className="mt-2.5 flex items-start gap-1.5 rounded-lg bg-amber-400/[0.08] px-2.5 py-1.5 text-[11px] leading-snug text-amber-400">
+                    <Lucide.ShieldAlert aria-hidden className="mt-px size-3 shrink-0" />
+                    The founder can’t be archived. Reassign the founder role to
+                    another agent first.
+                  </p>
+                ) : null}
               </div>
             </AccordionContent>
           </AccordionItem>
@@ -1481,18 +1882,55 @@ export function AgentBuilder({
             roleKey={state.roleKey}
             accentColor={state.accentColor || undefined}
             name={state.name}
+            avatarUrl={state.avatarUrl}
             size={32}
           />
           <div className="min-w-0 flex-1">
-            <h1 className="truncate font-heading text-sm font-semibold leading-tight tracking-tight text-foreground">
-              {state.name.trim() || (isEdit ? "Agent" : "New agent")}
+            <h1 className="flex items-center gap-2 truncate font-heading text-sm font-semibold leading-tight tracking-tight text-foreground">
+              <span className="truncate">
+                {state.name.trim() || (isEdit ? "Agent" : "New agent")}
+              </span>
+              {isDirty ? (
+                <span
+                  className="inline-flex shrink-0 items-center gap-1 rounded-full border border-amber-400/30 bg-amber-400/[0.1] px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-amber-400"
+                  title="You have unsaved changes"
+                >
+                  <span aria-hidden className="size-1.5 rounded-full bg-amber-400" />
+                  Unsaved
+                </span>
+              ) : null}
             </h1>
             <p className="mt-0.5 truncate text-[10px] uppercase tracking-[0.16em] text-muted-foreground/70">
-              {isEdit ? "Editing" : "Creating"} ·{" "}
-              {roleTemplateByKey(state.roleKey)?.name ?? state.roleKey}
+              {isEdit ? "Editing" : "Creating"}
+              {activeRole ? ` · ${activeRole.name}` : ` · ${state.roleKey}`}
+              {activeRole?.description ? (
+                <span className="ml-1 normal-case tracking-normal text-muted-foreground/55">
+                  — {activeRole.description}
+                </span>
+              ) : null}
             </p>
           </div>
           <div className="flex shrink-0 items-center gap-1.5">
+            {/* Discard — only when dirty; reverts the form to its snapshot. */}
+            {isDirty ? (
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => {
+                      pendingSelectRef.current = null;
+                      setConfirmDiscard(true);
+                    }}
+                    aria-label="Discard unsaved changes"
+                    className="size-9 rounded-xl p-0 text-muted-foreground hover:bg-muted/60 hover:text-foreground"
+                  >
+                    <Lucide.Undo2 aria-hidden className="size-4" />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>Discard changes</TooltipContent>
+              </Tooltip>
+            ) : null}
             {isEdit ? (
               <Tooltip>
                 <TooltipTrigger asChild>
@@ -1514,37 +1952,112 @@ export function AgentBuilder({
                 </TooltipContent>
               </Tooltip>
             ) : null}
-            <Button
-              size="sm"
-              onClick={handleSave}
-              disabled={saving || Object.keys(errors).length > 0}
-              className="h-9 gap-2 rounded-xl font-semibold ring-glow"
-            >
-              {saving ? (
-                <Lucide.Loader2 aria-hidden className="size-4 animate-spin" />
-              ) : (
-                <Lucide.Check aria-hidden className="size-4" />
-              )}
-              <span className="hidden whitespace-nowrap sm:inline">
-                {saving ? "Saving…" : isEdit ? "Save changes" : "Create agent"}
-              </span>
-              <span className="whitespace-nowrap sm:hidden">
-                {saving ? "Saving…" : isEdit ? "Save" : "Create"}
-              </span>
-            </Button>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                {/* span wrapper so the tooltip still shows (and is keyboard-
+                    reachable) over a disabled button — focusable whenever Save
+                    is blocked for a reason worth surfacing. */}
+                <span
+                  tabIndex={
+                    saveBlockedReason || (isEdit && !isDirty && !saving) ? 0 : -1
+                  }
+                >
+                  <Button
+                    size="sm"
+                    onClick={handleSave}
+                    disabled={saving || !!saveBlockedReason || (isEdit && !isDirty)}
+                    aria-label={
+                      saveBlockedReason
+                        ? `Save disabled: ${saveBlockedReason}`
+                        : isEdit
+                          ? "Save changes"
+                          : "Create agent"
+                    }
+                    className="h-9 gap-2 rounded-xl font-semibold ring-glow"
+                  >
+                    {saving ? (
+                      <Lucide.Loader2 aria-hidden className="size-4 animate-spin" />
+                    ) : (
+                      <Lucide.Check aria-hidden className="size-4" />
+                    )}
+                    <span className="hidden whitespace-nowrap sm:inline">
+                      {saving ? "Saving…" : isEdit ? "Save changes" : "Create agent"}
+                    </span>
+                    <span className="whitespace-nowrap sm:hidden">
+                      {saving ? "Saving…" : isEdit ? "Save" : "Create"}
+                    </span>
+                  </Button>
+                </span>
+              </TooltipTrigger>
+              {saveBlockedReason ? (
+                <TooltipContent>{saveBlockedReason}</TooltipContent>
+              ) : isEdit && !isDirty ? (
+                <TooltipContent>No changes to save</TooltipContent>
+              ) : null}
+            </Tooltip>
           </div>
         </header>
 
-        {/* Two-column body: form + boundary card. Own scroll. */}
-        <div className="min-h-0 flex-1 overflow-y-auto">
-          <div className="flex flex-col gap-4 @[78rem]/builder:flex-row @[78rem]/builder:items-start">
-            <div className="min-w-0 flex-1">{formBody}</div>
-            {/* Boundary card: right rail on wide, inline on narrow */}
-            <div className="px-4 pb-6 @[78rem]/builder:sticky @[78rem]/builder:top-4 @[78rem]/builder:w-80 @[78rem]/builder:shrink-0 @[78rem]/builder:px-0 @[78rem]/builder:pr-6 @[78rem]/builder:pt-6">
-              <PermissionBoundaryCard state={state} providers={providers ?? undefined} />
-            </div>
+        {/* Tabs — Configure (the form) vs. Test (live sandbox preview). One
+            Radix root spans both the header list and the body panels. */}
+        <Tabs
+          value={activeTab}
+          onValueChange={(v) => setActiveTab(v as "configure" | "test")}
+          className="flex min-h-0 flex-1 flex-col gap-0"
+        >
+          <div className="shrink-0 border-b border-border/60 px-3 py-2 sm:px-4">
+            <TabsList variant="line" className="w-full justify-start sm:w-auto">
+              <TabsTrigger value="configure" className="flex-none gap-1.5">
+                <Lucide.SlidersHorizontal aria-hidden className="size-3.5" />
+                Configure
+              </TabsTrigger>
+              <TabsTrigger value="test" className="flex-none gap-1.5">
+                <Lucide.FlaskConical aria-hidden className="size-3.5" />
+                Test
+                {isDirty ? (
+                  <span
+                    aria-hidden
+                    title="Testing your unsaved draft"
+                    className="size-1.5 rounded-full bg-amber-400"
+                  />
+                ) : null}
+              </TabsTrigger>
+            </TabsList>
           </div>
-        </div>
+
+          {/* Configure — two-column body: form + boundary card. Own scroll. */}
+          <TabsContent
+            value="configure"
+            className="min-h-0 flex-1 overflow-y-auto focus-visible:outline-none data-[state=inactive]:hidden"
+          >
+            <div className="flex flex-col gap-4 @[78rem]/builder:flex-row @[78rem]/builder:items-start">
+              <div className="min-w-0 flex-1">{formBody}</div>
+              {/* Boundary card: right rail on wide, inline on narrow */}
+              <div className="px-4 pb-6 @[78rem]/builder:sticky @[78rem]/builder:top-4 @[78rem]/builder:w-80 @[78rem]/builder:shrink-0 @[78rem]/builder:px-0 @[78rem]/builder:pr-6 @[78rem]/builder:pt-6">
+                <PermissionBoundaryCard state={state} providers={providers ?? undefined} />
+              </div>
+            </div>
+          </TabsContent>
+
+          {/* Test — sandboxed live preview against the current DRAFT config. */}
+          <TabsContent
+            value="test"
+            className="min-h-0 flex-1 overflow-hidden focus-visible:outline-none data-[state=inactive]:hidden"
+          >
+            <AgentPreviewPanel
+              draft={{
+                companyId,
+                name: state.name,
+                role: state.role,
+                roleKey: state.roleKey,
+                model: state.model,
+                systemPrompt: state.systemPrompt,
+                personality: state.personality,
+                accentColor: state.accentColor,
+              }}
+            />
+          </TabsContent>
+        </Tabs>
       </section>
 
       {/* CEO replace confirm */}
@@ -1586,6 +2099,37 @@ export function AgentBuilder({
               className="rounded-xl bg-destructive text-destructive-foreground hover:bg-destructive/90"
             >
               Archive
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* Discard unsaved-changes confirm (fires on guarded nav + the header) */}
+      <AlertDialog
+        open={confirmDiscard}
+        onOpenChange={(open) => {
+          setConfirmDiscard(open);
+          if (!open) pendingSelectRef.current = null;
+        }}
+      >
+        <AlertDialogContent className="glass-panel rounded-2xl border-white/[0.12]">
+          <AlertDialogHeader>
+            <AlertDialogTitle>Discard unsaved changes?</AlertDialogTitle>
+            <AlertDialogDescription>
+              You have unsaved edits to{" "}
+              <span className="font-medium text-foreground">
+                {snapshot.name.trim() || (isEdit ? "this agent" : "this draft")}
+              </span>
+              . Discarding will revert them — this can’t be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel className="rounded-xl">Keep editing</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={handleDiscard}
+              className="rounded-xl bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            >
+              Discard changes
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

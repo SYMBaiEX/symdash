@@ -352,7 +352,7 @@ export function ChannelSidebar({
 
   // Entering a voice channel: connect to it (persistent) + show its stage.
   const enterVoice = (id: Id<"chatRooms">, name: string) => {
-    void voice.joinChannel(id, name);
+    void voice.joinCall({ scope: "room", id }, name);
     onSelectRoom(id);
   };
 
@@ -750,7 +750,7 @@ export function ChannelSidebar({
           ) : (
             <ul className="space-y-0.5">
               {voiceChannels.map((room) => {
-                const connectedHere = voice.isActive(room.id);
+                const connectedHere = voice.isActive({ scope: "room", id: room.id });
                 const selected =
                   activeView === "room" && room.id === activeRoomId;
                 const members = presenceByRoom.get(String(room.id)) ?? [];

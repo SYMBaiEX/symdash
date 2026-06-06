@@ -9,17 +9,29 @@ import {
   Loader2,
   CircleDot,
   Check,
+  Undo2,
+  Redo2,
+  CircleCheck,
+  TriangleAlert,
+  CircleX,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { StatusBadge } from "@/components/ui/status-badge";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 
 /**
- * Top bar for the builder: back, editable name, dirty indicator, and the three
- * primary actions — Save (saveDraft), Publish (publishWorkflow), Test run
- * (testRun → toast). Action state (saving/publishing/testing) is owned by the
- * builder and passed in so the buttons can show spinners + disable.
+ * Top bar for the builder: back, editable name, dirty indicator, undo/redo, a
+ * validation summary, and the three primary actions — Save (saveDraft), Publish
+ * (publishWorkflow), Test run (testRun → toast). Action state
+ * (saving/publishing/testing) is owned by the builder and passed in so the
+ * buttons can show spinners + disable.
  */
 export interface WorkflowToolbarProps {
   name: string;
@@ -30,6 +42,12 @@ export interface WorkflowToolbarProps {
   publishing: boolean;
   testing: boolean;
   hasDraft: boolean;
+  canUndo: boolean;
+  canRedo: boolean;
+  onUndo: () => void;
+  onRedo: () => void;
+  errorCount: number;
+  warningCount: number;
   onBack: () => void;
   onSave: () => void;
   onPublish: () => void;
@@ -47,6 +65,12 @@ export function WorkflowToolbar({
   publishing,
   testing,
   hasDraft,
+  canUndo,
+  canRedo,
+  onUndo,
+  onRedo,
+  errorCount,
+  warningCount,
   onBack,
   onSave,
   onPublish,
@@ -55,6 +79,7 @@ export function WorkflowToolbar({
   className,
 }: WorkflowToolbarProps) {
   return (
+    <TooltipProvider delayDuration={300}>
     <header
       className={cn(
         "flex h-13 shrink-0 items-center gap-2 border-b border-border/60 px-3 sm:px-4",
@@ -112,10 +137,49 @@ export function WorkflowToolbar({
             Saved
           </span>
         ) : null}
+
+        {!readOnly ? (
+          <ValidationSummary errorCount={errorCount} warningCount={warningCount} />
+        ) : null}
       </div>
 
       {!readOnly ? (
         <div className="flex shrink-0 items-center gap-1.5">
+          {/* Undo / Redo (P0 #1). */}
+          <div className="hidden items-center sm:flex">
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  onClick={onUndo}
+                  disabled={!canUndo}
+                  className="size-9"
+                  aria-label="Undo"
+                >
+                  <Undo2 className="size-4" />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>Undo · ⌘Z</TooltipContent>
+            </Tooltip>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  onClick={onRedo}
+                  disabled={!canRedo}
+                  className="size-9"
+                  aria-label="Redo"
+                >
+                  <Redo2 className="size-4" />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>Redo · ⌘⇧Z</TooltipContent>
+            </Tooltip>
+          </div>
           <Button
             type="button"
             variant="outline"
@@ -161,6 +225,59 @@ export function WorkflowToolbar({
         </div>
       ) : null}
     </header>
+    </TooltipProvider>
+  );
+}
+
+/** Compact validation pill — green when clean, amber for warnings, red for errors. */
+function ValidationSummary({
+  errorCount,
+  warningCount,
+}: {
+  errorCount: number;
+  warningCount: number;
+}) {
+  if (errorCount === 0 && warningCount === 0) {
+    return (
+      <span
+        role="status"
+        className="hidden items-center gap-1 rounded-full bg-[var(--chart-4)]/12 px-2 py-0.5 text-[10px] font-medium text-[var(--chart-4)] lg:inline-flex"
+      >
+        <CircleCheck className="size-3" aria-hidden />
+        Valid
+      </span>
+    );
+  }
+  const label =
+    errorCount > 0
+      ? `${errorCount} ${errorCount === 1 ? "error" : "errors"}`
+      : `${warningCount} ${warningCount === 1 ? "warning" : "warnings"}`;
+  const detail =
+    errorCount > 0 && warningCount > 0
+      ? `${errorCount} error${errorCount === 1 ? "" : "s"}, ${warningCount} warning${warningCount === 1 ? "" : "s"}`
+      : label;
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <span
+          role="status"
+          className={cn(
+            "hidden items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium md:inline-flex",
+            errorCount > 0
+              ? "bg-destructive/12 text-destructive"
+              : "bg-[var(--color-status-warning)]/12 text-[var(--color-status-warning)]",
+          )}
+        >
+          {errorCount > 0 ? (
+            <CircleX className="size-3" aria-hidden />
+          ) : (
+            <TriangleAlert className="size-3" aria-hidden />
+          )}
+          {label}
+        </span>
+      </TooltipTrigger>
+      <TooltipContent>{detail} — hover a flagged node for details</TooltipContent>
+    </Tooltip>
   );
 }
 

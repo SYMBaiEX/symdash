@@ -3,99 +3,197 @@
 import * as React from "react";
 import { motion } from "motion/react";
 import { useQuery } from "convex/react";
-import { Headphones, Mic, MicOff, Volume2, Loader2 } from "lucide-react";
+import {
+  Headphones,
+  HeadphoneOff,
+  Mic,
+  MicOff,
+  Video,
+  VideoOff,
+  ScreenShare,
+  ScreenShareOff,
+  Volume2,
+  Loader2,
+  PhoneOff,
+} from "lucide-react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { cn } from "@/lib/utils";
 import { agentHue } from "@/components/chat/types";
-import { useVoice } from "./VoiceProvider";
+import {
+  useVoice,
+  type VoiceParticipant,
+  type VoiceTarget,
+} from "./VoiceProvider";
 
 /**
- * VoiceStage — the main-pane view for a voice channel (Discord's voice "stage").
- * Shows participant tiles (live from LiveKit when you're connected here, else
- * from `voicePresence` so you can see who's in before joining), with a Join CTA.
- * You can navigate away to a text channel and stay connected (the sidebar
- * UserArea voice panel persists).
+ * CallStage — the participant grid + controls for ANY call target (a company
+ * voice channel, a 1:1 DM, or a group DM). Shows live camera + screen-share
+ * when connected here (Cloudflare RealtimeKit), or server-side presence so you
+ * can see who's in (and whether their camera/screen is on) before joining.
+ *
+ * `VoiceStage` (default export) is the full-pane wrapper for company voice
+ * channels (scope "room"); DM transcripts embed `CallStage` with `embedded`.
  */
-export function VoiceStage({
-  roomId,
-  roomName,
+
+interface StageTile {
+  key: string;
+  name: string;
+  speaking: boolean;
+  muted: boolean;
+  videoOn: boolean;
+  screenOn: boolean;
+  videoTrack: MediaStreamTrack | null;
+  screenTrack: MediaStreamTrack | null;
+}
+
+function fromParticipant(p: VoiceParticipant): StageTile {
+  return {
+    key: p.identity,
+    name: p.name,
+    speaking: p.isSpeaking,
+    muted: p.isMuted,
+    videoOn: p.videoOn,
+    screenOn: p.screenOn,
+    videoTrack: p.videoTrack,
+    screenTrack: p.screenTrack,
+  };
+}
+
+export function CallStage({
+  target,
+  title,
+  embedded = false,
+  hideWhenEmpty = false,
 }: {
-  roomId: Id<"chatRooms">;
-  roomName: string;
+  target: VoiceTarget;
+  title: string;
+  embedded?: boolean;
+  /** When embedded: render nothing until a call is active or someone's in it. */
+  hideWhenEmpty?: boolean;
 }) {
   const voice = useVoice();
-  const presence = useQuery(api.voiceData.listVoicePresence, { roomId }) as
-    | Array<{ identity: string; displayName: string; muted?: boolean; speaking?: boolean }>
+  const presence = useQuery(api.voiceData.listVoicePresence, {
+    scope: target.scope,
+    scopeId: target.id,
+  }) as
+    | Array<{
+        identity: string;
+        displayName: string;
+        muted?: boolean;
+        speaking?: boolean;
+        video?: boolean;
+        screenshare?: boolean;
+      }>
     | undefined;
 
-  const hereConnected = voice.isActive(roomId) && voice.connected;
-  const hereConnecting = voice.isActive(roomId) && voice.connecting;
+  const hereConnected = voice.isActive(target) && voice.connected;
+  const hereConnecting = voice.isActive(target) && voice.connecting;
 
-  // Tiles: live participants when connected here; otherwise server presence.
-  const tiles = hereConnected
-    ? voice.participants.map((p) => ({
-        key: p.identity,
-        name: p.name,
-        speaking: p.isSpeaking,
-        muted: p.isMuted,
-      }))
+  const tiles: StageTile[] = hereConnected
+    ? voice.participants.map(fromParticipant)
     : (presence ?? []).map((p) => ({
         key: p.identity,
         name: p.displayName,
         speaking: Boolean(p.speaking),
         muted: Boolean(p.muted),
+        videoOn: Boolean(p.video),
+        screenOn: Boolean(p.screenshare),
+        videoTrack: null,
+        screenTrack: null,
       }));
+
+  const sharer = tiles.find((t) => t.screenOn);
+  const screenTrack = sharer?.screenTrack ?? null;
+
+  // Embedded DM panel: stay invisible until there's actually a call to show.
+  if (
+    embedded &&
+    hideWhenEmpty &&
+    !hereConnected &&
+    !hereConnecting &&
+    tiles.length === 0 &&
+    voice.configured !== false
+  ) {
+    return null;
+  }
 
   return (
     <section
-      className="relative flex h-full min-h-0 flex-col"
-      aria-label={`Voice channel: ${roomName}`}
+      className={cn(
+        "relative flex min-h-0 flex-col",
+        embedded ? "rounded-xl border border-border/60 bg-card/40" : "h-full",
+      )}
+      aria-label={`Call: ${title}`}
     >
-      <header className="flex shrink-0 items-center gap-3 border-b border-border/60 px-4 py-2.5 sm:px-5">
-        <Volume2 className="size-5 shrink-0 text-emerald-400" aria-hidden />
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-semibold text-foreground sm:text-base">
-            {roomName}
-          </p>
-          <p className="text-xs text-muted-foreground">
-            Voice channel{tiles.length ? ` · ${tiles.length} connected` : ""}
-          </p>
-        </div>
-      </header>
+      {!embedded && (
+        <header className="flex shrink-0 items-center gap-3 border-b border-border/60 px-4 py-2.5 sm:px-5">
+          <Volume2 className="size-5 shrink-0 text-emerald-400" aria-hidden />
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-sm font-semibold text-foreground sm:text-base">
+              {title}
+            </p>
+            <p className="text-xs text-muted-foreground">
+              Voice channel{tiles.length ? ` · ${tiles.length} connected` : ""}
+            </p>
+          </div>
+        </header>
+      )}
 
-      <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-8 overflow-y-auto p-6">
+      <div
+        className={cn(
+          "flex min-h-0 flex-1 flex-col items-center justify-center gap-6 overflow-y-auto",
+          embedded ? "p-4" : "p-6",
+        )}
+      >
         {voice.configured === false ? (
           <NotConfigured />
         ) : tiles.length === 0 ? (
           <div className="flex flex-col items-center gap-2 text-center text-sm text-muted-foreground">
             <Headphones className="size-7 text-muted-foreground/50" aria-hidden />
-            <p>No one&rsquo;s here yet.</p>
-            <p className="text-xs text-muted-foreground/70">
-              {hereConnected ? "Waiting for the crew…" : "Be the first to join."}
-            </p>
+            <p>{embedded ? "No one's in the call." : "No one's here yet."}</p>
+            {!embedded && (
+              <p className="text-xs text-muted-foreground/70">
+                {hereConnected ? "Waiting for the crew…" : "Be the first to join."}
+              </p>
+            )}
           </div>
         ) : (
-          <div className="flex flex-wrap items-center justify-center gap-5">
-            {tiles.map((t) => (
-              <Tile
-                key={t.key}
-                name={t.name}
-                speaking={t.speaking}
-                muted={t.muted}
-              />
-            ))}
+          <div className="flex w-full max-w-5xl flex-col items-center gap-6">
+            {sharer && (
+              <div className="w-full">
+                <div className="relative aspect-video w-full overflow-hidden rounded-2xl border border-emerald-500/30 bg-black shadow-lg shadow-emerald-500/10">
+                  {screenTrack ? (
+                    <MediaSurface track={screenTrack} className="size-full object-contain" />
+                  ) : (
+                    <div className="flex size-full flex-col items-center justify-center gap-2 text-sm text-muted-foreground">
+                      <ScreenShare className="size-7 text-emerald-400/70" aria-hidden />
+                      <p>{sharer.name} is sharing their screen</p>
+                      <p className="text-xs text-muted-foreground/70">Join to watch</p>
+                    </div>
+                  )}
+                  <span className="absolute bottom-2 left-2 flex items-center gap-1.5 rounded-md bg-black/60 px-2 py-1 text-[11px] font-medium text-white">
+                    <ScreenShare className="size-3.5" /> {sharer.name}
+                  </span>
+                </div>
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-stretch justify-center gap-4">
+              {tiles.map((t) => (
+                <Tile key={t.key} tile={t} />
+              ))}
+            </div>
           </div>
         )}
 
-        {/* Join / connecting CTA */}
-        {!hereConnected && (
+        {!hereConnected && voice.configured !== false && (
           <button
             type="button"
             disabled={hereConnecting}
-            onClick={() => void voice.joinChannel(roomId, roomName)}
+            onClick={() => void voice.joinCall(target, title)}
             className={cn(
-              "flex h-12 items-center gap-2.5 rounded-2xl px-6 text-sm font-semibold transition-all",
+              "flex h-11 items-center gap-2.5 rounded-2xl px-6 text-sm font-semibold transition-all",
               "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
               "bg-emerald-500/90 text-white shadow-lg shadow-emerald-500/20 hover:bg-emerald-500 disabled:opacity-60",
             )}
@@ -106,28 +204,120 @@ export function VoiceStage({
               </>
             ) : (
               <>
-                <Headphones className="size-5" /> Join voice
+                <Headphones className="size-5" /> {tiles.length ? "Join call" : "Join voice"}
               </>
             )}
           </button>
         )}
       </div>
+
+      {hereConnected && <ControlBar />}
     </section>
   );
 }
 
-function Tile({
-  name,
-  speaking,
-  muted,
-}: {
-  name: string;
-  speaking: boolean;
-  muted: boolean;
-}) {
-  const hue = agentHue(name);
+export function ControlBar() {
+  const voice = useVoice();
   return (
-    <div className="flex w-28 flex-col items-center gap-2">
+    <div className="flex shrink-0 items-center justify-center gap-2 border-t border-border/60 bg-background/60 px-4 py-3">
+      <CtrlButton label={voice.muted ? "Unmute" : "Mute"} active={voice.muted} onClick={() => void voice.toggleMute()}>
+        {voice.muted ? <MicOff className="size-5" /> : <Mic className="size-5" />}
+      </CtrlButton>
+      <CtrlButton label={voice.cameraOn ? "Stop camera" : "Start camera"} active={voice.cameraOn} accent onClick={() => void voice.toggleCamera()}>
+        {voice.cameraOn ? <Video className="size-5" /> : <VideoOff className="size-5" />}
+      </CtrlButton>
+      <CtrlButton label={voice.screenSharing ? "Stop sharing" : "Share screen"} active={voice.screenSharing} accent onClick={() => void voice.toggleScreenShare()}>
+        {voice.screenSharing ? <ScreenShareOff className="size-5" /> : <ScreenShare className="size-5" />}
+      </CtrlButton>
+      <CtrlButton label={voice.deafened ? "Undeafen" : "Deafen"} active={voice.deafened} onClick={() => void voice.toggleDeafen()}>
+        {voice.deafened ? <HeadphoneOff className="size-5" /> : <Headphones className="size-5" />}
+      </CtrlButton>
+      <button
+        type="button"
+        onClick={() => void voice.leave()}
+        aria-label="Disconnect"
+        className="ml-1 flex h-10 items-center gap-2 rounded-xl bg-destructive/90 px-4 text-sm font-semibold text-white transition-colors hover:bg-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        <PhoneOff className="size-4" /> Leave
+      </button>
+    </div>
+  );
+}
+
+function CtrlButton({
+  label,
+  active,
+  accent,
+  onClick,
+  children,
+}: {
+  label: string;
+  active: boolean;
+  accent?: boolean;
+  onClick: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={active}
+      aria-label={label}
+      title={label}
+      className={cn(
+        "flex size-10 items-center justify-center rounded-xl transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        active
+          ? accent
+            ? "bg-emerald-500/20 text-emerald-400 hover:bg-emerald-500/30"
+            : "bg-destructive/15 text-destructive hover:bg-destructive/25"
+          : "bg-muted/40 text-muted-foreground hover:bg-muted/70 hover:text-foreground",
+      )}
+    >
+      {children}
+    </button>
+  );
+}
+
+function MediaSurface({ track, className }: { track: MediaStreamTrack; className?: string }) {
+  const ref = React.useRef<HTMLVideoElement | null>(null);
+  React.useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.srcObject = new MediaStream([track]);
+    void el.play?.().catch(() => {});
+    return () => {
+      if (el) el.srcObject = null;
+    };
+  }, [track]);
+  return <video ref={ref} autoPlay playsInline muted className={className} />;
+}
+
+function Tile({ tile }: { tile: StageTile }) {
+  const { name, speaking, muted, videoTrack } = tile;
+  const hue = agentHue(name);
+
+  if (videoTrack) {
+    return (
+      <motion.div
+        animate={
+          speaking
+            ? { boxShadow: `0 0 0 3px ${hue}` }
+            : { boxShadow: "0 0 0 1px color-mix(in oklch, var(--border) 80%, transparent)" }
+        }
+        transition={{ duration: 0.15 }}
+        className="relative aspect-video w-56 overflow-hidden rounded-xl bg-black"
+      >
+        <MediaSurface track={videoTrack} className="size-full object-cover" />
+        <span className="absolute bottom-1.5 left-1.5 flex items-center gap-1 rounded-md bg-black/60 px-1.5 py-0.5 text-[11px] font-medium text-white">
+          {muted && <MicOff className="size-3" aria-label="muted" />}
+          <span className="max-w-[10rem] truncate">{name}</span>
+        </span>
+      </motion.div>
+    );
+  }
+
+  return (
+    <div className="flex w-28 flex-col items-center justify-center gap-2">
       <motion.div
         animate={
           speaking
@@ -145,9 +335,7 @@ function Tile({
           </span>
         )}
       </motion.div>
-      <span className="max-w-full truncate text-xs font-medium text-foreground">
-        {name}
-      </span>
+      <span className="max-w-full truncate text-xs font-medium text-foreground">{name}</span>
     </div>
   );
 }
@@ -158,13 +346,24 @@ function NotConfigured() {
       <Mic className="mx-auto mb-2 size-6 text-muted-foreground/60" aria-hidden />
       <p className="text-sm font-semibold text-foreground">Voice not configured</p>
       <p className="mt-1 text-xs text-muted-foreground">
-        Add <code className="text-primary">LIVEKIT_URL</code>,{" "}
-        <code className="text-primary">LIVEKIT_API_KEY</code> and{" "}
-        <code className="text-primary">LIVEKIT_API_SECRET</code> to the Convex
-        deployment to enable voice channels.
+        Add <code className="text-primary">REALTIMEKIT_ACCOUNT_ID</code>,{" "}
+        <code className="text-primary">REALTIMEKIT_APP_ID</code> and{" "}
+        <code className="text-primary">REALTIMEKIT_API_TOKEN</code> to the Convex
+        deployment to enable voice + video.
       </p>
     </div>
   );
+}
+
+/** Full-pane voice view for a company voice channel (scope "room"). */
+export function VoiceStage({
+  roomId,
+  roomName,
+}: {
+  roomId: Id<"chatRooms">;
+  roomName: string;
+}) {
+  return <CallStage target={{ scope: "room", id: roomId }} title={roomName} />;
 }
 
 export default VoiceStage;

@@ -28,21 +28,37 @@ import type { AppNode, BaseNodeData, WorkflowNodeType } from "./types";
 /** Default model for llm/agent nodes — matches lib/catalog.ts DEFAULT_MODEL. */
 export const DEFAULT_MODEL = "deepseek/deepseek-v4-flash";
 
+/**
+ * Common to every field. `required` is consumed by lib/validation.ts to flag a
+ * node whose config is incomplete (a missing required value → warning ring).
+ */
+interface ConfigFieldBase {
+  key: string;
+  label: string;
+  /** When true, an empty/missing value marks the node invalid (validation.ts). */
+  required?: boolean;
+  /** Short helper text rendered under the field in the config panel. */
+  hint?: string;
+}
+
 /** A single editable config field rendered by NodeConfigPanel. */
 export type ConfigField =
-  | { key: string; label: string; kind: "text"; placeholder?: string }
-  | { key: string; label: string; kind: "textarea"; placeholder?: string; mono?: boolean }
-  | {
-      key: string;
-      label: string;
+  | (ConfigFieldBase & { kind: "text"; placeholder?: string })
+  | (ConfigFieldBase & { kind: "textarea"; placeholder?: string; mono?: boolean })
+  | (ConfigFieldBase & {
       kind: "select";
       options: Array<{ value: string; label: string }>;
-    }
-  | { key: string; label: string; kind: "switch" }
-  | { key: string; label: string; kind: "slider"; min: number; max: number; step: number }
-  | { key: string; label: string; kind: "number"; min?: number; max?: number; step?: number }
-  | { key: string; label: string; kind: "branches" }
-  | { key: string; label: string; kind: "readonly" };
+    })
+  | (ConfigFieldBase & { kind: "switch" })
+  | (ConfigFieldBase & { kind: "slider"; min: number; max: number; step: number })
+  | (ConfigFieldBase & { kind: "number"; min?: number; max?: number; step?: number })
+  | (ConfigFieldBase & { kind: "branches" })
+  | (ConfigFieldBase & { kind: "readonly" })
+  // Specialized editors (rendered by NodeConfigPanel, validated by required).
+  | (ConfigFieldBase & { kind: "condition-preview" })
+  | (ConfigFieldBase & { kind: "transform-preview" })
+  | (ConfigFieldBase & { kind: "auth-status" })
+  | (ConfigFieldBase & { kind: "credential-picker" });
 
 export interface NodeSpec {
   type: WorkflowNodeType;
@@ -142,10 +158,30 @@ export const NODE_SPECS: Record<WorkflowNodeType, NodeSpec> = {
     group: "actions",
     hasTarget: true,
     hasSource: true,
-    defaultData: { integrationKey: "", toolName: "" },
+    defaultData: { integrationKey: "", toolName: "", args: "" },
     fields: [
-      { key: "integrationKey", label: "Integration", kind: "text", placeholder: "e.g. spotify" },
-      { key: "toolName", label: "Tool", kind: "text", placeholder: "e.g. set_playback" },
+      {
+        key: "integrationKey",
+        label: "Integration",
+        kind: "text",
+        placeholder: "e.g. spotify",
+        required: true,
+      },
+      {
+        key: "toolName",
+        label: "Tool",
+        kind: "text",
+        placeholder: "e.g. set_playback",
+        required: true,
+      },
+      {
+        key: "args",
+        label: "Arguments (JSON)",
+        kind: "textarea",
+        placeholder: '{ "uri": "{{input.uri}}" }',
+        mono: true,
+        hint: "Tool argument map. {{path}} interpolations resolve from the payload.",
+      },
     ],
   },
   api_request: {
@@ -157,7 +193,14 @@ export const NODE_SPECS: Record<WorkflowNodeType, NodeSpec> = {
     group: "actions",
     hasTarget: true,
     hasSource: true,
-    defaultData: { method: "GET", url: "", body: "", authRef: "" },
+    defaultData: {
+      method: "GET",
+      url: "",
+      body: "",
+      headers: "",
+      authRef: "",
+      integrationKey: "",
+    },
     fields: [
       {
         key: "method",
@@ -171,9 +214,32 @@ export const NODE_SPECS: Record<WorkflowNodeType, NodeSpec> = {
           { value: "DELETE", label: "DELETE" },
         ],
       },
-      { key: "url", label: "URL", kind: "text", placeholder: "https://api.example.com/…" },
-      { key: "body", label: "Body (JSON)", kind: "textarea", placeholder: "{ }", mono: true },
-      { key: "authRef", label: "Auth node ref", kind: "text", placeholder: "auth-1" },
+      {
+        key: "url",
+        label: "URL",
+        kind: "text",
+        placeholder: "https://api.example.com/…",
+        required: true,
+        hint: "Supports {{path}} interpolation from the running payload.",
+      },
+      {
+        key: "headers",
+        label: "Headers (JSON)",
+        kind: "textarea",
+        placeholder: '{ "Content-Type": "application/json" }',
+        mono: true,
+      },
+      {
+        key: "body",
+        label: "Body (JSON)",
+        kind: "textarea",
+        placeholder: "{ }",
+        mono: true,
+        hint: "Sent for non-GET methods. {{path}} interpolation supported.",
+      },
+      // Credential picker resolves to authRef (an in-graph auth node) OR a
+      // company integration key. Rendered by NodeConfigPanel.
+      { key: "authRef", label: "Credential", kind: "credential-picker" },
     ],
   },
   auth: {
@@ -187,7 +253,13 @@ export const NODE_SPECS: Record<WorkflowNodeType, NodeSpec> = {
     hasSource: true,
     defaultData: { integrationKey: "", mode: "sandbox" },
     fields: [
-      { key: "integrationKey", label: "Integration", kind: "text", placeholder: "e.g. spotify" },
+      {
+        key: "integrationKey",
+        label: "Integration",
+        kind: "text",
+        placeholder: "e.g. spotify",
+        required: true,
+      },
       {
         key: "mode",
         label: "Mode",
@@ -197,6 +269,8 @@ export const NODE_SPECS: Record<WorkflowNodeType, NodeSpec> = {
           { value: "prod", label: "Production" },
         ],
       },
+      // Live configured/missing indicator for integrationKey (NodeConfigPanel).
+      { key: "integrationKey", label: "Credential status", kind: "auth-status" },
     ],
   },
   condition: {
@@ -214,7 +288,14 @@ export const NODE_SPECS: Record<WorkflowNodeType, NodeSpec> = {
     ],
     defaultData: { expression: "input.value", comparator: "eq", value: "" },
     fields: [
-      { key: "expression", label: "Left expression", kind: "text", placeholder: "input.value" },
+      {
+        key: "expression",
+        label: "Left expression",
+        kind: "text",
+        placeholder: "input.value",
+        required: true,
+        hint: "Dot-path into the payload; if it doesn't resolve, used as a literal.",
+      },
       {
         key: "comparator",
         label: "Comparator",
@@ -224,10 +305,16 @@ export const NODE_SPECS: Record<WorkflowNodeType, NodeSpec> = {
           { value: "neq", label: "not equals" },
           { value: "gt", label: "greater than" },
           { value: "lt", label: "less than" },
+          { value: "gte", label: "greater or equal" },
+          { value: "lte", label: "less or equal" },
           { value: "contains", label: "contains" },
+          { value: "exists", label: "exists" },
+          { value: "truthy", label: "is truthy" },
         ],
       },
       { key: "value", label: "Right value", kind: "text", placeholder: "expected…" },
+      // Live true/false against an editable sample payload (NodeConfigPanel).
+      { key: "expression", label: "Live preview", kind: "condition-preview" },
     ],
   },
   transform: {
@@ -250,7 +337,17 @@ export const NODE_SPECS: Record<WorkflowNodeType, NodeSpec> = {
           { value: "js", label: "JavaScript" },
         ],
       },
-      { key: "code", label: "Code", kind: "textarea", placeholder: "$.field", mono: true },
+      {
+        key: "code",
+        label: "Code",
+        kind: "textarea",
+        placeholder: "$.field",
+        mono: true,
+        required: true,
+        hint: "JSONata expression; the result REPLACES the payload.",
+      },
+      // Live transformed output against editable sample JSON (NodeConfigPanel).
+      { key: "code", label: "Live preview", kind: "transform-preview" },
     ],
   },
   agent_decision: {
@@ -272,8 +369,14 @@ export const NODE_SPECS: Record<WorkflowNodeType, NodeSpec> = {
       ],
     },
     fields: [
-      { key: "agentRoleKey", label: "Agent role", kind: "text", placeholder: "e.g. ceo" },
-      { key: "prompt", label: "Routing prompt", kind: "textarea", placeholder: "Decide which path…" },
+      { key: "agentRoleKey", label: "Agent role", kind: "text", placeholder: "e.g. ceo", required: true },
+      {
+        key: "prompt",
+        label: "Routing prompt",
+        kind: "textarea",
+        placeholder: "Decide which path…",
+        required: true,
+      },
       { key: "branches", label: "Branches", kind: "branches" },
     ],
   },
@@ -296,7 +399,7 @@ export const NODE_SPECS: Record<WorkflowNodeType, NodeSpec> = {
     fields: [
       { key: "model", label: "Model", kind: "text", placeholder: DEFAULT_MODEL },
       { key: "system", label: "System prompt", kind: "textarea", placeholder: "You are…" },
-      { key: "prompt", label: "Prompt", kind: "textarea", placeholder: "Instruction…" },
+      { key: "prompt", label: "Prompt", kind: "textarea", placeholder: "Instruction…", required: true },
       { key: "temperature", label: "Temperature", kind: "slider", min: 0, max: 2, step: 0.1 },
       {
         key: "outputMode",
@@ -382,6 +485,24 @@ export const PALETTE_GROUPS: Array<{
 export const NODE_ACCENT: Record<WorkflowNodeType, string> = Object.fromEntries(
   (Object.keys(NODE_SPECS) as WorkflowNodeType[]).map((t) => [t, NODE_SPECS[t].accentVar]),
 ) as Record<WorkflowNodeType, string>;
+
+/**
+ * Required config keys per node type, derived from NODE_SPECS (fields flagged
+ * `required`). Used by lib/validation.ts so the rule set stays in one place.
+ * De-duped because a few specialized editors reuse an editable field's key.
+ */
+export const REQUIRED_KEYS: Record<WorkflowNodeType, string[]> = Object.fromEntries(
+  (Object.keys(NODE_SPECS) as WorkflowNodeType[]).map((t) => [
+    t,
+    Array.from(
+      new Set(
+        NODE_SPECS[t].fields
+          .filter((f) => "required" in f && f.required)
+          .map((f) => f.key),
+      ),
+    ),
+  ]),
+) as Record<WorkflowNodeType, string[]>;
 
 let nodeSeq = 0;
 /** Monotonic, collision-resistant id for a freshly-created node. */

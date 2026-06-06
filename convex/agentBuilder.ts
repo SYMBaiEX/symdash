@@ -15,9 +15,19 @@
  *    escalationBehavior{}, createdVia, createdByUserId).
  */
 
-import { query, mutation, type MutationCtx } from "./_generated/server";
+import {
+  query,
+  mutation,
+  action,
+  internalQuery,
+  type MutationCtx,
+} from "./_generated/server";
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
+import { internal } from "./_generated/api";
+import { generateText } from "ai";
+import { chatModel } from "./lib/ai";
+import { estimateCostCents } from "./lib/agentContext";
 import {
   requireCompany,
   requireAgent,
@@ -638,5 +648,102 @@ export const removeAgentToolPermission = mutation({
       .first();
     if (existing) await ctx.db.delete(existing._id);
     return { ok: true };
+  },
+});
+
+// ---------------------------------------------------------------------------
+// Live preview — sandboxed single-turn chat against a DRAFT config.
+//
+// Powers the builder's "Test" panel. Runs `generateText` through the gateway
+// with the draft's model + system prompt so the operator can sanity-check an
+// agent's voice BEFORE saving — no tools, no DB writes, no cost ledgering.
+// Authorized by the same company-scoped guard the other builder fns use, via
+// an internal query (actions have no ctx.db).
+// ---------------------------------------------------------------------------
+
+/** Internal: assert the viewer can access the company (actions can't use ctx.db). */
+export const assertCompanyAccess = internalQuery({
+  args: { companyId: v.id("companies") },
+  handler: async (ctx, args): Promise<{ ok: true; companyName: string }> => {
+    const { company } = await requireCompany(ctx, args.companyId);
+    return { ok: true, companyName: company.name };
+  },
+});
+
+/**
+ * previewAgent — PUBLIC sandbox preview. Replies once as the DRAFT agent using
+ * its model + system prompt + personality + name, with the same "you are
+ * chatting, not executing" safety framing as replyToChat. Returns the reply
+ * text plus a best-effort cost/token estimate. Never mutates anything; on a
+ * gateway/model failure it returns a graceful in-character fallback so the
+ * panel always renders a result.
+ */
+export const previewAgent = action({
+  args: {
+    companyId: v.id("companies"),
+    message: v.string(),
+    name: v.string(),
+    role: v.optional(v.string()),
+    model: v.optional(v.string()),
+    systemPrompt: v.string(),
+    personality: v.optional(v.string()),
+  },
+  handler: async (
+    ctx,
+    args,
+  ): Promise<{
+    text: string;
+    costCents: number;
+    tokensIn: number;
+    tokensOut: number;
+    failed?: boolean;
+  }> => {
+    // Authorize against the company (throws on no access — preview is gated).
+    await ctx.runQuery(internal.agentBuilder.assertCompanyAccess, {
+      companyId: args.companyId,
+    });
+
+    const agentName = args.name.trim() || "this agent";
+    const draftPrompt = args.systemPrompt.trim();
+
+    // Compose the draft system prompt with the same sandbox framing the live
+    // chat responder uses, so the preview reflects real in-character behavior.
+    const system =
+      `You are ${agentName}` +
+      (args.role?.trim() ? `, the ${args.role.trim()}` : "") +
+      ". You are being previewed inside the Agent Builder — a sandbox test " +
+      "BEFORE this agent is saved.\n\n" +
+      (draftPrompt ? `${draftPrompt}\n\n` : "") +
+      (args.personality?.trim()
+        ? `Personality: ${args.personality.trim()}.\n\n`
+        : "") +
+      "You are chatting, not executing — never claim to have spent money, " +
+      "published, emailed, or used integrations; those require an approved " +
+      "task in the live workspace. Reply concisely and in character.";
+
+    try {
+      const { text, usage } = await generateText({
+        model: chatModel(args.model || undefined),
+        system,
+        messages: [{ role: "user" as const, content: args.message }],
+      });
+      return {
+        text:
+          text?.trim() ||
+          "I'm here — ask me something and I'll show you how I'd respond.",
+        costCents: estimateCostCents(usage),
+        tokensIn: usage?.inputTokens ?? 0,
+        tokensOut: usage?.outputTokens ?? 0,
+      };
+    } catch {
+      return {
+        text:
+          "I couldn't reach the model just now — check the gateway and try the preview again in a moment.",
+        costCents: 0,
+        tokensIn: 0,
+        tokensOut: 0,
+        failed: true,
+      };
+    }
   },
 });

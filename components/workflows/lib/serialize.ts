@@ -34,7 +34,9 @@ export function serializeNodes(nodes: AppNode[]): SaveNode[] {
     id: n.id,
     type: (n.type ?? n.data.nodeType) as WorkflowNodeType,
     position: { x: Math.round(n.position.x), y: Math.round(n.position.y) },
-    data: n.data,
+    // `status` is a TRANSIENT live-run overlay (running/ok/error) — never
+    // persist it, or a reopened draft shows stale per-node run state.
+    data: { ...n.data, status: "idle" },
   }));
 }
 

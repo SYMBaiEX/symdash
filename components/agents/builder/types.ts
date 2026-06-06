@@ -282,6 +282,60 @@ export function toUpdatePatch(s: BuilderState, agentId: string) {
 }
 
 // ---------------------------------------------------------------------------
+// Field limits — shared by the inputs (maxLength) and the live char counters.
+// A counter turns amber within `WARN_AT` chars of its max.
+// ---------------------------------------------------------------------------
+
+export const FIELD_LIMITS = {
+  name: 40,
+  tagline: 80,
+  personality: 280,
+  systemPrompt: 4000,
+  avatarUrl: 500,
+} as const;
+
+/** Minimum useful system-prompt length — shorter reads as a stub. */
+export const SYSTEM_PROMPT_MIN = 24;
+
+/** Max number of skill / specialty tags. */
+export const TAG_CAP = { skills: 12, specialties: 12 } as const;
+
+/** How close to a field's max the counter flips amber. */
+export const COUNTER_WARN_AT = 16;
+
+/** A counter's tone given the current length + its max. */
+export function counterTone(
+  length: number,
+  max: number,
+): "ok" | "warn" | "over" {
+  if (length > max) return "over";
+  if (length >= max - COUNTER_WARN_AT) return "warn";
+  return "ok";
+}
+
+/** Detect leftover `{{placeholder}}` tokens left un-substituted in a string. */
+export function findPlaceholders(text: string): string[] {
+  const found = new Set<string>();
+  const re = /\{\{\s*([\w.-]+)\s*\}\}/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(text)) !== null) found.add(m[1]);
+  return Array.from(found);
+}
+
+/** Shallow validity check for an avatar URL (http(s) + image-ish). */
+export function isLikelyImageUrl(raw: string): boolean {
+  const t = raw.trim();
+  if (!t) return true; // empty is allowed (falls back to the glyph)
+  try {
+    const u = new URL(t);
+    if (u.protocol !== "http:" && u.protocol !== "https:") return false;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Validation
 // ---------------------------------------------------------------------------
 
@@ -289,19 +343,119 @@ export interface BuilderErrors {
   name?: string;
   systemPrompt?: string;
   roleKey?: string;
+  tagline?: string;
+  personality?: string;
+  avatarUrl?: string;
+  skills?: string;
+  specialties?: string;
 }
 
 export function validateBuilder(s: BuilderState): BuilderErrors {
   const errors: BuilderErrors = {};
+
+  // Name — required + length.
   if (!s.name.trim()) errors.name = "Give the agent a name.";
+  else if (s.name.length > FIELD_LIMITS.name)
+    errors.name = `Name is too long (max ${FIELD_LIMITS.name}).`;
+
+  // Role — required.
   if (!s.roleKey) errors.roleKey = "Pick a role.";
-  if (!s.systemPrompt.trim())
+
+  // System prompt — required, non-trivial, length-capped, no leftover tokens.
+  const prompt = s.systemPrompt.trim();
+  if (!prompt) {
     errors.systemPrompt = "System instructions can't be empty.";
+  } else if (prompt.length < SYSTEM_PROMPT_MIN) {
+    errors.systemPrompt = `Too short — give at least ${SYSTEM_PROMPT_MIN} characters of real direction.`;
+  } else if (s.systemPrompt.length > FIELD_LIMITS.systemPrompt) {
+    errors.systemPrompt = `Instructions are too long (max ${FIELD_LIMITS.systemPrompt}).`;
+  } else {
+    const placeholders = findPlaceholders(s.systemPrompt);
+    if (placeholders.length)
+      errors.systemPrompt = `Unfilled placeholder${placeholders.length > 1 ? "s" : ""}: ${placeholders
+        .map((p) => `{{${p}}}`)
+        .join(", ")}.`;
+  }
+
+  // Tagline — length only (optional field).
+  if (s.tagline.length > FIELD_LIMITS.tagline)
+    errors.tagline = `Tagline is too long (max ${FIELD_LIMITS.tagline}).`;
+
+  // Personality — length only (optional field).
+  if (s.personality.length > FIELD_LIMITS.personality)
+    errors.personality = `Personality is too long (max ${FIELD_LIMITS.personality}).`;
+
+  // Avatar URL — format only (optional field).
+  if (s.avatarUrl.trim() && !isLikelyImageUrl(s.avatarUrl))
+    errors.avatarUrl = "Enter a valid http(s) image URL.";
+
+  // Tag caps.
+  if (s.skills.length > TAG_CAP.skills)
+    errors.skills = `Too many skills (max ${TAG_CAP.skills}).`;
+  if (s.specialties.length > TAG_CAP.specialties)
+    errors.specialties = `Too many specialties (max ${TAG_CAP.specialties}).`;
+
   return errors;
 }
 
 export const isBuilderValid = (s: BuilderState) =>
   Object.keys(validateBuilder(s)).length === 0;
+
+/**
+ * The first plain-English reason Save is blocked, or null when valid. Used to
+ * label the disabled Save affordance so the operator knows why.
+ */
+export function firstInvalidReason(s: BuilderState): string | null {
+  const e = validateBuilder(s);
+  return (
+    e.name ??
+    e.roleKey ??
+    e.systemPrompt ??
+    e.tagline ??
+    e.personality ??
+    e.avatarUrl ??
+    e.skills ??
+    e.specialties ??
+    null
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Dirty-state — compare the live form against its loaded snapshot.
+// ---------------------------------------------------------------------------
+
+const sameArr = (a: string[], b: string[]) =>
+  a.length === b.length && a.every((v, i) => v === b[i]);
+
+/**
+ * Deep-ish equality across every operator-editable field (order-sensitive for
+ * arrays so a re-order counts as a change). Drives the unsaved-changes guard.
+ */
+export function builderStateEqual(a: BuilderState, b: BuilderState): boolean {
+  return (
+    a.name === b.name &&
+    a.role === b.role &&
+    a.roleKey === b.roleKey &&
+    a.personality === b.personality &&
+    a.systemPrompt === b.systemPrompt &&
+    a.tagline === b.tagline &&
+    a.avatarUrl === b.avatarUrl &&
+    a.accentColor === b.accentColor &&
+    a.seniority === b.seniority &&
+    a.model === b.model &&
+    a.spendLimitCents === b.spendLimitCents &&
+    a.dmEnabled === b.dmEnabled &&
+    a.statusBehavior === b.statusBehavior &&
+    a.onBlocked === b.onBlocked &&
+    a.autoApproveUnderCents === b.autoApproveUnderCents &&
+    a.isCeo === b.isCeo &&
+    sameArr(a.skills, b.skills) &&
+    sameArr(a.specialties, b.specialties) &&
+    sameArr(a.toolsAllowed, b.toolsAllowed) &&
+    sameArr(a.integrationsAllowed, b.integrationsAllowed) &&
+    sameArr(a.workflowIds, b.workflowIds)
+  );
+}
 
 // ---------------------------------------------------------------------------
 // Risk helpers (shared by the boundary card)

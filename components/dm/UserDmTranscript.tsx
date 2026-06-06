@@ -11,6 +11,7 @@ import { cn } from "@/lib/utils";
 import { Markdown } from "@/components/chat/Markdown";
 import { agentHue } from "@/components/chat/types";
 import { isOnline, useNowTick } from "@/lib/presence";
+import { DmCallControls, DmCallPanel } from "@/components/voice/DmCall";
 
 /**
  * UserDmTranscript — a 1:1 human↔human DM transcript + composer.
@@ -161,7 +162,11 @@ export function UserDmTranscript({
             {thread?.username ? ` · @${thread.username}` : ""}
           </p>
         </div>
+        <DmCallControls target={{ scope: "dm", id: threadId }} title={name} />
       </header>
+
+      {/* Live call (hidden until someone starts/joins) */}
+      <DmCallPanel target={{ scope: "dm", id: threadId }} title={name} />
 
       {/* Messages */}
       <div ref={scrollRef} className="min-h-0 flex-1 space-y-1 overflow-y-auto px-4 py-4">

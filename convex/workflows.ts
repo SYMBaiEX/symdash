@@ -19,6 +19,13 @@ import {
   now,
   type AnyCtx,
 } from "./lib/access";
+import {
+  resolveExpression,
+  compare,
+  asComparator,
+} from "./lib/wfExpressions";
+import { runTransform, type TransformLanguage } from "./lib/wfTransform";
+import { asMethod, parseHeaders, sendHttpRequest } from "./lib/wfHttp";
 
 /**
  * Agent-Ops: Workflows — the visual (n8n/Zapier-style) automation builder.
@@ -892,6 +899,26 @@ function extractSearchQuery(data: unknown, payload: unknown): string {
   return literal.replace(/\{\{[^}]*\}\}/g, "").trim();
 }
 
+/** Promise-based delay for retry backoff (setTimeout is available in actions). */
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/**
+ * Map an integration key to its platform env-var fallback name, matching the
+ * convention used elsewhere (e.g. "tinyfish" → "TINYFISH_API_KEY"). The
+ * company's stored vault credential is preferred by resolveApiKey; this env
+ * name is only the fallback when no credential is connected.
+ */
+function envNameFor(integrationKey: string): string {
+  const slug = integrationKey
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "");
+  return `${slug}_API_KEY`;
+}
+
 /** Coerce arbitrary node config into a usable string prompt. */
 function asPromptString(data: unknown): string {
   if (data && typeof data === "object") {
@@ -903,43 +930,79 @@ function asPromptString(data: unknown): string {
   return "";
 }
 
-/** Best-effort truthiness of a node.data.expression against the run input. */
-function evalCondition(data: unknown, input: unknown): boolean {
-  if (!data || typeof data !== "object") return true;
-  const d = data as Record<string, unknown>;
-  const expr = d.expression ?? d.condition;
+/**
+ * Evaluate a condition node against the running payload, honoring the
+ * NODE-DATA CONTRACT:
+ *   • `expression` is resolved as a dot-path into the payload (literal fallback
+ *     when it doesn't resolve), via resolveExpression/resolvePath.
+ *   • `comparator` is one of eq/neq/gt/lt/gte/lte/contains/exists/truthy.
+ *   • `value` is the RHS literal (ignored for exists/truthy; numeric coercion
+ *     happens inside `compare` when both sides look numeric).
+ * Returns the boolean result plus the resolved operands so the caller can log
+ * the full decision (LHS, comparator, RHS, result).
+ */
+function evalCondition(
+  data: unknown,
+  payload: unknown,
+): {
+  result: boolean;
+  expression: string;
+  comparator: string;
+  resolvedLhs: unknown;
+  resolvedAsPath: boolean;
+  rhs: string;
+} {
+  const d = (data && typeof data === "object" ? data : {}) as Record<
+    string,
+    unknown
+  >;
+  // `expression` is the contract field; tolerate a legacy `condition` alias.
+  const rawExpr =
+    typeof d.expression === "string"
+      ? d.expression
+      : typeof d.condition === "string"
+        ? d.condition
+        : "";
+  const comparator = asComparator(d.comparator);
+  // RHS is a string literal per the contract; tolerate a number/boolean config
+  // by stringifying it (compare() re-coerces to a number when both sides look
+  // numeric).
+  const rhs =
+    typeof d.value === "string"
+      ? d.value
+      : typeof d.value === "number" || typeof d.value === "boolean"
+        ? String(d.value)
+        : "";
 
-  // Boolean / number literals.
-  if (typeof expr === "boolean") return expr;
-  if (typeof expr === "number") return expr !== 0;
-
-  if (typeof expr === "string") {
-    const e = expr.trim().toLowerCase();
-    if (e === "" || e === "true" || e === "1" || e === "yes") return true;
-    if (e === "false" || e === "0" || e === "no") return false;
-    // "input.foo" style path lookups against the input object (best-effort).
-    if (e.startsWith("input.") && input && typeof input === "object") {
-      const path = expr.trim().slice("input.".length).split(".");
-      let cur: unknown = input;
-      for (const key of path) {
-        if (cur && typeof cur === "object" && key in (cur as object)) {
-          cur = (cur as Record<string, unknown>)[key];
-        } else {
-          return false;
-        }
-      }
-      return Boolean(cur);
-    }
-    // Unknown non-empty expression → treat as truthy (scaffold default).
-    return true;
+  // An empty expression with no comparator config is a default-pass (keeps a
+  // bare condition node from blocking a run).
+  if (!rawExpr.trim() && d.comparator === undefined) {
+    return {
+      result: true,
+      expression: "",
+      comparator,
+      resolvedLhs: undefined,
+      resolvedAsPath: false,
+      rhs,
+    };
   }
 
-  // No expression provided → default-pass.
-  return expr === undefined ? true : Boolean(expr);
+  const { value: resolvedLhs, resolvedAsPath } = resolveExpression(
+    payload,
+    rawExpr.trim(),
+  );
+  return {
+    result: compare(resolvedLhs, comparator, rhs),
+    expression: rawExpr.trim(),
+    comparator,
+    resolvedLhs,
+    resolvedAsPath,
+    rhs,
+  };
 }
 
 /**
- * runWorkflow — SCAFFOLD sequential interpreter.
+ * runWorkflow — sequential interpreter.
  *
  * Walks the graph from the trigger node, following edges. At each node it
  * writes a `workflowRunSteps` row and executes a per-type handler:
@@ -947,21 +1010,31 @@ function evalCondition(data: unknown, input: unknown): boolean {
  *   • llm_prompt /
  *     agent_decision       → chatModel() generateText on node.data.prompt
  *                            (REAL inference; rolls up cost + tokens).
- *   • transform            → passthrough (SCAFFOLD: no mapping engine yet).
- *   • condition            → evaluate node.data.expression truthiness on the
- *                            running payload, then pick the matching outgoing
- *                            edge (true/false branch by sourceHandle/data).
- *   • api_request          → if node.data has a public GET url, REAL fetch;
- *                            otherwise record "needs credential" + skip.
+ *   • transform            → REAL JSONata evaluation against the payload; the
+ *                            result REPLACES the payload (js mode falls back to
+ *                            JSONata, else passthrough — no eval in isolate).
+ *   • condition            → REAL evaluator: resolve data.expression as a
+ *                            dot-path (literal fallback) and apply the
+ *                            comparator against data.value, then pick the
+ *                            true/false branch by sourceHandle/data.
+ *   • api_request          → REAL HTTP for any method (GET/POST/PUT/PATCH/
+ *                            DELETE) with JSON body, custom headers, {{path}}
+ *                            interpolation, and a resolved Bearer credential
+ *                            (via an `auth` node ref or a direct integrationKey).
+ *                            The TinyFish web-search integration is special-cased.
+ *   • auth                 → validate the credential for its integrationKey
+ *                            (configured vs missing), log it, then passthrough;
+ *                            it is a credential PROVIDER for api_request.authRef.
  *   • output               → collect the running payload into run.output.
- *   • webhook/schedule/
- *     retry/auth/action     → log + passthrough (SCAFFOLD: these are wiring
- *                            seams for the real engine).
+ *   • retry                → see the retry handler: a downstream failure re-runs
+ *                            that node up to maxAttempts with fixed/exponential
+ *                            backoff, then follows the "exhausted" handle.
+ *   • webhook/schedule      → log + passthrough (inbound-trigger wiring seams).
  *
  * LIMITATIONS (intentional, documented):
  *   • Single linear path — at a fork we follow ONE outgoing edge (the matched
  *     branch for conditions, else the first edge). No parallel fan-out / joins.
- *   • No durable retries, no approval-pausing/resume, no sub-workflows.
+ *   • No approval-pausing/resume, no sub-workflows.
  *   • A hard node cap (MAX_STEPS) guards against cycles.
  *   • Each LLM call is independent; there is no shared variable store beyond
  *     the single `payload` threaded node-to-node.
@@ -1088,10 +1161,37 @@ export const runWorkflow = internalAction({
     const visited = new Set<string>();
     let cursor: WorkflowNode | undefined = triggerNode;
 
+    // --- Retry guard ---------------------------------------------------------
+    // A `retry` node protects the node reached via its "out" handle. When that
+    // protected node fails, we re-run it up to `maxAttempts` with the configured
+    // backoff instead of aborting the run; once attempts are spent we route to
+    // the retry node's "exhausted" handle. The guard is armed when we pass a
+    // retry node and consumed by the immediately-following step.
+    type RetryGuard = {
+      retryNodeId: string;
+      protectedNodeId: string;
+      maxAttempts: number;
+      backoffMs: number;
+      backoff: "fixed" | "exponential";
+      attempt: number; // attempts already MADE for the protected node (>=1)
+      // The payload entering the protected node, snapshotted on the first
+      // attempt. Some handlers (api_request/TinyFish) overwrite `payload` with a
+      // partial/error response BEFORE marking the step failed; without this we
+      // would replay the node against that corrupted payload. Restoring it makes
+      // every retry attempt deterministic against the original input.
+      inputSnapshot?: unknown;
+      snapshotTaken: boolean;
+    };
+    let retryGuard: RetryGuard | undefined;
+
     try {
       while (cursor && stepIndex < MAX_STEPS) {
         const node: WorkflowNode = cursor;
-        if (visited.has(node.id)) {
+        // The protected node under an active retry guard is allowed to repeat;
+        // the cycle guard only stops OTHER revisits.
+        const isRetryReplay =
+          retryGuard?.protectedNodeId === node.id && retryGuard.attempt > 0;
+        if (visited.has(node.id) && !isRetryReplay) {
           // Cycle guard: stop revisiting a node.
           break;
         }
@@ -1125,6 +1225,20 @@ export const runWorkflow = internalAction({
           nodeData && typeof nodeData.toolKey === "string"
             ? nodeData.toolKey
             : undefined;
+
+        // Under an active retry guard, snapshot the payload the FIRST time we
+        // enter the protected node and restore it on every replay — so a handler
+        // that overwrote `payload` with a failed response can't poison the next
+        // attempt's {{path}} interpolation / input.
+        if (retryGuard?.protectedNodeId === node.id) {
+          if (!retryGuard.snapshotTaken) {
+            retryGuard.inputSnapshot = payload;
+            retryGuard.snapshotTaken = true;
+          } else {
+            payload = retryGuard.inputSnapshot;
+            stepOutput = payload;
+          }
+        }
 
         switch (node.type) {
           case "trigger": {
@@ -1178,26 +1292,51 @@ export const runWorkflow = internalAction({
           }
 
           case "transform": {
-            // SCAFFOLD: no mapping/expression engine yet — passthrough.
+            // REAL transform — JSONata evaluated against the running payload;
+            // the result REPLACES the payload (NODE-DATA CONTRACT). `js` mode
+            // has no safe interpreter in the isolate, so runTransform attempts
+            // JSONata and otherwise passes the payload through with a warning.
+            const language: TransformLanguage =
+              nodeData?.language === "js" ? "js" : "jsonata";
+            const code =
+              typeof nodeData?.code === "string" ? nodeData.code : "";
+            const result = await runTransform(language, code, payload);
+            if (!result.ok) {
+              stepStatus = "failed";
+              stepError = result.error;
+              log("error", "Transform failed", {
+                language,
+                error: result.error,
+              });
+              break;
+            }
+            stepOutput = result.output;
+            payload = stepOutput;
             log(
-              "info",
-              "Transform passthrough (scaffold — no mapping engine wired).",
+              result.note ? "warn" : "info",
+              result.note ?? `Transform (${language}) applied.`,
             );
-            stepOutput = payload;
             break;
           }
 
           case "condition": {
-            // Evaluate truthiness on the running payload, then pick the branch.
-            const result = evalCondition(node.data, payload);
-            log("info", `Condition evaluated → ${result}`, {
-              expression:
-                (node.data as Record<string, unknown> | undefined)
-                  ?.expression ?? null,
+            // REAL evaluator — resolve the LHS path (literal fallback), apply
+            // the comparator against the RHS literal, then route the matching
+            // true/false branch (NODE-DATA CONTRACT).
+            const evald = evalCondition(node.data, payload);
+            log("info", `Condition evaluated → ${evald.result}`, {
+              expression: evald.expression || null,
+              comparator: evald.comparator,
+              resolvedLhs: evald.resolvedLhs,
+              resolvedAsPath: evald.resolvedAsPath,
+              rhs:
+                evald.comparator === "exists" || evald.comparator === "truthy"
+                  ? null
+                  : evald.rhs,
             });
             const branchEdges = outgoing.get(node.id) ?? [];
             // Match an outgoing edge whose handle/data names the branch.
-            const wantHandle = result ? "true" : "false";
+            const wantHandle = evald.result ? "true" : "false";
             chosenEdge =
               branchEdges.find((e) => {
                 const handle = (e.sourceHandle ?? "").toLowerCase();
@@ -1208,8 +1347,8 @@ export const runWorkflow = internalAction({
                 return handle === wantHandle || label === wantHandle;
               }) ??
               // Fall back: index 0 for true, 1 for false, else first edge.
-              (result ? branchEdges[0] : branchEdges[1] ?? branchEdges[0]);
-            stepOutput = { condition: result, input: payload };
+              (evald.result ? branchEdges[0] : branchEdges[1] ?? branchEdges[0]);
+            stepOutput = { condition: evald.result, input: payload };
             break;
           }
 
@@ -1277,53 +1416,127 @@ export const runWorkflow = internalAction({
               break;
             }
 
-            // Non-TinyFish `action` nodes are still scaffold passthroughs.
+            // ── `action` node — calls an integration TOOL by name (not raw    ──
+            // HTTP). There is no generic tool-dispatch bus in this engine yet,
+            // so we resolve/validate its credential (configured vs missing) and
+            // log the intended tool call, then passthrough. This keeps the node
+            // a transparent wiring seam for the integration-tool runtime.
             if (node.type === "action") {
-              log(
-                "info",
-                "action node passthrough (scaffold).",
-                integrationKey ? { integrationKey } : undefined,
-              );
+              const toolName =
+                typeof nodeData?.toolName === "string"
+                  ? nodeData.toolName
+                  : (toolKey ?? null);
+              let credentialState: "configured" | "missing" | "none" = "none";
+              if (integrationKey) {
+                const key = await resolveApiKey(
+                  ctx,
+                  workflow.companyId,
+                  integrationKey,
+                  envNameFor(integrationKey),
+                );
+                credentialState = key ? "configured" : "missing";
+              }
+              log("info", "action node (integration tool) — logged, passthrough.", {
+                integrationKey: integrationKey ?? null,
+                toolName,
+                credential: credentialState,
+              });
               stepOutput = payload;
               break;
             }
 
-            // REAL fetch ONLY for a public GET url; otherwise mark needs-credential.
+            // ── REAL api_request — any method, JSON body, custom headers, and ──
+            // {{path}} interpolation. A credential is resolved when an `authRef`
+            // (→ that auth node's integrationKey) or a direct `integrationKey`
+            // is present, and injected as Authorization: Bearer <key>.
             const url =
               nodeData && typeof nodeData.url === "string"
                 ? (nodeData.url as string)
                 : undefined;
-            const method =
-              nodeData && typeof nodeData.method === "string"
-                ? (nodeData.method as string).toUpperCase()
-                : "GET";
-            const requiresAuth = !!integrationKey || !!nodeData?.auth;
-
-            if (!url || method !== "GET" || requiresAuth) {
-              // SCAFFOLD: credentialed / non-GET calls are not executed here.
-              log(
-                "warn",
-                "api_request needs credential or non-GET — skipped (scaffold).",
-                { url: url ?? null, method, integrationKey: integrationKey ?? null },
-              );
-              stepStatus = "skipped";
-              stepOutput = {
-                skipped: true,
-                reason: "needs credential",
-                url: url ?? null,
-              };
+            if (!url) {
+              stepStatus = "failed";
+              stepError = "api_request has no URL configured.";
+              log("error", stepError);
               break;
+            }
+            const method = asMethod(nodeData?.method);
+
+            // Resolve the integration the credential should come from: an
+            // explicit authRef node wins, else a direct integrationKey.
+            const authRef =
+              typeof nodeData?.authRef === "string" && nodeData.authRef.trim()
+                ? nodeData.authRef.trim()
+                : undefined;
+            let resolvedIntegrationKey = integrationKey;
+            if (authRef) {
+              const authNode = nodeById.get(authRef);
+              const authData = authNode?.data as
+                | Record<string, unknown>
+                | undefined;
+              if (
+                authNode?.type === "auth" &&
+                typeof authData?.integrationKey === "string"
+              ) {
+                resolvedIntegrationKey = authData.integrationKey;
+              } else {
+                log("warn", "authRef did not resolve to an auth node.", {
+                  authRef,
+                });
+              }
+            }
+
+            let bearerToken: string | undefined;
+            if (resolvedIntegrationKey) {
+              bearerToken = await resolveApiKey(
+                ctx,
+                workflow.companyId,
+                resolvedIntegrationKey,
+                envNameFor(resolvedIntegrationKey),
+              );
+              if (!bearerToken) {
+                stepStatus = "failed";
+                stepError = `Credential for "${resolvedIntegrationKey}" is not configured — add an API key in the credential vault.`;
+                log("error", stepError, {
+                  integrationKey: resolvedIntegrationKey,
+                });
+                break;
+              }
+            }
+
+            const { headers, error: headerErr } = parseHeaders(
+              nodeData?.headers,
+            );
+            if (headerErr) {
+              log("warn", "Ignoring invalid headers JSON.", { error: headerErr });
             }
 
             try {
-              const res = await fetch(url, { method: "GET" });
-              const contentType = res.headers.get("content-type") ?? "";
-              const body = contentType.includes("application/json")
-                ? await res.json()
-                : (await res.text()).slice(0, 8000);
-              stepOutput = { status: res.status, ok: res.ok, body };
+              const result = await sendHttpRequest({
+                method,
+                url,
+                body:
+                  typeof nodeData?.body === "string" ? nodeData.body : undefined,
+                headers,
+                bearerToken,
+                payload,
+              });
+              stepOutput = {
+                status: result.status,
+                ok: result.ok,
+                body: result.body,
+              };
               payload = stepOutput;
-              log("info", `GET ${url} → ${res.status}`);
+              if (!result.ok) {
+                stepStatus = "failed";
+                stepError = `${method} ${result.url} → HTTP ${result.status}`;
+              }
+              log(
+                result.ok ? "info" : "warn",
+                `${method} ${result.url} → ${result.status}`,
+                resolvedIntegrationKey
+                  ? { integrationKey: resolvedIntegrationKey }
+                  : undefined,
+              );
             } catch (err) {
               stepStatus = "failed";
               stepError = err instanceof Error ? err.message : String(err);
@@ -1340,15 +1553,100 @@ export const runWorkflow = internalAction({
             break;
           }
 
-          case "webhook":
-          case "schedule":
-          case "retry":
           case "auth": {
-            // SCAFFOLD: wiring seams for the real engine. Log + passthrough so
-            // the run continues and the builder sees the node executed.
+            // Credential PROVIDER referenced by api_request.authRef. On its own
+            // it is a passthrough, but we validate whether a credential is
+            // actually resolvable for its integrationKey and log it
+            // (configured vs missing) per the NODE-DATA CONTRACT.
+            const mode = nodeData?.mode === "prod" ? "prod" : "sandbox";
+            if (integrationKey) {
+              const key = await resolveApiKey(
+                ctx,
+                workflow.companyId,
+                integrationKey,
+                envNameFor(integrationKey),
+              );
+              log(
+                key ? "info" : "warn",
+                key
+                  ? `Credential for "${integrationKey}" is configured (${mode}).`
+                  : `Credential for "${integrationKey}" is MISSING — connect it in the credential vault.`,
+                { integrationKey, mode, credential: key ? "configured" : "missing" },
+              );
+              stepOutput = {
+                integrationKey,
+                mode,
+                credential: key ? "configured" : "missing",
+                input: payload,
+              };
+            } else {
+              log("warn", "auth node has no integrationKey configured.");
+              stepOutput = payload;
+            }
+            break;
+          }
+
+          case "retry": {
+            // Arm a retry guard over the node reached via the "out" handle. The
+            // next step (the protected node) will be re-run up to maxAttempts
+            // with backoff if it fails; on exhaustion the run routes to the
+            // "exhausted" handle. See the post-switch retry handling below.
+            const branchEdges = outgoing.get(node.id) ?? [];
+            const outEdge =
+              branchEdges.find(
+                (e) => (e.sourceHandle ?? "").toLowerCase() === "out",
+              ) ?? branchEdges.find((e) => (e.sourceHandle ?? "") === "") ??
+              branchEdges[0];
+            const maxAttempts = Math.max(
+              1,
+              Math.min(
+                10,
+                typeof nodeData?.maxAttempts === "number"
+                  ? Math.floor(nodeData.maxAttempts)
+                  : 3,
+              ),
+            );
+            const backoffMs =
+              typeof nodeData?.backoffMs === "number" && nodeData.backoffMs >= 0
+                ? nodeData.backoffMs
+                : 1000;
+            const backoff =
+              nodeData?.backoff === "fixed" ? "fixed" : "exponential";
+            if (outEdge && nodeById.has(outEdge.target)) {
+              retryGuard = {
+                retryNodeId: node.id,
+                protectedNodeId: outEdge.target,
+                maxAttempts,
+                backoffMs,
+                backoff,
+                attempt: 0,
+                snapshotTaken: false,
+              };
+              chosenEdge = outEdge;
+              log("info", "Retry guard armed.", {
+                protects: outEdge.target,
+                maxAttempts,
+                backoffMs,
+                backoff,
+              });
+            } else {
+              log(
+                "warn",
+                "Retry node has no reachable 'out' target — passthrough.",
+              );
+            }
+            stepOutput = payload;
+            break;
+          }
+
+          case "webhook":
+          case "schedule": {
+            // Inbound-trigger wiring seams. When a workflow is driven from an
+            // already-delivered webhook/scheduled fire, the payload is seeded by
+            // the run input; mid-graph these nodes simply log + passthrough.
             log(
               "info",
-              `${node.type} node passthrough (scaffold).`,
+              `${node.type} node passthrough (inbound-trigger seam).`,
               integrationKey ? { integrationKey } : undefined,
             );
             stepOutput = payload;
@@ -1390,7 +1688,56 @@ export const runWorkflow = internalAction({
         totalTokensOut += stepTokensOut ?? 0;
         stepIndex += 1;
 
-        // A failed step aborts the run.
+        // --- Retry handling for the node protected by an armed guard. --------
+        const guardingThisNode =
+          retryGuard?.protectedNodeId === node.id ? retryGuard : undefined;
+        if (guardingThisNode) {
+          // Count this execution as an attempt.
+          guardingThisNode.attempt += 1;
+          if (stepStatus === "failed") {
+            if (guardingThisNode.attempt < guardingThisNode.maxAttempts) {
+              // Back off, then replay the SAME node (cycle guard exempts it).
+              const delay =
+                guardingThisNode.backoff === "exponential"
+                  ? guardingThisNode.backoffMs *
+                    2 ** (guardingThisNode.attempt - 1)
+                  : guardingThisNode.backoffMs;
+              log(
+                "warn",
+                `Step failed (attempt ${guardingThisNode.attempt}/${guardingThisNode.maxAttempts}) — retrying after ${delay}ms.`,
+                { error: stepError },
+              );
+              if (delay > 0) await sleep(Math.min(delay, 30_000));
+              visited.delete(node.id);
+              cursor = node;
+              continue;
+            }
+            // Attempts exhausted → route to the retry node's "exhausted" handle
+            // instead of failing the run, so the graph can handle the failure.
+            const retryEdges = outgoing.get(guardingThisNode.retryNodeId) ?? [];
+            const exhaustedEdge = retryEdges.find(
+              (e) => (e.sourceHandle ?? "").toLowerCase() === "exhausted",
+            );
+            log(
+              "error",
+              `Retries exhausted after ${guardingThisNode.attempt} attempts.`,
+              { error: stepError, hasExhaustedBranch: !!exhaustedEdge },
+            );
+            retryGuard = undefined;
+            if (exhaustedEdge && nodeById.has(exhaustedEdge.target)) {
+              cursor = nodeById.get(exhaustedEdge.target);
+              continue;
+            }
+            // No exhausted branch wired → the run fails with the last error.
+            runStatus = "failed";
+            runError = stepError ?? "Step failed (retries exhausted).";
+            break;
+          }
+          // The protected node succeeded — disarm the guard and continue.
+          retryGuard = undefined;
+        }
+
+        // A failed step (with no active retry guard) aborts the run.
         if (stepStatus === "failed") {
           runStatus = "failed";
           runError = stepError ?? "Step failed.";

@@ -7,7 +7,9 @@ import {
   BackgroundVariant,
   Controls,
   MiniMap,
+  Panel,
   useReactFlow,
+  useStore,
   ConnectionMode,
   ConnectionLineType,
   type OnConnect,
@@ -16,12 +18,14 @@ import {
   type OnSelectionChangeFunc,
   type Viewport,
 } from "@xyflow/react";
+import { MousePointerSquareDashed } from "lucide-react";
 
 import "./reactflow-styles.css";
 import { nodeTypes } from "./nodes";
 import { edgeTypes } from "./edges/GlowEdge";
 import { useDnDStore } from "./lib/useDnDStore";
 import { makeNode, NODE_SPECS } from "./lib/nodeCatalog";
+import { nodeSeverity, type ValidationResult } from "./lib/validation";
 import type { AppNode, AppEdge, BaseNodeData } from "./lib/types";
 
 /**
@@ -31,6 +35,9 @@ import type { AppNode, AppEdge, BaseNodeData } from "./lib/types";
  *
  * MUST be rendered inside a <ReactFlowProvider> (the builder provides it):
  * useReactFlow()/screenToFlowPosition() only resolve inside that context.
+ *
+ * Validation severities are reflected as a per-node `className` (non-persisted,
+ * styled in reactflow-styles.css) so BaseNode stays unaware of validation.
  */
 export interface WorkflowCanvasProps {
   nodes: AppNode[];
@@ -46,6 +53,12 @@ export interface WorkflowCanvasProps {
   initialViewport?: { x: number; y: number; zoom: number } | null;
   /** Read-only canvas (mobile / published preview). */
   readOnly?: boolean;
+  /** Validation result → warning/error rings on offending nodes (P1 #4). */
+  validation?: ValidationResult;
+  /** Show the empty-canvas hint when there are no nodes (P1 #7). */
+  empty?: boolean;
+  /** Render the zoom-% indicator panel (P1 #7). */
+  zoomIndicator?: boolean;
 }
 
 export function WorkflowCanvas({
@@ -58,10 +71,25 @@ export function WorkflowCanvas({
   onSelect,
   initialViewport,
   readOnly = false,
+  validation,
+  empty = false,
+  zoomIndicator = false,
 }: WorkflowCanvasProps) {
   const { screenToFlowPosition } = useReactFlow<AppNode, AppEdge>();
   const dragType = useDnDStore((s) => s.type);
   const setDragType = useDnDStore((s) => s.setType);
+
+  // Decorate nodes with a validation className without mutating the source
+  // identity unless the severity actually changes (avoids RF re-measure churn).
+  const decorated = React.useMemo(() => {
+    if (!validation) return nodes;
+    return nodes.map((n) => {
+      const sev = nodeSeverity(validation, n.id);
+      const className = sev ? `wf-node-${sev}` : undefined;
+      if (n.className === className) return n;
+      return { ...n, className };
+    });
+  }, [nodes, validation]);
 
   const onSelectionChange: OnSelectionChangeFunc<AppNode, AppEdge> = React.useCallback(
     ({ nodes: sel }) => onSelect(sel[0]?.id ?? null),
@@ -106,7 +134,7 @@ export function WorkflowCanvas({
       onDrop={onDrop}
     >
       <ReactFlow<AppNode, AppEdge>
-        nodes={nodes}
+        nodes={decorated}
         edges={edges}
         onNodesChange={onNodesChange}
         onEdgesChange={onEdgesChange}
@@ -146,6 +174,7 @@ export function WorkflowCanvas({
         <Controls
           showInteractive={!readOnly}
           className="!border-none"
+          aria-label="Canvas zoom and fit controls"
         />
         <MiniMap
           pannable
@@ -159,8 +188,46 @@ export function WorkflowCanvas({
           maskColor="color-mix(in oklch, var(--background) 72%, transparent)"
           className="!rounded-xl glass-panel"
         />
+        {zoomIndicator ? (
+          <Panel position="bottom-center">
+            <ZoomIndicator />
+          </Panel>
+        ) : null}
       </ReactFlow>
+
+      {/* Empty-canvas hint (P1 #7). */}
+      {empty && !readOnly ? (
+        <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center p-6">
+          <div className="glass-panel pointer-events-none flex max-w-[18rem] flex-col items-center gap-2 rounded-2xl px-5 py-5 text-center">
+            <span className="flex size-11 items-center justify-center rounded-2xl bg-primary/12 text-primary">
+              <MousePointerSquareDashed className="size-5" aria-hidden strokeWidth={1.5} />
+            </span>
+            <p className="text-sm font-medium text-foreground">Build your flow</p>
+            <p className="text-[11px] leading-snug text-muted-foreground">
+              Drag a node from the palette, click one to drop it at center, or
+              load a template to start fast.
+            </p>
+          </div>
+        </div>
+      ) : null}
     </div>
+  );
+}
+
+/** Live zoom % read from the RF transform store. */
+function ZoomIndicator() {
+  const zoom = useStore((s) => s.transform[2]);
+  const { zoomTo } = useReactFlow();
+  return (
+    <button
+      type="button"
+      onClick={() => zoomTo(1, { duration: 200 })}
+      aria-label={`Zoom ${Math.round(zoom * 100)} percent — click to reset`}
+      title="Reset zoom to 100%"
+      className="glass-panel rounded-full px-2.5 py-1 text-[11px] font-medium tabular-nums text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      {Math.round(zoom * 100)}%
+    </button>
   );
 }
 

@@ -175,7 +175,7 @@ export function PermissionBoundaryCard({
     // --- DM / dispatch posture as capabilities. ---
     caps.push({
       key: "dm",
-      label: state.dmEnabled ? "Direct messages" : "Direct messages",
+      label: "Direct messages",
       lane: state.dmEnabled ? "allowed" : "blocked",
     });
     if (state.statusBehavior === "focus" || state.statusBehavior === "away") {

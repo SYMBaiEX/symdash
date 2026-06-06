@@ -59,11 +59,38 @@
   filter: drop-shadow(0 0 4px color-mix(in oklch, var(--glow) 60%, transparent));
 }
 
-/* Honor reduced-motion — kill the animated dash flow. */
+/* Validation rings (P1 #4) — driven by a per-node className from the canvas.
+ * The ring sits on the RF node wrapper so it frames BaseNode's glass card
+ * without BaseNode knowing about validation. Error = destructive, warn = amber. */
+.starlight-flow .react-flow__node.wf-node-error > * {
+  outline: 1.5px solid color-mix(in oklch, var(--destructive) 75%, transparent);
+  outline-offset: 2px;
+  border-radius: 1rem;
+  box-shadow: 0 0 18px -6px color-mix(in oklch, var(--destructive) 60%, transparent);
+}
+.starlight-flow .react-flow__node.wf-node-warning > * {
+  outline: 1.5px solid
+    color-mix(in oklch, var(--color-status-warning) 70%, transparent);
+  outline-offset: 2px;
+  border-radius: 1rem;
+}
+
+/* Connection handles — slightly larger hit target + clear hover affordance. */
+.starlight-flow .react-flow__handle {
+  transition: transform 0.12s ease, box-shadow 0.12s ease;
+}
+.starlight-flow .react-flow__handle:hover {
+  box-shadow: 0 0 0 4px color-mix(in oklch, var(--glow) 30%, transparent);
+}
+
+/* Honor reduced-motion — kill the animated dash flow + handle transitions. */
 @media (prefers-reduced-motion: reduce) {
   .starlight-flow .react-flow__edge-path,
   .starlight-flow .react-flow__edge.animated .react-flow__edge-path {
     animation: none !important;
     stroke-dasharray: none !important;
+  }
+  .starlight-flow .react-flow__handle {
+    transition: none !important;
   }
 }

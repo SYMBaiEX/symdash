@@ -18,9 +18,11 @@ import {
 
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
+import { cn } from "@/lib/utils";
 import { StatusBadge, type StatusKind } from "@/components/ui/status-badge";
 import { EmptyState, SkeletonCard } from "@/components/common/states";
-import { listContainer, listItem } from "@/lib/motion";
+import { listContainer, listItem, TAP } from "@/lib/motion";
+import { RunDetail } from "./RunDetail";
 
 /**
  * WorkflowRuns — execution history for every workflow in the company
@@ -97,6 +99,13 @@ function formatCost(cents: number | undefined): string | null {
 
 export function WorkflowRuns({ companyId }: WorkflowRunsProps) {
   const runs = useQuery(api.workflows.listRuns, { companyId, limit: 60 });
+  const [openRunId, setOpenRunId] = React.useState<Id<"workflowRuns"> | null>(
+    null,
+  );
+
+  if (openRunId) {
+    return <RunDetail runId={openRunId} onBack={() => setOpenRunId(null)} />;
+  }
 
   return (
     <div className="space-y-4">
@@ -104,6 +113,7 @@ export function WorkflowRuns({ companyId }: WorkflowRunsProps) {
         <h2 className="text-sm font-semibold text-foreground">Runs</h2>
         <p className="text-[11px] text-muted-foreground">
           Recent workflow executions — status, trigger, latency, and cost.
+          Select a run to inspect its steps.
         </p>
       </div>
 
@@ -133,7 +143,17 @@ export function WorkflowRuns({ companyId }: WorkflowRunsProps) {
             const cost = formatCost(run.costCents);
             return (
               <motion.li key={run._id} variants={listItem}>
-                <div className="glass-panel flex flex-col gap-2 rounded-2xl p-3.5 sm:flex-row sm:items-center sm:gap-4">
+                <motion.button
+                  type="button"
+                  whileTap={TAP}
+                  onClick={() => setOpenRunId(run._id)}
+                  aria-label={`Inspect ${run.triggeredBy} run, ${badge.label}`}
+                  className={cn(
+                    "glass-panel flex w-full flex-col gap-2 rounded-2xl p-3.5 text-left transition-shadow sm:flex-row sm:items-center sm:gap-4",
+                    "hover:shadow-[0_0_24px_-8px_color-mix(in_oklch,var(--glow)_40%,transparent)]",
+                    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  )}
+                >
                   <div className="flex min-w-0 flex-1 items-center gap-2.5">
                     <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-muted/40 text-muted-foreground">
                       <TriggerIcon
@@ -179,7 +199,7 @@ export function WorkflowRuns({ companyId }: WorkflowRunsProps) {
                       size="sm"
                     />
                   </div>
-                </div>
+                </motion.button>
 
                 {run.status === "failed" && run.error ? (
                   <p className="mt-1.5 line-clamp-2 px-1 text-[11px] text-destructive/90">

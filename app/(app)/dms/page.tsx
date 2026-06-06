@@ -15,11 +15,13 @@ import {
   DmSidebar,
   type AgentDmRow,
   type UserDmThread,
+  type GroupDmThread,
   type DmView,
 } from "@/components/dm/DmSidebar";
 import { FriendsPanel } from "@/components/dm/FriendsPanel";
 import { AgentDmTranscript } from "@/components/dm/AgentDmTranscript";
 import { UserDmTranscript } from "@/components/dm/UserDmTranscript";
+import { GroupDmTranscript } from "@/components/dm/GroupDmTranscript";
 import { isOnline, useNowTick } from "@/lib/presence";
 import { cn } from "@/lib/utils";
 
@@ -36,6 +38,9 @@ export default function DmsPage() {
   const agentDms = useQuery(api.rooms.listAllDms, {}) as AgentDmRow[] | undefined;
   const userThreads = useQuery(api.directMessages.listDirectThreads, {}) as
     | UserDmThread[]
+    | undefined;
+  const groups = useQuery(api.dmGroups.listGroups, {}) as
+    | GroupDmThread[]
     | undefined;
   const requests = useQuery(api.friends.listFriendRequests, {});
   const pendingCount = requests?.incoming?.length ?? 0;
@@ -61,6 +66,11 @@ export default function DmsPage() {
       ? (userThreads ?? []).find((t) => t.threadId === view.threadId)?.name
       : undefined;
 
+  const groupFallbackTitle =
+    view.kind === "group"
+      ? (groups ?? []).find((g) => g.groupId === view.groupId)?.title
+      : undefined;
+
   return (
     <section className="glass-panel relative flex min-h-0 min-w-0 w-full flex-1 overflow-hidden rounded-none md:rounded-2xl">
       {/* Left: DM sidebar */}
@@ -73,11 +83,13 @@ export default function DmsPage() {
         <DmSidebar
           agentDms={agentDms}
           userThreads={userThreads}
+          groups={groups}
           view={view}
           pendingCount={pendingCount}
           onSelectFriends={() => setView({ kind: "friends" })}
           onSelectAgent={(row) => setView({ kind: "agent", row })}
           onSelectUser={(t) => setView({ kind: "user", threadId: t.threadId, otherUserId: t.otherUserId })}
+          onSelectGroup={(g) => setView({ kind: "group", groupId: g.groupId })}
           onNewDm={() => setNewDmOpen(true)}
         />
       </aside>
@@ -111,6 +123,13 @@ export default function DmsPage() {
             fallbackName={userFallbackName}
             onBack={back}
           />
+        ) : view.kind === "group" ? (
+          <GroupDmTranscript
+            key={view.groupId}
+            groupId={view.groupId}
+            fallbackTitle={groupFallbackTitle}
+            onBack={back}
+          />
         ) : (
           <FriendsPanel
             onOpenUserDm={openUserDm}
@@ -131,6 +150,10 @@ export default function DmsPage() {
         onStartedAgent={(row) => {
           setNewDmOpen(false);
           setView({ kind: "agent", row });
+        }}
+        onStartedGroup={(groupId) => {
+          setNewDmOpen(false);
+          setView({ kind: "group", groupId });
         }}
       />
     </section>
@@ -155,15 +178,17 @@ function NewDmDialog({
   agentDms,
   onStartedUser,
   onStartedAgent,
+  onStartedGroup,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   agentDms: AgentDmRow[];
   onStartedUser: (threadId: Id<"directThreads">, otherUserId: Id<"users">) => void;
   onStartedAgent: (row: AgentDmRow) => void;
+  onStartedGroup: (groupId: Id<"dmGroups">) => void;
 }) {
   const reduceMotion = useReducedMotion();
-  const [tab, setTab] = React.useState<"people" | "agents">("people");
+  const [tab, setTab] = React.useState<"people" | "agents" | "group">("people");
   const [serverId, setServerId] = React.useState<Id<"companies"> | null>(null);
 
   const close = React.useCallback(() => {
@@ -213,7 +238,7 @@ function NewDmDialog({
 
             {/* Tabs */}
             <div className="flex shrink-0 gap-1 border-b border-border/60 px-3 py-2" role="tablist">
-              {(["people", "agents"] as const).map((t) => (
+              {(["people", "group", "agents"] as const).map((t) => (
                 <button
                   key={t}
                   type="button"
@@ -230,7 +255,7 @@ function NewDmDialog({
                       : "text-muted-foreground hover:bg-muted/40 hover:text-foreground",
                   )}
                 >
-                  {t === "people" ? "People" : "Agents"}
+                  {t === "people" ? "People" : t === "group" ? "Group" : "Agents"}
                 </button>
               ))}
             </div>
@@ -238,6 +263,8 @@ function NewDmDialog({
             <div className="min-h-0 flex-1 overflow-y-auto p-2">
               {tab === "people" ? (
                 <PeoplePicker onPick={onStartedUser} />
+              ) : tab === "group" ? (
+                <GroupPicker onCreated={onStartedGroup} />
               ) : (
                 <AgentPicker
                   agentDms={agentDms}
@@ -338,6 +365,148 @@ function PeoplePicker({
         );
       })}
     </ul>
+  );
+}
+
+function GroupPicker({
+  onCreated,
+}: {
+  onCreated: (groupId: Id<"dmGroups">) => void;
+}) {
+  const friends = useQuery(api.friends.listFriends, {}) as FriendCard[] | undefined;
+  const createGroup = useMutation(api.dmGroups.createGroup);
+  const now = useNowTick();
+  const [selected, setSelected] = React.useState<Set<string>>(new Set());
+  const [title, setTitle] = React.useState("");
+  const [creating, setCreating] = React.useState(false);
+
+  const toggle = (id: Id<"users">) =>
+    setSelected((prev) => {
+      const n = new Set(prev);
+      if (n.has(id)) n.delete(id);
+      else n.add(id);
+      return n;
+    });
+
+  const create = async () => {
+    if (selected.size === 0 || creating) return;
+    setCreating(true);
+    try {
+      const res = await createGroup({
+        memberUserIds: [...selected] as Id<"users">[],
+        title: title.trim() || undefined,
+      });
+      onCreated(res.groupId);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Couldn't create the group.");
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  if (friends === undefined) {
+    return (
+      <ul className="space-y-1">
+        {Array.from({ length: 5 }).map((_, i) => (
+          <li key={i} className="flex items-center gap-3 rounded-xl px-2.5 py-2.5">
+            <span className="size-8 shrink-0 animate-pulse rounded-full bg-muted/50" />
+            <span className="h-3 w-1/2 animate-pulse rounded bg-muted/50" />
+          </li>
+        ))}
+      </ul>
+    );
+  }
+  if (friends.length === 0) {
+    return (
+      <div className="flex flex-col items-center gap-2 px-4 py-10 text-center">
+        <Lucide.UserPlus className="size-6 text-muted-foreground/50" aria-hidden />
+        <p className="text-sm text-muted-foreground">
+          Add friends first — you can only build a group from your friends.
+        </p>
+      </div>
+    );
+  }
+  return (
+    <div className="flex flex-col gap-2">
+      <input
+        value={title}
+        onChange={(e) => setTitle(e.target.value)}
+        placeholder="Group name (optional)"
+        className="glass-inset w-full rounded-xl border border-white/[0.08] px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground/50 focus:border-primary/45 focus:outline-none focus:ring-1 focus:ring-primary/45"
+      />
+      <ul className="space-y-0.5">
+        {friends.map((f) => {
+          const hue = agentHue(String(f.userId));
+          const on = selected.has(f.userId);
+          return (
+            <li key={f.userId}>
+              <button
+                type="button"
+                onClick={() => toggle(f.userId)}
+                aria-pressed={on}
+                className={cn(
+                  "flex min-h-11 w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  on ? "bg-primary/15" : "hover:bg-muted/40",
+                )}
+              >
+                <span className="relative shrink-0">
+                  <span
+                    aria-hidden
+                    className="flex size-8 items-center justify-center overflow-hidden rounded-full text-sm font-semibold"
+                    style={{
+                      background: f.avatarUrl ? undefined : `color-mix(in oklch, ${hue} 22%, transparent)`,
+                      color: hue,
+                      border: `1px solid color-mix(in oklch, ${hue} 45%, transparent)`,
+                    }}
+                  >
+                    {f.avatarUrl ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={f.avatarUrl} alt="" className="size-full object-cover" />
+                    ) : (
+                      f.name.charAt(0).toUpperCase()
+                    )}
+                  </span>
+                  <span
+                    aria-hidden
+                    className={cn(
+                      "absolute -bottom-0.5 -right-0.5 size-2.5 rounded-full ring-2 ring-background",
+                      isOnline(f.lastActiveAt, now) ? "bg-emerald-400" : "bg-muted-foreground/50",
+                    )}
+                  />
+                </span>
+                <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">
+                  {f.name}
+                </span>
+                <span
+                  aria-hidden
+                  className={cn(
+                    "flex size-5 shrink-0 items-center justify-center rounded-md border",
+                    on
+                      ? "border-primary bg-primary text-primary-foreground"
+                      : "border-border/70 text-transparent",
+                  )}
+                >
+                  <Lucide.Check className="size-3.5" />
+                </span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+      <button
+        type="button"
+        onClick={() => void create()}
+        disabled={selected.size === 0 || creating}
+        className="mt-1 flex h-10 items-center justify-center gap-2 rounded-xl bg-primary/90 px-4 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        {creating ? (
+          <Lucide.Loader2 className="size-4 animate-spin" aria-hidden />
+        ) : (
+          <Lucide.Users className="size-4" aria-hidden />
+        )}
+        {creating ? "Creating…" : `Create group${selected.size ? ` (${selected.size})` : ""}`}
+      </button>
+    </div>
   );
 }
 

@@ -57,7 +57,7 @@ function RunBadge({
   if (!status) return null;
   if (status === "succeeded") {
     return (
-      <span className="inline-flex items-center gap-1 text-[11px] text-emerald-400">
+      <span className="inline-flex items-center gap-1 text-[11px] text-[var(--chart-4)]">
         <CheckCircle2 className="size-3" aria-hidden /> Last run OK
       </span>
     );
@@ -177,16 +177,20 @@ export function WorkflowList({ companyId, onOpen }: WorkflowListProps) {
                       status={
                         wf.status === "active"
                           ? "active"
-                          : wf.status === "archived"
-                            ? "idle"
-                            : "working"
+                          : wf.status === "paused"
+                            ? "paused"
+                            : wf.status === "archived"
+                              ? "offline"
+                              : "working"
                       }
                       label={
                         wf.status === "active"
                           ? "Live"
-                          : wf.status === "archived"
-                            ? "Archived"
-                            : "Draft"
+                          : wf.status === "paused"
+                            ? "Paused"
+                            : wf.status === "archived"
+                              ? "Archived"
+                              : "Draft"
                       }
                       size="sm"
                     />

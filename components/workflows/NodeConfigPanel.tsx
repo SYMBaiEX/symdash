@@ -2,9 +2,22 @@
 
 import * as React from "react";
 import { useUpdateNodeInternals } from "@xyflow/react";
+import { useQuery } from "convex/react";
 import { motion, AnimatePresence } from "motion/react";
-import { Plus, Trash2, Copy, SlidersHorizontal, X } from "lucide-react";
+import {
+  Plus,
+  Trash2,
+  Copy,
+  SlidersHorizontal,
+  X,
+  KeyRound,
+  CheckCircle2,
+  CircleSlash,
+  Loader2,
+} from "lucide-react";
 
+import { api } from "@/convex/_generated/api";
+import type { Id } from "@/convex/_generated/dataModel";
 import { cn } from "@/lib/utils";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -24,6 +37,14 @@ import { slideInRight } from "@/lib/motion";
 
 import { NODE_SPECS, type ConfigField } from "./lib/nodeCatalog";
 import type { AppNode, BaseNodeData, NodeBranch } from "./lib/types";
+import { evalCondition, type Comparator } from "./lib/conditionEval";
+
+/** An auth node present in the current graph (for the credential picker). */
+export interface AuthNodeRef {
+  id: string;
+  label: string;
+  integrationKey: string;
+}
 
 /**
  * Right rail. Edits the selected node's `data` by type. Every field calls
@@ -41,6 +62,10 @@ export interface NodeConfigPanelProps {
   onClose?: () => void;
   readOnly?: boolean;
   className?: string;
+  /** Company scope for credential/auth status queries (optional). */
+  companyId?: Id<"companies">;
+  /** Auth nodes in the current graph, offered by the credential picker. */
+  authNodes?: AuthNodeRef[];
 }
 
 export function NodeConfigPanel({
@@ -51,6 +76,8 @@ export function NodeConfigPanel({
   onClose,
   readOnly = false,
   className,
+  companyId,
+  authNodes = [],
 }: NodeConfigPanelProps) {
   const updateNodeInternals = useUpdateNodeInternals();
 
@@ -74,6 +101,8 @@ export function NodeConfigPanel({
               onDuplicate={onDuplicate}
               onClose={onClose}
               updateNodeInternals={updateNodeInternals}
+              companyId={companyId}
+              authNodes={authNodes}
             />
           </motion.div>
         ) : (
@@ -105,6 +134,8 @@ function ConfigBody({
   onDuplicate,
   onClose,
   updateNodeInternals,
+  companyId,
+  authNodes,
 }: {
   node: AppNode;
   readOnly: boolean;
@@ -113,6 +144,8 @@ function ConfigBody({
   onDuplicate: (id: string) => void;
   onClose?: () => void;
   updateNodeInternals: (id: string | string[]) => void;
+  companyId?: Id<"companies">;
+  authNodes: AuthNodeRef[];
 }) {
   const spec = NODE_SPECS[node.data.nodeType];
   const Icon = spec.icon;
@@ -165,14 +198,19 @@ function ConfigBody({
             />
           </Field>
 
-          {/* Per-type fields */}
-          {spec.fields.map((field) => (
+          {/* Per-type fields. Keyed by index because a few specialized editors
+              intentionally reuse an editable field's key. */}
+          {spec.fields.map((field, i) => (
             <FieldRenderer
-              key={field.key}
+              key={`${field.kind}-${field.key}-${i}`}
               field={field}
               value={data[field.key]}
+              data={data}
               disabled={readOnly}
+              companyId={companyId}
+              authNodes={authNodes}
               onChange={(value) => patch({ [field.key]: value } as Partial<BaseNodeData>)}
+              onPatch={patch}
               onBranchesChange={(branches) => {
                 patch({ branches } as Partial<BaseNodeData>);
                 // Re-measure handles next frame, after the patch lands.
@@ -225,13 +263,24 @@ function ConfigBody({
 
 // ── Field primitives ─────────────────────────────────────────────────────────
 
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
+function Field({
+  label,
+  hint,
+  children,
+}: {
+  label: string;
+  hint?: string;
+  children: React.ReactNode;
+}) {
   return (
     <div className="space-y-1.5">
       <Label className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
         {label}
       </Label>
       {children}
+      {hint ? (
+        <p className="text-[10.5px] leading-snug text-muted-foreground/70">{hint}</p>
+      ) : null}
     </div>
   );
 }
@@ -239,20 +288,29 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
 function FieldRenderer({
   field,
   value,
+  data,
   disabled,
+  companyId,
+  authNodes,
   onChange,
+  onPatch,
   onBranchesChange,
 }: {
   field: ConfigField;
   value: unknown;
+  data: Record<string, unknown>;
   disabled: boolean;
+  companyId?: Id<"companies">;
+  authNodes: AuthNodeRef[];
   onChange: (value: unknown) => void;
+  onPatch: (partial: Partial<BaseNodeData>) => void;
   onBranchesChange: (branches: NodeBranch[]) => void;
 }) {
+  const hint = "hint" in field ? field.hint : undefined;
   switch (field.kind) {
     case "text":
       return (
-        <Field label={field.label}>
+        <Field label={field.label} hint={hint}>
           <Input
             value={typeof value === "string" ? value : ""}
             disabled={disabled}
@@ -264,7 +322,7 @@ function FieldRenderer({
 
     case "readonly":
       return (
-        <Field label={field.label}>
+        <Field label={field.label} hint={hint}>
           <Input
             value={typeof value === "string" ? value : ""}
             readOnly
@@ -275,7 +333,7 @@ function FieldRenderer({
 
     case "textarea":
       return (
-        <Field label={field.label}>
+        <Field label={field.label} hint={hint}>
           <Textarea
             value={typeof value === "string" ? value : ""}
             disabled={disabled}
@@ -289,7 +347,7 @@ function FieldRenderer({
 
     case "number":
       return (
-        <Field label={field.label}>
+        <Field label={field.label} hint={hint}>
           <Input
             type="number"
             inputMode="numeric"
@@ -308,7 +366,7 @@ function FieldRenderer({
 
     case "select":
       return (
-        <Field label={field.label}>
+        <Field label={field.label} hint={hint}>
           <Select
             value={typeof value === "string" ? value : undefined}
             disabled={disabled}
@@ -367,9 +425,388 @@ function FieldRenderer({
         />
       );
 
+    case "condition-preview":
+      return <ConditionPreview data={data} />;
+
+    case "transform-preview":
+      return <TransformPreview data={data} />;
+
+    case "auth-status":
+      return <AuthStatusField data={data} companyId={companyId} />;
+
+    case "credential-picker":
+      return (
+        <CredentialPicker
+          data={data}
+          companyId={companyId}
+          authNodes={authNodes}
+          disabled={disabled}
+          onPatch={onPatch}
+        />
+      );
+
     default:
       return null;
   }
+}
+
+// ── Specialized editors ───────────────────────────────────────────────────────
+
+/** Live true/false for a condition node against an editable sample payload. */
+function ConditionPreview({ data }: { data: Record<string, unknown> }) {
+  const [sample, setSample] = React.useState('{\n  "input": { "value": "" }\n}');
+
+  const { result, error } = React.useMemo(() => {
+    let payload: unknown;
+    try {
+      payload = sample.trim() ? JSON.parse(sample) : {};
+    } catch (e) {
+      return { result: null, error: e instanceof Error ? e.message : "Invalid JSON" };
+    }
+    try {
+      const res = evalCondition(
+        {
+          expression: typeof data.expression === "string" ? data.expression : "",
+          comparator: (typeof data.comparator === "string"
+            ? data.comparator
+            : "eq") as Comparator,
+          value: typeof data.value === "string" ? data.value : "",
+        },
+        payload,
+      );
+      return { result: res, error: null as string | null };
+    } catch (e) {
+      return { result: null, error: e instanceof Error ? e.message : "Eval error" };
+    }
+  }, [sample, data.expression, data.comparator, data.value]);
+
+  return (
+    <Field label="Live preview" hint="Edit the sample payload to test the condition.">
+      <Textarea
+        value={sample}
+        onChange={(e) => setSample(e.target.value)}
+        rows={4}
+        className="font-mono text-xs"
+        aria-label="Sample payload JSON"
+      />
+      <div
+        role="status"
+        aria-live="polite"
+        className={cn(
+          "mt-1.5 flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[11px] font-medium",
+          error
+            ? "bg-destructive/10 text-destructive"
+            : result
+              ? "bg-[var(--chart-4)]/12 text-[var(--chart-4)]"
+              : "bg-muted/40 text-muted-foreground",
+        )}
+      >
+        {error ? (
+          <>
+            <CircleSlash className="size-3.5 shrink-0" aria-hidden />
+            <span className="min-w-0 break-words">{error}</span>
+          </>
+        ) : (
+          <>
+            <span
+              aria-hidden
+              className={cn(
+                "size-1.5 rounded-full",
+                result ? "bg-[var(--chart-4)]" : "bg-muted-foreground",
+              )}
+            />
+            Evaluates to {String(result)}
+          </>
+        )}
+      </div>
+    </Field>
+  );
+}
+
+/** Live JSONata output for a transform node against editable sample JSON. */
+function TransformPreview({ data }: { data: Record<string, unknown> }) {
+  const [sample, setSample] = React.useState('{\n  "value": 1\n}');
+  const [output, setOutput] = React.useState<string | null>(null);
+  const [error, setError] = React.useState<string | null>(null);
+  const [pending, setPending] = React.useState(false);
+
+  const code = typeof data.code === "string" ? data.code : "";
+  const language = typeof data.language === "string" ? data.language : "jsonata";
+
+  React.useEffect(() => {
+    let cancelled = false;
+    if (!code.trim()) {
+      setOutput(null);
+      setError(null);
+      return;
+    }
+    if (language === "js") {
+      setOutput(null);
+      setError("JS transforms run as JSONata where possible; preview is JSONata-only.");
+      return;
+    }
+    let payload: unknown;
+    try {
+      payload = sample.trim() ? JSON.parse(sample) : {};
+    } catch (e) {
+      setOutput(null);
+      setError(e instanceof Error ? e.message : "Invalid JSON");
+      return;
+    }
+    setPending(true);
+    // jsonata is a CJS module (`export = jsonata`) — import lazily so it never
+    // enters the SSR bundle and only loads when a transform node is inspected.
+    // Interop differs by bundler: the callable may live on the module itself
+    // (CJS) or on `.default` (esModuleInterop). Type both as a callable factory.
+    type JsonataFactory = (expr: string) => { evaluate: (input: unknown) => Promise<unknown> };
+    void (async () => {
+      try {
+        const mod = (await import("jsonata")) as unknown as
+          | JsonataFactory
+          | { default: JsonataFactory };
+        const jsonata: JsonataFactory =
+          typeof mod === "function" ? mod : mod.default;
+        const expr = jsonata(code);
+        const res = await expr.evaluate(payload);
+        if (cancelled) return;
+        setError(null);
+        setOutput(JSON.stringify(res, null, 2));
+      } catch (e) {
+        if (cancelled) return;
+        setOutput(null);
+        setError(e instanceof Error ? e.message : "Evaluation error");
+      } finally {
+        if (!cancelled) setPending(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [code, language, sample]);
+
+  return (
+    <Field label="Live preview" hint="Edit the sample JSON to test the expression.">
+      <Textarea
+        value={sample}
+        onChange={(e) => setSample(e.target.value)}
+        rows={4}
+        className="font-mono text-xs"
+        aria-label="Sample payload JSON"
+      />
+      <div className="mt-1.5">
+        {pending ? (
+          <p className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+            <Loader2 className="size-3 animate-spin" aria-hidden />
+            Evaluating…
+          </p>
+        ) : error ? (
+          <p className="flex items-start gap-1.5 rounded-lg bg-destructive/10 px-2.5 py-1.5 text-[11px] text-destructive">
+            <CircleSlash className="mt-px size-3.5 shrink-0" aria-hidden />
+            <span className="min-w-0 break-words">{error}</span>
+          </p>
+        ) : output != null ? (
+          <pre className="glass-inset max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-lg px-2.5 py-2 font-mono text-[10.5px] leading-relaxed text-foreground/90">
+            {output}
+          </pre>
+        ) : (
+          <p className="text-[11px] text-muted-foreground/70">
+            Enter a JSONata expression to preview the result.
+          </p>
+        )}
+      </div>
+    </Field>
+  );
+}
+
+/** Configured/missing credential indicator for an auth node's integrationKey. */
+function AuthStatusField({
+  data,
+  companyId,
+}: {
+  data: Record<string, unknown>;
+  companyId?: Id<"companies">;
+}) {
+  const integrationKey =
+    typeof data.integrationKey === "string" ? data.integrationKey.trim() : "";
+  const status = useCredentialStatus(companyId, integrationKey);
+
+  return (
+    <Field label="Credential status">
+      <CredentialStatusPill integrationKey={integrationKey} status={status} />
+    </Field>
+  );
+}
+
+/**
+ * Credential picker for api_request nodes: choose an in-graph auth node (sets
+ * authRef + clears integrationKey) or a direct company integration (sets
+ * integrationKey + clears authRef), or none. Shows which credential resolves.
+ */
+function CredentialPicker({
+  data,
+  companyId,
+  authNodes,
+  disabled,
+  onPatch,
+}: {
+  data: Record<string, unknown>;
+  companyId?: Id<"companies">;
+  authNodes: AuthNodeRef[];
+  disabled: boolean;
+  onPatch: (partial: Partial<BaseNodeData>) => void;
+}) {
+  const authRef = typeof data.authRef === "string" ? data.authRef : "";
+  const integrationKey =
+    typeof data.integrationKey === "string" ? data.integrationKey : "";
+
+  const NONE = "__none__";
+  const value = authRef
+    ? `auth:${authRef}`
+    : integrationKey
+      ? `key:${integrationKey}`
+      : NONE;
+
+  // The integrations available to this company (for direct integrationKey).
+  const integrations = useQuery(
+    api.integrations.listForCompany,
+    companyId ? { companyId } : "skip",
+  );
+
+  // Resolve which integrationKey the current selection ultimately uses.
+  const resolvedKey = authRef
+    ? (authNodes.find((a) => a.id === authRef)?.integrationKey ?? "")
+    : integrationKey;
+  const status = useCredentialStatus(companyId, resolvedKey);
+
+  const onSelect = (next: string) => {
+    if (next === NONE) {
+      onPatch({ authRef: "", integrationKey: "" } as Partial<BaseNodeData>);
+    } else if (next.startsWith("auth:")) {
+      onPatch({
+        authRef: next.slice(5),
+        integrationKey: "",
+      } as Partial<BaseNodeData>);
+    } else if (next.startsWith("key:")) {
+      onPatch({
+        integrationKey: next.slice(4),
+        authRef: "",
+      } as Partial<BaseNodeData>);
+    }
+  };
+
+  return (
+    <Field
+      label="Credential"
+      hint="Pick an in-graph Auth node or a company integration. Injected as a Bearer token."
+    >
+      <Select value={value} disabled={disabled} onValueChange={onSelect}>
+        <SelectTrigger className="w-full">
+          <SelectValue placeholder="No credential" />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value={NONE}>No credential</SelectItem>
+          {authNodes.length > 0 ? (
+            <SelectGroupLabel>Auth nodes</SelectGroupLabel>
+          ) : null}
+          {authNodes.map((a) => (
+            <SelectItem key={a.id} value={`auth:${a.id}`}>
+              {a.label}
+              {a.integrationKey ? ` · ${a.integrationKey}` : ""}
+            </SelectItem>
+          ))}
+          {integrations && integrations.length > 0 ? (
+            <SelectGroupLabel>Integrations</SelectGroupLabel>
+          ) : null}
+          {(integrations ?? []).map((it) => (
+            <SelectItem key={it.key} value={`key:${it.key}`}>
+              {it.name ?? it.key}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+      {resolvedKey ? (
+        <div className="mt-1.5">
+          <CredentialStatusPill integrationKey={resolvedKey} status={status} />
+        </div>
+      ) : null}
+    </Field>
+  );
+}
+
+function SelectGroupLabel({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground/60">
+      {children}
+    </div>
+  );
+}
+
+type CredStatus = "configured" | "missing" | "unknown" | "loading";
+
+/**
+ * Resolve whether a credential exists for an integrationKey in this company.
+ * "configured" when listCredentials returns ≥1 api_key row; "missing" otherwise.
+ */
+function useCredentialStatus(
+  companyId: Id<"companies"> | undefined,
+  integrationKey: string,
+): CredStatus {
+  const creds = useQuery(
+    api.credentials.listCredentials,
+    companyId && integrationKey ? { companyId, integrationKey } : "skip",
+  );
+  if (!companyId || !integrationKey) return "unknown";
+  if (creds === undefined) return "loading";
+  return creds.length > 0 ? "configured" : "missing";
+}
+
+function CredentialStatusPill({
+  integrationKey,
+  status,
+}: {
+  integrationKey: string;
+  status: CredStatus;
+}) {
+  if (!integrationKey) {
+    return (
+      <span className="inline-flex items-center gap-1.5 rounded-lg bg-muted/40 px-2.5 py-1.5 text-[11px] text-muted-foreground">
+        <KeyRound className="size-3.5" aria-hidden />
+        No integration set
+      </span>
+    );
+  }
+  if (status === "loading" || status === "unknown") {
+    return (
+      <span className="inline-flex items-center gap-1.5 rounded-lg bg-muted/40 px-2.5 py-1.5 text-[11px] text-muted-foreground">
+        {status === "loading" ? (
+          <Loader2 className="size-3.5 animate-spin" aria-hidden />
+        ) : (
+          <KeyRound className="size-3.5" aria-hidden />
+        )}
+        <span className="font-mono">{integrationKey}</span>
+      </span>
+    );
+  }
+  const configured = status === "configured";
+  return (
+    <span
+      role="status"
+      className={cn(
+        "inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[11px] font-medium",
+        configured
+          ? "bg-[var(--chart-4)]/12 text-[var(--chart-4)]"
+          : "bg-[var(--color-status-warning)]/12 text-[var(--color-status-warning)]",
+      )}
+    >
+      {configured ? (
+        <CheckCircle2 className="size-3.5 shrink-0" aria-hidden />
+      ) : (
+        <CircleSlash className="size-3.5 shrink-0" aria-hidden />
+      )}
+      <span className="font-mono">{integrationKey}</span>
+      <span>· {configured ? "configured" : "missing"}</span>
+    </span>
+  );
 }
 
 function BranchesField({

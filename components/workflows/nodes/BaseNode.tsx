@@ -119,7 +119,12 @@ export function BaseNode({ data, selected }: NodeProps<AppNode>) {
     >
       {/* Inbound handle (left, centered vertically). */}
       {spec.hasTarget ? (
-        <Handle type="target" position={Position.Left} className={HANDLE_CLASS} />
+        <Handle
+          type="target"
+          position={Position.Left}
+          className={HANDLE_CLASS}
+          aria-label={`${data.label} input`}
+        />
       ) : null}
 
       <div className="flex items-center gap-2">
@@ -153,7 +158,7 @@ export function BaseNode({ data, selected }: NodeProps<AppNode>) {
             "size-2 shrink-0 rounded-full",
             status === "idle" && "bg-muted-foreground/40",
             status === "running" && "bg-primary",
-            status === "ok" && "bg-emerald-400",
+            status === "ok" && "bg-[var(--chart-4)]",
             status === "error" && "bg-destructive",
           )}
         />
@@ -167,7 +172,12 @@ export function BaseNode({ data, selected }: NodeProps<AppNode>) {
 
       {/* Outbound handles — single, static-labeled, or dynamic branches. */}
       {sourceHandles && sourceHandles.length === 1 && !sourceHandles[0].id ? (
-        <Handle type="source" position={Position.Right} className={HANDLE_CLASS} />
+        <Handle
+          type="source"
+          position={Position.Right}
+          className={HANDLE_CLASS}
+          aria-label={`${data.label} output`}
+        />
       ) : null}
 
       {sourceHandles && (sourceHandles.length > 1 || sourceHandles[0]?.id) ? (
@@ -181,6 +191,7 @@ export function BaseNode({ data, selected }: NodeProps<AppNode>) {
                 type="source"
                 id={h.id}
                 position={Position.Right}
+                aria-label={`${data.label} output: ${h.label ?? h.id}`}
                 // Stack handles vertically: place each at its row center.
                 style={{ position: "relative", right: "-12px", top: 0, transform: "none" }}
                 className={HANDLE_CLASS}

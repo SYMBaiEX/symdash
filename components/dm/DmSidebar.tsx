@@ -41,37 +41,56 @@ export interface UserDmThread {
   unread: boolean;
 }
 
+/** Group DM (subset of `api.dmGroups.listGroups`). */
+export interface GroupDmThread {
+  groupId: Id<"dmGroups">;
+  title: string;
+  memberCount: number;
+  members: Array<{ userId: Id<"users">; name: string; avatarUrl: string | null }>;
+  lastMessageAt: number;
+  lastMessagePreview: string | null;
+  messageCount: number;
+  unread: boolean;
+}
+
 export type DmView =
   | { kind: "none" }
   | { kind: "friends" }
   | { kind: "agent"; row: AgentDmRow }
-  | { kind: "user"; threadId: Id<"directThreads">; otherUserId: Id<"users"> };
+  | { kind: "user"; threadId: Id<"directThreads">; otherUserId: Id<"users"> }
+  | { kind: "group"; groupId: Id<"dmGroups"> };
 
 type Convo =
   | { kind: "user"; key: string; sort: number; thread: UserDmThread }
-  | { kind: "agent"; key: string; sort: number; row: AgentDmRow };
+  | { kind: "agent"; key: string; sort: number; row: AgentDmRow }
+  | { kind: "group"; key: string; sort: number; group: GroupDmThread };
 
 export function DmSidebar({
   agentDms,
   userThreads,
+  groups,
   view,
   pendingCount,
   onSelectFriends,
   onSelectAgent,
   onSelectUser,
+  onSelectGroup,
   onNewDm,
 }: {
   agentDms: AgentDmRow[] | undefined;
   userThreads: UserDmThread[] | undefined;
+  groups: GroupDmThread[] | undefined;
   view: DmView;
   pendingCount: number;
   onSelectFriends: () => void;
   onSelectAgent: (row: AgentDmRow) => void;
   onSelectUser: (thread: UserDmThread) => void;
+  onSelectGroup: (group: GroupDmThread) => void;
   onNewDm: () => void;
 }) {
   const now = useNowTick();
-  const loading = agentDms === undefined || userThreads === undefined;
+  const loading =
+    agentDms === undefined || userThreads === undefined || groups === undefined;
 
   const convos: Convo[] = React.useMemo(() => {
     const out: Convo[] = [];
@@ -83,11 +102,15 @@ export function DmSidebar({
     for (const r of agentDms ?? []) {
       out.push({ kind: "agent", key: `a:${r.id}`, sort: r.lastMessageAt, row: r });
     }
+    for (const g of groups ?? []) {
+      out.push({ kind: "group", key: `g:${g.groupId}`, sort: g.lastMessageAt, group: g });
+    }
     return out.sort((a, b) => b.sort - a.sort);
-  }, [agentDms, userThreads]);
+  }, [agentDms, userThreads, groups]);
 
   const activeUserThread = view.kind === "user" ? view.threadId : null;
   const activeAgentRoom = view.kind === "agent" ? view.row.id : null;
+  const activeGroup = view.kind === "group" ? view.groupId : null;
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -177,7 +200,7 @@ export function DmSidebar({
                     unread={c.thread.unread}
                     onClick={() => onSelectUser(c.thread)}
                   />
-                ) : (
+                ) : c.kind === "agent" ? (
                   <ConvoRow
                     key={c.key}
                     active={activeAgentRoom === c.row.id}
@@ -190,6 +213,21 @@ export function DmSidebar({
                     subtitle={c.row.lastMessagePreview ?? c.row.agentRole ?? "Agent"}
                     unread={c.row.unread}
                     onClick={() => onSelectAgent(c.row)}
+                  />
+                ) : (
+                  <ConvoRow
+                    key={c.key}
+                    active={activeGroup === c.group.groupId}
+                    name={c.group.title}
+                    avatarUrl={null}
+                    hueSeed={String(c.group.groupId)}
+                    icon={<Lucide.Users className="size-4" />}
+                    subtitle={
+                      c.group.lastMessagePreview ??
+                      `${c.group.memberCount} member${c.group.memberCount === 1 ? "" : "s"}`
+                    }
+                    unread={c.group.unread}
+                    onClick={() => onSelectGroup(c.group)}
                   />
                 ),
               )}
@@ -212,6 +250,7 @@ function ConvoRow({
   badge,
   subtitle,
   unread,
+  icon,
   onClick,
 }: {
   active: boolean;
@@ -224,6 +263,7 @@ function ConvoRow({
   badge?: string | null;
   subtitle: string;
   unread: boolean;
+  icon?: React.ReactNode;
   onClick: () => void;
 }) {
   const hue = accent ?? agentHue(hueSeed);
@@ -248,7 +288,9 @@ function ConvoRow({
               border: `1px solid color-mix(in oklch, ${hue} 45%, transparent)`,
             }}
           >
-            {avatarUrl ? (
+            {icon ? (
+              icon
+            ) : avatarUrl ? (
               // eslint-disable-next-line @next/next/no-img-element
               <img src={avatarUrl} alt="" className="size-full object-cover" />
             ) : (

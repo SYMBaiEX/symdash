@@ -890,6 +890,12 @@ export default defineSchema({
     createdByUserId: v.optional(v.id("users")),
     createdAt: v.number(),
     updatedAt: v.number(),
+    /**
+     * For kind === "voice": the Cloudflare RealtimeKit meeting id backing this
+     * channel. Created lazily on first join and persisted here so the channel
+     * maps to one persistent, reusable RealtimeKit meeting (Discord-style).
+     */
+    realtimeMeetingId: v.optional(v.string()),
   })
     .index("by_company", ["companyId"])
     .index("by_company_kind", ["companyId", "kind"])
@@ -990,6 +996,8 @@ export default defineSchema({
     lastMessagePreview: v.optional(v.string()),
     lastMessageByUserId: v.optional(v.id("users")),
     messageCount: v.number(),
+    /** RealtimeKit meeting id backing this DM's voice/video call (lazy). */
+    realtimeMeetingId: v.optional(v.string()),
     createdAt: v.number(),
   })
     .index("by_pair", ["pairKey"])
@@ -1010,6 +1018,44 @@ export default defineSchema({
   })
     .index("by_thread_user", ["threadId", "userId"])
     .index("by_user", ["userId"]),
+
+  // -------------------------------------------------------------------------
+  // Group DMs (Discord-style multi-person direct messages). Workspace-global,
+  // independent of servers/agents. Members are arbitrary users (friends).
+  // -------------------------------------------------------------------------
+
+  /** A group DM conversation (3+ people, or a named 1:1+). */
+  dmGroups: defineTable({
+    ownerUserId: v.id("users"),
+    /** Optional custom name; UI falls back to member names when unset. */
+    title: v.optional(v.string()),
+    lastMessageAt: v.optional(v.number()),
+    lastMessagePreview: v.optional(v.string()),
+    lastMessageByUserId: v.optional(v.id("users")),
+    messageCount: v.number(),
+    /** RealtimeKit meeting id backing this group's voice/video call (lazy). */
+    realtimeMeetingId: v.optional(v.string()),
+    createdAt: v.number(),
+  }).index("by_owner", ["ownerUserId"]),
+
+  /** Membership in a group DM. */
+  dmGroupMembers: defineTable({
+    groupId: v.id("dmGroups"),
+    userId: v.id("users"),
+    role: v.union(v.literal("owner"), v.literal("member")),
+    lastReadAt: v.optional(v.number()),
+    joinedAt: v.number(),
+  })
+    .index("by_group", ["groupId"])
+    .index("by_user", ["userId"])
+    .index("by_group_user", ["groupId", "userId"]),
+
+  dmGroupMessages: defineTable({
+    groupId: v.id("dmGroups"),
+    authorUserId: v.id("users"),
+    content: v.string(),
+    createdAt: v.number(),
+  }).index("by_group", ["groupId"]),
 
   /** Agent → agent delegation / handoff chains (CEO routing to specialists). */
   agentDelegations: defineTable({
@@ -1455,24 +1501,47 @@ export default defineSchema({
     .index("by_company_agent", ["companyId", "agentId"]),
 
   /**
-   * Live voice-room presence (Discord-style voice channels). LiveKit owns the
-   * media; this table mirrors who's connected so the channel sidebar + member
-   * list can show "in voice" + speaking state without joining.
+   * Live call presence for ANY conversation that can host a voice/video call:
+   * a company voice channel (scope "room" → chatRooms), a 1:1 user DM (scope
+   * "dm" → directThreads), or a group DM (scope "group" → dmGroups). Cloudflare
+   * RealtimeKit owns the media; this table mirrors who's connected (+ mic/camera/
+   * screen state) so sidebars and headers can show "in call" without joining.
+   * `scopeId` is the target row id stored as a string; `companyId` is set only
+   * for room scope (drives the channel sidebar's company-wide presence list).
    */
   voicePresence: defineTable({
-    roomId: v.id("chatRooms"),
-    companyId: v.id("companies"),
+    scope: v.union(v.literal("room"), v.literal("dm"), v.literal("group")),
+    scopeId: v.string(),
+    companyId: v.optional(v.id("companies")),
     userId: v.optional(v.id("users")),
-    identity: v.string(), // LiveKit participant identity
+    identity: v.string(), // RealtimeKit custom_participant_id (= Convex userId)
     displayName: v.string(),
     muted: v.optional(v.boolean()),
     speaking: v.optional(v.boolean()),
+    /** Camera on (publishing video). */
+    video: v.optional(v.boolean()),
+    /** Sharing screen / desktop. */
+    screenshare: v.optional(v.boolean()),
     joinedAt: v.number(),
     lastSeenAt: v.number(),
   })
-    .index("by_room", ["roomId"])
-    .index("by_company", ["companyId"])
-    .index("by_room_identity", ["roomId", "identity"]),
+    .index("by_scope", ["scope", "scopeId"])
+    .index("by_scope_identity", ["scope", "scopeId", "identity"])
+    .index("by_company", ["companyId"]),
+
+  /**
+   * Maps a RealtimeKit meeting id back to the conversation it backs, so
+   * incoming webhooks (which only know the meeting id) can update the right
+   * call's presence. Written when a meeting is first bound to a scope.
+   */
+  callMeetings: defineTable({
+    meetingId: v.string(),
+    scope: v.union(v.literal("room"), v.literal("dm"), v.literal("group")),
+    scopeId: v.string(),
+    companyId: v.optional(v.id("companies")),
+  })
+    .index("by_meeting", ["meetingId"])
+    .index("by_scope", ["scope", "scopeId"]),
 
   // -------------------------------------------------------------------------
   // Server rail layout — PER-USER Discord-style server folders + ordering.

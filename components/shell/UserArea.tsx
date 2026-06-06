@@ -12,6 +12,10 @@ import {
   MicOff,
   Headphones,
   HeadphoneOff,
+  Video,
+  VideoOff,
+  ScreenShare,
+  ScreenShareOff,
   PhoneOff,
   Signal,
   Loader2,
@@ -43,14 +47,18 @@ export function UserArea({ className }: { className?: string }) {
   const router = useRouter();
   const { signOut } = useAuthActions();
   const {
-    activeRoomId,
+    activeTarget,
     activeRoomName,
     connected,
     connecting,
     muted,
     deafened,
+    cameraOn,
+    screenSharing,
     toggleMute,
     toggleDeafen,
+    toggleCamera,
+    toggleScreenShare,
     leave,
   } = useVoice();
 
@@ -63,7 +71,7 @@ export function UserArea({ className }: { className?: string }) {
   const status = viewer?.email ?? "Online";
   const hue = agentHue(String(viewer?.userId ?? "you"));
 
-  const inVoice = Boolean(activeRoomId) && (connected || connecting);
+  const inVoice = Boolean(activeTarget) && (connected || connecting);
 
   async function handleSignOut() {
     await signOut();
@@ -140,7 +148,7 @@ export function UserArea({ className }: { className?: string }) {
           </span>
         </div>
 
-        {/* Voice mic / deafen — only while in a voice channel */}
+        {/* Voice controls — only while in a voice channel */}
         {inVoice && (
           <>
             <ActionButton
@@ -151,8 +159,32 @@ export function UserArea({ className }: { className?: string }) {
               {muted ? <MicOff className="size-4" /> : <Mic className="size-4" />}
             </ActionButton>
             <ActionButton
+              label={cameraOn ? "Stop camera" : "Start camera"}
+              onClick={() => void toggleCamera()}
+              active={cameraOn}
+              accent
+            >
+              {cameraOn ? (
+                <Video className="size-4" />
+              ) : (
+                <VideoOff className="size-4" />
+              )}
+            </ActionButton>
+            <ActionButton
+              label={screenSharing ? "Stop sharing" : "Share screen"}
+              onClick={() => void toggleScreenShare()}
+              active={screenSharing}
+              accent
+            >
+              {screenSharing ? (
+                <ScreenShareOff className="size-4" />
+              ) : (
+                <ScreenShare className="size-4" />
+              )}
+            </ActionButton>
+            <ActionButton
               label={deafened ? "Undeafen" : "Deafen"}
-              onClick={toggleDeafen}
+              onClick={() => void toggleDeafen()}
               active={deafened}
             >
               {deafened ? (
@@ -203,11 +235,14 @@ function ActionButton({
   label,
   onClick,
   active,
+  accent,
   children,
 }: {
   label: string;
   onClick: () => void;
   active: boolean;
+  /** When set, the active state reads as positive (emerald) not destructive. */
+  accent?: boolean;
   children: React.ReactNode;
 }) {
   return (
@@ -221,7 +256,9 @@ function ActionButton({
           className={cn(
             "flex size-8 shrink-0 items-center justify-center rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
             active
-              ? "bg-destructive/15 text-destructive hover:bg-destructive/25"
+              ? accent
+                ? "bg-emerald-500/15 text-emerald-400 hover:bg-emerald-500/25"
+                : "bg-destructive/15 text-destructive hover:bg-destructive/25"
               : "text-muted-foreground hover:bg-muted/50 hover:text-foreground",
           )}
         >

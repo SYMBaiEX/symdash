@@ -12,7 +12,7 @@ import {
 import { useQuery, useMutation, useAction } from "convex/react";
 import { motion, AnimatePresence } from "motion/react";
 import { toast } from "sonner";
-import { Smartphone, Loader2 } from "lucide-react";
+import { Smartphone, Loader2, Play } from "lucide-react";
 
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
@@ -23,9 +23,12 @@ import { ErrorState } from "@/components/common/states";
 import { WorkflowCanvas } from "./WorkflowCanvas";
 import { WorkflowToolbar } from "./WorkflowToolbar";
 import { NodePalette } from "./NodePalette";
-import { NodeConfigPanel } from "./NodeConfigPanel";
+import { NodeConfigPanel, type AuthNodeRef } from "./NodeConfigPanel";
 import { deserialize, serialize } from "./lib/serialize";
 import { makeNode, nextNodeId } from "./lib/nodeCatalog";
+import { useUndoRedo } from "./lib/useUndoRedo";
+import { validateGraph } from "./lib/validation";
+import type { WorkflowTemplate } from "./lib/templates";
 import type { AppNode, AppEdge, BaseNodeData, WorkflowNodeType } from "./lib/types";
 
 /**
@@ -68,13 +71,24 @@ function BuilderInner({ workflowId, onBack }: WorkflowBuilderProps) {
   const [publishing, setPublishing] = React.useState(false);
   const [testing, setTesting] = React.useState(false);
   const [mobilePanel, setMobilePanel] = React.useState<"palette" | "config" | null>(null);
+  // The run we reflect onto the canvas (latest test run, for live telemetry).
+  const [activeRunId, setActiveRunId] = React.useState<Id<"workflowRuns"> | null>(
+    null,
+  );
 
   const { getViewport, screenToFlowPosition } = useReactFlow<AppNode, AppEdge>();
+  const history = useUndoRedo();
 
   const saveDraft = useMutation(api.workflows.saveDraft);
   const publishWorkflow = useMutation(api.workflows.publishWorkflow);
   const renameWorkflow = useMutation(api.workflows.renameWorkflow);
   const testRun = useAction(api.workflows.testRun);
+
+  // Live run telemetry → drives per-node status overlays (P1 #6).
+  const runData = useQuery(
+    api.workflows.getRun,
+    activeRunId ? { runId: activeRunId } : "skip",
+  );
 
   // ── Hydration: seed nodes/edges ONCE per workflowId (draft → published). ──
   const hydratedFor = React.useRef<string | null>(null);
@@ -95,26 +109,72 @@ function BuilderInner({ workflowId, onBack }: WorkflowBuilderProps) {
     setNodes(graph.nodes);
     setEdges(graph.edges);
     setDirty(false);
-  }, [data, workflowId, setNodes, setEdges]);
+    history.reset(graph.nodes, graph.edges);
+  }, [data, workflowId, setNodes, setEdges, history]);
 
   const markDirty = React.useCallback(() => setDirty(true), []);
+
+  // ── History checkpointing ──
+  // We hold the freshest nodes/edges in refs so we can commit a snapshot after a
+  // substantive change without re-creating handlers on every keystroke.
+  const nodesRef = React.useRef(nodes);
+  const edgesRef = React.useRef(edges);
+  React.useEffect(() => {
+    nodesRef.current = nodes;
+  }, [nodes]);
+  React.useEffect(() => {
+    edgesRef.current = edges;
+  }, [edges]);
+
+  const commitHistory = React.useCallback(() => {
+    history.commit(nodesRef.current, edgesRef.current);
+  }, [history]);
+
+  // Apply an undo/redo snapshot back into the live RF state.
+  const applySnapshot = React.useCallback(
+    (snap: { nodes: AppNode[]; edges: AppEdge[] } | null) => {
+      if (!snap) return;
+      setNodes(snap.nodes);
+      setEdges(snap.edges);
+      setSelectedId((cur) =>
+        cur && snap.nodes.some((n) => n.id === cur) ? cur : null,
+      );
+      setDirty(true);
+    },
+    [setNodes, setEdges],
+  );
+
+  const doUndo = React.useCallback(() => {
+    applySnapshot(history.undo());
+  }, [applySnapshot, history]);
+  const doRedo = React.useCallback(() => {
+    applySnapshot(history.redo());
+  }, [applySnapshot, history]);
 
   // ── Edge connect ──
   const onConnect: OnConnect = React.useCallback(
     (connection) => {
-      setEdges((eds) => addEdge({ ...connection, type: "glow", animated: true }, eds));
+      setEdges((eds) => {
+        const next = addEdge({ ...connection, type: "glow", animated: true }, eds);
+        history.commit(nodesRef.current, next);
+        return next;
+      });
       markDirty();
     },
-    [setEdges, markDirty],
+    [setEdges, markDirty, history],
   );
 
   // ── Node add (drag-drop already computes position; palette click centers) ──
   const onAddNode = React.useCallback(
     (node: AppNode) => {
-      setNodes((ns) => ns.concat(node));
+      setNodes((ns) => {
+        const next = ns.concat(node);
+        history.commit(next, edgesRef.current);
+        return next;
+      });
       markDirty();
     },
-    [setNodes, markDirty],
+    [setNodes, markDirty, history],
   );
 
   const onPaletteAdd = React.useCallback(
@@ -138,24 +198,32 @@ function BuilderInner({ workflowId, onBack }: WorkflowBuilderProps) {
   // ── Node data patch (immutable replace — required by RF) ──
   const onPatch = React.useCallback(
     (id: string, partial: Partial<BaseNodeData>) => {
-      setNodes((ns) =>
-        ns.map((n) =>
+      setNodes((ns) => {
+        const next = ns.map((n) =>
           n.id === id ? { ...n, data: { ...n.data, ...partial } } : n,
-        ),
-      );
+        );
+        // Coalesced inside useUndoRedo so rapid typing collapses into one step.
+        history.commit(next, edgesRef.current);
+        return next;
+      });
       markDirty();
     },
-    [setNodes, markDirty],
+    [setNodes, markDirty, history],
   );
 
   const onDeleteNode = React.useCallback(
     (id: string) => {
-      setNodes((ns) => ns.filter((n) => n.id !== id));
-      setEdges((es) => es.filter((e) => e.source !== id && e.target !== id));
+      const nextNodes = nodesRef.current.filter((n) => n.id !== id);
+      const nextEdges = edgesRef.current.filter(
+        (e) => e.source !== id && e.target !== id,
+      );
+      setNodes(nextNodes);
+      setEdges(nextEdges);
       setSelectedId((cur) => (cur === id ? null : cur));
+      history.commit(nextNodes, nextEdges);
       markDirty();
     },
-    [setNodes, setEdges, markDirty],
+    [setNodes, setEdges, markDirty, history],
   );
 
   const onDuplicateNode = React.useCallback(
@@ -170,17 +238,110 @@ function BuilderInner({ workflowId, onBack }: WorkflowBuilderProps) {
           selected: false,
           data: { ...src.data },
         };
-        return ns.concat(clone);
+        const next = ns.concat(clone);
+        history.commit(next, edgesRef.current);
+        return next;
       });
       markDirty();
     },
-    [setNodes, markDirty],
+    [setNodes, markDirty, history],
+  );
+
+  // ── Templates: replace the canvas with a starter graph (client-side). ──
+  const onApplyTemplate = React.useCallback(
+    (template: WorkflowTemplate) => {
+      const graph = template.build();
+      setNodes(graph.nodes);
+      setEdges(graph.edges);
+      setSelectedId(null);
+      setActiveRunId(null);
+      history.commit(graph.nodes, graph.edges);
+      markDirty();
+      setMobilePanel(null);
+      toast.success(`Loaded "${template.name}"`);
+    },
+    [setNodes, setEdges, markDirty, history],
   );
 
   const selectedNode = React.useMemo(
     () => nodes.find((n) => n.id === selectedId) ?? null,
     [nodes, selectedId],
   );
+
+  // ── Validation (P1 #4) ──
+  const validation = React.useMemo(
+    () => validateGraph(nodes, edges),
+    [nodes, edges],
+  );
+
+  // ── Auth nodes available to the credential picker (P0 #3 api_request). ──
+  const authNodes = React.useMemo<AuthNodeRef[]>(
+    () =>
+      nodes
+        .filter((n) => n.data.nodeType === "auth")
+        .map((n) => ({
+          id: n.id,
+          label: n.data.label,
+          integrationKey:
+            typeof (n.data as Record<string, unknown>).integrationKey === "string"
+              ? ((n.data as Record<string, unknown>).integrationKey as string)
+              : "",
+        })),
+    [nodes],
+  );
+
+  const companyId = data?.workflow.companyId;
+
+  // ── Live run reflection (P1 #6) ──
+  // Map the active run's steps onto per-node BaseNode status. A node with a
+  // running step → "running"; a failed step → "error"; a succeeded step → "ok".
+  // While a run is active we OVERLAY status without marking the graph dirty.
+  const lastStatusKey = React.useRef<string>("");
+  React.useEffect(() => {
+    if (!activeRunId || !runData?.run) return;
+    const steps = runData.steps ?? [];
+    const statusByNode = new Map<string, "idle" | "running" | "ok" | "error">();
+    for (const s of steps) {
+      const mapped =
+        s.status === "running"
+          ? "running"
+          : s.status === "failed"
+            ? "error"
+            : s.status === "succeeded"
+              ? "ok"
+              : s.status === "skipped"
+                ? "idle"
+                : "running";
+      statusByNode.set(s.nodeId, mapped);
+    }
+    // Cheap change-detection so we don't churn node identities every poll.
+    const key = `${runData.run.status}:${steps
+      .map((s) => `${s.nodeId}=${s.status}`)
+      .join(",")}`;
+    if (key === lastStatusKey.current) return;
+    lastStatusKey.current = key;
+
+    setNodes((ns) =>
+      ns.map((n) => {
+        const next = statusByNode.get(n.id) ?? "idle";
+        return n.data.status === next
+          ? n
+          : { ...n, data: { ...n.data, status: next } };
+      }),
+    );
+  }, [activeRunId, runData, setNodes]);
+
+  // Clear all node status overlays (e.g. when starting a fresh test run).
+  const clearNodeStatus = React.useCallback(() => {
+    lastStatusKey.current = "";
+    setNodes((ns) =>
+      ns.map((n) =>
+        n.data.status && n.data.status !== "idle"
+          ? { ...n, data: { ...n.data, status: "idle" } }
+          : n,
+      ),
+    );
+  }, [setNodes]);
 
   // Selecting a node also surfaces the config drawer on mobile (no effect — we
   // derive both from the same user action to avoid a cascading render).
@@ -209,6 +370,16 @@ function BuilderInner({ workflowId, onBack }: WorkflowBuilderProps) {
   }, [nodes, edges, getViewport, saveDraft, workflowId, data, name, renameWorkflow]);
 
   const doPublish = React.useCallback(async () => {
+    // Warn before publishing a graph with validation errors (P1 #4).
+    if (!validation.ok) {
+      toast.warning("Resolve validation errors before publishing", {
+        description:
+          validation.errorCount === 1
+            ? "1 error must be fixed."
+            : `${validation.errorCount} errors must be fixed.`,
+      });
+      return;
+    }
     setPublishing(true);
     try {
       // Always flush the latest graph to the draft before publishing.
@@ -222,16 +393,22 @@ function BuilderInner({ workflowId, onBack }: WorkflowBuilderProps) {
     } finally {
       setPublishing(false);
     }
-  }, [nodes, edges, getViewport, saveDraft, publishWorkflow, workflowId]);
+  }, [nodes, edges, getViewport, saveDraft, publishWorkflow, workflowId, validation]);
 
   const doTestRun = React.useCallback(async () => {
     setTesting(true);
+    // Detach from the prior run BEFORE clearing overlays so its stale step
+    // telemetry can't re-paint the canvas in the gap before the new run id lands.
+    setActiveRunId(null);
+    clearNodeStatus();
     try {
       // Flush first so the run uses what's on screen.
       const payload = serialize(nodes, edges, getViewport());
       await saveDraft({ workflowId, ...payload });
       setDirty(false);
       const result = await testRun({ workflowId });
+      // Subscribe the canvas to this run for live per-node status overlays.
+      if (result.runId) setActiveRunId(result.runId);
       if (result.ok) {
         toast.success("Test run completed", {
           description: result.runId ? `Run ${result.runId}` : undefined,
@@ -244,19 +421,52 @@ function BuilderInner({ workflowId, onBack }: WorkflowBuilderProps) {
     } finally {
       setTesting(false);
     }
-  }, [nodes, edges, getViewport, saveDraft, testRun, workflowId]);
+  }, [nodes, edges, getViewport, saveDraft, testRun, workflowId, clearNodeStatus]);
 
-  // ⌘/Ctrl+S → save
+  // ⌘/Ctrl+S → save · ⌘/Ctrl+Z → undo · ⌘/Ctrl+Shift+Z (or ⌘Y) → redo.
   React.useEffect(() => {
+    const isEditable = (el: EventTarget | null) => {
+      const t = el as HTMLElement | null;
+      if (!t) return false;
+      const tag = t.tagName;
+      return (
+        tag === "INPUT" ||
+        tag === "TEXTAREA" ||
+        tag === "SELECT" ||
+        t.isContentEditable
+      );
+    };
     const handler = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") {
+      if (!(e.metaKey || e.ctrlKey)) return;
+      const key = e.key.toLowerCase();
+      if (key === "s") {
         e.preventDefault();
         if (dirty && !saving) void doSave();
+        return;
+      }
+      // Don't hijack native undo while editing a text field.
+      if (isEditable(e.target)) return;
+      if (key === "z" && !e.shiftKey) {
+        e.preventDefault();
+        doUndo();
+      } else if ((key === "z" && e.shiftKey) || key === "y") {
+        e.preventDefault();
+        doRedo();
       }
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [dirty, saving, doSave]);
+  }, [dirty, saving, doSave, doUndo, doRedo]);
+
+  // Esc closes the mobile palette/config sheet (P1 #8).
+  React.useEffect(() => {
+    if (!mobilePanel) return;
+    const onEsc = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMobilePanel(null);
+    };
+    window.addEventListener("keydown", onEsc);
+    return () => window.removeEventListener("keydown", onEsc);
+  }, [mobilePanel]);
 
   // ── Loading / not-found ──
   if (data === undefined) {
@@ -296,6 +506,12 @@ function BuilderInner({ workflowId, onBack }: WorkflowBuilderProps) {
         publishing={publishing}
         testing={testing}
         hasDraft={hasDraft}
+        canUndo={history.canUndo}
+        canRedo={history.canRedo}
+        onUndo={doUndo}
+        onRedo={doRedo}
+        errorCount={validation.errorCount}
+        warningCount={validation.warningCount}
         onBack={onBack}
         onSave={doSave}
         onPublish={doPublish}
@@ -320,6 +536,21 @@ function BuilderInner({ workflowId, onBack }: WorkflowBuilderProps) {
         >
           Inspect
         </Button>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={doTestRun}
+          disabled={testing}
+          className="sm:hidden"
+        >
+          {testing ? (
+            <Loader2 className="size-3.5 animate-spin" aria-hidden />
+          ) : (
+            <Play className="size-3.5" aria-hidden />
+          )}
+          Test
+        </Button>
         <span className="ml-auto flex items-center gap-1 text-[11px] text-muted-foreground">
           <Smartphone className="size-3" aria-hidden />
           Wide screen for full editing
@@ -329,7 +560,7 @@ function BuilderInner({ workflowId, onBack }: WorkflowBuilderProps) {
       <div className="relative flex min-h-0 flex-1 overflow-hidden">
         {/* Palette — desktop rail. */}
         <aside className="hidden w-60 shrink-0 border-r border-border/60 lg:flex lg:flex-col">
-          <NodePalette onAdd={onPaletteAdd} />
+          <NodePalette onAdd={onPaletteAdd} onApplyTemplate={onApplyTemplate} />
         </aside>
 
         {/* Canvas. */}
@@ -339,17 +570,41 @@ function BuilderInner({ workflowId, onBack }: WorkflowBuilderProps) {
             edges={edges}
             onNodesChange={(c) => {
               onNodesChange(c);
-              // Only mark dirty on substantive changes (not pure selection).
-              if (c.some((ch) => ch.type !== "select")) markDirty();
+              // Substantive = a real edit, NOT selection or RF's mount-time
+              // dimension measurement (which would spuriously dirty + checkpoint
+              // a freshly-hydrated graph). A drag fires many position changes;
+              // the history coalesce window collapses them into one undo step.
+              const substantive = c.some(
+                (ch) =>
+                  (ch.type === "position" && ch.dragging === false) ||
+                  ch.type === "remove" ||
+                  ch.type === "add" ||
+                  ch.type === "replace",
+              );
+              if (substantive) {
+                markDirty();
+                // Checkpoint after the change applies (refs settle next frame).
+                requestAnimationFrame(commitHistory);
+              }
             }}
             onEdgesChange={(c) => {
               onEdgesChange(c);
-              if (c.some((ch) => ch.type !== "select")) markDirty();
+              const substantive = c.some(
+                (ch) =>
+                  ch.type === "remove" || ch.type === "add" || ch.type === "replace",
+              );
+              if (substantive) {
+                markDirty();
+                requestAnimationFrame(commitHistory);
+              }
             }}
             onConnect={onConnect}
             onAddNode={onAddNode}
             onSelect={handleSelect}
             initialViewport={initialViewport}
+            zoomIndicator
+            validation={validation}
+            empty={nodes.length === 0}
           />
         </main>
 
@@ -360,6 +615,8 @@ function BuilderInner({ workflowId, onBack }: WorkflowBuilderProps) {
             onPatch={onPatch}
             onDelete={onDeleteNode}
             onDuplicate={onDuplicateNode}
+            companyId={companyId}
+            authNodes={authNodes}
           />
         </aside>
 
@@ -391,7 +648,7 @@ function BuilderInner({ workflowId, onBack }: WorkflowBuilderProps) {
                 )}
               >
                 {mobilePanel === "palette" ? (
-                  <NodePalette onAdd={onPaletteAdd} />
+                  <NodePalette onAdd={onPaletteAdd} onApplyTemplate={onApplyTemplate} />
                 ) : (
                   <NodeConfigPanel
                     node={selectedNode}
@@ -399,6 +656,8 @@ function BuilderInner({ workflowId, onBack }: WorkflowBuilderProps) {
                     onDelete={onDeleteNode}
                     onDuplicate={onDuplicateNode}
                     onClose={() => setMobilePanel(null)}
+                    companyId={companyId}
+                    authNodes={authNodes}
                   />
                 )}
               </motion.div>

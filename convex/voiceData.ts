@@ -1,106 +1,244 @@
-import { query, mutation, internalQuery } from "./_generated/server";
+import {
+  query,
+  mutation,
+  internalQuery,
+  internalMutation,
+} from "./_generated/server";
 import { v } from "convex/values";
-import { tryCompany, requireCompany, now } from "./lib/access";
+import type { Id } from "./_generated/dataModel";
+import type { QueryCtx, MutationCtx } from "./_generated/server";
+import { tryCompany, getViewerId, hasCompanyRole, now } from "./lib/access";
 
 /**
- * Voice presence data layer (Convex JS runtime).
+ * Call presence + meeting-binding data layer (Convex JS runtime).
  *
- * Convex requires Node-only code (the LiveKit `AccessToken` builder) to live in
- * a `"use node"` module, and such modules may contain ONLY actions. So the
- * token-minting action lives in `convex/voice.ts` ("use node"); the presence
- * mutations + query that touch `ctx.db` live here in the default JS runtime.
+ * Generalized over three call SCOPES (Cloudflare RealtimeKit owns the media):
+ *   - "room"  → a company voice channel (chatRooms; agent DMs are rooms too)
+ *   - "dm"    → a 1:1 user↔user DM (directThreads)
+ *   - "group" → a group DM (dmGroups)
  *
- * `voicePresence` rows mirror who is in a room's LiveKit voice channel:
- *   { roomId, companyId, userId?, identity, displayName, muted?, speaking?,
- *     joinedAt, lastSeenAt }
- * indexed by_room, by_company, by_room_identity.
+ * `voicePresence` rows mirror who's connected to a given (scope, scopeId), and
+ * `callMeetings` maps a RealtimeKit meeting id back to its (scope, scopeId) so
+ * webhooks (which only know the meeting id) can reconcile presence.
  *
- * All reads are resilient: a stale / inaccessible room resolves to [] (never a
- * thrown query error that crashes the client). Mutations authorize through
- * `requireCompany` on the room's company.
+ * The token-minting action lives in `convex/voice.ts`; the presence mutations +
+ * queries that touch `ctx.db` live here. All reads are resilient ([]).
  */
 
-// ---------------------------------------------------------------------------
-// Internal access check (called by the Node action in voice.ts via runQuery)
-// ---------------------------------------------------------------------------
+const scopeValidator = v.union(
+  v.literal("room"),
+  v.literal("dm"),
+  v.literal("group"),
+);
+
+type Scope = "room" | "dm" | "group";
+
+interface ResolvedScope {
+  viewerId: Id<"users">;
+  companyId?: Id<"companies">;
+  title: string;
+  meetingId: string | null;
+  isHost: boolean;
+}
+
+/** Stable display name for a user: profile → user name/email → fallback. */
+async function displayNameFor(
+  ctx: QueryCtx | MutationCtx,
+  userId: Id<"users">,
+): Promise<string> {
+  const profile = await ctx.db
+    .query("profiles")
+    .withIndex("by_user", (q) => q.eq("userId", userId))
+    .unique();
+  const user = await ctx.db.get(userId);
+  return (
+    profile?.displayName ||
+    (user as { name?: string; email?: string } | null)?.name ||
+    (user as { name?: string; email?: string } | null)?.email ||
+    "Guest"
+  );
+}
 
 /**
- * Resolve a room for token minting: returns the room's `companyId` + a stable
- * display name for the viewer, or `null` when the viewer has no access (stale
- * room, signed out, or cross-workspace id). The Node `getToken` action calls
- * this with `ctx.runQuery` so the user's identity is carried through.
+ * Resolve the viewer's access to a call target, or `null` if no access / stale.
+ * Never throws — safe from read queries and the token action's internalQuery.
  */
-export const resolveRoomForToken = internalQuery({
-  args: { roomId: v.id("chatRooms") },
-  handler: async (ctx, args) => {
-    const room = await ctx.db.get(args.roomId);
+async function resolveScope(
+  ctx: QueryCtx | MutationCtx,
+  scope: Scope,
+  scopeId: string,
+): Promise<ResolvedScope | null> {
+  const viewerId = await getViewerId(ctx);
+  if (!viewerId) return null;
+
+  if (scope === "room") {
+    const id = ctx.db.normalizeId("chatRooms", scopeId);
+    if (!id) return null;
+    const room = await ctx.db.get(id);
     if (!room) return null;
     const access = await tryCompany(ctx, room.companyId);
     if (!access) return null;
-    const { userId, company } = access;
-
-    // Stable, human display name: profile name → user name/email → fallback.
-    const profile = await ctx.db
-      .query("profiles")
-      .withIndex("by_user", (q) => q.eq("userId", userId))
-      .unique();
-    const user = await ctx.db.get(userId);
-    const displayName =
-      profile?.displayName ||
-      (user as { name?: string; email?: string } | null)?.name ||
-      (user as { name?: string; email?: string } | null)?.email ||
-      "Guest";
-
+    const isHost = await hasCompanyRole(ctx, room.companyId, "admin");
     return {
-      userId,
+      viewerId,
       companyId: room.companyId,
-      companyName: company.name,
-      displayName,
+      title: room.name,
+      meetingId: room.realtimeMeetingId ?? null,
+      isHost,
+    };
+  }
+
+  if (scope === "dm") {
+    const id = ctx.db.normalizeId("directThreads", scopeId);
+    if (!id) return null;
+    const t = await ctx.db.get(id);
+    if (!t) return null;
+    if (t.userAId !== viewerId && t.userBId !== viewerId) return null;
+    const otherId = t.userAId === viewerId ? t.userBId : t.userAId;
+    return {
+      viewerId,
+      title: await displayNameFor(ctx, otherId),
+      meetingId: t.realtimeMeetingId ?? null,
+      isHost: true, // 1:1 — both peers are equal
+    };
+  }
+
+  // group
+  const id = ctx.db.normalizeId("dmGroups", scopeId);
+  if (!id) return null;
+  const g = await ctx.db.get(id);
+  if (!g) return null;
+  const mem = await ctx.db
+    .query("dmGroupMembers")
+    .withIndex("by_group_user", (q) =>
+      q.eq("groupId", id).eq("userId", viewerId),
+    )
+    .unique();
+  if (!mem) return null;
+  return {
+    viewerId,
+    title: g.title || "Group",
+    meetingId: g.realtimeMeetingId ?? null,
+    isHost: mem.role === "owner",
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Token-action support (called by convex/voice.ts via runQuery / runMutation)
+// ---------------------------------------------------------------------------
+
+/**
+ * Resolve a call target for token minting: access + display name + bound
+ * meeting id + host flag, or `null` when the viewer has no access.
+ */
+export const resolveCallTarget = internalQuery({
+  args: { scope: scopeValidator, scopeId: v.string() },
+  handler: async (ctx, args) => {
+    const r = await resolveScope(ctx, args.scope, args.scopeId);
+    if (!r) return null;
+    return {
+      userId: r.viewerId,
+      companyId: r.companyId ?? null,
+      title: r.title,
+      realtimeMeetingId: r.meetingId,
+      isHost: r.isHost,
+      displayName: await displayNameFor(ctx, r.viewerId),
     };
   },
 });
 
-// ---------------------------------------------------------------------------
-// Query — who is in this room's voice channel
-// ---------------------------------------------------------------------------
-
 /**
- * Voice presence rows for a room, earliest-joined first. Resilient: returns []
- * for a stale or inaccessible room id so the panel renders an empty state.
+ * Bind a freshly-created RealtimeKit meeting id to a call target. Idempotent:
+ * if a meeting is already bound (a concurrent joiner won the race) we keep the
+ * existing one. Also records a `callMeetings` mapping for webhook reconciliation.
  */
-export const listVoicePresence = query({
-  args: { roomId: v.id("chatRooms") },
-  handler: async (ctx, args) => {
-    const room = await ctx.db.get(args.roomId);
-    if (!room) return [];
-    const access = await tryCompany(ctx, room.companyId);
-    if (!access) return [];
+export const setMeetingId = internalMutation({
+  args: {
+    scope: scopeValidator,
+    scopeId: v.string(),
+    meetingId: v.string(),
+  },
+  handler: async (ctx, { scope, scopeId, meetingId }) => {
+    let canonical = meetingId;
+    let companyId: Id<"companies"> | undefined;
 
+    if (scope === "room") {
+      const id = ctx.db.normalizeId("chatRooms", scopeId);
+      if (!id) throw new Error("Room not found");
+      const room = await ctx.db.get(id);
+      if (!room) throw new Error("Room not found");
+      companyId = room.companyId;
+      if (room.realtimeMeetingId) canonical = room.realtimeMeetingId;
+      else await ctx.db.patch(id, { realtimeMeetingId: meetingId });
+    } else if (scope === "dm") {
+      const id = ctx.db.normalizeId("directThreads", scopeId);
+      if (!id) throw new Error("Thread not found");
+      const t = await ctx.db.get(id);
+      if (!t) throw new Error("Thread not found");
+      if (t.realtimeMeetingId) canonical = t.realtimeMeetingId;
+      else await ctx.db.patch(id, { realtimeMeetingId: meetingId });
+    } else {
+      const id = ctx.db.normalizeId("dmGroups", scopeId);
+      if (!id) throw new Error("Group not found");
+      const g = await ctx.db.get(id);
+      if (!g) throw new Error("Group not found");
+      if (g.realtimeMeetingId) canonical = g.realtimeMeetingId;
+      else await ctx.db.patch(id, { realtimeMeetingId: meetingId });
+    }
+
+    const existing = await ctx.db
+      .query("callMeetings")
+      .withIndex("by_meeting", (q) => q.eq("meetingId", canonical))
+      .first();
+    if (!existing) {
+      await ctx.db.insert("callMeetings", {
+        meetingId: canonical,
+        scope,
+        scopeId,
+        companyId,
+      });
+    }
+    return { meetingId: canonical };
+  },
+});
+
+// ---------------------------------------------------------------------------
+// Presence queries
+// ---------------------------------------------------------------------------
+
+/** Call presence rows for a target, earliest-joined first. Resilient ([]). */
+export const listVoicePresence = query({
+  args: { scope: scopeValidator, scopeId: v.string() },
+  handler: async (ctx, args) => {
+    const r = await resolveScope(ctx, args.scope, args.scopeId);
+    if (!r) return [];
     const rows = await ctx.db
       .query("voicePresence")
-      .withIndex("by_room", (q) => q.eq("roomId", args.roomId))
+      .withIndex("by_scope", (q) =>
+        q.eq("scope", args.scope).eq("scopeId", args.scopeId),
+      )
       .collect();
-
     return rows
-      .map((r) => ({
-        id: r._id,
-        identity: r.identity,
-        userId: r.userId ?? null,
-        displayName: r.displayName,
-        muted: r.muted ?? false,
-        speaking: r.speaking ?? false,
-        joinedAt: r.joinedAt,
-        lastSeenAt: r.lastSeenAt,
-        isSelf: access.userId != null && r.userId === access.userId,
+      .map((row) => ({
+        id: row._id,
+        identity: row.identity,
+        userId: row.userId ?? null,
+        displayName: row.displayName,
+        muted: row.muted ?? false,
+        speaking: row.speaking ?? false,
+        video: row.video ?? false,
+        screenshare: row.screenshare ?? false,
+        joinedAt: row.joinedAt,
+        lastSeenAt: row.lastSeenAt,
+        isSelf: row.userId === r.viewerId,
       }))
       .sort((a, b) => a.joinedAt - b.joinedAt);
   },
 });
 
 /**
- * All live voice presence across a company's voice channels, keyed for the
- * channel sidebar (Discord shows connected users nested under each voice
- * channel). Filters out stale rows (no heartbeat in ~60s). Resilient: [].
+ * All live ROOM-scope presence across a company's voice channels, keyed for the
+ * channel sidebar. Filters stale rows (no heartbeat in ~60s). Resilient ([]).
  */
 export const listCompanyVoicePresence = query({
   args: { companyId: v.id("companies") },
@@ -113,117 +251,218 @@ export const listCompanyVoicePresence = query({
       .withIndex("by_company", (q) => q.eq("companyId", args.companyId))
       .collect();
     return rows
-      .filter((r) => r.lastSeenAt >= cutoff)
+      .filter((r) => r.scope === "room" && r.lastSeenAt >= cutoff)
       .map((r) => ({
-        roomId: r.roomId,
+        roomId: r.scopeId as Id<"chatRooms">,
         identity: r.identity,
         displayName: r.displayName,
         muted: r.muted ?? false,
         speaking: r.speaking ?? false,
-        isSelf: access.userId != null && r.userId === access.userId,
+        video: r.video ?? false,
+        screenshare: r.screenshare ?? false,
+        isSelf: r.userId === access.userId,
       }));
   },
 });
 
 // ---------------------------------------------------------------------------
-// Mutations — upsert / update / delete the viewer's presence row
+// Presence mutations (client-driven; webhooks back them up)
 // ---------------------------------------------------------------------------
 
-/**
- * Upsert the viewer's presence row for a room (idempotent by
- * by_room_identity). Called right after the LiveKit `Room.connect` resolves.
- */
+async function upsertPresence(
+  ctx: MutationCtx,
+  args: {
+    scope: Scope;
+    scopeId: string;
+    companyId?: Id<"companies">;
+    userId?: Id<"users">;
+    identity: string;
+    displayName: string;
+    muted?: boolean;
+    video?: boolean;
+    screenshare?: boolean;
+  },
+) {
+  const ts = now();
+  const existing = await ctx.db
+    .query("voicePresence")
+    .withIndex("by_scope_identity", (q) =>
+      q.eq("scope", args.scope).eq("scopeId", args.scopeId).eq("identity", args.identity),
+    )
+    .unique();
+  if (existing) {
+    await ctx.db.patch(existing._id, {
+      displayName: args.displayName,
+      muted: args.muted ?? existing.muted ?? false,
+      video: args.video ?? existing.video ?? false,
+      screenshare: args.screenshare ?? existing.screenshare ?? false,
+      lastSeenAt: ts,
+    });
+    return existing._id;
+  }
+  return await ctx.db.insert("voicePresence", {
+    scope: args.scope,
+    scopeId: args.scopeId,
+    companyId: args.companyId,
+    userId: args.userId,
+    identity: args.identity,
+    displayName: args.displayName,
+    muted: args.muted ?? false,
+    speaking: false,
+    video: args.video ?? false,
+    screenshare: args.screenshare ?? false,
+    joinedAt: ts,
+    lastSeenAt: ts,
+  });
+}
+
+/** Upsert the viewer's presence row for a call target. */
 export const joinVoice = mutation({
   args: {
-    roomId: v.id("chatRooms"),
+    scope: scopeValidator,
+    scopeId: v.string(),
     identity: v.string(),
     displayName: v.string(),
     muted: v.optional(v.boolean()),
+    video: v.optional(v.boolean()),
+    screenshare: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
-    const room = await ctx.db.get(args.roomId);
-    if (!room) throw new Error("Room not found");
-    const { userId } = await requireCompany(ctx, room.companyId);
-    const ts = now();
-
-    const existing = await ctx.db
-      .query("voicePresence")
-      .withIndex("by_room_identity", (q) =>
-        q.eq("roomId", args.roomId).eq("identity", args.identity),
-      )
-      .unique();
-
-    if (existing) {
-      await ctx.db.patch(existing._id, {
-        displayName: args.displayName,
-        muted: args.muted ?? existing.muted ?? false,
-        lastSeenAt: ts,
-      });
-      return { id: existing._id };
-    }
-
-    const id = await ctx.db.insert("voicePresence", {
-      roomId: args.roomId,
-      companyId: room.companyId,
-      userId,
+    const r = await resolveScope(ctx, args.scope, args.scopeId);
+    if (!r) throw new Error("No access to this call");
+    const id = await upsertPresence(ctx, {
+      scope: args.scope,
+      scopeId: args.scopeId,
+      companyId: r.companyId,
+      userId: r.viewerId,
       identity: args.identity,
       displayName: args.displayName,
-      muted: args.muted ?? false,
-      speaking: false,
-      joinedAt: ts,
-      lastSeenAt: ts,
+      muted: args.muted,
+      video: args.video,
+      screenshare: args.screenshare,
     });
     return { id };
   },
 });
 
-/**
- * Heartbeat the viewer's presence row: refresh lastSeenAt and (optionally)
- * mute / speaking state. No-op if the row is gone (already left). Resilient:
- * never throws on a stale row so the heartbeat loop stays quiet.
- */
+/** Heartbeat the viewer's presence row. No-op if gone. Resilient. */
 export const heartbeatVoice = mutation({
   args: {
-    roomId: v.id("chatRooms"),
+    scope: scopeValidator,
+    scopeId: v.string(),
     identity: v.string(),
     muted: v.optional(v.boolean()),
     speaking: v.optional(v.boolean()),
+    video: v.optional(v.boolean()),
+    screenshare: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
     const existing = await ctx.db
       .query("voicePresence")
-      .withIndex("by_room_identity", (q) =>
-        q.eq("roomId", args.roomId).eq("identity", args.identity),
+      .withIndex("by_scope_identity", (q) =>
+        q.eq("scope", args.scope).eq("scopeId", args.scopeId).eq("identity", args.identity),
       )
       .unique();
     if (!existing) return { ok: false };
-
     const patch: {
       lastSeenAt: number;
       muted?: boolean;
       speaking?: boolean;
+      video?: boolean;
+      screenshare?: boolean;
     } = { lastSeenAt: now() };
     if (args.muted !== undefined) patch.muted = args.muted;
     if (args.speaking !== undefined) patch.speaking = args.speaking;
+    if (args.video !== undefined) patch.video = args.video;
+    if (args.screenshare !== undefined) patch.screenshare = args.screenshare;
     await ctx.db.patch(existing._id, patch);
     return { ok: true };
   },
 });
 
-/**
- * Remove the viewer's presence row for a room (on leave / disconnect). No-op
- * if already gone. Resilient: never throws on a stale id.
- */
+/** Remove the viewer's presence row (on leave). No-op if gone. Resilient. */
 export const leaveVoice = mutation({
-  args: { roomId: v.id("chatRooms"), identity: v.string() },
+  args: {
+    scope: scopeValidator,
+    scopeId: v.string(),
+    identity: v.string(),
+  },
   handler: async (ctx, args) => {
     const existing = await ctx.db
       .query("voicePresence")
-      .withIndex("by_room_identity", (q) =>
-        q.eq("roomId", args.roomId).eq("identity", args.identity),
+      .withIndex("by_scope_identity", (q) =>
+        q.eq("scope", args.scope).eq("scopeId", args.scopeId).eq("identity", args.identity),
       )
       .unique();
     if (existing) await ctx.db.delete(existing._id);
     return { ok: true };
+  },
+});
+
+// ---------------------------------------------------------------------------
+// Webhook-driven presence (authoritative backstop, called from convex/http.ts)
+// ---------------------------------------------------------------------------
+
+async function mappingFor(ctx: MutationCtx, meetingId: string) {
+  return await ctx.db
+    .query("callMeetings")
+    .withIndex("by_meeting", (q) => q.eq("meetingId", meetingId))
+    .first();
+}
+
+/** Webhook: a participant joined a meeting → ensure a presence row exists. */
+export const webhookParticipantJoined = internalMutation({
+  args: {
+    meetingId: v.string(),
+    identity: v.string(),
+    displayName: v.string(),
+  },
+  handler: async (ctx, args) => {
+    const m = await mappingFor(ctx, args.meetingId);
+    if (!m) return { ok: false };
+    const userId = ctx.db.normalizeId("users", args.identity) ?? undefined;
+    await upsertPresence(ctx, {
+      scope: m.scope,
+      scopeId: m.scopeId,
+      companyId: m.companyId ?? undefined,
+      userId,
+      identity: args.identity,
+      displayName: args.displayName || "Guest",
+    });
+    return { ok: true };
+  },
+});
+
+/** Webhook: a participant left a meeting → remove their presence row. */
+export const webhookParticipantLeft = internalMutation({
+  args: { meetingId: v.string(), identity: v.string() },
+  handler: async (ctx, args) => {
+    const m = await mappingFor(ctx, args.meetingId);
+    if (!m) return { ok: false };
+    const row = await ctx.db
+      .query("voicePresence")
+      .withIndex("by_scope_identity", (q) =>
+        q.eq("scope", m.scope).eq("scopeId", m.scopeId).eq("identity", args.identity),
+      )
+      .unique();
+    if (row) await ctx.db.delete(row._id);
+    return { ok: true };
+  },
+});
+
+/** Webhook: a meeting ended → clear ALL presence for that call. */
+export const webhookMeetingEnded = internalMutation({
+  args: { meetingId: v.string() },
+  handler: async (ctx, args) => {
+    const m = await mappingFor(ctx, args.meetingId);
+    if (!m) return { ok: false };
+    const rows = await ctx.db
+      .query("voicePresence")
+      .withIndex("by_scope", (q) =>
+        q.eq("scope", m.scope).eq("scopeId", m.scopeId),
+      )
+      .collect();
+    for (const row of rows) await ctx.db.delete(row._id);
+    return { ok: true, cleared: rows.length };
   },
 });

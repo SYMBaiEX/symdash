@@ -2,51 +2,64 @@
 
 import * as React from "react";
 import { useAction, useMutation } from "convex/react";
-import {
-  Room,
-  RoomEvent,
-  ConnectionState,
-  type Participant,
-  type RemoteParticipant,
-} from "livekit-client";
+import RealtimeKitClient from "@cloudflare/realtimekit";
 import { api } from "@/convex/_generated/api";
-import type { Id } from "@/convex/_generated/dataModel";
 
 /**
- * Global voice — a single persistent LiveKit connection mounted ABOVE the page
- * (in the app layout), so joining a voice channel keeps you connected while you
- * navigate text channels and pages (Discord-style). Switching to a different
- * voice channel disconnects the old and connects the new.
+ * Global voice/video — one persistent Cloudflare RealtimeKit connection mounted
+ * ABOVE the page (in the app layout), so joining a call keeps you connected as
+ * you navigate. Generalized over call TARGETS:
+ *   - { scope: "room",  id: chatRoomId }     → company voice channel / agent DM
+ *   - { scope: "dm",    id: directThreadId } → 1:1 user DM call
+ *   - { scope: "group", id: dmGroupId }      → group DM call
  *
- * Consumers: the channel sidebar's VOICE CHANNELS section (join), the sidebar
- * UserArea voice panel (mute/deafen/leave), and the VoiceStage (participant
- * tiles) in the main pane.
+ * Cloudflare runs the media (SFU + TURN); we render tracks ourselves (SSR-safe).
+ * Remote audio plays via a document-owned hidden <audio> sink; video + screen
+ * tracks are exposed on `participants` for the call surface to render.
  */
 
+export type VoiceScope = "room" | "dm" | "group";
+
+export interface VoiceTarget {
+  scope: VoiceScope;
+  /** chatRoomId | directThreadId | dmGroupId (as string). */
+  id: string;
+  /** Only for room scope — drives the channel sidebar's presence list. */
+  companyId?: string;
+}
+
 export interface VoiceParticipant {
+  id: string;
   identity: string;
   name: string;
   isLocal: boolean;
   isSpeaking: boolean;
   isMuted: boolean;
+  videoOn: boolean;
+  screenOn: boolean;
+  videoTrack: MediaStreamTrack | null;
+  screenTrack: MediaStreamTrack | null;
 }
 
 interface VoiceContextValue {
-  activeRoomId: Id<"chatRooms"> | null;
+  activeTarget: VoiceTarget | null;
   activeRoomName: string | null;
   connected: boolean;
   connecting: boolean;
-  /** false once getToken returns {configured:false}; null until first attempt. */
   configured: boolean | null;
   participants: VoiceParticipant[];
   muted: boolean;
   deafened: boolean;
+  cameraOn: boolean;
+  screenSharing: boolean;
   error: string | null;
-  joinChannel: (roomId: Id<"chatRooms">, name: string) => Promise<void>;
+  joinCall: (target: VoiceTarget, name: string) => Promise<void>;
   leave: () => Promise<void>;
   toggleMute: () => Promise<void>;
-  toggleDeafen: () => void;
-  isActive: (roomId: Id<"chatRooms">) => boolean;
+  toggleDeafen: () => Promise<void>;
+  toggleCamera: () => Promise<void>;
+  toggleScreenShare: () => Promise<void>;
+  isActive: (target: VoiceTarget) => boolean;
 }
 
 const VoiceContext = React.createContext<VoiceContextValue | null>(null);
@@ -58,12 +71,35 @@ export function useVoice(): VoiceContextValue {
 }
 
 const HEARTBEAT_MS = 20_000;
+const AUDIO_SINK_ID = "voice-audio-sink";
 
-function setAllRemoteAudioMuted(muted: boolean) {
-  if (typeof document === "undefined") return;
-  document.querySelectorAll("audio").forEach((el) => {
-    (el as HTMLAudioElement).muted = muted;
-  });
+type RTKClient = RealtimeKitClient;
+
+function sameTarget(a: VoiceTarget | null, b: VoiceTarget | null): boolean {
+  return !!a && !!b && a.scope === b.scope && a.id === b.id;
+}
+
+function audioSinkEls(): {
+  sink: HTMLElement | null;
+  byPid: Map<string, HTMLAudioElement>;
+} {
+  const sink =
+    typeof document !== "undefined"
+      ? document.getElementById(AUDIO_SINK_ID)
+      : null;
+  const byPid = new Map<string, HTMLAudioElement>();
+  if (sink) {
+    sink.querySelectorAll("audio").forEach((node) => {
+      const el = node as HTMLAudioElement;
+      if (el.dataset.pid) byPid.set(el.dataset.pid, el);
+    });
+  }
+  return { sink, byPid };
+}
+
+function setSinkMuted(muted: boolean) {
+  const { byPid } = audioSinkEls();
+  for (const el of byPid.values()) el.muted = muted;
 }
 
 export function VoiceProvider({ children }: { children: React.ReactNode }) {
@@ -72,8 +108,9 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
   const leaveVoiceMut = useMutation(api.voiceData.leaveVoice);
   const heartbeatMut = useMutation(api.voiceData.heartbeatVoice);
 
-  const [activeRoomId, setActiveRoomId] =
-    React.useState<Id<"chatRooms"> | null>(null);
+  const [activeTarget, setActiveTarget] = React.useState<VoiceTarget | null>(
+    null,
+  );
   const [activeRoomName, setActiveRoomName] = React.useState<string | null>(null);
   const [connected, setConnected] = React.useState(false);
   const [connecting, setConnecting] = React.useState(false);
@@ -81,222 +118,358 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
   const [participants, setParticipants] = React.useState<VoiceParticipant[]>([]);
   const [muted, setMuted] = React.useState(false);
   const [deafened, setDeafened] = React.useState(false);
+  const [cameraOn, setCameraOn] = React.useState(false);
+  const [screenSharing, setScreenSharing] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
 
-  const roomRef = React.useRef<Room | null>(null);
+  const meetingRef = React.useRef<RTKClient | null>(null);
   const identityRef = React.useRef<string | null>(null);
-  const activeRoomIdRef = React.useRef<Id<"chatRooms"> | null>(null);
+  const displayNameRef = React.useRef<string>("You");
+  const activeTargetRef = React.useRef<VoiceTarget | null>(null);
   const deafenedRef = React.useRef(false);
+  const leavingRef = React.useRef(false);
   const heartbeatRef = React.useRef<ReturnType<typeof setInterval> | null>(null);
 
-  const sync = React.useCallback((room: Room) => {
-    const all: Participant[] = [
-      room.localParticipant,
-      ...Array.from(room.remoteParticipants.values()),
-    ];
-    const next: VoiceParticipant[] = all
-      .filter((p): p is Participant => Boolean(p))
-      .map((p) => ({
-        identity: p.identity,
-        name: p.name || p.identity,
-        isLocal: p.isLocal,
-        isSpeaking: p.isSpeaking,
-        isMuted: !p.isMicrophoneEnabled,
-      }))
-      .sort(
+  const speakingIds = React.useCallback((m: RTKClient): Set<string> => {
+    const peers =
+      (m.participants as { activeSpeakerPeers?: string[] }).activeSpeakerPeers ??
+      [];
+    return new Set(peers);
+  }, []);
+
+  const sync = React.useCallback(
+    (m: RTKClient) => {
+      const speaking = speakingIds(m);
+      const self = m.self;
+      const selfId = self.id;
+      const next: VoiceParticipant[] = [];
+
+      next.push({
+        id: selfId,
+        identity: self.customParticipantId || selfId,
+        name: displayNameRef.current,
+        isLocal: true,
+        isSpeaking: speaking.has(selfId),
+        isMuted: !self.audioEnabled,
+        videoOn: self.videoEnabled,
+        screenOn: self.screenShareEnabled,
+        videoTrack: self.videoEnabled ? self.videoTrack ?? null : null,
+        screenTrack: self.screenShareEnabled
+          ? self.screenShareTracks?.video ?? null
+          : null,
+      });
+
+      for (const p of m.participants.joined.toArray()) {
+        next.push({
+          id: p.id,
+          identity: p.customParticipantId || p.id,
+          name: p.name || p.customParticipantId || p.id,
+          isLocal: false,
+          isSpeaking: speaking.has(p.id),
+          isMuted: !p.audioEnabled,
+          videoOn: p.videoEnabled,
+          screenOn: p.screenShareEnabled,
+          videoTrack: p.videoEnabled ? p.videoTrack ?? null : null,
+          screenTrack: p.screenShareEnabled
+            ? p.screenShareTracks?.video ?? null
+            : null,
+        });
+      }
+
+      next.sort(
         (a, b) =>
           Number(b.isLocal) - Number(a.isLocal) || a.name.localeCompare(b.name),
       );
-    setParticipants(next);
-    setMuted(!room.localParticipant.isMicrophoneEnabled);
-    // Keep deafen applied to any newly-attached remote audio elements.
-    if (deafenedRef.current) setAllRemoteAudioMuted(true);
+      setParticipants(next);
+      setMuted(!self.audioEnabled);
+      setCameraOn(self.videoEnabled);
+      setScreenSharing(self.screenShareEnabled);
+    },
+    [speakingIds],
+  );
+
+  const syncAudio = React.useCallback((m: RTKClient) => {
+    const { sink, byPid } = audioSinkEls();
+    if (!sink) return;
+    const seen = new Set<string>();
+    for (const p of m.participants.joined.toArray()) {
+      seen.add(p.id);
+      const hasAudio = p.audioEnabled && p.audioTrack;
+      const existing = byPid.get(p.id);
+      if (hasAudio) {
+        let el = existing;
+        if (!el) {
+          el = document.createElement("audio");
+          el.autoplay = true;
+          el.dataset.pid = p.id;
+          sink.appendChild(el);
+        }
+        const stream = el.srcObject as MediaStream | null;
+        const curId = stream?.getAudioTracks()[0]?.id;
+        if (curId !== p.audioTrack.id) {
+          el.srcObject = new MediaStream([p.audioTrack]);
+        }
+        el.muted = deafenedRef.current;
+        void el.play?.().catch(() => {});
+      } else if (existing) {
+        existing.srcObject = null;
+        existing.remove();
+      }
+    }
+    for (const [pid, el] of byPid) {
+      if (!seen.has(pid)) {
+        el.srcObject = null;
+        el.remove();
+      }
+    }
   }, []);
+
+  const clearAudio = React.useCallback(() => {
+    const { byPid } = audioSinkEls();
+    for (const el of byPid.values()) {
+      el.srcObject = null;
+      el.remove();
+    }
+  }, []);
+
+  const pushHeartbeat = React.useCallback(() => {
+    const m = meetingRef.current;
+    const target = activeTargetRef.current;
+    const id = identityRef.current;
+    if (!m || !target || !id) return;
+    void heartbeatMut({
+      scope: target.scope,
+      scopeId: target.id,
+      identity: id,
+      muted: !m.self.audioEnabled,
+      speaking: speakingIds(m).has(m.self.id),
+      video: m.self.videoEnabled,
+      screenshare: m.self.screenShareEnabled,
+    }).catch(() => {});
+  }, [heartbeatMut, speakingIds]);
 
   const teardown = React.useCallback(() => {
     if (heartbeatRef.current) {
       clearInterval(heartbeatRef.current);
       heartbeatRef.current = null;
     }
-    const room = roomRef.current;
-    if (room) {
-      room.removeAllListeners();
-      void room.disconnect();
-      roomRef.current = null;
+    clearAudio();
+    const m = meetingRef.current;
+    if (m) {
+      try {
+        void m.leave();
+      } catch {
+        /* already gone */
+      }
+      meetingRef.current = null;
     }
     setConnected(false);
     setConnecting(false);
     setParticipants([]);
-  }, []);
+    setCameraOn(false);
+    setScreenSharing(false);
+  }, [clearAudio]);
 
   const leave = React.useCallback(async () => {
+    if (leavingRef.current) return;
+    leavingRef.current = true;
     const identity = identityRef.current;
-    const rid = activeRoomIdRef.current;
+    const target = activeTargetRef.current;
     teardown();
-    setActiveRoomId(null);
+    setActiveTarget(null);
     setActiveRoomName(null);
-    activeRoomIdRef.current = null;
+    activeTargetRef.current = null;
     identityRef.current = null;
     if (deafenedRef.current) {
       deafenedRef.current = false;
       setDeafened(false);
-      setAllRemoteAudioMuted(false);
     }
-    if (rid && identity) {
+    if (target && identity) {
       try {
-        await leaveVoiceMut({ roomId: rid, identity });
+        await leaveVoiceMut({
+          scope: target.scope,
+          scopeId: target.id,
+          identity,
+        });
       } catch {
         /* presence may already be gone */
       }
     }
+    leavingRef.current = false;
   }, [leaveVoiceMut, teardown]);
 
-  const joinChannel = React.useCallback(
-    async (roomId: Id<"chatRooms">, name: string) => {
-      // Already here → no-op.
-      if (
-        activeRoomIdRef.current === roomId &&
-        (connected || connecting)
-      ) {
+  const joinCall = React.useCallback(
+    async (target: VoiceTarget, name: string) => {
+      if (sameTarget(activeTargetRef.current, target) && (connected || connecting)) {
         return;
       }
-      // Switching channels → drop the current connection first.
-      if (roomRef.current) await leave();
+      if (meetingRef.current) await leave();
 
       setError(null);
       setConnecting(true);
-      setActiveRoomId(roomId);
+      setActiveTarget(target);
       setActiveRoomName(name);
-      activeRoomIdRef.current = roomId;
+      activeTargetRef.current = target;
 
       try {
-        const result = await getToken({ roomId });
+        const result = await getToken({ scope: target.scope, scopeId: target.id });
         if (!result.configured) {
           setConfigured(false);
           setConnecting(false);
-          setActiveRoomId(null);
+          setActiveTarget(null);
           setActiveRoomName(null);
-          activeRoomIdRef.current = null;
+          activeTargetRef.current = null;
           return;
         }
         setConfigured(true);
-
-        const room = new Room({ adaptiveStream: false, dynacast: false });
-        roomRef.current = room;
         identityRef.current = result.identity;
+        displayNameRef.current = result.displayName || name;
 
-        const onState = () => {
-          setConnected(room.state === ConnectionState.Connected);
-          sync(room);
+        const meeting = await RealtimeKitClient.init({
+          authToken: result.token,
+          defaults: { audio: true, video: false },
+        });
+        meetingRef.current = meeting;
+
+        const resync = () => {
+          sync(meeting);
+          syncAudio(meeting);
         };
-        room
-          .on(RoomEvent.ParticipantConnected, () => sync(room))
-          .on(RoomEvent.ParticipantDisconnected, (_p: RemoteParticipant) =>
-            sync(room),
-          )
-          .on(RoomEvent.ActiveSpeakersChanged, () => sync(room))
-          .on(RoomEvent.TrackSubscribed, () => sync(room))
-          .on(RoomEvent.TrackMuted, () => sync(room))
-          .on(RoomEvent.TrackUnmuted, () => sync(room))
-          .on(RoomEvent.LocalTrackPublished, () => sync(room))
-          .on(RoomEvent.ConnectionStateChanged, onState)
-          .on(RoomEvent.Disconnected, () => void leave());
 
-        // The WebSocket connect is the gate for "connected". The mic is
-        // best-effort and MUST NOT block: joining without a working mic =
-        // listen-only (Discord behaves the same; also covers permission-denied
-        // / no-device environments where setMicrophoneEnabled would hang).
-        await room.connect(result.url, result.token);
+        meeting.participants.joined.on("participantJoined", resync);
+        meeting.participants.joined.on("participantLeft", resync);
+        meeting.participants.on("activeSpeaker", () => sync(meeting));
+        meeting.participants.joined.on("audioUpdate", resync);
+        meeting.participants.joined.on("videoUpdate", () => sync(meeting));
+        meeting.participants.joined.on("screenShareUpdate", () => sync(meeting));
+        meeting.self.on("audioUpdate", () => {
+          sync(meeting);
+          pushHeartbeat();
+        });
+        meeting.self.on("videoUpdate", () => {
+          sync(meeting);
+          pushHeartbeat();
+        });
+        meeting.self.on("screenShareUpdate", () => {
+          sync(meeting);
+          pushHeartbeat();
+        });
+        meeting.self.on("roomLeft", () => {
+          void leave();
+        });
+
+        await meeting.join();
 
         setConnected(true);
         setConnecting(false);
-        sync(room);
-
-        void room.localParticipant
-          .setMicrophoneEnabled(true)
-          .then(() => {
-            setMuted(false);
-            sync(room);
-          })
-          .catch(() => {
-            // No mic / denied → stay connected but muted (listen-only).
-            setMuted(true);
-          });
+        resync();
 
         try {
           await joinVoiceMut({
-            roomId,
+            scope: target.scope,
+            scopeId: target.id,
             identity: result.identity,
-            displayName: room.localParticipant.name || result.identity,
-            muted: !room.localParticipant.isMicrophoneEnabled,
+            displayName: displayNameRef.current,
+            muted: !meeting.self.audioEnabled,
+            video: meeting.self.videoEnabled,
+            screenshare: meeting.self.screenShareEnabled,
           });
         } catch {
           /* presence is best-effort */
         }
-        heartbeatRef.current = setInterval(() => {
-          const r = roomRef.current;
-          if (!r) return;
-          void heartbeatMut({
-            roomId,
-            identity: result.identity,
-            muted: !r.localParticipant.isMicrophoneEnabled,
-            speaking: r.localParticipant.isSpeaking,
-          }).catch(() => {});
-        }, HEARTBEAT_MS);
+
+        heartbeatRef.current = setInterval(pushHeartbeat, HEARTBEAT_MS);
       } catch (err) {
-        setError(err instanceof Error ? err.message : "Could not join voice");
+        setError(err instanceof Error ? err.message : "Could not join the call");
         teardown();
-        setActiveRoomId(null);
+        setActiveTarget(null);
         setActiveRoomName(null);
-        activeRoomIdRef.current = null;
+        activeTargetRef.current = null;
       }
     },
-    [connected, connecting, getToken, sync, joinVoiceMut, heartbeatMut, leave, teardown],
+    [
+      connected,
+      connecting,
+      getToken,
+      sync,
+      syncAudio,
+      joinVoiceMut,
+      pushHeartbeat,
+      leave,
+      teardown,
+    ],
   );
 
   const toggleMute = React.useCallback(async () => {
-    const room = roomRef.current;
-    if (!room) return;
-    const nextEnabled = !room.localParticipant.isMicrophoneEnabled;
-    await room.localParticipant.setMicrophoneEnabled(nextEnabled);
-    setMuted(!nextEnabled);
-    // Un-muting the mic implicitly un-deafens.
-    if (nextEnabled && deafenedRef.current) {
-      deafenedRef.current = false;
-      setDeafened(false);
-      setAllRemoteAudioMuted(false);
+    const m = meetingRef.current;
+    if (!m) return;
+    try {
+      if (m.self.audioEnabled) {
+        await m.self.disableAudio();
+      } else {
+        await m.self.enableAudio();
+        if (deafenedRef.current) {
+          deafenedRef.current = false;
+          setDeafened(false);
+          setSinkMuted(false);
+        }
+      }
+    } catch {
+      /* permission denied / no device */
     }
-    sync(room);
-    const identity = identityRef.current;
-    const rid = activeRoomIdRef.current;
-    if (rid && identity) {
-      void heartbeatMut({ roomId: rid, identity, muted: !nextEnabled }).catch(
-        () => {},
-      );
-    }
-  }, [heartbeatMut, sync]);
+    sync(m);
+    pushHeartbeat();
+  }, [sync, pushHeartbeat]);
 
-  const toggleDeafen = React.useCallback(() => {
+  const toggleDeafen = React.useCallback(async () => {
     const next = !deafenedRef.current;
     deafenedRef.current = next;
     setDeafened(next);
-    setAllRemoteAudioMuted(next);
-    // Deafen also mutes the mic; un-deafen restores it.
-    const room = roomRef.current;
-    if (room) {
-      void room.localParticipant.setMicrophoneEnabled(!next).then(() => {
-        setMuted(next);
-        sync(room);
-      });
+    setSinkMuted(next);
+    const m = meetingRef.current;
+    if (m) {
+      try {
+        if (next) await m.self.disableAudio();
+        else await m.self.enableAudio();
+      } catch {
+        /* ignore */
+      }
+      sync(m);
+      pushHeartbeat();
     }
-  }, [sync]);
+  }, [sync, pushHeartbeat]);
+
+  const toggleCamera = React.useCallback(async () => {
+    const m = meetingRef.current;
+    if (!m) return;
+    try {
+      if (m.self.videoEnabled) await m.self.disableVideo();
+      else await m.self.enableVideo();
+    } catch {
+      /* no camera / denied */
+    }
+    sync(m);
+    pushHeartbeat();
+  }, [sync, pushHeartbeat]);
+
+  const toggleScreenShare = React.useCallback(async () => {
+    const m = meetingRef.current;
+    if (!m) return;
+    try {
+      if (m.self.screenShareEnabled) await m.self.disableScreenShare();
+      else await m.self.enableScreenShare();
+    } catch {
+      /* user cancelled the picker / unsupported */
+    }
+    sync(m);
+    pushHeartbeat();
+  }, [sync, pushHeartbeat]);
 
   const isActive = React.useCallback(
-    (roomId: Id<"chatRooms">) => activeRoomIdRef.current === roomId,
+    (target: VoiceTarget) => sameTarget(activeTargetRef.current, target),
     [],
   );
 
-  // Disconnect cleanly on full unmount (sign-out / app close).
   React.useEffect(() => {
     return () => {
       teardown();
@@ -305,7 +478,7 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
 
   const value = React.useMemo<VoiceContextValue>(
     () => ({
-      activeRoomId,
+      activeTarget,
       activeRoomName,
       connected,
       connecting,
@@ -313,15 +486,19 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
       participants,
       muted,
       deafened,
+      cameraOn,
+      screenSharing,
       error,
-      joinChannel,
+      joinCall,
       leave,
       toggleMute,
       toggleDeafen,
+      toggleCamera,
+      toggleScreenShare,
       isActive,
     }),
     [
-      activeRoomId,
+      activeTarget,
       activeRoomName,
       connected,
       connecting,
@@ -329,16 +506,25 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
       participants,
       muted,
       deafened,
+      cameraOn,
+      screenSharing,
       error,
-      joinChannel,
+      joinCall,
       leave,
       toggleMute,
       toggleDeafen,
+      toggleCamera,
+      toggleScreenShare,
       isActive,
     ],
   );
 
-  return <VoiceContext.Provider value={value}>{children}</VoiceContext.Provider>;
+  return (
+    <VoiceContext.Provider value={value}>
+      {children}
+      <div id={AUDIO_SINK_ID} aria-hidden className="sr-only" />
+    </VoiceContext.Provider>
+  );
 }
 
 export default VoiceProvider;

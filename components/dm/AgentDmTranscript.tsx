@@ -10,6 +10,7 @@ import { RoomMessage } from "@/components/chat/RoomMessage";
 import { ChatComposer } from "@/components/chat/ChatComposer";
 import { agentHue, type AgentMentionLite, type MessageLite } from "@/components/chat/types";
 import { cn } from "@/lib/utils";
+import { DmCallControls, DmCallPanel } from "@/components/voice/DmCall";
 
 interface CrewView {
   id: Id<"agents">;
@@ -135,7 +136,11 @@ export function AgentDmTranscript({
             </span>
           </p>
         </div>
+        <DmCallControls target={{ scope: "room", id: roomId }} title={agentName} />
       </header>
+
+      {/* Live call (hidden until someone starts/joins) */}
+      <DmCallPanel target={{ scope: "room", id: roomId }} title={agentName} />
 
       <div ref={scrollRef} className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-4">
         {loading ? (
