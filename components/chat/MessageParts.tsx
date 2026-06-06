@@ -8,6 +8,7 @@ import {
   ListTodo,
   Activity,
   ArrowRightLeft,
+  Globe,
   Wrench,
   ChevronRight,
   CheckCircle2,
@@ -33,6 +34,7 @@ const TOOL_META: Record<string, { icon: LucideIcon; label: string }> = {
   list_tasks: { icon: ListTodo, label: "List tasks" },
   get_task_status: { icon: Activity, label: "Check task" },
   handoff_to_teammate: { icon: ArrowRightLeft, label: "Hand off" },
+  web_search: { icon: Globe, label: "Web search" },
 };
 
 export function MessageParts({ parts }: { parts: MessagePart[] }) {

@@ -10,7 +10,7 @@ import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
 import { generateText } from "ai";
-import { chatModel } from "./lib/ai";
+import { chatModel, DEFAULT_MODEL } from "./lib/ai";
 import { estimateCostCents } from "./lib/agentContext";
 import {
   requireCompany,
@@ -538,6 +538,115 @@ export const renameWorkflow = mutation({
   },
 });
 
+/**
+ * seedWebSearchWorkflow — install a working, PUBLISHED example workflow that
+ * uses the TinyFish web-search integration end to end:
+ *   trigger → TinyFish web search (api_request, integrationKey "tinyfish")
+ *           → LLM summarize (llm_prompt) → output
+ * Idempotent: skips if the company already has a "Web Research" workflow.
+ * Run via `npx convex run workflows:seedWebSearchWorkflow '{"companyId":"..."}'`.
+ */
+export const seedWebSearchWorkflow = internalMutation({
+  args: { companyId: v.id("companies") },
+  handler: async (ctx, args) => {
+    const existing = await ctx.db
+      .query("workflows")
+      .withIndex("by_company", (q) => q.eq("companyId", args.companyId))
+      .collect();
+    const dup = existing.find((w) => w.name === "Web Research — TinyFish");
+    if (dup) return { ok: true, workflowId: dup._id, skipped: true };
+
+    const ts = now();
+    const workflowId = await ctx.db.insert("workflows", {
+      companyId: args.companyId,
+      name: "Web Research — TinyFish",
+      description:
+        "Search the live web with TinyFish, then summarize the findings into a short brief. Run it with an input { query } or use the node's default query.",
+      status: "active",
+      triggerType: "manual",
+      latestVersionNumber: 1,
+      category: "Research",
+      tags: ["web_search", "tinyfish", "demo"],
+      runCount: 0,
+      createdAt: ts,
+      updatedAt: ts,
+    });
+
+    const nodes: WorkflowNode[] = [
+      {
+        id: "trigger-1",
+        type: "trigger",
+        position: { x: 0, y: 160 },
+        data: {
+          label: "Manual trigger",
+          triggerKind: "manual",
+          inputHint: { query: "Search query" },
+        },
+      },
+      {
+        id: "search-1",
+        type: "api_request",
+        position: { x: 300, y: 160 },
+        data: {
+          label: "TinyFish web search",
+          integrationKey: "tinyfish",
+          toolKey: "tinyfish.web_search",
+          method: "GET",
+          query: "best podcast recording software 2026",
+        },
+      },
+      {
+        id: "summarize-1",
+        type: "llm_prompt",
+        position: { x: 600, y: 160 },
+        data: {
+          label: "Summarize findings",
+          prompt:
+            "You are a research analyst. From the web search results in the input context, write a concise brief: 3 bullets of the top findings (each citing the source site_name), then ONE sentence recommending the best option.",
+          model: DEFAULT_MODEL,
+        },
+      },
+      {
+        id: "output-1",
+        type: "output",
+        position: { x: 900, y: 160 },
+        data: { label: "Research brief" },
+      },
+    ];
+
+    const edges: WorkflowEdge[] = [
+      { id: "e-trigger-search", source: "trigger-1", target: "search-1" },
+      { id: "e-search-summarize", source: "search-1", target: "summarize-1" },
+      { id: "e-summarize-output", source: "summarize-1", target: "output-1" },
+    ];
+
+    const versionId = await ctx.db.insert("workflowVersions", {
+      workflowId,
+      companyId: args.companyId,
+      version: 1,
+      nodes: nodes as Doc<"workflowVersions">["nodes"],
+      edges: edges as Doc<"workflowVersions">["edges"],
+      viewport: { x: 40, y: 20, zoom: 0.85 },
+      inputSchema: {
+        type: "object",
+        properties: { query: { type: "string", title: "Search query" } },
+      },
+      state: "published",
+      notes: "Starter web-research workflow (TinyFish search → summarize).",
+      publishedAt: ts,
+      createdAt: ts,
+      updatedAt: ts,
+    });
+
+    await ctx.db.patch(workflowId, {
+      currentVersionId: versionId,
+      updatedAt: ts,
+    });
+
+    return { ok: true, workflowId, versionId, skipped: false };
+  },
+});
+
 // ===========================================================================
 // INTERNAL READ/WRITE HELPERS for the run interpreter
 // (Actions run with NO user identity, so they must go through internal*
@@ -763,6 +872,24 @@ type StepLog = {
   message: string;
   data?: unknown;
 };
+
+/**
+ * Resolve a search query for a TinyFish node: the run input / running payload's
+ * `query` wins (so a trigger input drives it); otherwise the node's literal
+ * `data.query` (with any leftover {{template}} stripped) is the fallback so the
+ * demo runs even without input.
+ */
+function extractSearchQuery(data: unknown, payload: unknown): string {
+  const p = payload as Record<string, unknown> | null | undefined;
+  if (p && typeof p.query === "string" && p.query.trim()) return p.query.trim();
+  const inner = p?.input as Record<string, unknown> | undefined;
+  if (inner && typeof inner.query === "string" && inner.query.trim())
+    return inner.query.trim();
+  if (typeof payload === "string" && payload.trim()) return payload.trim();
+  const d = data as Record<string, unknown> | undefined;
+  const literal = d && typeof d.query === "string" ? d.query : "";
+  return literal.replace(/\{\{[^}]*\}\}/g, "").trim();
+}
 
 /** Coerce arbitrary node config into a usable string prompt. */
 function asPromptString(data: unknown): string {
@@ -1085,7 +1212,76 @@ export const runWorkflow = internalAction({
             break;
           }
 
-          case "api_request": {
+          case "api_request":
+          case "action": {
+            // ── TinyFish web search — the first REAL external integration. ──
+            // Auth is the platform-shared TINYFISH_API_KEY (env); search is free
+            // + read-only, so no per-company credential or approval is needed.
+            if (integrationKey === "tinyfish") {
+              const apiKey = process.env.TINYFISH_API_KEY;
+              if (!apiKey) {
+                stepStatus = "failed";
+                stepError =
+                  "TinyFish is not configured (missing TINYFISH_API_KEY).";
+                log("error", stepError);
+                break;
+              }
+              const query = extractSearchQuery(node.data, payload);
+              if (!query) {
+                stepStatus = "failed";
+                stepError = "No search query was provided.";
+                log("error", stepError);
+                break;
+              }
+              try {
+                const u = new URL("https://api.search.tinyfish.ai");
+                u.searchParams.set("query", query);
+                const res = await fetch(u.toString(), {
+                  method: "GET",
+                  headers: { "X-API-Key": apiKey },
+                });
+                const data = (await res.json().catch(() => ({}))) as {
+                  results?: Array<Record<string, unknown>>;
+                  total_results?: number;
+                };
+                const results = Array.isArray(data.results)
+                  ? data.results.slice(0, 10)
+                  : [];
+                stepOutput = {
+                  ok: res.ok,
+                  query,
+                  total_results: data.total_results ?? results.length,
+                  results,
+                };
+                payload = stepOutput;
+                if (!res.ok) {
+                  stepStatus = "failed";
+                  stepError = `TinyFish returned HTTP ${res.status}`;
+                }
+                log(
+                  "info",
+                  `TinyFish search "${query}" → ${results.length} results`,
+                  { status: res.status },
+                );
+              } catch (err) {
+                stepStatus = "failed";
+                stepError = err instanceof Error ? err.message : String(err);
+                log("error", "TinyFish search failed", { error: stepError });
+              }
+              break;
+            }
+
+            // Non-TinyFish `action` nodes are still scaffold passthroughs.
+            if (node.type === "action") {
+              log(
+                "info",
+                "action node passthrough (scaffold).",
+                integrationKey ? { integrationKey } : undefined,
+              );
+              stepOutput = payload;
+              break;
+            }
+
             // REAL fetch ONLY for a public GET url; otherwise mark needs-credential.
             const url =
               nodeData && typeof nodeData.url === "string"
@@ -1141,8 +1337,7 @@ export const runWorkflow = internalAction({
           case "webhook":
           case "schedule":
           case "retry":
-          case "auth":
-          case "action": {
+          case "auth": {
             // SCAFFOLD: wiring seams for the real engine. Log + passthrough so
             // the run continues and the builder sees the node executed.
             log(
