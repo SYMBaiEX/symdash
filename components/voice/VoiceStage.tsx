@@ -18,6 +18,8 @@ import {
   Settings,
   WifiOff,
   Check,
+  Captions,
+  CaptionsOff,
 } from "lucide-react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
@@ -225,6 +227,20 @@ export function CallStage({
         )}
       </div>
 
+      {/* Live captions overlay (above the control bar). */}
+      {hereConnected && voice.captionsEnabled && voice.captions.length > 0 && (
+        <div className="pointer-events-none absolute inset-x-0 bottom-[4.75rem] z-10 flex justify-center px-4">
+          <div className="max-w-2xl space-y-0.5 rounded-xl bg-black/70 px-4 py-2 text-center backdrop-blur-sm">
+            {voice.captions.map((c) => (
+              <p key={c.id} className="text-sm leading-snug text-white">
+                <span className="font-semibold text-emerald-300">{c.name}: </span>
+                {c.text}
+              </p>
+            ))}
+          </div>
+        </div>
+      )}
+
       {hereConnected && <ControlBar />}
     </section>
   );
@@ -245,6 +261,9 @@ export function ControlBar() {
       </CtrlButton>
       <CtrlButton label={voice.deafened ? "Undeafen" : "Deafen"} active={voice.deafened} onClick={() => void voice.toggleDeafen()}>
         {voice.deafened ? <HeadphoneOff className="size-5" /> : <Headphones className="size-5" />}
+      </CtrlButton>
+      <CtrlButton label={voice.captionsEnabled ? "Hide captions" : "Show captions"} active={voice.captionsEnabled} accent onClick={() => voice.toggleCaptions()}>
+        {voice.captionsEnabled ? <Captions className="size-5" /> : <CaptionsOff className="size-5" />}
       </CtrlButton>
       <DeviceMenu />
       <button

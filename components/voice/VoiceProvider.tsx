@@ -55,6 +55,13 @@ export interface CurrentDeviceIds {
   speakerId: string | null;
 }
 
+/** A recent live-caption line (one per utterance, keyed by transcript id). */
+export interface Caption {
+  id: string;
+  name: string;
+  text: string;
+}
+
 interface VoiceContextValue {
   activeTarget: VoiceTarget | null;
   activeRoomName: string | null;
@@ -82,6 +89,12 @@ interface VoiceContextValue {
   currentDevices: CurrentDeviceIds;
   /** Switch the active mic / camera / speaker. */
   setDevice: (device: MediaDeviceInfo) => Promise<void>;
+  /** Recent live-caption lines (most recent last). */
+  captions: Caption[];
+  /** Whether the caption overlay is shown. */
+  captionsEnabled: boolean;
+  /** Toggle the caption overlay. */
+  toggleCaptions: () => void;
 }
 
 const VoiceContext = React.createContext<VoiceContextValue | null>(null);
@@ -179,6 +192,8 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
     videoId: null,
     speakerId: null,
   });
+  const [captions, setCaptions] = React.useState<Caption[]>([]);
+  const [captionsEnabled, setCaptionsEnabled] = React.useState(true);
 
   const meetingRef = React.useRef<RTKClient | null>(null);
   const identityRef = React.useRef<string | null>(null);
@@ -191,6 +206,13 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
   const weakRef = React.useRef<Set<string>>(new Set());
   const weakTimersRef = React.useRef<Map<string, ReturnType<typeof setTimeout>>>(
     new Map(),
+  );
+  // Recent caption lines keyed by utterance id; cleared after a quiet gap.
+  const captionsRef = React.useRef<
+    Map<string, { name: string; text: string }>
+  >(new Map());
+  const captionTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(
+    null,
   );
 
   const speakingIds = React.useCallback((m: RTKClient): Set<string> => {
@@ -308,6 +330,40 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
     [refreshDevices],
   );
 
+  // Live captions: upsert by utterance id, keep the last few lines, and clear
+  // after a quiet gap (no "speech ended" event to rely on).
+  const handleTranscript = React.useCallback(
+    (t: { id: string; name: string; transcript: string }) => {
+      if (!t.transcript) return;
+      captionsRef.current.set(t.id, {
+        name: t.name || "Speaker",
+        text: t.transcript,
+      });
+      const ids = [...captionsRef.current.keys()];
+      if (ids.length > 6) {
+        for (const id of ids.slice(0, ids.length - 6)) {
+          captionsRef.current.delete(id);
+        }
+      }
+      setCaptions(
+        [...captionsRef.current.entries()]
+          .slice(-3)
+          .map(([id, v]) => ({ id, name: v.name, text: v.text })),
+      );
+      if (captionTimerRef.current) clearTimeout(captionTimerRef.current);
+      captionTimerRef.current = setTimeout(() => {
+        captionsRef.current.clear();
+        setCaptions([]);
+      }, 8000);
+    },
+    [],
+  );
+
+  const toggleCaptions = React.useCallback(
+    () => setCaptionsEnabled((v) => !v),
+    [],
+  );
+
   const syncAudio = React.useCallback((m: RTKClient) => {
     const { sink, byPid } = audioSinkEls();
     if (!sink) return;
@@ -415,6 +471,9 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
     for (const t of weakTimersRef.current.values()) clearTimeout(t);
     weakTimersRef.current.clear();
     weakRef.current.clear();
+    if (captionTimerRef.current) clearTimeout(captionTimerRef.current);
+    captionsRef.current.clear();
+    setCaptions([]);
     setDevices({ audio: [], video: [], speaker: [] });
     setCurrentDevices({ audioId: null, videoId: null, speakerId: null });
   }, [clearAudio]);
@@ -532,6 +591,7 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
           markWeak(payload.participantId),
         );
         meeting.self.on("deviceListUpdate", () => void refreshDevices(meeting));
+        meeting.ai.on("transcript", handleTranscript);
 
         await meeting.join();
         const tJoin = perfNow();
@@ -608,6 +668,7 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
       teardown,
       markWeak,
       refreshDevices,
+      handleTranscript,
     ],
   );
 
@@ -711,6 +772,9 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
       devices,
       currentDevices,
       setDevice,
+      captions,
+      captionsEnabled,
+      toggleCaptions,
     }),
     [
       activeTarget,
@@ -735,6 +799,9 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
       devices,
       currentDevices,
       setDevice,
+      captions,
+      captionsEnabled,
+      toggleCaptions,
     ],
   );
 

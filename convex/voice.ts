@@ -79,7 +79,22 @@ export const getToken = action({
       const res = await fetch(`${base}/meetings`, {
         method: "POST",
         headers,
-        body: JSON.stringify({ title: resolved.title || "Call" }),
+        body: JSON.stringify({
+          title: resolved.title || "Call",
+          // Live captions (real-time transcription) + post-call AI summary.
+          // These apply to NEW meetings; channels whose meeting already exists
+          // keep their prior config until re-created.
+          transcribe_on_end: true,
+          summarize_on_end: true,
+          ai_config: {
+            transcription: { language: "en-US" },
+            summarization: {
+              word_limit: 500,
+              text_format: "markdown",
+              summary_type: "team_meeting",
+            },
+          },
+        }),
       });
       if (!res.ok) {
         throw new Error(
