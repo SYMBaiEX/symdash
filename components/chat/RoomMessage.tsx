@@ -105,14 +105,8 @@ export const RoomMessage = React.memo(function RoomMessage({
           </div>
         )}
 
-        {/* Tool / reasoning cards (rich agent turns) */}
-        {!ambient && toolParts.length > 0 && (
-          <div className="w-full min-w-[min(20rem,80vw)]">
-            <MessageParts parts={toolParts} />
-          </div>
-        )}
-
-        {/* Prose bubble (or typing indicator) */}
+        {/* Agent response — prose bubble (or typing indicator), shown first so
+            the turn reads response → tools → outcome top to bottom. */}
         {(text || message.pending || toolParts.length === 0) && (
           <div
             className={cn(
@@ -134,6 +128,13 @@ export const RoomMessage = React.memo(function RoomMessage({
                 <PendingDots />
               </span>
             )}
+          </div>
+        )}
+
+        {/* Tool calls + outcome cards (rich agent turns), below the response. */}
+        {!ambient && toolParts.length > 0 && (
+          <div className="w-full">
+            <MessageParts parts={toolParts} pending={message.pending} />
           </div>
         )}
       </div>

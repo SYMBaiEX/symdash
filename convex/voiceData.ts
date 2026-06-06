@@ -466,3 +466,73 @@ export const webhookMeetingEnded = internalMutation({
     return { ok: true, cleared: rows.length };
   },
 });
+
+/**
+ * Webhook: a meeting's AI summary is ready → store it, and for room-scope calls
+ * also drop a system message into the room + save it as a company artifact.
+ */
+export const recordCallSummary = internalMutation({
+  args: { meetingId: v.string(), title: v.string(), summary: v.string() },
+  handler: async (ctx, args) => {
+    const m = await mappingFor(ctx, args.meetingId);
+    if (!m) return { ok: false };
+    const ts = now();
+    await ctx.db.insert("callSummaries", {
+      scope: m.scope,
+      scopeId: m.scopeId,
+      companyId: m.companyId ?? undefined,
+      title: args.title,
+      summary: args.summary,
+      createdAt: ts,
+    });
+
+    if (m.scope === "room") {
+      const roomId = ctx.db.normalizeId("chatRooms", m.scopeId);
+      const room = roomId ? await ctx.db.get(roomId) : null;
+      if (roomId && room) {
+        await ctx.db.insert("roomMessages", {
+          roomId,
+          companyId: room.companyId,
+          authorType: "system",
+          content: `📝 **Call summary**\n\n${args.summary}`,
+          mentions: [],
+          routedToAgentIds: [],
+          kind: "event",
+          createdAt: ts,
+        });
+        await ctx.db.patch(roomId, {
+          lastMessageAt: ts,
+          lastMessagePreview: "Call summary",
+          messageCount: room.messageCount + 1,
+          updatedAt: ts,
+        });
+        await ctx.db.insert("artifacts", {
+          companyId: room.companyId,
+          kind: "report",
+          title: args.title || `Call summary — ${room.name}`,
+          content: args.summary,
+          createdAt: ts,
+        });
+      }
+    }
+    return { ok: true };
+  },
+});
+
+/** Latest post-call summary for a call target (access-gated). */
+export const getCallSummary = query({
+  args: { scope: scopeValidator, scopeId: v.string() },
+  handler: async (ctx, args) => {
+    const r = await resolveScope(ctx, args.scope, args.scopeId);
+    if (!r) return null;
+    const row = await ctx.db
+      .query("callSummaries")
+      .withIndex("by_scope", (q) =>
+        q.eq("scope", args.scope).eq("scopeId", args.scopeId),
+      )
+      .order("desc")
+      .first();
+    if (!row) return null;
+    return { title: row.title, summary: row.summary, createdAt: row.createdAt };
+  },
+});

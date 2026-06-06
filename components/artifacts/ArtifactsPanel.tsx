@@ -156,9 +156,12 @@ function slugify(s: string): string {
 export function ArtifactsPanel({
   companyId,
   resizable = false,
+  embedded = false,
 }: {
   companyId: Id<"companies">;
   resizable?: boolean;
+  /** When hosted inside a Sheet, the Sheet supplies the glass chrome + width. */
+  embedded?: boolean;
 }) {
   const viewer = useArtifactViewer();
   const { activeId } = viewer;
@@ -200,10 +203,15 @@ export function ArtifactsPanel({
     <aside
       aria-label="Artifacts"
       className={cn(
-        "glass-panel relative flex h-full min-h-0 flex-col overflow-hidden rounded-2xl",
-        resizable ? "shrink-0" : "w-[88vw] max-w-[30rem]",
+        "relative flex h-full min-h-0 flex-col overflow-hidden",
+        embedded
+          ? "w-full"
+          : cn(
+              "glass-panel rounded-2xl",
+              resizable ? "shrink-0" : "w-[88vw] max-w-[30rem]",
+            ),
       )}
-      style={resizable ? { width } : undefined}
+      style={!embedded && resizable ? { width } : undefined}
     >
       {resizable && (
         <div

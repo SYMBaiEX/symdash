@@ -119,9 +119,12 @@ function primaryRoleFor(
 export function MembersPanel({
   roomId,
   companyId,
+  embedded = false,
 }: {
   roomId: Id<"chatRooms"> | null;
   companyId: Id<"companies">;
+  /** When hosted inside a Sheet, the Sheet supplies the glass chrome + width. */
+  embedded?: boolean;
 }) {
   const data = useQuery(api.members.listForPanel, { companyId }) as
     | { roles: PanelRole[]; members: PanelMember[] }
@@ -263,7 +266,10 @@ export function MembersPanel({
   return (
     <aside
       aria-label="Room members"
-      className="glass-panel flex h-full w-56 shrink-0 flex-col overflow-hidden rounded-2xl"
+      className={cn(
+        "flex h-full min-h-0 flex-col overflow-hidden",
+        embedded ? "w-full" : "glass-panel w-56 shrink-0 rounded-2xl",
+      )}
     >
       {/* Header */}
       <div className="flex items-center gap-2 border-b border-border/60 px-4 py-3">

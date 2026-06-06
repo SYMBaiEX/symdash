@@ -21,11 +21,14 @@ import {
   Captions,
   CaptionsOff,
   Aperture,
+  FileText,
+  ChevronDown,
 } from "lucide-react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { cn } from "@/lib/utils";
 import { agentHue } from "@/components/chat/types";
+import { Markdown } from "@/components/chat/Markdown";
 import {
   useVoice,
   type VoiceParticipant,
@@ -102,6 +105,11 @@ export function CallStage({
       }>
     | undefined;
 
+  const summary = useQuery(api.voiceData.getCallSummary, {
+    scope: target.scope,
+    scopeId: target.id,
+  }) as { title: string; summary: string; createdAt: number } | null | undefined;
+
   const hereConnected = voice.isActive(target) && voice.connected;
   const hereConnecting = voice.isActive(target) && voice.connecting;
 
@@ -154,6 +162,19 @@ export function CallStage({
             </p>
           </div>
         </header>
+      )}
+
+      {summary && (
+        <details className="group shrink-0 border-b border-border/60 px-4 py-2 sm:px-5">
+          <summary className="flex cursor-pointer list-none items-center gap-2 text-xs font-semibold text-muted-foreground hover:text-foreground">
+            <FileText className="size-3.5 text-emerald-400" aria-hidden />
+            Call summary
+            <ChevronDown className="ml-auto size-3.5 transition-transform group-open:rotate-180" aria-hidden />
+          </summary>
+          <div className="prose prose-sm prose-invert mt-2 max-h-44 max-w-none overflow-y-auto text-sm text-foreground">
+            <Markdown>{summary.summary}</Markdown>
+          </div>
+        </details>
       )}
 
       <div

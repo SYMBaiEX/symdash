@@ -70,6 +70,20 @@ const realtimekitWebhook = httpAction(async (ctx, request) => {
     (participant?.name as string) ??
     "Guest";
 
+  // meeting.summary payloads vary; the summary may be a string or an object.
+  const summaryRaw =
+    body.summary ??
+    (body.data as Record<string, unknown> | undefined)?.summary ??
+    meeting?.summary;
+  const summaryText =
+    typeof summaryRaw === "string"
+      ? summaryRaw
+      : ((summaryRaw as { text?: string; summary?: string } | undefined)?.text ??
+        (summaryRaw as { text?: string; summary?: string } | undefined)
+          ?.summary ??
+        "");
+  const meetingTitle = (meeting?.title as string) ?? "Call summary";
+
   try {
     if (!meetingId) {
       return new Response(JSON.stringify({ ok: true }), { status: 200 });
@@ -89,6 +103,14 @@ const realtimekitWebhook = httpAction(async (ctx, request) => {
       await ctx.runMutation(internal.voiceData.webhookMeetingEnded, {
         meetingId,
       });
+    } else if (event === "meeting.summary" || event.endsWith("summary")) {
+      if (summaryText) {
+        await ctx.runMutation(internal.voiceData.recordCallSummary, {
+          meetingId,
+          title: meetingTitle,
+          summary: summaryText,
+        });
+      }
     }
   } catch {
     // Never fail the webhook on a reconciliation hiccup — presence is best-effort.

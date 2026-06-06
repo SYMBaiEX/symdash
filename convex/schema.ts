@@ -1543,6 +1543,19 @@ export default defineSchema({
     .index("by_meeting", ["meetingId"])
     .index("by_scope", ["scope", "scopeId"]),
 
+  /**
+   * Post-call AI summaries (RealtimeKit `summarize_on_end` → webhook). Stored
+   * per call target so the conversation can surface "what was discussed".
+   */
+  callSummaries: defineTable({
+    scope: v.union(v.literal("room"), v.literal("dm"), v.literal("group")),
+    scopeId: v.string(),
+    companyId: v.optional(v.id("companies")),
+    title: v.string(),
+    summary: v.string(),
+    createdAt: v.number(),
+  }).index("by_scope", ["scope", "scopeId"]),
+
   // -------------------------------------------------------------------------
   // Server rail layout — PER-USER Discord-style server folders + ordering.
   //
