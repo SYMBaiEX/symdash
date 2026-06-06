@@ -191,7 +191,9 @@ export function ChatComposer({
       </AnimatePresence>
 
       <div className="glass-panel flex items-end gap-2 rounded-2xl p-1.5 pl-3.5 shadow-xl shadow-black/30">
-        <AtSign className="mb-2 size-4 shrink-0 text-muted-foreground" aria-hidden />
+        <div className="flex h-10 shrink-0 items-center" aria-hidden>
+          <AtSign className="size-4 text-muted-foreground" />
+        </div>
         <label className="sr-only" htmlFor="chat-composer-input">
           Message the crew
         </label>
