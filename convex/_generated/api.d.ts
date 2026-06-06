@@ -32,6 +32,7 @@ import type * as lib_ai from "../lib/ai.js";
 import type * as lib_planFallback from "../lib/planFallback.js";
 import type * as lib_scoring from "../lib/scoring.js";
 import type * as lib_worldgen from "../lib/worldgen.js";
+import type * as nav from "../nav.js";
 import type * as notifications from "../notifications.js";
 import type * as rooms from "../rooms.js";
 import type * as runtime from "../runtime.js";
@@ -77,6 +78,7 @@ declare const fullApi: ApiFromModules<{
   "lib/planFallback": typeof lib_planFallback;
   "lib/scoring": typeof lib_scoring;
   "lib/worldgen": typeof lib_worldgen;
+  nav: typeof nav;
   notifications: typeof notifications;
   rooms: typeof rooms;
   runtime: typeof runtime;

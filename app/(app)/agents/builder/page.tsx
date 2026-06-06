@@ -9,10 +9,12 @@
  * sends the operator to create one first; if there are several and none is
  * selected, it shows a lightweight company picker.
  *
- * Layout follows the admin gold-standard: a secondary-nav column on the left
- * (here: the agent roster, channel-list styled) + a glass-paneled content area
- * on the right, full-height, matching the Discord shell. The global CompanyRail
- * (far-left) is provided by the app layout — this page does not add another.
+ * Layout: the page renders ONE content pane filling the app layout's <main>.
+ * Internally that pane lays out [agent roster | editor] — the roster is a
+ * genuine master list (NOT tabs), so it stays as an in-pane left column owned
+ * by <AgentBuilder>. The unified Home nav (HomeSidebar) is col-2 for every
+ * global tool, so this page no longer renders its own global nav rail nor its
+ * own outer 2-column gutter (the layout provides `md:p-2.5`).
  *
  * Owned by the Agent Builder.
  */
@@ -33,17 +35,16 @@ import { fadeRise, STAGGER } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 
 /**
- * BuilderShell — the page chrome that mirrors the admin console: a glass nav
- * column (or a content fallback) on the left and a glass content pane on the
- * right, with the standard outer gutter. The roster lives *inside* AgentBuilder
- * (it owns both columns), so for the pre-builder states we render a single
- * glass pane that fills the row.
+ * BuilderShell — the in-<main> row that the builder (and its pre-builder
+ * states) fills. The app layout already provides the outer gutter (`md:p-2.5`)
+ * and the unified Home nav as col-2, so this adds NO own outer padding and NO
+ * global nav. <AgentBuilder> owns both internal columns (roster rail + glass
+ * form); for the pre-builder states we render a single glass pane that fills
+ * the row.
  */
 function BuilderShell({ children }: { children: React.ReactNode }) {
   return (
-    <div className="flex min-h-0 w-full flex-1 overflow-hidden gap-0 sm:gap-2.5 sm:p-2.5">
-      {children}
-    </div>
+    <div className="flex min-h-0 w-full flex-1 overflow-hidden">{children}</div>
   );
 }
 
@@ -56,7 +57,7 @@ function BuilderPane({
   children: React.ReactNode;
 }) {
   return (
-    <section className="glass-panel flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-none sm:rounded-2xl">
+    <section className="glass-panel flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-none md:rounded-2xl">
       <header className="flex h-13 shrink-0 items-center gap-3 border-b border-border/60 px-4 sm:px-5">
         <span
           aria-hidden

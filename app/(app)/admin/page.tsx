@@ -7,8 +7,8 @@ import * as Lucide from "lucide-react";
 
 import { api } from "@/convex/_generated/api";
 import { Skeleton } from "@/components/ui/skeleton";
-import { AdminNav } from "@/components/admin/AdminNav";
 import { AdminShellHeader } from "@/components/admin/AdminShellHeader";
+import { AdminTabs } from "@/components/admin/AdminTabs";
 import { AdminConsole } from "@/components/admin/AdminConsole";
 
 /**
@@ -16,8 +16,9 @@ import { AdminConsole } from "@/components/admin/AdminConsole";
  * to the command center. The seed admin (solsymbaiex@gmail.com) and invited
  * admins are promoted automatically on login (see convex/users.bootstrap).
  *
- * Styled to the Starlight Discord shell: a glass-panel AdminNav rail beside a
- * glass-headed main pane that owns its own scroll.
+ * Renders only its content pane — global tools live in HomeSidebar (col-2) and
+ * the admin sub-sections (Overview / Assets / Content) are an in-content
+ * AdminTabs strip beneath the slim header.
  */
 export default function AdminPage() {
   const router = useRouter();
@@ -28,19 +29,15 @@ export default function AdminPage() {
   }, [viewer, router]);
 
   return (
-    <div className="flex min-h-0 w-full flex-1 overflow-hidden gap-0 sm:gap-2.5 sm:p-2.5">
-      {/* ── Column: admin nav rail ── */}
-      <AdminNav />
+    <section className="glass-panel flex min-h-0 min-w-0 w-full flex-1 flex-col overflow-hidden rounded-none md:rounded-2xl">
+      <AdminShellHeader
+        icon={Lucide.ShieldCheck}
+        title="Admin Console"
+        eyebrow="Platform control & access"
+      />
+      <AdminTabs />
 
-      {/* ── Column: main pane ── */}
-      <section className="glass-panel flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-none sm:rounded-2xl">
-        <AdminShellHeader
-          icon={Lucide.ShieldCheck}
-          title="Admin Console"
-          eyebrow="Platform control & access"
-        />
-
-        <div className="min-h-0 flex-1 overflow-y-auto">
+      <div className="min-h-0 flex-1 overflow-y-auto">
           {viewer === undefined ? (
             <div className="mx-auto w-full max-w-5xl space-y-5 p-4 sm:p-6">
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
@@ -56,8 +53,7 @@ export default function AdminPage() {
           ) : (
             <div className="p-6 text-sm text-muted-foreground">Redirecting…</div>
           )}
-        </div>
-      </section>
-    </div>
+      </div>
+    </section>
   );
 }

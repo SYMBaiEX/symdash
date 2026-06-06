@@ -461,6 +461,100 @@ export const createFolder = mutation({
   },
 });
 
+/** Rename a folder (category). */
+export const renameFolder = mutation({
+  args: { folderId: v.id("chatFolders"), name: v.string() },
+  handler: async (ctx, args) => {
+    const folder = await ctx.db.get(args.folderId);
+    if (!folder) return;
+    await requireCompany(ctx, folder.companyId);
+    await ctx.db.patch(args.folderId, {
+      name: args.name.trim() || folder.name,
+    });
+  },
+});
+
+/**
+ * Delete a folder (category). Rooms inside it fall back to "uncategorized"
+ * (folderId cleared) — channels are never destroyed, just ungrouped.
+ */
+export const deleteFolder = mutation({
+  args: { folderId: v.id("chatFolders") },
+  handler: async (ctx, args) => {
+    const folder = await ctx.db.get(args.folderId);
+    if (!folder) return;
+    await requireCompany(ctx, folder.companyId);
+    const rooms = await ctx.db
+      .query("chatRooms")
+      .withIndex("by_folder", (q) => q.eq("folderId", args.folderId))
+      .collect();
+    for (const r of rooms) {
+      await ctx.db.patch(r._id, { folderId: undefined, updatedAt: now() });
+    }
+    await ctx.db.delete(args.folderId);
+  },
+});
+
+/**
+ * Move a room into a folder (category), or to uncategorized when folderId is
+ * omitted. Optionally set its order within the category.
+ */
+export const moveRoomToFolder = mutation({
+  args: {
+    roomId: v.id("chatRooms"),
+    folderId: v.optional(v.id("chatFolders")),
+    order: v.optional(v.number()),
+  },
+  handler: async (ctx, args) => {
+    const room = await ctx.db.get(args.roomId);
+    if (!room) throw new Error("Room not found");
+    await requireCompany(ctx, room.companyId);
+    // Guard the target folder belongs to the same company.
+    if (args.folderId) {
+      const folder = await ctx.db.get(args.folderId);
+      if (!folder || folder.companyId !== room.companyId) {
+        throw new Error("Folder not in this company");
+      }
+    }
+    await ctx.db.patch(args.roomId, {
+      folderId: args.folderId,
+      ...(args.order !== undefined ? { order: args.order } : {}),
+      updatedAt: now(),
+    });
+  },
+});
+
+/**
+ * Reorder a list of rooms (channels) within one category. Assigns each room
+ * `order = index` and (re)assigns the category via `folderId`. Used to commit a
+ * drag-reorder of a channel group.
+ */
+export const reorderRooms = mutation({
+  args: {
+    companyId: v.id("companies"),
+    roomIds: v.array(v.id("chatRooms")),
+    folderId: v.optional(v.id("chatFolders")),
+  },
+  handler: async (ctx, args) => {
+    await requireCompany(ctx, args.companyId);
+    if (args.folderId) {
+      const folder = await ctx.db.get(args.folderId);
+      if (!folder || folder.companyId !== args.companyId) {
+        throw new Error("Folder not in this company");
+      }
+    }
+    for (let i = 0; i < args.roomIds.length; i++) {
+      const room = await ctx.db.get(args.roomIds[i]);
+      if (!room || room.companyId !== args.companyId) continue;
+      await ctx.db.patch(args.roomIds[i], {
+        folderId: args.folderId,
+        order: i,
+        updatedAt: now(),
+      });
+    }
+  },
+});
+
 /** Archive (soft-hide) a room. */
 export const archiveRoom = mutation({
   args: { roomId: v.id("chatRooms") },

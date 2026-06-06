@@ -6,7 +6,6 @@ import { useQuery, useMutation } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import { useAuthActions } from "@convex-dev/auth/react";
 import { useRouter } from "next/navigation";
-import Link from "next/link";
 import { toast } from "sonner";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import * as Lucide from "lucide-react";
@@ -23,16 +22,13 @@ import { Switch } from "@/components/ui/switch";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 
 // ===========================================================================
-// Settings — converted to the Discord-shell secondary-nav pattern.
+// Settings — single content pane filling the layout's <main>.
 //
-// Mirrors the admin console (components/admin/AdminNav + AdminShellHeader +
-// app/(app)/admin/page.tsx): a glass-panel section rail on the left, a
-// glass-panel main pane on the right that owns its own scroll. The far-left
-// global CompanyRail is provided by the layout — we never add another.
-//
-// Sections are in-page client state (not routes), so the rail flips a local
-// `active` key instead of navigating. All existing wiring is preserved:
-// viewer profile read/write, active workspace, theme, and sign-out.
+// The unified Home nav is now the layout's col-2, so this page no longer ships
+// its own section rail or outer gutter wrapper. Sections (in-page client state,
+// not routes) live in a horizontal TAB STRIP under the slim pane header; the
+// strip flips a local `active` key instead of navigating. All existing wiring
+// is preserved: viewer profile read/write, active workspace, theme, sign-out.
 // ===========================================================================
 
 type SectionKey =
@@ -57,7 +53,7 @@ const SECTIONS: {
 ];
 
 // ---------------------------------------------------------------------------
-// Page — rail + main pane, full-height, min-h-0, own scroll.
+// Page — single content pane filling <main>: slim header + tab strip + scroll.
 // ---------------------------------------------------------------------------
 
 export default function SettingsPage() {
@@ -65,74 +61,9 @@ export default function SettingsPage() {
   const current = SECTIONS.find((s) => s.key === active) ?? SECTIONS[0];
 
   return (
-    <div className="flex min-h-0 w-full flex-1 overflow-hidden gap-0 sm:gap-2.5 sm:p-2.5">
-      {/* ── Column: settings section rail ── */}
-      <SettingsNav active={active} onSelect={setActive} />
-
-      {/* ── Column: main pane ── */}
-      <section className="glass-panel flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-none sm:rounded-2xl">
-        {/* Header — mirrors AdminShellHeader density. */}
-        <header className="flex h-13 shrink-0 items-center gap-3 border-b border-border/60 px-4 sm:px-5">
-          <span
-            aria-hidden
-            className={cn(
-              "flex size-8 shrink-0 items-center justify-center rounded-lg ring-1",
-              current.tone === "destructive"
-                ? "bg-destructive/12 text-destructive ring-destructive/25"
-                : "bg-primary/12 text-primary ring-primary/25",
-            )}
-            style={{
-              boxShadow:
-                current.tone === "destructive"
-                  ? "0 0 16px -6px var(--destructive)"
-                  : "0 0 16px -6px var(--glow)",
-            }}
-          >
-            <current.icon className="size-4" />
-          </span>
-          <div className="min-w-0 flex-1">
-            <h1 className="truncate font-heading text-sm font-semibold leading-tight tracking-tight text-foreground sm:text-base">
-              {current.label}
-            </h1>
-            <p className="mt-0.5 truncate text-[10px] uppercase tracking-[0.16em] text-muted-foreground/70">
-              {current.hint}
-            </p>
-          </div>
-        </header>
-
-        {/* Scrollable content — one section at a time. */}
-        <div className="min-h-0 flex-1 overflow-y-auto">
-          <div className="mx-auto w-full max-w-2xl px-4 py-5 sm:px-6 sm:py-7">
-            <AnimatePresence mode="wait" initial={false}>
-              <SectionPanel key={active} sectionKey={active} />
-            </AnimatePresence>
-          </div>
-        </div>
-      </section>
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// SettingsNav — the second column. Styled exactly like AdminNav: glass-panel,
-// icon-badge header, rounded nav rows (active = bg-primary/15 + primary icon),
-// full height + independently scrollable. Flips local section state.
-// ---------------------------------------------------------------------------
-
-function SettingsNav({
-  active,
-  onSelect,
-}: {
-  active: SectionKey;
-  onSelect: (key: SectionKey) => void;
-}) {
-  return (
-    <nav
-      aria-label="Settings sections"
-      className="glass-panel flex h-full w-full flex-col overflow-hidden rounded-none sm:w-62 sm:shrink-0 sm:rounded-2xl"
-    >
-      {/* Header — icon badge + title + eyebrow (mirrors AdminNav). */}
-      <header className="flex items-center gap-2.5 border-b border-border/60 px-3.5 py-3">
+    <section className="glass-panel flex min-h-0 min-w-0 w-full flex-1 flex-col overflow-hidden rounded-none md:rounded-2xl">
+      {/* Header — icon badge + title + eyebrow (admin density). */}
+      <header className="flex h-13 shrink-0 items-center gap-3 border-b border-border/60 px-4 sm:px-5">
         <span
           aria-hidden
           className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/12 text-primary ring-1 ring-primary/25"
@@ -140,74 +71,85 @@ function SettingsNav({
         >
           <Lucide.Settings className="size-4" />
         </span>
-        <span className="min-w-0 flex-1">
-          <span className="block truncate font-heading text-sm font-semibold leading-tight text-foreground">
+        <div className="min-w-0 flex-1">
+          <h1 className="truncate font-heading text-sm font-semibold leading-tight tracking-tight text-foreground sm:text-base">
             Settings
-          </span>
-          <span className="mt-0.5 block text-[10px] uppercase tracking-[0.16em] text-muted-foreground/70">
-            Profile &amp; preferences
-          </span>
-        </span>
+          </h1>
+          <p className="mt-0.5 truncate text-[10px] uppercase tracking-[0.16em] text-muted-foreground/70">
+            {current.hint}
+          </p>
+        </div>
       </header>
 
-      {/* Nav body — independently scrollable section list. */}
-      <div className="min-h-0 flex-1 overflow-y-auto px-2 py-2.5">
-        <p className="px-2 pb-1 pt-0.5 text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground/70">
-          Sections
-        </p>
-        <ul className="space-y-0.5">
-          {SECTIONS.map((section) => {
-            const isActive = active === section.key;
-            const Icon = section.icon;
-            const destructive = section.tone === "destructive";
-            return (
-              <li key={section.key}>
-                <button
-                  type="button"
-                  onClick={() => onSelect(section.key)}
-                  aria-current={isActive ? "true" : undefined}
-                  className={cn(
-                    "group flex min-h-10 w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-sm font-medium transition-colors",
-                    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                    isActive
-                      ? "bg-primary/15 text-foreground"
-                      : "text-muted-foreground hover:bg-muted/40 hover:text-foreground",
-                  )}
-                >
-                  <Icon
-                    className={cn(
-                      "size-4 shrink-0",
-                      isActive
-                        ? destructive
-                          ? "text-destructive"
-                          : "text-primary"
-                        : "text-muted-foreground/70 group-hover:text-foreground",
-                    )}
-                    aria-hidden
-                  />
-                  <span className="min-w-0 flex-1 truncate">{section.label}</span>
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-      </div>
+      {/* Tab strip — flips the active section (in-page state, not routes). */}
+      <SettingsTabs active={active} onSelect={setActive} />
 
-      {/* Footer — return to the command center (mirrors AdminNav). */}
-      <footer className="border-t border-border/60 px-2 py-2">
-        <Link
-          href="/command-center"
-          className={cn(
-            "flex min-h-10 w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-sm font-medium transition-colors",
-            "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-            "text-muted-foreground hover:bg-muted/40 hover:text-foreground",
-          )}
-        >
-          <Lucide.ArrowLeft className="size-4 shrink-0 text-muted-foreground/70" aria-hidden />
-          <span className="min-w-0 flex-1 truncate">Command Center</span>
-        </Link>
-      </footer>
-    </nav>
+      {/* Scrollable content — one section at a time. */}
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className="mx-auto w-full max-w-2xl px-4 py-5 sm:px-6 sm:py-7">
+          <AnimatePresence mode="wait" initial={false}>
+            <SectionPanel key={active} sectionKey={active} />
+          </AnimatePresence>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// SettingsTabs — horizontal in-pane tab strip (replaces the old col-2 rail).
+// Real <button>s; active = bg-primary/15 + foreground (icon text-primary, or
+// text-destructive for the destructive-tone section); inactive = muted.
+// ---------------------------------------------------------------------------
+
+function SettingsTabs({
+  active,
+  onSelect,
+}: {
+  active: SectionKey;
+  onSelect: (key: SectionKey) => void;
+}) {
+  return (
+    <div
+      role="tablist"
+      aria-label="Settings sections"
+      className="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-border/60 px-2 py-1.5 sm:px-3"
+    >
+      {SECTIONS.map((section) => {
+        const isActive = active === section.key;
+        const Icon = section.icon;
+        const destructive = section.tone === "destructive";
+        return (
+          <button
+            key={section.key}
+            type="button"
+            role="tab"
+            aria-selected={isActive}
+            onClick={() => onSelect(section.key)}
+            className={cn(
+              "group inline-flex min-h-9 shrink-0 items-center gap-2 rounded-lg px-3 text-sm font-medium transition-colors",
+              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              isActive
+                ? "bg-primary/15 text-foreground"
+                : "text-muted-foreground hover:bg-muted/40 hover:text-foreground",
+            )}
+          >
+            <Icon
+              className={cn(
+                "size-4 shrink-0",
+                isActive
+                  ? destructive
+                    ? "text-destructive"
+                    : "text-primary"
+                  : "text-muted-foreground/70 group-hover:text-foreground",
+              )}
+              aria-hidden
+            />
+            <span className="truncate">{section.label}</span>
+          </button>
+        );
+      })}
+    </div>
   );
 }
 

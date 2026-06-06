@@ -1,0 +1,209 @@
+"use client";
+
+import { createElement } from "react";
+import Link from "next/link";
+import * as Lucide from "lucide-react";
+import type { LucideIcon } from "lucide-react";
+
+import { cn } from "@/lib/utils";
+import { archetypeByKey } from "@/lib/catalog";
+import { RailTooltip } from "@/components/shell/PrimaryNav";
+import type { Id } from "@/convex/_generated/dataModel";
+
+const LucideIcons = Lucide as unknown as Record<string, LucideIcon>;
+
+// ---------------------------------------------------------------------------
+// Server-rail primitives — the Discord-style server pill + collapsible folder.
+//
+// Pill anatomy: a 48px squircle that morphs from rounded-[22px] (idle) toward
+// rounded-2xl on hover/active, with a left "pill" indicator that grows from a
+// dot (idle) → short (hover) → full (active). The folder square shows a 2×2
+// mini-grid of its servers; clicking it expands/collapses the group.
+// Presentational only (drag wiring lands in Wave 2).
+// ---------------------------------------------------------------------------
+
+export type RailCompany = {
+  _id: Id<"companies">;
+  name: string;
+  archetype: string;
+  status: string;
+};
+
+function initialsOf(name: string): string {
+  return (
+    name
+      .split(/\s+/)
+      .map((w) => w[0])
+      .slice(0, 2)
+      .join("")
+      .toUpperCase() || "·"
+  );
+}
+
+function iconFor(archetype: string): LucideIcon {
+  const name = archetypeByKey(archetype)?.icon ?? "Building2";
+  return LucideIcons[name] ?? Lucide.Building2;
+}
+
+/** The vertical left indicator (Discord's growing pill). */
+function PillIndicator({
+  active,
+  hasUnread,
+}: {
+  active: boolean;
+  hasUnread?: boolean;
+}) {
+  return (
+    <span
+      aria-hidden
+      className={cn(
+        "absolute -left-2 top-1/2 w-1 -translate-y-1/2 rounded-r-full bg-foreground transition-all duration-200",
+        active
+          ? "h-10"
+          : hasUnread
+            ? "h-2.5 group-hover:h-5"
+            : "h-0 group-hover:h-5",
+      )}
+      style={active ? { boxShadow: "0 0 6px 1px var(--glow)" } : undefined}
+    />
+  );
+}
+
+// ---------------------------------------------------------------------------
+// ServerRailItem — a single company "server" pill (Link to its route).
+// ---------------------------------------------------------------------------
+
+export function ServerRailItem({
+  company,
+  active,
+  unread = false,
+  nested = false,
+}: {
+  company: RailCompany;
+  active: boolean;
+  unread?: boolean;
+  /** Slightly smaller when rendered inside an expanded folder. */
+  nested?: boolean;
+}) {
+  const initials = initialsOf(company.name);
+  const dim = nested ? "size-9" : "size-12";
+
+  return (
+    <RailTooltip label={company.name}>
+      <Link
+        href={`/company/${company._id}`}
+        aria-label={company.name}
+        aria-current={active ? "page" : undefined}
+        className={cn(
+          "group relative flex items-center justify-center outline-none",
+          dim,
+        )}
+      >
+        <PillIndicator active={active} hasUnread={unread} />
+        <span
+          className={cn(
+            "flex size-full items-center justify-center overflow-hidden text-[11px] font-bold transition-all duration-200",
+            "ring-1 focus-visible:ring-2 focus-visible:ring-ring",
+            active
+              ? "rounded-2xl bg-primary/20 text-primary ring-primary/55 shadow-[0_0_12px_2px_rgba(var(--primary)/0.22)]"
+              : "rounded-[22px] bg-muted/45 text-muted-foreground ring-border/40 group-hover:rounded-2xl group-hover:bg-primary/12 group-hover:text-primary group-hover:ring-primary/40",
+          )}
+        >
+          {initials !== "·"
+            ? initials
+            : createElement(iconFor(company.archetype), {
+                className: "size-4",
+                "aria-hidden": true,
+              })}
+        </span>
+      </Link>
+    </RailTooltip>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// ServerFolderItem — a collapsible group of server pills.
+// ---------------------------------------------------------------------------
+
+export function ServerFolderItem({
+  name,
+  color,
+  collapsed,
+  companies,
+  activeCompanyId,
+  onToggle,
+}: {
+  name: string;
+  color?: string | null;
+  collapsed: boolean;
+  companies: RailCompany[];
+  activeCompanyId: Id<"companies"> | null;
+  onToggle: () => void;
+}) {
+  const containsActive = companies.some((c) => c._id === activeCompanyId);
+  const accent = color ?? "var(--primary)";
+
+  return (
+    <div className="flex w-full flex-col items-center gap-2">
+      {/* Folder square (collapsed = 2×2 preview; expanded = open chevron tile) */}
+      <RailTooltip label={name}>
+        <button
+          type="button"
+          onClick={onToggle}
+          aria-expanded={!collapsed}
+          aria-label={`${name} folder`}
+          className="group relative flex size-12 items-center justify-center outline-none"
+        >
+          <PillIndicator active={containsActive && collapsed} />
+          <span
+            className={cn(
+              "grid size-full place-items-center overflow-hidden rounded-[22px] p-1.5 transition-all duration-200 group-hover:rounded-2xl",
+              collapsed
+                ? "ring-1 ring-border/40 group-hover:ring-primary/40"
+                : "ring-1 ring-primary/30",
+            )}
+            style={{
+              background: `color-mix(in oklch, ${accent} 16%, transparent)`,
+            }}
+          >
+            {collapsed ? (
+              <span className="grid size-full grid-cols-2 grid-rows-2 gap-0.5">
+                {companies.slice(0, 4).map((c) => (
+                  <span
+                    key={String(c._id)}
+                    className="flex items-center justify-center rounded-[5px] bg-background/70 text-[7px] font-bold text-foreground/80"
+                  >
+                    {initialsOf(c.name).slice(0, 1)}
+                  </span>
+                ))}
+              </span>
+            ) : (
+              <Lucide.FolderOpen
+                className="size-5"
+                style={{ color: accent }}
+                aria-hidden
+              />
+            )}
+          </span>
+        </button>
+      </RailTooltip>
+
+      {/* Expanded children */}
+      {!collapsed && (
+        <div
+          className="flex w-full flex-col items-center gap-2 rounded-2xl py-1.5"
+          style={{ background: `color-mix(in oklch, ${accent} 8%, transparent)` }}
+        >
+          {companies.map((c) => (
+            <ServerRailItem
+              key={String(c._id)}
+              company={c}
+              active={c._id === activeCompanyId}
+              nested
+            />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

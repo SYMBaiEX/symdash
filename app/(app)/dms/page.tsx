@@ -7,7 +7,6 @@ import { MessagesSquare, AtSign, Crown, MessageSquare } from "lucide-react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 
-import { CompanySidebar } from "@/components/shell/CompanySidebar";
 import { DmList } from "@/components/chat/DmList";
 import { RoomMessage } from "@/components/chat/RoomMessage";
 import { ChatComposer } from "@/components/chat/ChatComposer";
@@ -42,9 +41,11 @@ interface CrewView {
  * /dms — the standalone Discord-style Direct Messages surface.
  *
  * Picks the active company off the viewer's active workspace (first company),
- * then renders the company sidebar + a two-pane DM view: the DmList rail on the
- * left and the selected DM's transcript + composer on the right. The transcript
- * reuses RoomMessage + ChatComposer; the room is marked read on view.
+ * then renders a SINGLE glass content pane that fills the layout's <main>
+ * (the unified Home nav is col-2). Inside the pane is a two-pane DM view: the
+ * DmList rail on the left and the selected DM's transcript + composer on the
+ * right. The transcript reuses RoomMessage + ChatComposer; the room is marked
+ * read on view.
  */
 export default function DmsPage() {
   const viewer = useQuery(api.users.viewer);
@@ -61,35 +62,31 @@ export default function DmsPage() {
   const companiesLoading = Boolean(workspaceId) && companies === undefined;
 
   return (
-    <div className="flex flex-1 min-h-0 w-full overflow-hidden">
-      <CompanySidebar companyId={companyId ?? undefined} />
+    <section className="glass-panel flex min-h-0 min-w-0 w-full flex-1 flex-col overflow-hidden rounded-none md:rounded-2xl">
+      {/* Page header — slim machined bar (matches the Discord shell) */}
+      <header className="flex h-13 shrink-0 items-center gap-2.5 border-b border-border/60 px-4 sm:px-6">
+        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-accent/25 bg-accent/15 ring-1 ring-accent/10">
+          <AtSign className="h-3.5 w-3.5 text-accent" />
+        </div>
+        <div className="min-w-0">
+          <h1 className="truncate font-heading text-sm font-semibold leading-none tracking-tight text-foreground">
+            Direct Messages
+          </h1>
+          <p className="mt-0.5 truncate text-[11px] uppercase tracking-widest text-muted-foreground">
+            Private 1:1 threads with your crew
+          </p>
+        </div>
+      </header>
 
-      <div className="flex flex-1 min-w-0 min-h-0 flex-col overflow-hidden">
-        {/* Page header — brushed machined bar (matches the Discord shell) */}
-        <header className="brushed flex h-13 shrink-0 items-center gap-2.5 border-b border-border/60 px-4 backdrop-blur-sm sm:px-6">
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-accent/25 bg-accent/15 ring-1 ring-accent/10">
-            <AtSign className="h-3.5 w-3.5 text-accent" />
-          </div>
-          <div className="min-w-0">
-            <h1 className="truncate font-heading text-sm font-semibold leading-none tracking-tight text-foreground">
-              Direct Messages
-            </h1>
-            <p className="mt-0.5 truncate text-[11px] uppercase tracking-widest text-muted-foreground">
-              Private 1:1 threads with your crew
-            </p>
-          </div>
-        </header>
-
-        {/* Body */}
-        {viewerLoading || companiesLoading ? (
-          <LoadingBody />
-        ) : !companyId ? (
-          <NoCompanyBody hasWorkspace={Boolean(workspaceId)} />
-        ) : (
-          <DmWorkspace companyId={companyId} />
-        )}
-      </div>
-    </div>
+      {/* Body */}
+      {viewerLoading || companiesLoading ? (
+        <LoadingBody />
+      ) : !companyId ? (
+        <NoCompanyBody hasWorkspace={Boolean(workspaceId)} />
+      ) : (
+        <DmWorkspace companyId={companyId} />
+      )}
+    </section>
   );
 }
 

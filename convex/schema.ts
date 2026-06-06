@@ -1350,4 +1350,36 @@ export default defineSchema({
     .index("by_room", ["roomId"])
     .index("by_company", ["companyId"])
     .index("by_room_identity", ["roomId", "identity"]),
+
+  // -------------------------------------------------------------------------
+  // Server rail layout — PER-USER Discord-style server folders + ordering.
+  //
+  // Folders and order are personal (like Discord): two members of the same
+  // company can group their server rail differently. `serverFolderItems` is the
+  // canonical per-user placement of each company ("server") in the rail —
+  // `folderId` null/absent means top-level. Companies with no item row are
+  // rendered top-level at the end (the rail auto-seeds an item only when the
+  // user first drags / folders them). All additive.
+  // -------------------------------------------------------------------------
+  serverFolders: defineTable({
+    userId: v.id("users"),
+    name: v.string(),
+    /** Optional accent color (hex / oklch) for the folder squircle. */
+    color: v.optional(v.string()),
+    order: v.number(),
+    collapsed: v.optional(v.boolean()),
+    createdAt: v.number(),
+  }).index("by_user", ["userId"]),
+
+  serverFolderItems: defineTable({
+    userId: v.id("users"),
+    companyId: v.id("companies"),
+    /** Absent / null = top-level in the rail; else nested under this folder. */
+    folderId: v.optional(v.id("serverFolders")),
+    order: v.number(),
+    createdAt: v.number(),
+  })
+    .index("by_user", ["userId"])
+    .index("by_user_company", ["userId", "companyId"])
+    .index("by_folder", ["folderId"]),
 });

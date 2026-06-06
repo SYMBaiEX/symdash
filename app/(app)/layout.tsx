@@ -2,10 +2,12 @@
 
 import { usePathname } from "next/navigation";
 import { Authenticated, AuthLoading, Unauthenticated } from "convex/react";
+import { cn } from "@/lib/utils";
 import { BootstrapGate } from "@/components/shell/BootstrapGate";
 import { VoiceProvider } from "@/components/voice/VoiceProvider";
 import { VoiceDock } from "@/components/voice/VoiceDock";
 import { CompanyRail } from "@/components/shell/CompanyRail";
+import { HomeSidebar } from "@/components/shell/HomeSidebar";
 import { Inspector } from "@/components/shell/Inspector";
 import { CommandMenu } from "@/components/shell/CommandMenu";
 import { TopBar } from "@/components/shell/TopBar";
@@ -80,6 +82,13 @@ function UnauthGate({ children }: { children: React.ReactNode }) {
 // ---------------------------------------------------------------------------
 
 export default function AppLayout({ children }: { children: React.ReactNode }) {
+  const pathname = usePathname() ?? "";
+  // Server routes render their own channel sidebar in-page; every other route
+  // gets the unified Home nav (HomeSidebar) as col-2. Public invite pages render
+  // bare. (Mobile shows neither here — the MobileNavDrawer carries nav.)
+  const showHomeSidebar =
+    !pathname.startsWith("/company/") && !pathname.startsWith("/invite/");
+
   return (
     <>
       <AuthLoading>
@@ -131,7 +140,18 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
                 office canvas / scroll areas fill the remaining height and are
                 never hidden behind the fixed MobileTabBar.
               */}
-              <div className="flex flex-1 min-h-0 overflow-hidden pb-[calc(3.5rem+env(safe-area-inset-bottom))] md:pb-0">
+              <div
+                className={cn(
+                  "flex flex-1 min-h-0 overflow-hidden pb-[calc(3.5rem+env(safe-area-inset-bottom))] md:pb-0",
+                  // Gutter only when the Home nav is shown (server routes bring
+                  // their own gutter in-page).
+                  showHomeSidebar && "md:gap-2.5 md:p-2.5",
+                )}
+              >
+                {/* Unified Home nav (col-2) on non-server routes — desktop only;
+                    mobile reaches it via the MobileNavDrawer. */}
+                {showHomeSidebar && <HomeSidebar className="hidden md:flex" />}
+
                 {/* Page content — each page is responsible for its own sidebar.
                     `min-h-0` + `min-w-0` let this flex child shrink below its
                     content so pages own their scroll instead of blowing the box

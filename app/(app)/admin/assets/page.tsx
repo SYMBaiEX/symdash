@@ -7,14 +7,15 @@ import { Image as ImageIcon } from "lucide-react";
 
 import { api } from "@/convex/_generated/api";
 import { Skeleton } from "@/components/ui/skeleton";
-import { AdminNav } from "@/components/admin/AdminNav";
 import { AdminShellHeader } from "@/components/admin/AdminShellHeader";
+import { AdminTabs } from "@/components/admin/AdminTabs";
 import { AssetManager } from "@/components/admin/AssetManager";
 
 /**
  * Admin Asset Manager (/admin/assets). Gated to admins — non-admins are
- * redirected to the command center. Shares the Starlight Discord shell: a
- * glass-panel AdminNav rail beside a glass-headed, self-scrolling main pane.
+ * redirected to the command center. Renders only its content pane — global
+ * tools live in HomeSidebar (col-2) and the admin sub-sections are an
+ * in-content AdminTabs strip beneath the slim header.
  */
 export default function AdminAssetsPage() {
   const router = useRouter();
@@ -25,19 +26,15 @@ export default function AdminAssetsPage() {
   }, [viewer, router]);
 
   return (
-    <div className="flex min-h-0 w-full flex-1 overflow-hidden gap-0 sm:gap-2.5 sm:p-2.5">
-      {/* ── Column: admin nav rail ── */}
-      <AdminNav />
+    <section className="glass-panel flex min-h-0 min-w-0 w-full flex-1 flex-col overflow-hidden rounded-none md:rounded-2xl">
+      <AdminShellHeader
+        icon={ImageIcon}
+        title="Asset Manager"
+        eyebrow="Swappable game assets"
+      />
+      <AdminTabs />
 
-      {/* ── Column: main pane ── */}
-      <section className="glass-panel flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-none sm:rounded-2xl">
-        <AdminShellHeader
-          icon={ImageIcon}
-          title="Asset Manager"
-          eyebrow="Swappable game assets"
-        />
-
-        <div className="min-h-0 flex-1 overflow-y-auto">
+      <div className="min-h-0 flex-1 overflow-y-auto">
           {viewer === undefined ? (
             <div className="mx-auto w-full max-w-6xl space-y-5 p-4 sm:p-6">
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -61,8 +58,7 @@ export default function AdminAssetsPage() {
           ) : (
             <div className="p-6 text-sm text-muted-foreground">Redirecting…</div>
           )}
-        </div>
-      </section>
-    </div>
+      </div>
+    </section>
   );
 }
