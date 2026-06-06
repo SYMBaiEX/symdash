@@ -15,6 +15,7 @@ import {
   navIcon,
 } from "@/components/shell/PrimaryNav";
 import { UserArea } from "@/components/shell/UserArea";
+import { VoiceConnectedPanel } from "@/components/voice/VoiceConnectedPanel";
 
 // ---------------------------------------------------------------------------
 // HomeSidebar — the second column for every NON-server route.
@@ -103,7 +104,10 @@ export function HomeSidebar({ className }: { className?: string }) {
         })}
       </div>
 
-      {/* Footer — viewer identity + status + voice controls */}
+      {/* Voice-connected panel sits just above the identity footer. */}
+      <VoiceConnectedPanel />
+
+      {/* Footer — viewer identity + status */}
       <UserArea />
     </nav>
   );

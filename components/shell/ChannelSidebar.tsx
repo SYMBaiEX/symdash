@@ -58,6 +58,7 @@ import { useVoice } from "@/components/voice/VoiceProvider";
 import { useUIStore } from "@/lib/store";
 import { useCollapsed } from "@/hooks/use-collapsed";
 import { UserArea } from "@/components/shell/UserArea";
+import { VoiceConnectedPanel } from "@/components/voice/VoiceConnectedPanel";
 import InviteDialog from "@/components/social/InviteDialog";
 import { ServerSettingsDialog } from "@/components/company/ServerSettingsDialog";
 import { AddAgentDialog } from "@/components/rooms/AddAgentDialog";
@@ -842,6 +843,10 @@ export function ChannelSidebar({
           )}
         </CollapsibleSection>
       </div>
+
+      {/* Voice-connected panel — sits in the channel panel just ABOVE the
+          footer tool row (not down in the identity row). */}
+      <VoiceConnectedPanel />
 
       {/* Footer utility row — demoted company tools ----------------------- */}
       <footer className="border-t border-border/60 px-2 py-2">
