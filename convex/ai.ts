@@ -1,9 +1,11 @@
 import { action, internalAction } from "./_generated/server";
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
-import { generateObject, generateText } from "ai";
+import type { Id } from "./_generated/dataModel";
+import { generateObject, generateText, stepCountIs } from "ai";
 import { z } from "zod";
 import { chatModel } from "./lib/ai";
+import { buildAgentTools, type Teammate } from "./agentTools";
 import { buildFallbackPlan, ALL_ROLE_KEYS } from "./lib/planFallback";
 import { computeRewardScore, rewardToEconomy } from "./lib/scoring";
 import { buildSystemPrompt, estimateCostCents } from "./lib/agentContext";
@@ -464,6 +466,20 @@ export const runTask = internalAction({
         level: "success",
         data: { taskId: args.taskId },
       });
+
+      // Deliver a feedback update back into the chat where it was requested.
+      const sourceRoomId = (
+        task.inputData as { sourceRoomId?: Id<"chatRooms"> } | undefined | null
+      )?.sourceRoomId;
+      if (sourceRoomId) {
+        await ctx.runMutation(internal.rooms.postAgentMessage, {
+          roomId: sourceRoomId,
+          authorAgentId: agent._id,
+          authorType: "agent",
+          content: `✓ Done — ${task.title}. ${object.summary}`,
+          taskId: args.taskId,
+        });
+      }
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
 
@@ -493,6 +509,19 @@ export const runTask = internalAction({
           data: { error: message },
           severity: "error",
         });
+
+        const sourceRoomId = (
+          task.inputData as { sourceRoomId?: Id<"chatRooms"> } | undefined | null
+        )?.sourceRoomId;
+        if (sourceRoomId) {
+          await ctx.runMutation(internal.rooms.postAgentMessage, {
+            roomId: sourceRoomId,
+            authorAgentId: agent._id,
+            authorType: "agent",
+            content: `⚠ ${task.title} hit a snag and I couldn't finish it. I'll regroup and try again.`,
+            taskId: args.taskId,
+          });
+        }
       } catch {
         // Swallow secondary failures — nothing more we can do here.
       }
@@ -588,13 +617,6 @@ export const replyToChat = internalAction({
 // replyInRoom — room-aware responder with CEO delegation.
 // ---------------------------------------------------------------------------
 
-const ceoRoomSchema = z.object({
-  reply: z.string(),
-  /** roleKey of a teammate to hand off to, or null to handle it yourself. */
-  delegateToRoleKey: z.string().nullable(),
-  delegateReason: z.string().nullable(),
-});
-
 export const replyInRoom = internalAction({
   args: {
     roomId: v.id("chatRooms"),
@@ -647,100 +669,103 @@ export const replyInRoom = internalAction({
           ? "This is the company-wide channel."
           : `This is the "${room.name}" channel${room.topic ? ` — ${room.topic}` : ""}.`;
 
-    const baseSystem =
+    const teammates: Teammate[] = companyAgents
+      .filter((a) => a._id !== agent._id)
+      .map((a) => ({
+        _id: a._id,
+        name: a.name,
+        role: a.role,
+        roleKey: a.roleKey,
+        isCeo: a.isCeo,
+      }));
+
+    const system =
       `You are ${agent.name}, the ${agent.role} at ${company.name}, a ` +
       `${company.archetype} company. Company goal: ${company.goal}. ` +
       (agent.personality ? `Personality: ${agent.personality}. ` : "") +
-      (roster ? `Teammates: ${roster}. ` : "") +
+      (roster
+        ? `Teammates (assign work or hand off to them by roleKey): ${roster}. `
+        : "") +
       `${roomContext} ` +
-      "Reply to the room concisely and in character. You are chatting/coordinating, " +
-      "not executing — never claim to have spent money, published, emailed, or used " +
-      "integrations; real work happens through an approved task. Keep it to a few sentences.";
+      "You can ACT, not just chat. When the operator asks you to actually DO real " +
+      "work (research, draft, build, analyze, ship), call the create_task tool to " +
+      "create and queue a real task — assign it to the right teammate by roleKey or " +
+      "take it yourself; never claim you'll do something without creating the task. " +
+      "Use list_tasks / get_task_status to check existing work first when relevant. " +
+      (args.allowDelegation
+        ? "If it's clearly outside your specialty, use handoff_to_teammate. "
+        : "") +
+      "After any tool use, write ONE short, in-character sentence to the operator " +
+      "summarizing what you did or found.";
+
+    // Open a streaming assistant message; its parts grow as the loop runs so the
+    // operator watches the tool calls happen live (Convex reactivity).
+    const messageId = await ctx.runMutation(internal.rooms.beginAgentMessage, {
+      roomId: args.roomId,
+      authorAgentId: agent._id,
+      taskId: task?._id,
+    });
+
+    const tools = buildAgentTools(ctx, {
+      companyId: company._id,
+      agentId: agent._id,
+      roomId: args.roomId,
+      agentName: agent.name,
+      teammates,
+      allowDelegation: args.allowDelegation,
+    });
 
     try {
-      // CEO fallback path: decide whether to handle or delegate to a specialist.
-      if (args.allowDelegation && agent.isCeo) {
-        const specialistKeys = companyAgents
-          .filter((a) => a._id !== agent._id)
-          .map((a) => a.roleKey);
-
-        const { object, usage } = await generateObject({
-          model: chatModel(),
-          schema: ceoRoomSchema,
-          system:
-            baseSystem +
-            " As CEO, you may either answer directly or delegate to the most " +
-            "fitting teammate. Set `delegateToRoleKey` to one of [" +
-            specialistKeys.join(", ") +
-            "] when a specialist should own this, otherwise null. Always include " +
-            "a short `reply` to the operator (acknowledge + hand off, or answer).",
-          messages,
-        });
-
-        const costCents = estimateCostCents(usage);
-        if (costCents > 0) {
-          await ctx.runMutation(internal.ledger.recordModelCost, {
-            companyId: company._id,
-            agentId: agent._id,
-            costCents,
-          });
-        }
-
-        // Post the CEO's reply.
-        await ctx.runMutation(internal.rooms.postAgentMessage, {
-          roomId: args.roomId,
-          authorAgentId: agent._id,
-          authorType: "agent",
-          content: object.reply?.trim() || "On it.",
-        });
-
-        // Resolve delegation target.
-        const wantKey = (object.delegateToRoleKey ?? "").trim().toLowerCase();
-        const target =
-          wantKey && wantKey !== "null"
-            ? companyAgents.find(
-                (a) => a._id !== agent._id && a.roleKey.toLowerCase() === wantKey,
-              )
-            : undefined;
-
-        if (target) {
-          await ctx.runMutation(internal.rooms.recordDelegation, {
-            companyId: company._id,
-            roomId: args.roomId,
-            fromAgentId: agent._id,
-            toAgentId: target._id,
-            reason: object.delegateReason?.trim() || "Specialist handoff.",
-            taskId: task?._id,
-          });
-
-          const handoffId = await ctx.runMutation(
-            internal.rooms.postAgentMessage,
-            {
-              roomId: args.roomId,
-              authorType: "system",
-              content: `${agent.name} handed this to ${target.name} (${target.role}).`,
-              kind: "handoff",
-            },
-          );
-
-          await ctx.scheduler.runAfter(700, internal.ai.replyInRoom, {
-            roomId: args.roomId,
-            agentId: target._id,
-            triggerMessageId: handoffId,
-            allowDelegation: false,
-          });
-        }
-        return;
-      }
-
-      // Normal responder.
-      const { text, usage } = await generateText({
-        model: chatModel(),
-        system: baseSystem,
+      const result = await generateText({
+        model: chatModel(agent.model ?? undefined),
+        system,
         messages,
+        tools,
+        stopWhen: stepCountIs(6),
+        onStepFinish: async ({ toolCalls, toolResults }) => {
+          for (const call of toolCalls ?? []) {
+            const res = (toolResults ?? []).find(
+              (r) => r.toolCallId === call.toolCallId,
+            );
+            const raw: unknown = res
+              ? "output" in res
+                ? res.output
+                : (res as { result?: unknown }).result
+              : undefined;
+            const isError =
+              !!raw && typeof raw === "object" && "error" in raw;
+            const taskId =
+              raw && typeof raw === "object" && "taskId" in raw
+                ? String((raw as { taskId: unknown }).taskId)
+                : undefined;
+
+            await ctx.runMutation(internal.rooms.appendMessagePart, {
+              messageId,
+              part: {
+                type: "tool",
+                toolName: call.toolName,
+                state: isError ? "output-error" : "output-available",
+                input: call.input,
+                output: isError ? undefined : raw,
+                errorText: isError
+                  ? String((raw as { error: unknown }).error)
+                  : undefined,
+                taskId,
+              },
+            });
+            await ctx.runMutation(internal.tasks.recordToolCall, {
+              companyId: company._id,
+              agentId: agent._id,
+              toolName: call.toolName,
+              args: call.input,
+              result: raw,
+              status: isError ? "error" : "success",
+            });
+          }
+        },
       });
 
-      const costCents = estimateCostCents(usage);
+      const costCents = estimateCostCents(result.usage);
       if (costCents > 0) {
         await ctx.runMutation(internal.ledger.recordModelCost, {
           companyId: company._id,
@@ -749,18 +774,13 @@ export const replyInRoom = internalAction({
         });
       }
 
-      await ctx.runMutation(internal.rooms.postAgentMessage, {
-        roomId: args.roomId,
-        authorAgentId: agent._id,
-        authorType: "agent",
-        content:
-          text?.trim() || "Give me a moment — circling back on that shortly.",
+      await ctx.runMutation(internal.rooms.finalizeAgentMessage, {
+        messageId,
+        content: result.text?.trim() || "On it.",
       });
     } catch {
-      await ctx.runMutation(internal.rooms.postAgentMessage, {
-        roomId: args.roomId,
-        authorAgentId: agent._id,
-        authorType: "agent",
+      await ctx.runMutation(internal.rooms.finalizeAgentMessage, {
+        messageId,
         content:
           "Sorry, I hit a snag reaching the comms array. Try me again in a sec.",
       });

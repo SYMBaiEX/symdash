@@ -3,7 +3,8 @@
 import * as React from "react";
 import { motion } from "motion/react";
 import { cn } from "@/lib/utils";
-import { agentHue, type MessageLite } from "./types";
+import { agentHue, type MessageLite, type MessagePart } from "./types";
+import { MessageParts } from "./MessageParts";
 
 /**
  * A single room message row. Three author kinds:
@@ -40,6 +41,20 @@ export const RoomMessage = React.memo(function RoomMessage({
   const isUser = message.authorType === "user";
   const hue = message.authorAgentId ? agentHue(String(message.authorAgentId)) : undefined;
 
+  // Rich agent turns carry ordered parts: tool/reasoning render as cards above
+  // the prose; text parts collapse into the chat bubble (plain messages have no
+  // parts, so this falls back to `content`).
+  const parts = (message.parts ?? null) as MessagePart[] | null;
+  const toolParts = parts ? parts.filter((p) => p.type !== "text") : [];
+  const textFromParts = parts
+    ? parts
+        .filter((p): p is Extract<MessagePart, { type: "text" }> => p.type === "text")
+        .map((p) => p.text)
+        .filter(Boolean)
+        .join("\n\n")
+    : "";
+  const text = textFromParts || message.content;
+
   return (
     <motion.div
       initial={{ opacity: 0, y: 6 }}
@@ -65,7 +80,12 @@ export const RoomMessage = React.memo(function RoomMessage({
         </div>
       )}
 
-      <div className={cn("flex max-w-[78%] flex-col gap-1", isUser ? "items-end" : "items-start")}>
+      <div
+        className={cn(
+          "flex flex-col gap-1.5",
+          isUser ? "max-w-[78%] items-end" : "max-w-[86%] items-start",
+        )}
+      >
         {!isUser && (
           <div className="flex items-center gap-1.5 px-0.5">
             <span className="text-xs font-medium text-foreground/90" style={{ color: hue }}>
@@ -81,25 +101,36 @@ export const RoomMessage = React.memo(function RoomMessage({
             )}
           </div>
         )}
-        <div
-          className={cn(
-            "rounded-2xl px-3.5 py-2 text-sm leading-relaxed whitespace-pre-wrap break-words",
-            ambient
-              ? "bg-background/55 backdrop-blur-md"
-              : isUser
-                ? "bg-primary/18 text-foreground"
-                : "glass-panel",
-            isUser ? "rounded-tr-sm" : "rounded-tl-sm",
-          )}
-        >
-          {message.pending ? (
-            <span className="inline-flex items-center gap-1.5 text-muted-foreground">
-              <PendingDots />
-            </span>
-          ) : (
-            message.content
-          )}
-        </div>
+
+        {/* Tool / reasoning cards (rich agent turns) */}
+        {!ambient && toolParts.length > 0 && (
+          <div className="w-full min-w-[min(20rem,80vw)]">
+            <MessageParts parts={toolParts} />
+          </div>
+        )}
+
+        {/* Prose bubble (or typing indicator) */}
+        {(text || message.pending || toolParts.length === 0) && (
+          <div
+            className={cn(
+              "rounded-2xl px-3.5 py-2 text-sm leading-relaxed whitespace-pre-wrap break-words",
+              ambient
+                ? "bg-background/55 backdrop-blur-md"
+                : isUser
+                  ? "bg-primary/18 text-foreground"
+                  : "glass-panel",
+              isUser ? "rounded-tr-sm" : "rounded-tl-sm",
+            )}
+          >
+            {text}
+            {message.pending && (
+              <span className="inline-flex items-center gap-1.5 align-middle text-muted-foreground">
+                {text ? "  " : null}
+                <PendingDots />
+              </span>
+            )}
+          </div>
+        )}
       </div>
     </motion.div>
   );

@@ -340,6 +340,11 @@ export const listMessages = query({
           kind: m.kind,
           pending: m.pending ?? false,
           taskId: m.taskId ?? null,
+          /** Ordered reasoning/tool/text parts for the rich agent turn (or null). */
+          parts:
+            ((m.meta as { parts?: unknown[] } | undefined)?.parts as
+              | unknown[]
+              | undefined) ?? null,
           createdAt: m.createdAt,
         };
       }),
@@ -1043,6 +1048,72 @@ export const postAgentMessage = internalMutation({
     });
     await touchRoomImpl(ctx, args.roomId, args.content, ts);
     return id;
+  },
+});
+
+// ---------------------------------------------------------------------------
+// Streaming agent turn — a PENDING assistant message whose `meta.parts` grow as
+// the in-chat tool loop runs. Convex reactivity streams each appended part to
+// the client, so the operator watches reasoning + tool calls happen live.
+// `parts` items are { type:"tool"|"text"|"reasoning", ... } (AI-Elements shaped).
+// ---------------------------------------------------------------------------
+
+export const beginAgentMessage = internalMutation({
+  args: {
+    roomId: v.id("chatRooms"),
+    authorAgentId: v.id("agents"),
+    taskId: v.optional(v.id("tasks")),
+  },
+  handler: async (ctx, args): Promise<Id<"roomMessages">> => {
+    const room = await ctx.db.get(args.roomId);
+    if (!room) throw new Error("Room not found");
+    return await ctx.db.insert("roomMessages", {
+      roomId: args.roomId,
+      companyId: room.companyId,
+      authorType: "agent",
+      authorAgentId: args.authorAgentId,
+      content: "",
+      mentions: [],
+      routedToAgentIds: [],
+      taskId: args.taskId ?? room.taskId,
+      kind: "text",
+      pending: true,
+      meta: { parts: [] },
+      createdAt: now(),
+    });
+  },
+});
+
+/** Append a part (reasoning / tool / text) to a streaming agent message. */
+export const appendMessagePart = internalMutation({
+  args: { messageId: v.id("roomMessages"), part: v.any() },
+  handler: async (ctx, args) => {
+    const m = await ctx.db.get(args.messageId);
+    if (!m) return;
+    const meta = (m.meta ?? {}) as { parts?: unknown[] };
+    const parts = Array.isArray(meta.parts) ? meta.parts : [];
+    parts.push(args.part);
+    await ctx.db.patch(args.messageId, { meta: { ...meta, parts } });
+  },
+});
+
+/** Finalize a streaming agent message: append the final text + clear pending. */
+export const finalizeAgentMessage = internalMutation({
+  args: { messageId: v.id("roomMessages"), content: v.string() },
+  handler: async (ctx, args) => {
+    const m = await ctx.db.get(args.messageId);
+    if (!m) return;
+    const meta = (m.meta ?? {}) as { parts?: unknown[] };
+    const parts = Array.isArray(meta.parts) ? [...meta.parts] : [];
+    const content = args.content.trim();
+    if (content) parts.push({ type: "text", text: content });
+    const preview = content || "Done.";
+    await ctx.db.patch(args.messageId, {
+      content: preview,
+      pending: false,
+      meta: { ...meta, parts },
+    });
+    await touchRoomImpl(ctx, m.roomId, preview, now());
   },
 });
 

@@ -24,6 +24,24 @@ export interface FolderLite {
   icon?: string;
 }
 
+/**
+ * An ordered piece of a rich agent turn (AI-Elements shaped). Tool parts carry
+ * the call input + result; the agent's prose is a text part. Persisted on
+ * `roomMessages.meta.parts` and streamed in live as the tool loop runs.
+ */
+export type MessagePart =
+  | { type: "text"; text: string }
+  | { type: "reasoning"; text: string }
+  | {
+      type: "tool";
+      toolName: string;
+      state: "input-available" | "output-available" | "output-error";
+      input?: unknown;
+      output?: unknown;
+      errorText?: string;
+      taskId?: string | null;
+    };
+
 /** A message as returned by `api.rooms.listMessages`. */
 export interface MessageLite {
   id: Id<"roomMessages">;
@@ -36,6 +54,8 @@ export interface MessageLite {
   kind: "text" | "event" | "artifact" | "handoff";
   pending: boolean;
   taskId: Id<"tasks"> | null;
+  /** Rich agent-turn parts (tool calls + reasoning + text); null for plain msgs. */
+  parts?: MessagePart[] | null;
   createdAt: number;
 }
 

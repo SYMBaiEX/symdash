@@ -2,6 +2,7 @@ import {
   query,
   mutation,
   internalMutation,
+  internalQuery,
 } from "./_generated/server";
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
@@ -561,6 +562,187 @@ export const recordToolCall = internalMutation({
       createdAt: now(),
     });
     return id;
+  },
+});
+
+// ---------------------------------------------------------------------------
+// Agent-facing internal task ops — called by the in-chat agent tool loop
+// (convex/agentTools.ts). These run WITHOUT a viewer (scheduled actions have no
+// auth identity), so they skip requireCompany and trust the caller (the runtime
+// already authorized the room/agent). Company-scoped; safe internal operations.
+// ---------------------------------------------------------------------------
+
+/** Create a task on an agent's behalf; optionally queue it to run now. */
+export const agentCreateTask = internalMutation({
+  args: {
+    companyId: v.id("companies"),
+    createdByAgentId: v.id("agents"),
+    assignedAgentId: v.optional(v.id("agents")),
+    title: v.string(),
+    goal: v.string(),
+    taskType: v.optional(v.string()),
+    priority: v.optional(
+      v.union(
+        v.literal("low"),
+        v.literal("normal"),
+        v.literal("high"),
+        v.literal("urgent"),
+      ),
+    ),
+    riskLevel: v.optional(
+      v.union(v.literal("low"), v.literal("medium"), v.literal("high")),
+    ),
+    approvalRequired: v.optional(v.boolean()),
+    /** Default true — queue the task so it actually runs. */
+    run: v.optional(v.boolean()),
+    /** Chat room this was requested in — the result is posted back here. */
+    sourceRoomId: v.optional(v.id("chatRooms")),
+  },
+  handler: async (ctx, args) => {
+    const ts = now();
+    const taskType = args.taskType ?? "general";
+    const stationType = stationForTaskType(taskType);
+    const approvalRequired = args.approvalRequired ?? false;
+    const assignedAgentId = args.assignedAgentId ?? args.createdByAgentId;
+    const wantRun = (args.run ?? true) && !approvalRequired;
+    const status = approvalRequired
+      ? ("waiting_approval" as const)
+      : wantRun
+        ? ("queued" as const)
+        : ("draft" as const);
+
+    const taskId = await ctx.db.insert("tasks", {
+      companyId: args.companyId,
+      assignedAgentId,
+      createdBy: "ceo_agent",
+      title: args.title,
+      goal: args.goal,
+      taskType,
+      status,
+      stationType,
+      priority: args.priority ?? "normal",
+      requiredTools: [],
+      riskLevel: args.riskLevel ?? "low",
+      approvalRequired,
+      inputData: args.sourceRoomId
+        ? { sourceRoomId: args.sourceRoomId }
+        : undefined,
+      outputArtifactIds: [],
+      createdAt: ts,
+      updatedAt: ts,
+    });
+
+    if (approvalRequired) {
+      await ctx.db.insert("approvals", {
+        companyId: args.companyId,
+        taskId,
+        type: "custom",
+        title: args.title,
+        description: args.goal,
+        riskLevel: args.riskLevel ?? "low",
+        status: "pending",
+        requestedBy: "agent",
+        requestedAt: ts,
+      });
+      await ctx.db.insert("notifications", {
+        companyId: args.companyId,
+        type: "approval_required",
+        title: `Approval required: ${args.title}`,
+        body: args.goal,
+        level: "approval",
+        read: false,
+        data: { taskId },
+        createdAt: ts,
+      });
+    }
+
+    if (wantRun && assignedAgentId) {
+      const station = await ctx.db
+        .query("stations")
+        .withIndex("by_company_type", (q) =>
+          q.eq("companyId", args.companyId).eq("type", stationType),
+        )
+        .first();
+      await ctx.db.patch(assignedAgentId, {
+        currentState: "routing",
+        targetStationId: station?._id,
+        currentTaskId: taskId,
+        updatedAt: ts,
+      });
+      await ctx.scheduler.runAfter(0, internal.taskWorkflow.startTaskWorkflow, {
+        taskId,
+      });
+    }
+
+    return { taskId, status, title: args.title };
+  },
+});
+
+/** Compact task list for the agent tool loop. */
+export const agentListTasks = internalQuery({
+  args: {
+    companyId: v.id("companies"),
+    status: v.optional(v.string()),
+    limit: v.optional(v.number()),
+  },
+  handler: async (ctx, args) => {
+    const all = await ctx.db
+      .query("tasks")
+      .withIndex("by_company", (q) => q.eq("companyId", args.companyId))
+      .collect();
+    const filtered = args.status
+      ? all.filter((t) => t.status === args.status)
+      : all;
+    const sorted = filtered
+      .sort((a, b) => b.createdAt - a.createdAt)
+      .slice(0, Math.min(args.limit ?? 12, 25));
+    const out: Array<{
+      id: string;
+      title: string;
+      status: string;
+      goal: string;
+      priority: string;
+      assignedTo: string | null;
+    }> = [];
+    for (const t of sorted) {
+      const a = t.assignedAgentId ? await ctx.db.get(t.assignedAgentId) : null;
+      out.push({
+        id: String(t._id),
+        title: t.title,
+        status: t.status,
+        goal: t.goal,
+        priority: t.priority,
+        assignedTo: a?.name ?? null,
+      });
+    }
+    return out;
+  },
+});
+
+/** One task's status + result summary for the agent tool loop. */
+export const agentGetTask = internalQuery({
+  args: { companyId: v.id("companies"), taskId: v.id("tasks") },
+  handler: async (ctx, args) => {
+    const t = await ctx.db.get(args.taskId);
+    if (!t || t.companyId !== args.companyId) return null;
+    const agent = t.assignedAgentId ? await ctx.db.get(t.assignedAgentId) : null;
+    const resultText =
+      typeof t.result === "string"
+        ? t.result
+        : t.result
+          ? JSON.stringify(t.result).slice(0, 600)
+          : null;
+    return {
+      id: String(t._id),
+      title: t.title,
+      status: t.status,
+      goal: t.goal,
+      assignedTo: agent?.name ?? null,
+      qualityScore: t.qualityScore ?? null,
+      blockedReason: t.blockedReason ?? null,
+      result: resultText,
+      error: t.error ?? null,
+    };
   },
 });
 
