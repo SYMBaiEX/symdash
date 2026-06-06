@@ -154,9 +154,10 @@ export interface ChannelSidebarProps {
 }
 
 // ---------------------------------------------------------------------------
-// Demoted company tools — the footer utility row of small icon buttons.
-// Integrations additionally deep-links to /integrations (Link), the rest just
-// flip the shell view via onSelectView(key).
+// Demoted company tools — the footer utility row of small icon buttons. Each
+// flips the in-company shell view via onSelectView(key) (MainPane renders it in
+// the right pane); none of them navigate away to a global page. Settings is the
+// one account-level destination, kept here for quick reach.
 // ---------------------------------------------------------------------------
 
 const FOOTER_TOOLS: {
@@ -169,7 +170,7 @@ const FOOTER_TOOLS: {
   { key: "agents", label: "Agents", icon: Users },
   { key: "ledger", label: "Ledger", icon: Receipt },
   { key: "upgrades", label: "Upgrades", icon: Sparkles },
-  { key: "integrations", label: "Integrations", icon: Workflow, href: "/integrations" },
+  { key: "integrations", label: "Integrations", icon: Workflow },
   { key: "traces", label: "Traces", icon: Activity },
   { key: "settings", label: "Settings", icon: Settings },
 ];

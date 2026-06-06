@@ -35,7 +35,7 @@ import { TaskBoard } from "@/components/tasks/TaskBoard";
 import { AgentRoster } from "@/components/agents/AgentRoster";
 import { CompanyLedger } from "@/components/company/CompanyLedger";
 import { UpgradeShop } from "@/components/company/UpgradeShop";
-import { IntegrationLibrary } from "@/components/integrations/IntegrationLibrary";
+import { CompanyIntegrations } from "@/components/integrations/CompanyIntegrations";
 import { TraceView } from "@/components/dev/TraceView";
 
 import { Button } from "@/components/ui/button";
@@ -189,11 +189,10 @@ function MainPane({
         </ScrollArea>
       );
     case "integrations":
-      return (
-        <div className="flex h-full flex-col overflow-hidden p-3 sm:p-4 lg:p-6">
-          <IntegrationLibrary companyId={companyId} />
-        </div>
-      );
+      // Full Automations & Integrations experience IN-COMPANY (Workflows +
+      // Integrations + Runs) — same shared component as the /integrations page,
+      // so the footer "Integrations" tool stays in the company shell.
+      return <CompanyIntegrations companyId={companyId} />;
     case "traces":
       return (
         <div className="flex h-full flex-col overflow-hidden p-3 sm:p-4 lg:p-6">
