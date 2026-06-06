@@ -845,6 +845,7 @@ export default defineSchema({
       v.literal("task"),
       v.literal("dm"),
       v.literal("topic"),
+      v.literal("voice"),
     ),
     name: v.string(),
     topic: v.optional(v.string()),

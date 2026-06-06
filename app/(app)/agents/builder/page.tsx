@@ -9,6 +9,11 @@
  * sends the operator to create one first; if there are several and none is
  * selected, it shows a lightweight company picker.
  *
+ * Layout follows the admin gold-standard: a secondary-nav column on the left
+ * (here: the agent roster, channel-list styled) + a glass-paneled content area
+ * on the right, full-height, matching the Discord shell. The global CompanyRail
+ * (far-left) is provided by the app layout — this page does not add another.
+ *
  * Owned by the Agent Builder.
  */
 
@@ -21,28 +26,56 @@ import type { Doc, Id } from "@/convex/_generated/dataModel";
 import * as Lucide from "lucide-react";
 import { motion } from "motion/react";
 
-import { CompanySidebar } from "@/components/shell/CompanySidebar";
 import { AgentBuilder } from "@/components/agents/AgentBuilder";
 import { EmptyState } from "@/components/common/states";
 import { Button } from "@/components/ui/button";
 import { fadeRise, STAGGER } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 
-function BuilderHeader({ subtitle }: { subtitle: string }) {
+/**
+ * BuilderShell — the page chrome that mirrors the admin console: a glass nav
+ * column (or a content fallback) on the left and a glass content pane on the
+ * right, with the standard outer gutter. The roster lives *inside* AgentBuilder
+ * (it owns both columns), so for the pre-builder states we render a single
+ * glass pane that fills the row.
+ */
+function BuilderShell({ children }: { children: React.ReactNode }) {
   return (
-    <header className="brushed flex h-13 shrink-0 items-center gap-2.5 border-b border-border/60 px-4 backdrop-blur-sm sm:px-6">
-      <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-primary/25 bg-primary/15 ring-1 ring-primary/10">
-        <Lucide.Bot className="h-3.5 w-3.5 text-primary" />
-      </div>
-      <div className="min-w-0">
-        <h1 className="truncate font-heading text-sm font-semibold leading-none tracking-tight text-foreground">
-          Agent Builder
-        </h1>
-        <p className="mt-0.5 truncate text-[11px] uppercase tracking-widest text-muted-foreground">
-          {subtitle}
-        </p>
-      </div>
-    </header>
+    <div className="flex min-h-0 w-full flex-1 overflow-hidden gap-0 sm:gap-2.5 sm:p-2.5">
+      {children}
+    </div>
+  );
+}
+
+/** A single glass pane with the standard slim header (for non-builder states). */
+function BuilderPane({
+  subtitle,
+  children,
+}: {
+  subtitle: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <section className="glass-panel flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-none sm:rounded-2xl">
+      <header className="flex h-13 shrink-0 items-center gap-3 border-b border-border/60 px-4 sm:px-5">
+        <span
+          aria-hidden
+          className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/12 text-primary ring-1 ring-primary/25"
+          style={{ boxShadow: "0 0 16px -6px var(--glow)" }}
+        >
+          <Lucide.Bot className="size-4" />
+        </span>
+        <div className="min-w-0 flex-1">
+          <h1 className="truncate font-heading text-sm font-semibold leading-tight tracking-tight text-foreground sm:text-base">
+            Agent Builder
+          </h1>
+          <p className="mt-0.5 truncate text-[10px] uppercase tracking-[0.16em] text-muted-foreground/70">
+            {subtitle}
+          </p>
+        </div>
+      </header>
+      <div className="min-h-0 flex-1 overflow-y-auto">{children}</div>
+    </section>
   );
 }
 
@@ -52,7 +85,7 @@ function BuilderSkeleton() {
     <div
       role="status"
       aria-busy="true"
-      className="flex flex-1 items-center justify-center"
+      className="flex h-full items-center justify-center"
     >
       <span className="sr-only">Loading…</span>
       <Lucide.Loader2 className="size-6 animate-spin text-primary/60" aria-hidden />
@@ -63,7 +96,7 @@ function BuilderSkeleton() {
 /** No company yet → push to create one. */
 function NoCompany() {
   return (
-    <div className="flex flex-1 items-center justify-center p-8">
+    <div className="flex h-full items-center justify-center p-8">
       <EmptyState
         icon={Lucide.Building2}
         title="No company yet"
@@ -82,14 +115,10 @@ function NoCompany() {
 }
 
 /** Multiple companies, none selected → pick one. */
-function CompanyPicker({
-  companies,
-}: {
-  companies: Doc<"companies">[];
-}) {
+function CompanyPicker({ companies }: { companies: Doc<"companies">[] }) {
   const router = useRouter();
   return (
-    <div className="flex flex-1 items-center justify-center p-6">
+    <div className="flex h-full items-center justify-center p-6">
       <motion.div
         variants={{ animate: { transition: { staggerChildren: STAGGER.base } } }}
         initial="initial"
@@ -101,7 +130,7 @@ function CompanyPicker({
             Choose a company
           </h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            Pick which company’s crew you want to build.
+            Pick which company&rsquo;s crew you want to build.
           </p>
         </motion.div>
         <ul className="space-y-2">
@@ -113,7 +142,7 @@ function CompanyPicker({
                   router.replace(`/agents/builder?companyId=${c._id}`)
                 }
                 className={cn(
-                  "tactile glass-panel flex w-full items-center gap-3 rounded-2xl border border-white/[0.08] p-3.5 text-left",
+                  "tactile glass-inset flex w-full items-center gap-3 rounded-2xl border border-white/[0.08] p-3.5 text-left",
                   "hover:-translate-y-0.5 hover:ring-1 hover:ring-primary/30",
                   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                 )}
@@ -165,43 +194,43 @@ function AgentBuilderPageInner() {
   // --- Loading the prerequisites. ---
   if (viewer === undefined || (workspaceId && companies === undefined)) {
     return (
-      <div className="flex flex-1 min-h-0 w-full overflow-hidden">
-        <CompanySidebar companyId={resolvedCompanyId ?? undefined} />
-        <div className="flex min-w-0 min-h-0 flex-1 flex-col overflow-hidden">
-          <BuilderHeader subtitle="Loading workspace…" />
+      <BuilderShell>
+        <BuilderPane subtitle="Loading workspace…">
           <BuilderSkeleton />
-        </div>
-      </div>
+        </BuilderPane>
+      </BuilderShell>
     );
   }
 
   // --- No workspace / no companies. ---
   const noCompanies = !workspaceId || !companies || companies.length === 0;
 
-  return (
-    <div className="flex flex-1 min-h-0 w-full overflow-hidden">
-      <CompanySidebar companyId={resolvedCompanyId ?? undefined} />
-
-      <div className="flex min-w-0 min-h-0 flex-1 flex-col overflow-hidden">
-        <BuilderHeader
-          subtitle={
-            resolvedCompanyId
-              ? agentId
-                ? "Edit an agent"
-                : "Design a new agent"
-              : "Select a company"
-          }
-        />
-
-        {noCompanies ? (
+  if (noCompanies) {
+    return (
+      <BuilderShell>
+        <BuilderPane subtitle="Create a company">
           <NoCompany />
-        ) : resolvedCompanyId ? (
-          <AgentBuilder companyId={resolvedCompanyId} agentId={agentId} />
-        ) : (
+        </BuilderPane>
+      </BuilderShell>
+    );
+  }
+
+  // --- Several companies, none chosen → picker. ---
+  if (!resolvedCompanyId) {
+    return (
+      <BuilderShell>
+        <BuilderPane subtitle="Select a company">
           <CompanyPicker companies={companies} />
-        )}
-      </div>
-    </div>
+        </BuilderPane>
+      </BuilderShell>
+    );
+  }
+
+  // --- Builder: AgentBuilder owns both columns (roster rail + glass form). ---
+  return (
+    <BuilderShell>
+      <AgentBuilder companyId={resolvedCompanyId} agentId={agentId} />
+    </BuilderShell>
   );
 }
 
@@ -209,13 +238,11 @@ export default function AgentBuilderPage() {
   return (
     <Suspense
       fallback={
-        <div className="flex flex-1 min-h-0 w-full overflow-hidden">
-          <CompanySidebar />
-          <div className="flex min-w-0 min-h-0 flex-1 flex-col overflow-hidden">
-            <BuilderHeader subtitle="Loading…" />
+        <BuilderShell>
+          <BuilderPane subtitle="Loading…">
             <BuilderSkeleton />
-          </div>
-        </div>
+          </BuilderPane>
+        </BuilderShell>
       }
     >
       <AgentBuilderPageInner />

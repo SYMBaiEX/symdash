@@ -1,15 +1,14 @@
 "use client";
 
 import * as React from "react";
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { motion, useReducedMotion } from "motion/react";
 import { useQuery, useMutation } from "convex/react";
-import { Hash, Users, MessagesSquare, Loader2, Headphones } from "lucide-react";
+import { Hash, Users, MessagesSquare, Loader2 } from "lucide-react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { cn } from "@/lib/utils";
 import { RoomMessage } from "./RoomMessage";
 import { ChatComposer } from "./ChatComposer";
-import VoicePanel from "@/components/voice/VoicePanel";
 import type { AgentMentionLite, MessageLite } from "./types";
 
 /**
@@ -60,13 +59,6 @@ export function RoomMainPane({
   );
 
   const memberCount = room?.agents.length ?? 0;
-  const [voiceOpen, setVoiceOpen] = React.useState(false);
-  // Collapse the voice panel when switching rooms (the panel itself owns its
-  // connect/disconnect lifecycle keyed on roomId).
-  React.useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- reset transient UI on room change
-    setVoiceOpen(false);
-  }, [roomId]);
 
   // ---- Auto-scroll + markRead on mount and on every new message ----------
   const scrollRef = React.useRef<HTMLDivElement | null>(null);
@@ -133,24 +125,6 @@ export function RoomMainPane({
           ) : null}
         </div>
 
-        {/* Join voice (Discord-style per-channel voice) */}
-        <button
-          type="button"
-          onClick={() => setVoiceOpen((v) => !v)}
-          aria-pressed={voiceOpen}
-          aria-label={voiceOpen ? "Hide voice channel" : "Join voice channel"}
-          className={cn(
-            "flex h-10 shrink-0 items-center gap-2 rounded-xl px-3 text-sm font-medium transition-colors",
-            "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
-            voiceOpen
-              ? "bg-primary/15 text-primary"
-              : "text-muted-foreground hover:bg-muted/40 hover:text-foreground",
-          )}
-        >
-          <Headphones className="size-4" aria-hidden />
-          <span className="sr-only sm:not-sr-only">Voice</span>
-        </button>
-
         <button
           type="button"
           onClick={onOpenMembers}
@@ -168,23 +142,6 @@ export function RoomMainPane({
           <span className="sr-only sm:not-sr-only">Members</span>
         </button>
       </header>
-
-      {/* ---- Voice channel (collapsible) ----------------------------------- */}
-      <AnimatePresence initial={false}>
-        {voiceOpen && (
-          <motion.div
-            initial={reduceMotion ? false : { height: 0, opacity: 0 }}
-            animate={{ height: "auto", opacity: 1 }}
-            exit={reduceMotion ? { opacity: 0 } : { height: 0, opacity: 0 }}
-            transition={{ duration: 0.22, ease: "easeOut" }}
-            className="shrink-0 overflow-hidden border-b border-border/60"
-          >
-            <div className="p-3 sm:p-4">
-              <VoicePanel roomId={roomId} companyId={companyId} />
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
 
       {/* ---- Transcript ---------------------------------------------------- */}
       <div

@@ -3,6 +3,8 @@
 import { usePathname } from "next/navigation";
 import { Authenticated, AuthLoading, Unauthenticated } from "convex/react";
 import { BootstrapGate } from "@/components/shell/BootstrapGate";
+import { VoiceProvider } from "@/components/voice/VoiceProvider";
+import { VoiceDock } from "@/components/voice/VoiceDock";
 import { CompanyRail } from "@/components/shell/CompanyRail";
 import { Inspector } from "@/components/shell/Inspector";
 import { CommandMenu } from "@/components/shell/CommandMenu";
@@ -90,6 +92,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
 
       <Authenticated>
         <BootstrapGate>
+          <VoiceProvider>
           {/*
             Root shell: full-viewport flex row.
             Starlight ambiance — faint ice-blue crown glow fading to deep charcoal.
@@ -158,6 +161,9 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
           <AgentChat />
           <CreateCompanyDialog />
           <GlobalCreateTaskDialog />
+          {/* Global voice status — persists across every page while connected */}
+          <VoiceDock />
+          </VoiceProvider>
         </BootstrapGate>
       </Authenticated>
     </>

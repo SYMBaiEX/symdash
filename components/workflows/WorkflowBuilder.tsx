@@ -303,7 +303,7 @@ function BuilderInner({ workflowId, onBack }: WorkflowBuilderProps) {
       />
 
       {/* Mobile control bar (palette/config toggles + test run). */}
-      <div className="flex shrink-0 items-center gap-1.5 border-b border-border/50 px-3 py-1.5 lg:hidden">
+      <div className="flex shrink-0 items-center gap-1.5 border-b border-border/60 px-3 py-1.5 lg:hidden">
         <Button
           type="button"
           variant={mobilePanel === "palette" ? "default" : "outline"}
@@ -328,7 +328,7 @@ function BuilderInner({ workflowId, onBack }: WorkflowBuilderProps) {
 
       <div className="relative flex min-h-0 flex-1 overflow-hidden">
         {/* Palette — desktop rail. */}
-        <aside className="hidden w-60 shrink-0 border-r border-border/50 lg:flex lg:flex-col">
+        <aside className="hidden w-60 shrink-0 border-r border-border/60 lg:flex lg:flex-col">
           <NodePalette onAdd={onPaletteAdd} />
         </aside>
 
@@ -354,7 +354,7 @@ function BuilderInner({ workflowId, onBack }: WorkflowBuilderProps) {
         </main>
 
         {/* Config — desktop rail. */}
-        <aside className="hidden w-72 shrink-0 border-l border-border/50 xl:flex xl:flex-col">
+        <aside className="hidden w-72 shrink-0 border-l border-border/60 xl:flex xl:flex-col">
           <NodeConfigPanel
             node={selectedNode}
             onPatch={onPatch}

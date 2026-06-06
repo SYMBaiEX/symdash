@@ -3,12 +3,18 @@
 /**
  * AgentBuilder — the premium standalone create / edit surface for agents.
  *
- * Two columns on desktop:
- *   • left rail   — the company's existing agents (listAgents) + "New agent".
- *   • center      — the config form (Identity / Brain / Capabilities /
- *                   Governance), driven entirely by BuilderState.
- *   • right rail  — the sticky <PermissionBoundaryCard> capability envelope +
- *                   live preview tile.
+ * Laid out like the admin gold-standard (secondary-nav rail + glass content):
+ *   • left rail   — the agent roster (listAgents), styled as a Discord
+ *                   channel-list: glass-panel column, icon-badge header, a
+ *                   "+ New agent" row, avatar + role rows, selected highlight.
+ *   • content     — a glass pane with a slim header (identity + Save/Archive)
+ *                   over the config form (Identity / Brain / Capabilities /
+ *                   Governance), driven entirely by BuilderState, plus the
+ *                   sticky <PermissionBoundaryCard> capability envelope on wide
+ *                   viewports (inline on narrow ones).
+ *
+ * Mobile: the roster and the form swap full-screen (Discord-style); the form
+ * header carries a back button to return to the roster.
  *
  * Backend contract (convex/agentBuilder.ts — EXACT names):
  *   queries:   listAgents, getAgentFull, listAgentWorkflows
@@ -53,7 +59,6 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
 import { Slider } from "@/components/ui/slider";
 import {
@@ -85,7 +90,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { HudMeta } from "@/components/ui/hud-panel";
-import { EmptyState, ErrorState } from "@/components/common/states";
+import { ErrorState } from "@/components/common/states";
 
 import { PermissionBoundaryCard } from "./builder/PermissionBoundaryCard";
 import {
@@ -355,139 +360,201 @@ type AgentListItem = {
   createdVia: string | null;
 };
 
-function AgentListRail({
+/**
+ * AgentRosterRail — the secondary-nav column of the builder, styled to match
+ * the Discord shell's ChannelSidebar / AdminNav: a glass-panel column with an
+ * icon-badge header, a "+ New agent" action, an uppercase section label, and
+ * channel-list-style rows (avatar + name + role, selected = bg-primary/15).
+ * Self-contained, full-height, independently scrollable — so the page can
+ * render it full-width on mobile when the form is hidden.
+ */
+function AgentRosterRail({
   agents,
   activeId,
+  isCreate,
   onSelect,
   onNew,
   loading,
   error,
   onRetry,
+  className,
 }: {
   agents: AgentListItem[] | undefined;
   activeId: string | null;
+  isCreate: boolean;
   onSelect: (id: string) => void;
   onNew: () => void;
   loading: boolean;
   error: boolean;
   onRetry: () => void;
+  className?: string;
 }) {
+  const count = agents?.length ?? 0;
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <div className="flex items-center justify-between gap-2 border-b border-white/[0.06] px-3 py-3">
-        <div className="flex items-center gap-2">
-          <span className="flex size-7 items-center justify-center rounded-xl bg-primary/10 ring-1 ring-primary/20">
-            <Lucide.Users aria-hidden className="size-3.5 text-primary" />
-          </span>
-          <span className="font-heading text-sm font-bold uppercase tracking-wider text-foreground">
-            Agents
-          </span>
-          {agents && agents.length > 0 ? (
-            <span className="rounded-full border border-primary/30 bg-primary/[0.06] px-2 py-0.5 text-xs tabular-nums text-primary">
-              {agents.length}
-            </span>
-          ) : null}
-        </div>
-        <Button
-          size="sm"
-          onClick={onNew}
-          aria-label="Build a new agent"
-          className="neu h-8 shrink-0 gap-1.5 rounded-xl border-0 text-xs font-semibold text-primary hover:ring-glow"
+    <nav
+      aria-label="Agent roster"
+      className={cn(
+        "glass-panel flex h-full w-full flex-col overflow-hidden rounded-none sm:w-64 sm:shrink-0 sm:rounded-2xl",
+        className,
+      )}
+    >
+      {/* Header — icon badge + title + eyebrow (mirrors ChannelSidebar). */}
+      <header className="flex items-center gap-2.5 border-b border-border/60 px-3.5 py-3">
+        <span
+          aria-hidden
+          className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/12 text-primary ring-1 ring-primary/25"
+          style={{ boxShadow: "0 0 16px -6px var(--glow)" }}
         >
-          <Lucide.Plus aria-hidden className="size-3.5" />
-          New
-        </Button>
+          <Lucide.Bot className="size-4" />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block truncate font-heading text-sm font-semibold leading-tight text-foreground">
+            Agent Builder
+          </span>
+          <span className="mt-0.5 block text-[10px] uppercase tracking-[0.16em] text-muted-foreground/70">
+            {count > 0 ? `${count} agent${count === 1 ? "" : "s"}` : "Crew roster"}
+          </span>
+        </span>
+      </header>
+
+      {/* New-agent action — the pinned "+" row at the top of the list. */}
+      <div className="px-2 pt-2.5">
+        <button
+          type="button"
+          onClick={onNew}
+          aria-current={isCreate ? "true" : undefined}
+          className={cn(
+            "group flex min-h-10 w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-sm font-semibold transition-colors",
+            "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+            isCreate
+              ? "bg-primary/15 text-foreground"
+              : "text-primary hover:bg-primary/10",
+          )}
+        >
+          <span
+            className={cn(
+              "flex size-6 shrink-0 items-center justify-center rounded-lg ring-1 transition-colors",
+              isCreate
+                ? "bg-primary/20 text-primary ring-primary/30"
+                : "bg-primary/10 text-primary ring-primary/20 group-hover:bg-primary/15",
+            )}
+          >
+            <Lucide.Plus aria-hidden className="size-3.5" />
+          </span>
+          <span className="min-w-0 flex-1 truncate">New agent</span>
+        </button>
       </div>
 
-      <ScrollArea className="min-h-0 flex-1">
-        <div className="space-y-1.5 p-2.5">
-          {loading ? (
-            <div role="status" aria-busy="true" className="space-y-1.5">
-              <span className="sr-only">Loading agents…</span>
-              {Array.from({ length: 4 }).map((_, i) => (
-                <div key={i} className="neu h-14 animate-pulse rounded-xl" />
-              ))}
-            </div>
-          ) : error ? (
+      {/* Roster — independently scrollable channel-list. */}
+      <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2.5 pt-1.5">
+        <p className="px-2 pb-1 pt-0.5 text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground/70">
+          Crew
+        </p>
+        {loading ? (
+          <ul className="space-y-0.5" aria-hidden>
+            {Array.from({ length: 5 }).map((_, i) => (
+              <li
+                key={i}
+                className="flex items-center gap-2.5 rounded-lg px-2 py-1.5"
+              >
+                <span className="size-8 shrink-0 animate-pulse rounded-xl bg-muted/50" />
+                <span
+                  className="h-3 animate-pulse rounded bg-muted/50"
+                  style={{ width: `${50 + ((i * 13) % 35)}%` }}
+                />
+              </li>
+            ))}
+          </ul>
+        ) : error ? (
+          <div className="px-1 py-2">
             <ErrorState
-              title="Agents unavailable"
+              title="Roster unavailable"
               description="We couldn’t reach the roster."
               onRetry={onRetry}
             />
-          ) : !agents || agents.length === 0 ? (
-            <EmptyState
-              icon={Lucide.Rocket}
-              title="No agents yet"
-              description="Build your first agent to get started."
-            />
-          ) : (
-            <motion.ul
-              variants={{ animate: { transition: { staggerChildren: STAGGER.fast } } }}
-              initial="initial"
-              animate="animate"
-              className="space-y-1.5"
+          </div>
+        ) : !agents || agents.length === 0 ? (
+          <div className="flex flex-col items-start gap-1 px-2.5 py-2">
+            <span className="flex items-center gap-1.5 text-xs text-muted-foreground/70">
+              <Lucide.Rocket className="size-3.5 shrink-0" aria-hidden />
+              No agents yet
+            </span>
+            <button
+              type="button"
+              onClick={onNew}
+              className="flex items-center gap-0.5 rounded text-xs font-medium text-primary transition-colors hover:text-primary/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
-              {agents.map((a) => {
-                const active = a.id === activeId;
-                return (
-                  <motion.li key={a.id} variants={fadeRise}>
-                    <button
-                      type="button"
-                      onClick={() => onSelect(a.id)}
-                      aria-current={active}
-                      className={cn(
-                        "tactile group flex w-full items-center gap-3 rounded-xl border p-2.5 text-left transition-all",
-                        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                        active
-                          ? "neu-inset border-primary/40 bg-primary/[0.06] ring-1 ring-primary/30"
-                          : "neu border-transparent hover:-translate-y-0.5",
-                        a.status === "archived" && "opacity-50",
-                      )}
-                    >
-                      <AvatarTile
-                        roleKey={a.roleKey}
-                        accentColor={a.accentColor ?? undefined}
-                        name={a.name}
-                        size={36}
-                      />
-                      <span className="min-w-0 flex-1">
-                        <span className="flex items-center gap-1.5">
-                          <span
-                            className={cn(
-                              "truncate text-sm font-bold",
-                              active ? "text-primary" : "text-foreground",
-                            )}
-                          >
-                            {a.name}
-                          </span>
-                          {a.isCeo ? (
-                            <Lucide.Crown
-                              aria-label="Founder"
-                              className="size-3 shrink-0 text-primary"
-                            />
-                          ) : null}
-                        </span>
-                        <span className="block truncate text-[11px] text-muted-foreground">
-                          {a.tagline || a.role}
-                        </span>
-                      </span>
-                      {a.status === "archived" ? (
-                        <Badge
-                          variant="outline"
-                          className="shrink-0 rounded-[4px] border-white/10 text-[9px] uppercase"
+              Build your first
+              <Lucide.ChevronRight className="size-3" />
+            </button>
+          </div>
+        ) : (
+          <motion.ul
+            variants={{ animate: { transition: { staggerChildren: STAGGER.fast } } }}
+            initial="initial"
+            animate="animate"
+            className="space-y-0.5"
+          >
+            {agents.map((a) => {
+              const active = a.id === activeId;
+              return (
+                <motion.li key={a.id} variants={fadeRise}>
+                  <button
+                    type="button"
+                    onClick={() => onSelect(a.id)}
+                    aria-current={active ? "true" : undefined}
+                    className={cn(
+                      "group flex min-h-10 w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left text-sm transition-colors",
+                      "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                      active
+                        ? "bg-primary/15 text-foreground"
+                        : "text-muted-foreground hover:bg-muted/40 hover:text-foreground",
+                      a.status === "archived" && "opacity-55",
+                    )}
+                  >
+                    <AvatarTile
+                      roleKey={a.roleKey}
+                      accentColor={a.accentColor ?? undefined}
+                      name={a.name}
+                      size={32}
+                    />
+                    <span className="min-w-0 flex-1">
+                      <span className="flex items-center gap-1.5">
+                        <span
+                          className={cn(
+                            "truncate text-sm font-semibold",
+                            active ? "text-foreground" : "text-foreground/90",
+                          )}
                         >
-                          Archived
-                        </Badge>
-                      ) : null}
-                    </button>
-                  </motion.li>
-                );
-              })}
-            </motion.ul>
-          )}
-        </div>
-      </ScrollArea>
-    </div>
+                          {a.name}
+                        </span>
+                        {a.isCeo ? (
+                          <Lucide.Crown
+                            aria-label="Founder"
+                            className="size-3 shrink-0 text-primary"
+                          />
+                        ) : null}
+                      </span>
+                      <span className="block truncate text-[11px] text-muted-foreground">
+                        {a.tagline || a.role}
+                      </span>
+                    </span>
+                    {a.status === "archived" ? (
+                      <Badge
+                        variant="outline"
+                        className="shrink-0 rounded-[4px] border-white/10 text-[9px] uppercase"
+                      >
+                        Arch
+                      </Badge>
+                    ) : null}
+                  </button>
+                </motion.li>
+              );
+            })}
+          </motion.ul>
+        )}
+      </div>
+    </nav>
   );
 }
 
@@ -544,6 +611,9 @@ export function AgentBuilder({
   const [saving, setSaving] = useState(false);
   const [confirmCeo, setConfirmCeo] = useState(false);
   const [confirmArchive, setConfirmArchive] = useState(false);
+  // Mobile: roster ↔ form swap full-screen (Discord-style). Open an agent or
+  // start a new one to reveal the form; the form header has a back button.
+  const [mobileShowRoster, setMobileShowRoster] = useState(true);
   // Tracks the agentId the form is currently hydrated for (so we don't clobber
   // edits when Convex re-pushes the same doc).
   const hydratedFor = useRef<string | null>(null);
@@ -809,6 +879,7 @@ export function AgentBuilder({
   const selectAgent = useCallback(
     (id: string) => {
       setActiveAgentId(id as Id<"agents">);
+      setMobileShowRoster(false);
       router.replace(`/agents/builder?companyId=${companyId}&agentId=${id}`);
     },
     [companyId, router],
@@ -819,6 +890,7 @@ export function AgentBuilder({
     setState(emptyBuilderState("research"));
     initialIntegrations.current = [];
     initialWorkflowIds.current = [];
+    setMobileShowRoster(false);
     router.replace(`/agents/builder?companyId=${companyId}`);
   }, [companyId, router]);
 
@@ -1354,42 +1426,61 @@ export function AgentBuilder({
   );
 
   return (
-    <div className="@container/builder flex h-full min-h-0 w-full">
-      {/* Left rail — agent list (hidden on mobile; reachable via the page) */}
-      <aside className="hidden w-64 shrink-0 border-r border-white/[0.06] @[60rem]/builder:flex @[60rem]/builder:flex-col">
-        <AgentListRail
+    <div className="@container/builder flex h-full min-h-0 w-full flex-1 gap-0 sm:gap-2.5">
+      {/* ── Column: agent roster rail (secondary nav). Full-width on mobile
+           when browsing the roster; a fixed rail from sm up. ── */}
+      <div
+        className={cn(
+          "min-h-0",
+          mobileShowRoster ? "flex w-full sm:w-auto" : "hidden",
+          "sm:flex",
+        )}
+      >
+        <AgentRosterRail
           agents={agents ?? undefined}
           activeId={activeAgentId}
+          isCreate={!isEdit}
           onSelect={selectAgent}
           onNew={startNew}
           loading={agentsLoading}
           error={agentsError}
           onRetry={() => router.refresh()}
         />
-      </aside>
+      </div>
 
-      {/* Center — form */}
-      <main className="flex min-w-0 flex-1 flex-col">
-        {/* Sticky action bar */}
-        <div className="brushed flex shrink-0 items-center justify-between gap-2 border-b border-white/[0.06] px-3 py-2.5 sm:px-4">
-          <div className="flex min-w-0 items-center gap-2.5">
-            <AvatarTile
-              roleKey={state.roleKey}
-              accentColor={state.accentColor || undefined}
-              name={state.name}
-              size={32}
-            />
-            <div className="min-w-0">
-              <p className="truncate text-sm font-bold text-foreground">
-                {state.name.trim() || (isEdit ? "Agent" : "New agent")}
-              </p>
-              <HudMeta className="truncate">
-                {isEdit ? "Editing" : "Creating"} ·{" "}
-                {roleTemplateByKey(state.roleKey)?.name ?? state.roleKey}
-              </HudMeta>
-            </div>
+      {/* ── Column: config form in a glass pane (full-height own scroll). ── */}
+      <section
+        className={cn(
+          "glass-panel min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-none sm:rounded-2xl",
+          mobileShowRoster ? "hidden sm:flex" : "flex",
+        )}
+      >
+        {/* Slim glass header — mobile back + agent identity + actions. */}
+        <header className="flex h-13 shrink-0 items-center gap-2.5 border-b border-border/60 px-3 sm:px-4">
+          <button
+            type="button"
+            onClick={() => setMobileShowRoster(true)}
+            aria-label="Back to roster"
+            className="flex size-9 shrink-0 items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-muted/40 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:hidden"
+          >
+            <Lucide.ChevronLeft aria-hidden className="size-5" />
+          </button>
+          <AvatarTile
+            roleKey={state.roleKey}
+            accentColor={state.accentColor || undefined}
+            name={state.name}
+            size={32}
+          />
+          <div className="min-w-0 flex-1">
+            <h1 className="truncate font-heading text-sm font-semibold leading-tight tracking-tight text-foreground">
+              {state.name.trim() || (isEdit ? "Agent" : "New agent")}
+            </h1>
+            <p className="mt-0.5 truncate text-[10px] uppercase tracking-[0.16em] text-muted-foreground/70">
+              {isEdit ? "Editing" : "Creating"} ·{" "}
+              {roleTemplateByKey(state.roleKey)?.name ?? state.roleKey}
+            </p>
           </div>
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="flex shrink-0 items-center gap-1.5">
             {isEdit ? (
               <Tooltip>
                 <TooltipTrigger asChild>
@@ -1399,7 +1490,7 @@ export function AgentBuilder({
                     onClick={() => setConfirmArchive(true)}
                     disabled={state.isCeo}
                     aria-label="Archive agent"
-                    className="h-9 rounded-xl border-white/[0.12]"
+                    className="size-9 rounded-xl border-border/60 p-0 text-muted-foreground hover:bg-muted/60 hover:text-foreground"
                   >
                     <Lucide.Archive aria-hidden className="size-4" />
                   </Button>
@@ -1422,13 +1513,18 @@ export function AgentBuilder({
               ) : (
                 <Lucide.Check aria-hidden className="size-4" />
               )}
-              {saving ? "Saving…" : isEdit ? "Save changes" : "Create agent"}
+              <span className="hidden whitespace-nowrap sm:inline">
+                {saving ? "Saving…" : isEdit ? "Save changes" : "Create agent"}
+              </span>
+              <span className="whitespace-nowrap sm:hidden">
+                {saving ? "Saving…" : isEdit ? "Save" : "Create"}
+              </span>
             </Button>
           </div>
-        </div>
+        </header>
 
-        {/* Two-column body: form + boundary card */}
-        <ScrollArea className="min-h-0 flex-1">
+        {/* Two-column body: form + boundary card. Own scroll. */}
+        <div className="min-h-0 flex-1 overflow-y-auto">
           <div className="flex flex-col gap-4 @[78rem]/builder:flex-row @[78rem]/builder:items-start">
             <div className="min-w-0 flex-1">{formBody}</div>
             {/* Boundary card: right rail on wide, inline on narrow */}
@@ -1436,8 +1532,8 @@ export function AgentBuilder({
               <PermissionBoundaryCard state={state} providers={providers ?? undefined} />
             </div>
           </div>
-        </ScrollArea>
-      </main>
+        </div>
+      </section>
 
       {/* CEO replace confirm */}
       <AlertDialog open={confirmCeo} onOpenChange={setConfirmCeo}>

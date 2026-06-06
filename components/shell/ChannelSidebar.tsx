@@ -18,12 +18,14 @@ import {
   Workflow,
   Activity,
   Settings,
+  Volume2,
   type LucideIcon,
 } from "lucide-react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { cn } from "@/lib/utils";
 import { agentHue } from "@/components/chat/types";
+import { useVoice } from "@/components/voice/VoiceProvider";
 import {
   Tooltip,
   TooltipContent,
@@ -38,7 +40,7 @@ import {
 interface RoomRow {
   id: Id<"chatRooms">;
   folderId: Id<"chatFolders"> | null;
-  kind: "general" | "task" | "dm" | "topic";
+  kind: "general" | "task" | "dm" | "topic" | "voice";
   name: string;
   topic: string | null;
   taskId: Id<"tasks"> | null;
@@ -133,16 +135,20 @@ export function ChannelSidebar({
     | DmRow[]
     | undefined;
   const createRoom = useMutation(api.rooms.createRoom);
+  const voice = useVoice();
 
   const [creating, setCreating] = React.useState(false);
   const [newName, setNewName] = React.useState("");
   const [pendingCreate, setPendingCreate] = React.useState(false);
+  const [creatingVoice, setCreatingVoice] = React.useState(false);
+  const [newVoiceName, setNewVoiceName] = React.useState("");
+  const [pendingVoice, setPendingVoice] = React.useState(false);
 
   const roomsLoading = rooms === undefined;
   const dmsLoading = dms === undefined;
 
-  // Split rooms into the two named buckets. "general" + "topic" are the
-  // open channels; "task" rooms get their own section.
+  // Split rooms into named buckets. "general" + "topic" are the open text
+  // channels; "task" rooms and "voice" channels get their own sections.
   const channels = React.useMemo(
     () =>
       (rooms ?? []).filter((r) => r.kind === "general" || r.kind === "topic"),
@@ -150,6 +156,10 @@ export function ChannelSidebar({
   );
   const taskRooms = React.useMemo(
     () => (rooms ?? []).filter((r) => r.kind === "task"),
+    [rooms],
+  );
+  const voiceChannels = React.useMemo(
+    () => (rooms ?? []).filter((r) => r.kind === "voice"),
     [rooms],
   );
 
@@ -168,6 +178,29 @@ export function ChannelSidebar({
     } finally {
       setPendingCreate(false);
     }
+  };
+
+  const submitNewVoice = async () => {
+    const name = newVoiceName.trim();
+    if (!name || pendingVoice) {
+      if (!name) setCreatingVoice(false);
+      return;
+    }
+    setPendingVoice(true);
+    try {
+      const res = await createRoom({ companyId, name, kind: "voice" });
+      setNewVoiceName("");
+      setCreatingVoice(false);
+      onSelectRoom(res.roomId);
+    } finally {
+      setPendingVoice(false);
+    }
+  };
+
+  // Entering a voice channel: connect to it (persistent) + show its stage.
+  const enterVoice = (id: Id<"chatRooms">, name: string) => {
+    void voice.joinChannel(id, name);
+    onSelectRoom(id);
   };
 
   return (
@@ -315,6 +348,103 @@ export function ChannelSidebar({
                 onClick={() => onSelectRoom(room.id)}
               />
             ))}
+          </ul>
+        )}
+
+        {/* VOICE CHANNELS -------------------------------------------------- */}
+        <SectionHeader
+          label="Voice Channels"
+          className="mt-4"
+          action={
+            <button
+              type="button"
+              onClick={() => setCreatingVoice(true)}
+              aria-label="Create a voice channel"
+              className="flex size-5 items-center justify-center rounded text-muted-foreground/70 transition-colors hover:bg-muted/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <Plus className="size-3.5" />
+            </button>
+          }
+        />
+        {creatingVoice && (
+          <div className="mb-1 px-1">
+            <div className="glass-inset flex h-9 items-center gap-2 rounded-lg px-2.5">
+              <Volume2 className="size-3.5 shrink-0 text-muted-foreground/70" aria-hidden />
+              <input
+                autoFocus
+                value={newVoiceName}
+                onChange={(e) => setNewVoiceName(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") void submitNewVoice();
+                  if (e.key === "Escape") {
+                    setCreatingVoice(false);
+                    setNewVoiceName("");
+                  }
+                }}
+                onBlur={() => void submitNewVoice()}
+                placeholder="voice-channel"
+                aria-label="New voice channel name"
+                disabled={pendingVoice}
+                className="h-full min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground/60 disabled:opacity-60"
+              />
+              {pendingVoice && (
+                <Loader2 className="size-3.5 shrink-0 animate-spin text-muted-foreground" />
+              )}
+            </div>
+          </div>
+        )}
+        {roomsLoading ? (
+          <RowSkeletons count={2} />
+        ) : voiceChannels.length === 0 ? (
+          !creatingVoice && (
+            <EmptyHint
+              icon={Volume2}
+              text="No voice channels"
+              actionLabel="Create one"
+              onAction={() => setCreatingVoice(true)}
+            />
+          )
+        ) : (
+          <ul className="space-y-0.5">
+            {voiceChannels.map((room) => {
+              const connectedHere = voice.isActive(room.id);
+              const selected = activeView === "room" && room.id === activeRoomId;
+              return (
+                <li key={room.id}>
+                  <button
+                    type="button"
+                    onClick={() => enterVoice(room.id, room.name)}
+                    aria-current={selected ? "page" : undefined}
+                    className={cn(
+                      "group flex min-h-10 w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-sm font-medium transition-colors",
+                      "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                      selected
+                        ? "bg-primary/15 text-foreground"
+                        : "text-muted-foreground hover:bg-muted/40 hover:text-foreground",
+                    )}
+                  >
+                    <Volume2
+                      className={cn(
+                        "size-4 shrink-0",
+                        connectedHere
+                          ? "text-emerald-400"
+                          : selected
+                            ? "text-primary"
+                            : "text-muted-foreground/70 group-hover:text-foreground",
+                      )}
+                    />
+                    <span className="min-w-0 flex-1 truncate">{room.name}</span>
+                    {connectedHere && (
+                      <span
+                        className="size-2 shrink-0 rounded-full bg-emerald-400"
+                        style={{ boxShadow: "0 0 8px var(--glow)" }}
+                        aria-label="connected"
+                      />
+                    )}
+                  </button>
+                </li>
+              );
+            })}
           </ul>
         )}
 

@@ -28,6 +28,7 @@ import { cn } from "@/lib/utils";
 
 import { ChannelSidebar } from "@/components/shell/ChannelSidebar";
 import { RoomMainPane } from "@/components/chat/RoomMainPane";
+import { VoiceStage } from "@/components/voice/VoiceStage";
 import { MembersPanel } from "@/components/chat/MembersPanel";
 import { CommandGraph } from "@/components/game/CommandGraph";
 import { TaskBoard } from "@/components/tasks/TaskBoard";
@@ -219,15 +220,21 @@ function MainPane({
   view,
   companyId,
   roomId,
+  activeRoom,
   onOpenMembers,
 }: {
   view: ShellView;
   companyId: Id<"companies">;
   roomId: Id<"chatRooms"> | null;
+  activeRoom: { kind: string; name: string } | null;
   onOpenMembers: () => void;
 }) {
   switch (view) {
     case "room":
+      // Voice channels render the voice stage; text channels render chat.
+      if (activeRoom?.kind === "voice" && roomId) {
+        return <VoiceStage roomId={roomId} roomName={activeRoom.name} />;
+      }
       return (
         <RoomMainPane
           roomId={roomId}
@@ -344,6 +351,7 @@ export default function CompanyPage() {
   const generalRoom = rooms?.find((r) => r.kind === "general") ?? null;
   const activeRoomId: Id<"chatRooms"> | null =
     urlRoom ?? generalRoom?.id ?? null;
+  const activeRoom = rooms?.find((r) => r.id === activeRoomId) ?? null;
 
   const [mobileShowChannels, setMobileShowChannels] = React.useState(true);
   const [membersOpen, setMembersOpen] = React.useState(false);
@@ -443,6 +451,11 @@ export default function CompanyPage() {
                 view={view}
                 companyId={companyId}
                 roomId={activeRoomId}
+                activeRoom={
+                  activeRoom
+                    ? { kind: activeRoom.kind, name: activeRoom.name }
+                    : null
+                }
                 onOpenMembers={() => setMembersOpen(true)}
               />
             </motion.div>

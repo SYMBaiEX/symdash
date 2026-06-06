@@ -386,6 +386,8 @@ export const createRoom = mutation({
     topic: v.optional(v.string()),
     folderId: v.optional(v.id("chatFolders")),
     agentIds: v.optional(v.array(v.id("agents"))),
+    /** "topic" (text channel, default) or "voice" (voice channel). */
+    kind: v.optional(v.union(v.literal("topic"), v.literal("voice"))),
   },
   handler: async (ctx, args) => {
     const { userId } = await requireCompany(ctx, args.companyId);
@@ -400,7 +402,7 @@ export const createRoom = mutation({
     const roomId = await ctx.db.insert("chatRooms", {
       companyId: args.companyId,
       folderId: args.folderId,
-      kind: "topic",
+      kind: args.kind ?? "topic",
       name: args.name.trim() || "untitled",
       topic: args.topic,
       status: "open",

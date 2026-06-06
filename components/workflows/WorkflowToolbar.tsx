@@ -57,7 +57,7 @@ export function WorkflowToolbar({
   return (
     <header
       className={cn(
-        "brushed flex h-14 shrink-0 items-center gap-2 border-b border-border/50 px-3 backdrop-blur-sm sm:px-4",
+        "flex h-13 shrink-0 items-center gap-2 border-b border-border/60 px-3 sm:px-4",
         className,
       )}
     >
