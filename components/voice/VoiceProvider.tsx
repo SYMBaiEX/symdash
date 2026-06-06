@@ -146,14 +146,6 @@ function setSinkMuted(muted: boolean) {
   for (const el of byPid.values()) el.muted = muted;
 }
 
-/** A successfully-minted join token (the configured branch of getToken). */
-type PrewarmToken = {
-  configured: true;
-  token: string;
-  identity: string;
-  displayName: string;
-};
-
 /** RealtimeKit modules we don't use — disabled to trim SDK init work. */
 const RTK_MODULES = {
   chat: false,
@@ -452,28 +444,89 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
-  // Tokens minted optimistically on intent (hover), keyed by scope:id.
-  const prewarmRef = React.useRef<
-    Map<string, { at: number; promise: Promise<PrewarmToken | null> }>
-  >(new Map());
+  // A single pre-INITIALIZED RealtimeKit client, opened on hover so the click
+  // pays only the final ~1s media join (not token mint + SDK init).
+  const prewarmRef = React.useRef<{
+    key: string;
+    meeting: RTKClient;
+    identity: string;
+    displayName: string;
+    at: number;
+    timer: ReturnType<typeof setTimeout>;
+  } | null>(null);
+  const prewarmBusyRef = React.useRef(false);
+
+  /** Tear down the current pre-init'd client (if any). */
+  const discardPrewarm = React.useCallback(() => {
+    const p = prewarmRef.current;
+    prewarmRef.current = null;
+    if (p) {
+      clearTimeout(p.timer);
+      try {
+        void p.meeting.leave();
+      } catch {
+        /* already gone */
+      }
+    }
+  }, []);
 
   /**
-   * Optimistically mint a join token on intent (hover/pointer-down) so the
-   * click→connect path can SKIP the token-mint phase (Convex action +
-   * Cloudflare add-participant). Single-use, ~45s TTL; never throws.
+   * On intent (hover), optimistically mint a token AND pre-init the RealtimeKit
+   * client (signaling connect) so the click→connect path only does the final
+   * media join. Pre-init does NOT join the room — you're not visible/billed
+   * until join(). Single-slot, ~45s TTL, fully guarded; never throws.
    */
   const prewarm = React.useCallback(
     (target: VoiceTarget) => {
+      if (meetingRef.current) return; // already in a call
       if (sameTarget(activeTargetRef.current, target)) return;
       const key = `${target.scope}:${target.id}`;
-      const existing = prewarmRef.current.get(key);
-      if (existing && perfNow() - existing.at < 45_000) return;
-      const promise = getToken({ scope: target.scope, scopeId: target.id })
-        .then((r) => (r.configured ? (r as PrewarmToken) : null))
-        .catch(() => null);
-      prewarmRef.current.set(key, { at: perfNow(), promise });
+      if (
+        prewarmRef.current?.key === key &&
+        perfNow() - prewarmRef.current.at < 45_000
+      ) {
+        return; // already warm for this target
+      }
+      if (prewarmBusyRef.current) return;
+      prewarmBusyRef.current = true;
+      void (async () => {
+        try {
+          discardPrewarm();
+          const result = await getToken({
+            scope: target.scope,
+            scopeId: target.id,
+          });
+          if (!result.configured) return;
+          const meeting = await RealtimeKitClient.init({
+            authToken: result.token,
+            defaults: { audio: false, video: false },
+            modules: RTK_MODULES,
+          });
+          // A call started while we were pre-initing → this client is stale.
+          if (meetingRef.current || sameTarget(activeTargetRef.current, target)) {
+            try {
+              void meeting.leave();
+            } catch {
+              /* ignore */
+            }
+            return;
+          }
+          prewarmRef.current = {
+            key,
+            meeting,
+            identity: result.identity,
+            displayName: result.displayName,
+            at: perfNow(),
+            timer: setTimeout(discardPrewarm, 45_000),
+          };
+        } catch {
+          /* prewarm is best-effort */
+        } finally {
+          prewarmBusyRef.current = false;
+        }
+      })();
     },
-    [getToken],
+    [getToken, discardPrewarm],
   );
 
   const pushHeartbeat = React.useCallback(() => {
@@ -521,6 +574,16 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
     if (blurRef.current) {
       blurRef.current.transformer.destruct?.();
       blurRef.current = null;
+    }
+    const pw = prewarmRef.current;
+    if (pw) {
+      clearTimeout(pw.timer);
+      try {
+        void pw.meeting.leave();
+      } catch {
+        /* gone */
+      }
+      prewarmRef.current = null;
     }
     setBlurOn(false);
     setDevices({ audio: [], video: [], speaker: [] });
@@ -570,19 +633,32 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
 
       const t0 = perfNow();
       try {
-        // Use a token prewarmed on hover if one is still fresh; else mint now.
         const key = `${target.scope}:${target.id}`;
-        const pre = prewarmRef.current.get(key);
-        prewarmRef.current.delete(key);
-        let result: PrewarmToken | null =
-          pre && perfNow() - pre.at < 45_000 ? await pre.promise : null;
-        const prewarmed = result != null;
-        if (!result) {
-          const fresh = await getToken({
+        let meeting: RTKClient;
+        let identity: string;
+        let displayName: string;
+        let prewarmed = false;
+        let tToken: number;
+        let tInit: number;
+
+        const pre = prewarmRef.current;
+        if (pre && pre.key === key && perfNow() - pre.at < 45_000) {
+          // Hover pre-init hit: token + SDK init already done → straight to join.
+          prewarmRef.current = null;
+          clearTimeout(pre.timer);
+          meeting = pre.meeting;
+          identity = pre.identity;
+          displayName = pre.displayName;
+          prewarmed = true;
+          tToken = perfNow();
+          tInit = perfNow();
+        } else {
+          discardPrewarm(); // stale / different target
+          const result = await getToken({
             scope: target.scope,
             scopeId: target.id,
           });
-          if (!fresh.configured) {
+          if (!result.configured) {
             setConfigured(false);
             setConnecting(false);
             setActiveTarget(null);
@@ -590,23 +666,21 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
             activeTargetRef.current = null;
             return;
           }
-          result = fresh;
+          tToken = perfNow();
+          identity = result.identity;
+          displayName = result.displayName;
+          // Init WITHOUT media so the connection isn't gated on getUserMedia;
+          // the mic is enabled in the background after join (listen-first).
+          meeting = await RealtimeKitClient.init({
+            authToken: result.token,
+            defaults: { audio: false, video: false },
+            modules: RTK_MODULES,
+          });
+          tInit = perfNow();
         }
-        const tToken = perfNow();
         setConfigured(true);
-        identityRef.current = result.identity;
-        displayNameRef.current = result.displayName || name;
-
-        // Init WITHOUT grabbing media — acquiring the mic (getUserMedia +
-        // device/permission init) must NOT gate the connection, or "join" feels
-        // slow. We connect first, then enable the mic in the background below
-        // (listen-first, like Discord). This is the fast path.
-        const meeting = await RealtimeKitClient.init({
-          authToken: result.token,
-          defaults: { audio: false, video: false },
-          modules: RTK_MODULES,
-        });
-        const tInit = perfNow();
+        identityRef.current = identity;
+        displayNameRef.current = displayName || name;
         meetingRef.current = meeting;
 
         const resync = () => {
@@ -686,7 +760,7 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
           await joinVoiceMut({
             scope: target.scope,
             scopeId: target.id,
-            identity: result.identity,
+            identity,
             displayName: displayNameRef.current,
             muted: !meeting.self.audioEnabled,
             video: meeting.self.videoEnabled,
@@ -718,6 +792,7 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
       markWeak,
       refreshDevices,
       handleTranscript,
+      discardPrewarm,
     ],
   );
 
