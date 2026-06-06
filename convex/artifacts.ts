@@ -3,6 +3,21 @@ import { v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
 import { requireCompany, tryCompany, requireAdmin, now } from "./lib/access";
 
+/** The artifact kinds an agent/workflow can persist (mirrors the schema union). */
+export const artifactKind = v.union(
+  v.literal("text"),
+  v.literal("json"),
+  v.literal("image"),
+  v.literal("markdown"),
+  v.literal("listing"),
+  v.literal("design"),
+  v.literal("report"),
+  v.literal("url"),
+  v.literal("file"),
+  v.literal("html"),
+  v.literal("code"),
+);
+
 // ---------------------------------------------------------------------------
 // Queries
 // ---------------------------------------------------------------------------
@@ -21,8 +36,8 @@ export const listByCompany = query({
       .query("artifacts")
       .withIndex("by_company", (q) => q.eq("companyId", args.companyId))
       .order("desc")
-      .take(limit);
-    return artifacts;
+      .take(limit + 50);
+    return artifacts.filter((a) => !a.deletedAt).slice(0, limit);
   },
 });
 
@@ -41,7 +56,7 @@ export const listByTask = query({
       .withIndex("by_task", (q) => q.eq("taskId", args.taskId))
       .order("desc")
       .collect();
-    return artifacts;
+    return artifacts.filter((a) => !a.deletedAt);
   },
 });
 
@@ -52,7 +67,7 @@ export const get = query({
   handler: async (ctx, args) => {
     // Resilient: stale/inaccessible artifact id returns null instead of throwing.
     const artifact = await ctx.db.get(args.artifactId);
-    if (!artifact) return null;
+    if (!artifact || artifact.deletedAt) return null;
     const access = await tryCompany(ctx, artifact.companyId);
     if (!access) return null;
     return artifact;
@@ -128,6 +143,47 @@ export const generateUploadUrl = mutation({
   },
 });
 
+/**
+ * Delete an artifact (company-gated). Soft-deletes so any task that lists it as
+ * an output keeps a consistent record, unlinks it from the task's
+ * `outputArtifactIds`, and frees the backing storage blob if one exists.
+ */
+export const deleteArtifact = mutation({
+  args: { artifactId: v.id("artifacts") },
+  handler: async (ctx, args) => {
+    const artifact = await ctx.db.get(args.artifactId);
+    if (!artifact) return { ok: true };
+    await requireCompany(ctx, artifact.companyId);
+
+    // Unlink from the owning task's output list, if any.
+    if (artifact.taskId) {
+      const task = await ctx.db.get(artifact.taskId);
+      if (task) {
+        await ctx.db.patch(artifact.taskId, {
+          outputArtifactIds: task.outputArtifactIds.filter(
+            (id) => id !== args.artifactId,
+          ),
+          updatedAt: now(),
+        });
+      }
+    }
+
+    // Free the storage blob (best-effort) and soft-delete the row.
+    if (artifact.storageId) {
+      try {
+        await ctx.storage.delete(artifact.storageId);
+      } catch {
+        // Blob may already be gone — ignore.
+      }
+    }
+    await ctx.db.patch(args.artifactId, {
+      deletedAt: now(),
+      storageId: undefined,
+    });
+    return { ok: true };
+  },
+});
+
 // ---------------------------------------------------------------------------
 // Internal Mutations
 // ---------------------------------------------------------------------------
@@ -137,17 +193,7 @@ export const create = internalMutation({
     companyId: v.id("companies"),
     taskId: v.optional(v.id("tasks")),
     agentId: v.optional(v.id("agents")),
-    kind: v.union(
-      v.literal("text"),
-      v.literal("json"),
-      v.literal("image"),
-      v.literal("markdown"),
-      v.literal("listing"),
-      v.literal("design"),
-      v.literal("report"),
-      v.literal("url"),
-      v.literal("file"),
-    ),
+    kind: artifactKind,
     title: v.string(),
     content: v.optional(v.string()),
     url: v.optional(v.string()),

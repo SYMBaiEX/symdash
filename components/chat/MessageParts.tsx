@@ -15,12 +15,15 @@ import {
   AlertTriangle,
   Brain,
   ArrowUpRight,
+  Sparkles,
   type LucideIcon,
 } from "lucide-react";
 
 import { cn } from "@/lib/utils";
+import type { Id } from "@/convex/_generated/dataModel";
 import type { MessagePart } from "./types";
 import { Markdown } from "./Markdown";
+import { useArtifactViewer } from "@/components/artifacts/ArtifactViewerContext";
 
 // ---------------------------------------------------------------------------
 // MessageParts — renders the ordered parts of a rich agent turn, modeled on
@@ -36,6 +39,17 @@ const TOOL_META: Record<string, { icon: LucideIcon; label: string }> = {
   get_task_status: { icon: Activity, label: "Check task" },
   handoff_to_teammate: { icon: ArrowRightLeft, label: "Hand off" },
   web_search: { icon: Globe, label: "Web search" },
+  create_artifact: { icon: Sparkles, label: "Create artifact" },
+};
+
+const ARTIFACT_KIND_LABEL: Record<string, string> = {
+  report: "Report",
+  markdown: "Document",
+  html: "Page",
+  code: "Code",
+  json: "Data",
+  text: "Text",
+  url: "Link",
 };
 
 export function MessageParts({ parts }: { parts: MessagePart[] }) {
@@ -55,6 +69,9 @@ export function MessageParts({ parts }: { parts: MessagePart[] }) {
         // tool
         if (part.toolName === "create_task" && !part.errorText) {
           return <TaskPart key={i} part={part} />;
+        }
+        if (part.toolName === "create_artifact" && !part.errorText) {
+          return <ArtifactPart key={i} part={part} />;
         }
         return <ToolPart key={i} part={part} />;
       })}
@@ -105,6 +122,53 @@ function TaskPart({ part }: { part: Extract<MessagePart, { type: "tool" }> }) {
           View
           <ArrowUpRight className="size-3" />
         </Link>
+      )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// ArtifactPart — a create_artifact result; "Open" loads it in the side viewer.
+// ---------------------------------------------------------------------------
+
+function ArtifactPart({ part }: { part: Extract<MessagePart, { type: "tool" }> }) {
+  const viewer = useArtifactViewer();
+  const out = (part.output ?? {}) as {
+    artifactId?: string;
+    title?: string;
+    kind?: string;
+    summary?: string;
+  };
+  const input = (part.input ?? {}) as { title?: string; kind?: string };
+  const title = out.title ?? input.title ?? "Artifact";
+  const kind = out.kind ?? input.kind ?? "artifact";
+  const kindLabel = ARTIFACT_KIND_LABEL[kind] ?? "Artifact";
+  const id = out.artifactId;
+
+  return (
+    <div className="glass-inset flex items-center gap-2.5 rounded-xl px-3 py-2">
+      <span
+        aria-hidden
+        className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-primary/12 text-primary ring-1 ring-primary/25"
+      >
+        <Sparkles className="size-4" />
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-sm font-medium text-foreground">{title}</p>
+        <p className="truncate text-[11px] text-muted-foreground">
+          {kindLabel}
+          {out.summary ? ` · ${out.summary}` : " · ready to view"}
+        </p>
+      </div>
+      {id && (
+        <button
+          type="button"
+          onClick={() => viewer.openArtifact(id as Id<"artifacts">)}
+          className="flex shrink-0 items-center gap-0.5 rounded-md px-1.5 py-1 text-[11px] font-medium text-primary transition-colors hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          Open
+          <ArrowUpRight className="size-3" />
+        </button>
       )}
     </div>
   );

@@ -28,8 +28,14 @@ import { cn } from "@/lib/utils";
 
 import { ChannelSidebar } from "@/components/shell/ChannelSidebar";
 import { RoomMainPane } from "@/components/chat/RoomMainPane";
+import { TaskRoomPane } from "@/components/tasks/TaskRoomPane";
 import { VoiceStage } from "@/components/voice/VoiceStage";
 import { MembersPanel } from "@/components/chat/MembersPanel";
+import { ArtifactsPanel } from "@/components/artifacts/ArtifactsPanel";
+import {
+  ArtifactViewerProvider,
+  useArtifactViewerState,
+} from "@/components/artifacts/ArtifactViewerContext";
 import { CommandGraph } from "@/components/game/CommandGraph";
 import { TaskBoard } from "@/components/tasks/TaskBoard";
 import { AgentBuilder } from "@/components/agents/AgentBuilder";
@@ -142,9 +148,20 @@ function MainPane({
 }) {
   switch (view) {
     case "room":
-      // Voice channels render the voice stage; text channels render chat.
+      // Voice channels render the voice stage; task rooms render the task
+      // workspace (management-first, with a Conversation tab); text channels
+      // render plain chat.
       if (activeRoom?.kind === "voice" && roomId) {
         return <VoiceStage roomId={roomId} roomName={activeRoom.name} />;
+      }
+      if (activeRoom?.kind === "task" && roomId) {
+        return (
+          <TaskRoomPane
+            roomId={roomId}
+            companyId={companyId}
+            onOpenMembers={onOpenMembers}
+          />
+        );
       }
       return (
         <RoomMainPane
@@ -282,6 +299,9 @@ export default function CompanyPage() {
   const [membersVisible, setMembersVisible] = React.useState(true);
   const [membersOpen, setMembersOpen] = React.useState(false);
 
+  // Artifacts viewer — occupies the right slot (replacing members) when open.
+  const artifacts = useArtifactViewerState();
+
   const toggleMembers = React.useCallback(() => {
     if (
       typeof window !== "undefined" &&
@@ -330,6 +350,7 @@ export default function CompanyPage() {
   const isRoomView = view === "room";
 
   return (
+    <ArtifactViewerProvider value={artifacts}>
     <div className="flex min-h-0 w-full flex-1 overflow-hidden sm:gap-2.5 sm:p-2.5">
       {/* ── Column 2: Channel sidebar (full-width on mobile when browsing) ── */}
       <div
@@ -400,17 +421,47 @@ export default function CompanyPage() {
         </div>
       </main>
 
-      {/* ── Column 4: Members (desktop, toggleable, room view only) ── */}
-      {isRoomView && membersVisible && (
+      {/* ── Column 4 (desktop xl+): Artifacts viewer OR Members ──
+           Opening artifacts replaces the members list; closing brings it back. */}
+      {artifacts.open ? (
+        <div className="hidden min-h-0 shrink-0 xl:flex">
+          <ArtifactsPanel companyId={companyId} resizable />
+        </div>
+      ) : isRoomView && membersVisible ? (
         <div className="hidden min-h-0 shrink-0 xl:flex">
           <MembersPanel roomId={activeRoomId} companyId={companyId} />
         </div>
-      )}
+      ) : null}
 
-      {/* ── Members drawer (< xl, toggled) ── */}
+      {/* ── Right drawer (< xl): Artifacts viewer OR Members ── */}
       <AnimatePresence>
-        {isRoomView && membersOpen && (
+        {artifacts.open ? (
           <motion.div
+            key="artifacts-drawer"
+            className="fixed inset-0 z-[var(--z-overlay)] flex justify-end xl:hidden"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+          >
+            <button
+              type="button"
+              aria-label="Close artifacts"
+              className="absolute inset-0 bg-background/60 backdrop-blur-sm"
+              onClick={artifacts.close}
+            />
+            <motion.div
+              className="relative h-full"
+              initial={{ x: 24 }}
+              animate={{ x: 0 }}
+              exit={{ x: 24 }}
+              transition={{ type: "spring", stiffness: 380, damping: 34 }}
+            >
+              <ArtifactsPanel companyId={companyId} />
+            </motion.div>
+          </motion.div>
+        ) : isRoomView && membersOpen ? (
+          <motion.div
+            key="members-drawer"
             className="fixed inset-0 z-[var(--z-overlay)] flex justify-end xl:hidden"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
@@ -432,8 +483,9 @@ export default function CompanyPage() {
               <MembersPanel roomId={activeRoomId} companyId={companyId} />
             </motion.div>
           </motion.div>
-        )}
+        ) : null}
       </AnimatePresence>
     </div>
+    </ArtifactViewerProvider>
   );
 }

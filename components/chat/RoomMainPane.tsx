@@ -3,13 +3,14 @@
 import * as React from "react";
 import { motion, useReducedMotion } from "motion/react";
 import { useQuery, useMutation } from "convex/react";
-import { Hash, Users, MessagesSquare, Loader2 } from "lucide-react";
+import { Hash, Users, MessagesSquare, Loader2, Sparkles } from "lucide-react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { cn } from "@/lib/utils";
 import { RoomMessage } from "./RoomMessage";
 import { ChatComposer } from "./ChatComposer";
 import type { AgentMentionLite, MessageLite } from "./types";
+import { useArtifactViewer } from "@/components/artifacts/ArtifactViewerContext";
 
 /**
  * RoomMainPane — the primary chat surface (Discord main-channel view).
@@ -20,6 +21,10 @@ import type { AgentMentionLite, MessageLite } from "./types";
  *
  * Resilient by construction: every Convex read tolerates `null`/stale ids and
  * renders an explicit empty / loading state rather than throwing.
+ *
+ * Pass `hideHeader` to embed it under another header (e.g. the task workspace,
+ * which supplies its own title + members/artifacts affordances) — only the
+ * transcript and composer render.
  *
  * @example
  * <RoomMainPane
@@ -32,12 +37,16 @@ export function RoomMainPane({
   roomId,
   companyId,
   onOpenMembers,
+  hideHeader = false,
 }: {
   roomId: Id<"chatRooms"> | null;
   companyId: Id<"companies">;
   onOpenMembers?: () => void;
+  /** Hide the built-in room header (the embedding pane provides its own). */
+  hideHeader?: boolean;
 }) {
   const reduceMotion = useReducedMotion();
+  const artifacts = useArtifactViewer();
 
   const room = useQuery(api.rooms.getRoom, roomId ? { roomId } : "skip");
   const messages = useQuery(
@@ -108,6 +117,7 @@ export function RoomMainPane({
       aria-label={room ? `Channel: ${room.name}` : "Channel"}
     >
       {/* ---- Header bar ----------------------------------------------------- */}
+      {!hideHeader && (
       <header className="flex shrink-0 items-center gap-3 border-b border-border/60 px-4 py-2.5 sm:px-5">
         <Hash className="size-5 shrink-0 text-primary" aria-hidden />
         <div className="min-w-0 flex-1">
@@ -127,6 +137,23 @@ export function RoomMainPane({
 
         <button
           type="button"
+          onClick={artifacts.toggle}
+          aria-label="Toggle artifacts"
+          aria-pressed={artifacts.open}
+          className={cn(
+            "flex h-10 shrink-0 items-center gap-2 rounded-xl px-3 text-sm font-medium transition-colors",
+            "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
+            artifacts.open
+              ? "bg-primary/12 text-primary"
+              : "text-muted-foreground hover:bg-muted/40 hover:text-foreground",
+          )}
+        >
+          <Sparkles className="size-4" aria-hidden />
+          <span className="sr-only sm:not-sr-only">Artifacts</span>
+        </button>
+
+        <button
+          type="button"
           onClick={onOpenMembers}
           disabled={!onOpenMembers}
           aria-label={memberCount > 0 ? `View ${memberCount} members` : "View members"}
@@ -142,6 +169,7 @@ export function RoomMainPane({
           <span className="sr-only sm:not-sr-only">Members</span>
         </button>
       </header>
+      )}
 
       {/* ---- Transcript ---------------------------------------------------- */}
       <div

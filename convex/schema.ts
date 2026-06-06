@@ -762,6 +762,8 @@ export default defineSchema({
       v.literal("report"),
       v.literal("url"),
       v.literal("file"),
+      v.literal("html"),
+      v.literal("code"),
     ),
     title: v.string(),
     content: v.optional(v.string()),
@@ -769,6 +771,8 @@ export default defineSchema({
     storageId: v.optional(v.id("_storage")),
     mimeType: v.optional(v.string()),
     meta: v.optional(v.any()),
+    // Soft-delete: hidden from listings but kept for task-output integrity.
+    deletedAt: v.optional(v.number()),
     createdAt: v.number(),
   })
     .index("by_company", ["companyId"])

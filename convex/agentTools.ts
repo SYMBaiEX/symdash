@@ -175,6 +175,80 @@ export function buildAgentTools(
         return { query, total_results: data.total_results ?? results.length, results };
       }),
     }),
+
+    create_artifact: tool({
+      description:
+        "Build a durable ARTIFACT that opens in the side viewer — use whenever the operator asks you to produce, build, render, draft, or display something more than a chat reply: a report or document (markdown), an interactive page / chart / dashboard / visualization (html), source code (code), structured data (json), or a link to show in the built-in browser (url). Returns an artifactId; the operator can view, download, and export it.",
+      inputSchema: z.object({
+        title: z.string().describe("Short human title, e.g. 'Q2 Launch Report'"),
+        kind: z
+          .enum(["report", "markdown", "html", "code", "json", "text", "url"])
+          .describe(
+            "report/markdown = formatted document; html = a self-contained HTML page/visualization (full document or fragment); code = source code; json = structured data; text = plain text; url = a web link to display",
+          ),
+        content: z
+          .string()
+          .nullish()
+          .describe(
+            "The artifact body: markdown for report/markdown, a full/partial HTML document for html, source for code, JSON for json, plain text for text. Required unless kind is 'url'.",
+          ),
+        url: z
+          .string()
+          .nullish()
+          .describe("For kind 'url' only: an http(s) link to display in the built-in browser."),
+        language: z
+          .string()
+          .nullish()
+          .describe("For kind 'code': the language (e.g. 'typescript', 'python')."),
+        summary: z
+          .string()
+          .nullish()
+          .describe("One-line description shown on the chat card."),
+      }),
+      execute: safe(async ({ title, kind, content, url, language, summary }) => {
+        if (kind === "url") {
+          const u = (url ?? "").trim();
+          if (!/^https?:\/\//i.test(u)) {
+            return { error: "A valid http(s) URL is required for a url artifact." };
+          }
+          const artifactId = await ctx.runMutation(internal.artifacts.create, {
+            companyId,
+            agentId,
+            kind: "url",
+            title,
+            url: u,
+            meta: { summary: summary ?? undefined, createdInRoomId: roomId },
+          });
+          return { artifactId, title, kind, summary: summary ?? undefined };
+        }
+        const body = (content ?? "").trim();
+        if (!body) {
+          return { error: "Content is required for this artifact kind." };
+        }
+        const mimeType =
+          kind === "html"
+            ? "text/html"
+            : kind === "json"
+              ? "application/json"
+              : kind === "markdown" || kind === "report"
+                ? "text/markdown"
+                : "text/plain";
+        const artifactId = await ctx.runMutation(internal.artifacts.create, {
+          companyId,
+          agentId,
+          kind,
+          title,
+          content: body,
+          mimeType,
+          meta: {
+            summary: summary ?? undefined,
+            language: language ?? undefined,
+            createdInRoomId: roomId,
+          },
+        });
+        return { artifactId, title, kind, summary: summary ?? undefined };
+      }),
+    }),
   };
 
   if (allowDelegation && teammates.length > 0) {
