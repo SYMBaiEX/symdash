@@ -1407,6 +1407,10 @@ export default defineSchema({
     expiresAt: v.optional(v.number()), // null = never
     revokedAt: v.optional(v.number()),
     createdAt: v.number(),
+    /** Recipient address when the invite was sent by email (null for plain links). */
+    email: v.optional(v.string()),
+    /** When the invite email was last dispatched (drives the dialog's "sent" badge). */
+    lastSentAt: v.optional(v.number()),
   })
     .index("by_code", ["code"])
     .index("by_company", ["companyId"]),

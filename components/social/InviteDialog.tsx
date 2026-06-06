@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { useQuery, useMutation } from "convex/react";
+import { useQuery, useMutation, useAction } from "convex/react";
 import {
   UserPlus,
   Link2,
@@ -14,6 +14,8 @@ import {
   Clock,
   Users,
   ShieldCheck,
+  Mail,
+  SendHorizonal,
 } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/convex/_generated/api";
@@ -52,6 +54,8 @@ interface InviteRow {
   expiresAt: number | null;
   createdAt: number;
   createdByName: string | null;
+  email: string | null;
+  lastSentAt: number | null;
   expired: boolean;
   full: boolean;
 }
@@ -160,12 +164,15 @@ function InviteBody({ companyId }: { companyId: Id<"companies"> }) {
     | undefined;
   const createInvite = useMutation(api.invites.createInvite);
   const revokeInvite = useMutation(api.invites.revokeInvite);
+  const sendInviteEmail = useAction(api.invites.sendInviteEmail);
 
   const [role, setRole] = React.useState<InviteRole>("member");
   const [expiry, setExpiry] = React.useState<string>("168");
   const [activeCode, setActiveCode] = React.useState<string | null>(null);
   const [generating, setGenerating] = React.useState(false);
   const [copied, setCopied] = React.useState(false);
+  const [emailInput, setEmailInput] = React.useState("");
+  const [sending, setSending] = React.useState(false);
   const [revoking, setRevoking] = React.useState<Id<"companyInvites"> | null>(
     null,
   );
@@ -198,6 +205,49 @@ function InviteBody({ companyId }: { companyId: Id<"companies"> }) {
       setGenerating(false);
     }
   }, [companyId, role, expiry, createInvite, generating]);
+
+  const sendEmailInvite = React.useCallback(async () => {
+    const email = emailInput.trim();
+    if (!email || sending) return;
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      toast.error("Enter a valid email address.");
+      return;
+    }
+    setSending(true);
+    try {
+      const hours = EXPIRY_OPTIONS.find((o) => o.value === expiry)?.hours ?? 0;
+      const res = await sendInviteEmail({
+        companyId,
+        email,
+        role,
+        ...(hours > 0 ? { expiresInHours: hours } : {}),
+      });
+      // Surface the freshly-minted link too, so it's copyable regardless.
+      setActiveCode(res.code);
+      setCopied(false);
+      if (res.sent) {
+        toast.success(`Invite emailed to ${email}`);
+        setEmailInput("");
+      } else if (res.skipped) {
+        toast.info("Email isn't configured yet — link created, copy it to share.");
+      } else {
+        toast.error(
+          res.reason
+            ? `Couldn't email (${res.reason}). The link still works — copy it.`
+            : "Couldn't send the email — copy the link instead.",
+        );
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "";
+      toast.error(
+        msg.includes("INVALID_EMAIL")
+          ? "Enter a valid email address."
+          : "Couldn't send the invite email.",
+      );
+    } finally {
+      setSending(false);
+    }
+  }, [emailInput, sending, expiry, role, companyId, sendInviteEmail]);
 
   const copy = React.useCallback(async () => {
     if (!displayCode) return;
@@ -358,6 +408,59 @@ function InviteBody({ companyId }: { companyId: Id<"companies"> }) {
           </div>
         </div>
 
+        {/* Invite by email -------------------------------------------------- */}
+        <div>
+          <label
+            htmlFor="invite-email"
+            className="mb-1.5 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground/80"
+          >
+            <Mail className="size-3.5" aria-hidden />
+            Invite by email
+          </label>
+          <div className="glass-inset flex h-11 items-center gap-2 rounded-xl pl-3 pr-1.5">
+            <input
+              id="invite-email"
+              type="email"
+              inputMode="email"
+              autoComplete="off"
+              value={emailInput}
+              onChange={(e) => setEmailInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  void sendEmailInvite();
+                }
+              }}
+              placeholder="friend@example.com"
+              aria-label="Recipient email address"
+              className="h-full min-w-0 flex-1 bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground/60"
+            />
+            <button
+              type="button"
+              onClick={() => void sendEmailInvite()}
+              disabled={sending || !emailInput.trim()}
+              aria-label="Send invite email"
+              className={cn(
+                "flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium transition-all",
+                "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                sending || !emailInput.trim()
+                  ? "cursor-not-allowed text-muted-foreground/50"
+                  : "bg-primary text-primary-foreground hover:brightness-110",
+              )}
+            >
+              {sending ? (
+                <Loader2 className="size-3.5 animate-spin" />
+              ) : (
+                <SendHorizonal className="size-3.5" />
+              )}
+              Send
+            </button>
+          </div>
+          <p className="mt-1 px-0.5 text-[11px] text-muted-foreground/70">
+            Emails a join link using the role + expiry above.
+          </p>
+        </div>
+
         {/* Generate / regenerate -------------------------------------------- */}
         <button
           type="button"
@@ -438,6 +541,15 @@ function InviteBody({ companyId }: { companyId: Id<"companies"> }) {
                           {inv.uses}
                           {inv.maxUses != null ? `/${inv.maxUses}` : ""} used
                         </span>
+                        {inv.email && (
+                          <>
+                            <span aria-hidden>·</span>
+                            <span className="inline-flex min-w-0 items-center gap-0.5">
+                              <Mail className="size-3 shrink-0" aria-hidden />
+                              <span className="truncate">{inv.email}</span>
+                            </span>
+                          </>
+                        )}
                       </span>
                     </span>
                     <button

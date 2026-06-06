@@ -1,7 +1,8 @@
-import { query, mutation } from "./_generated/server";
+import { query, mutation, action, internalMutation } from "./_generated/server";
 import type { MutationCtx } from "./_generated/server";
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
+import { internal } from "./_generated/api";
 import {
   requireCompany,
   requireCompanyRole,
@@ -11,6 +12,10 @@ import {
   getProfile,
   now,
 } from "./lib/access";
+import { sendEmail, renderInviteEmail } from "./lib/email";
+
+/** Loose RFC-ish email check — good enough to reject obvious typos client+server. */
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 // ---------------------------------------------------------------------------
 // Discord-style server invites for HUMAN friends.
@@ -119,6 +124,130 @@ export const createInvite = mutation({
     });
 
     return { code };
+  },
+});
+
+// ---------------------------------------------------------------------------
+// Invite-by-email: an action sends a join link to a recipient via Resend.
+//
+// Actions can't touch the db, so the action delegates the (auth-checked) invite
+// creation to an internal mutation, then sends the email. Auth propagates from
+// the calling client into `ctx.runMutation`, so requireCompany still gates it.
+// The flow is resilient: a missing RESEND_API_KEY (or a Resend error) returns a
+// non-fatal result — the invite + its link still exist to copy/share.
+// ---------------------------------------------------------------------------
+
+/** Internal: auth-check, mint a code, store an email-tagged invite row. */
+export const createEmailInvite = internalMutation({
+  args: {
+    companyId: v.id("companies"),
+    email: v.string(),
+    role: v.optional(INVITE_ROLE),
+    expiresInHours: v.optional(v.number()),
+  },
+  handler: async (ctx, args) => {
+    const { userId, company } = await requireCompany(ctx, args.companyId);
+
+    const email = args.email.trim().toLowerCase();
+    if (!EMAIL_RE.test(email)) throw new Error("INVALID_EMAIL");
+
+    const expiresAt =
+      args.expiresInHours != null && args.expiresInHours > 0
+        ? now() + Math.floor(args.expiresInHours) * 60 * 60 * 1000
+        : undefined;
+
+    const code = await mintCode(ctx);
+    const inviteId = await ctx.db.insert("companyInvites", {
+      code,
+      companyId: company._id,
+      workspaceId: company.workspaceId,
+      role: args.role ?? "member",
+      createdByUserId: userId,
+      uses: 0,
+      expiresAt,
+      createdAt: now(),
+      email,
+    });
+
+    return {
+      inviteId,
+      code,
+      email,
+      role: (args.role ?? "member") as "member" | "guest",
+      companyName: company.name,
+      inviterName: await displayNameFor(ctx, userId),
+    };
+  },
+});
+
+/** Internal: stamp the invite as sent (drives the "sent" badge in the dialog). */
+export const markInviteSent = internalMutation({
+  args: { inviteId: v.id("companyInvites") },
+  handler: async (ctx, { inviteId }) => {
+    const invite = await ctx.db.get(inviteId);
+    if (invite) await ctx.db.patch(inviteId, { lastSentAt: now() });
+    return { ok: true };
+  },
+});
+
+/** Public action: create + email an invite link to `email`. */
+export const sendInviteEmail = action({
+  args: {
+    companyId: v.id("companies"),
+    email: v.string(),
+    role: v.optional(INVITE_ROLE),
+    expiresInHours: v.optional(v.number()),
+  },
+  handler: async (
+    ctx,
+    args,
+  ): Promise<{
+    ok: boolean;
+    sent: boolean;
+    skipped: boolean;
+    code: string;
+    url: string;
+    email: string;
+    reason?: string;
+  }> => {
+    const email = args.email.trim().toLowerCase();
+    if (!EMAIL_RE.test(email)) throw new Error("INVALID_EMAIL");
+
+    // Auth-checked invite creation (requireCompany runs inside the mutation).
+    const prep = await ctx.runMutation(internal.invites.createEmailInvite, {
+      companyId: args.companyId,
+      email,
+      role: args.role,
+      expiresInHours: args.expiresInHours,
+    });
+
+    const base = (process.env.SITE_URL || "").replace(/\/$/, "");
+    const url = `${base}/invite/${prep.code}`;
+
+    const { subject, html, text } = renderInviteEmail({
+      companyName: prep.companyName,
+      inviterName: prep.inviterName,
+      role: prep.role,
+      url,
+    });
+
+    const result = await sendEmail({ to: email, subject, html, text });
+
+    if (result.sent) {
+      await ctx.runMutation(internal.invites.markInviteSent, {
+        inviteId: prep.inviteId,
+      });
+    }
+
+    return {
+      ok: result.sent,
+      sent: result.sent,
+      skipped: result.sent === false && result.skipped === true,
+      code: prep.code,
+      url,
+      email,
+      reason: result.sent ? undefined : result.reason,
+    };
   },
 });
 
@@ -253,6 +382,8 @@ export const listInvites = query({
             expiresAt: i.expiresAt ?? null,
             createdAt: i.createdAt,
             createdByName: await displayNameFor(ctx, i.createdByUserId),
+            email: i.email ?? null,
+            lastSentAt: i.lastSentAt ?? null,
             expired,
             full,
           };

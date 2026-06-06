@@ -41,8 +41,7 @@ import { toast } from "sonner";
 import { api } from "@/convex/_generated/api";
 import { cn } from "@/lib/utils";
 import { fadeRise } from "@/lib/motion";
-
-const PENDING_KEY = "spacecase:pendingInvite";
+import { useInviteStore } from "@/lib/stores/inviteStore";
 
 /** Shape of `api.invites.getInviteByCode`. */
 interface InvitePreview {
@@ -57,16 +56,6 @@ interface InvitePreview {
 export default function InvitePage() {
   const params = useParams<{ code: string }>();
   const code = typeof params?.code === "string" ? params.code : "";
-
-  // Persist the pending code so it survives a sign-in round-trip.
-  React.useEffect(() => {
-    if (!code || typeof window === "undefined") return;
-    try {
-      window.localStorage.setItem(PENDING_KEY, code);
-    } catch {
-      /* storage may be unavailable (private mode) — non-fatal */
-    }
-  }, [code]);
 
   return (
     <div className="relative flex h-full w-full items-center justify-center overflow-y-auto p-4 sm:p-8">
@@ -109,6 +98,8 @@ function AcceptFlow({ code }: { code: string }) {
     code ? { code } : "skip",
   ) as InvitePreview | undefined;
   const acceptInvite = useMutation(api.invites.acceptInvite);
+  const pendingCode = useInviteStore((s) => s.pendingCode);
+  const clearPendingCode = useInviteStore((s) => s.clearPendingCode);
 
   const [joining, setJoining] = React.useState(false);
 
@@ -117,11 +108,7 @@ function AcceptFlow({ code }: { code: string }) {
     setJoining(true);
     try {
       const res = await acceptInvite({ code });
-      try {
-        window.localStorage.removeItem(PENDING_KEY);
-      } catch {
-        /* non-fatal */
-      }
+      clearPendingCode();
       toast.success("Welcome aboard!");
       router.push(`/company/${res.companyId}`);
     } catch (err) {
@@ -133,7 +120,23 @@ function AcceptFlow({ code }: { code: string }) {
       else toast.error("Couldn't join. Please try again.");
       setJoining(false);
     }
-  }, [acceptInvite, code, joining, router]);
+  }, [acceptInvite, code, joining, router, clearPendingCode]);
+
+  // Discord-style auto-join: if this user came here to join (intent stashed
+  // while signed out) and just authenticated, accept automatically once the
+  // preview confirms the invite is valid — no extra click.
+  const autoJoinedRef = React.useRef(false);
+  React.useEffect(() => {
+    if (
+      !autoJoinedRef.current &&
+      pendingCode === code &&
+      preview?.valid &&
+      !joining
+    ) {
+      autoJoinedRef.current = true;
+      void join();
+    }
+  }, [pendingCode, code, preview?.valid, joining, join]);
 
   if (!code) return <InvalidCard reason="missing" />;
   if (preview === undefined) {
@@ -148,6 +151,8 @@ function AcceptFlow({ code }: { code: string }) {
   if (preview.expired) return <InvalidCard reason="expired" company={preview.companyName} />;
   if (preview.full) return <InvalidCard reason="full" company={preview.companyName} />;
   if (!preview.valid) return <InvalidCard reason="invalid" company={preview.companyName} />;
+
+  const autoJoining = pendingCode === code;
 
   return (
     <InviteCardShell>
@@ -172,21 +177,21 @@ function AcceptFlow({ code }: { code: string }) {
       <button
         type="button"
         onClick={() => void join()}
-        disabled={joining}
+        disabled={joining || autoJoining}
         className={cn(
           "mt-6 flex h-12 w-full items-center justify-center gap-2 rounded-2xl text-sm font-semibold transition-all",
           "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
-          joining
+          joining || autoJoining
             ? "cursor-wait bg-muted/50 text-muted-foreground"
             : "bg-primary text-primary-foreground hover:brightness-110",
         )}
         style={
-          joining
+          joining || autoJoining
             ? undefined
             : { boxShadow: "0 0 24px -6px var(--glow)" }
         }
       >
-        {joining ? (
+        {joining || autoJoining ? (
           <>
             <Loader2 className="size-4 animate-spin" />
             Joining…
@@ -211,6 +216,13 @@ function SignedOutCard({ code }: { code: string }) {
     api.invites.getInviteByCode,
     code ? { code } : "skip",
   ) as InvitePreview | undefined;
+  const setPendingCode = useInviteStore((s) => s.setPendingCode);
+
+  // Stash intent so the invite auto-accepts after the sign-in round-trip.
+  const usable = Boolean(preview?.valid);
+  React.useEffect(() => {
+    if (code && usable) setPendingCode(code);
+  }, [code, usable, setPendingCode]);
 
   if (!code) return <InvalidCard reason="missing" />;
   if (preview === undefined) {
@@ -252,7 +264,7 @@ function SignedOutCard({ code }: { code: string }) {
             Sign in to accept your invite and enter the server.
           </p>
           <Link
-            href="/signin"
+            href={`/signin?redirectTo=${encodeURIComponent(`/invite/${code}`)}`}
             className={cn(
               "mt-6 flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-primary text-sm font-semibold text-primary-foreground transition-all",
               "hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",

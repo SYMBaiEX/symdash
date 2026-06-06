@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useAuthActions } from "@convex-dev/auth/react";
 import { useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
@@ -15,8 +15,16 @@ import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
 import { cn } from "@/lib/utils";
 
+/** Only honor same-origin path redirects (defends against open-redirect). */
+function safeRedirect(raw: string | null): string {
+  if (raw && raw.startsWith("/") && !raw.startsWith("//")) return raw;
+  return "/command-center";
+}
+
 export function AuthForm() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const redirectTo = safeRedirect(searchParams.get("redirectTo"));
   const { signIn } = useAuthActions();
   const [tab, setTab] = useState<"signin" | "signup">("signin");
   const [email, setEmail] = useState("");
@@ -34,7 +42,7 @@ export function AuthForm() {
       // OAuth redirect flow — Convex Auth sends the browser to Google and
       // returns to `redirectTo`. Existing accounts with the same (verified)
       // email are linked automatically (see convex/auth.ts createOrUpdateUser).
-      await signIn("google", { redirectTo: "/command-center" });
+      await signIn("google", { redirectTo });
     } catch (err) {
       const message = err instanceof Error ? err.message : undefined;
       toast.error(message ?? "Google sign-in is unavailable. Try again.");
@@ -55,7 +63,7 @@ export function AuthForm() {
         password,
         flow: tab === "signup" ? "signUp" : "signIn",
       });
-      router.replace("/command-center");
+      router.replace(redirectTo);
     } catch (err) {
       const message = err instanceof Error ? err.message : undefined;
       toast.error(message ?? "Authentication failed. Please try again.");
@@ -72,7 +80,7 @@ export function AuthForm() {
     setDemoLoading(true);
     try {
       await signIn("anonymous");
-      router.replace("/command-center");
+      router.replace(redirectTo);
     } catch (err) {
       const message = err instanceof Error ? err.message : undefined;
       toast.error(message ?? "Could not start demo. Please try again.");
