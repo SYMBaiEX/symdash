@@ -1,0 +1,69 @@
+/* components/workflows/reactflow-styles.css
+ *
+ * The ONE place @xyflow/react's stylesheet is loaded. Imported from the
+ * "use client" WorkflowCanvas module graph — never from the server layout.tsx —
+ * so the marketing/server tree never ships this CSS. Without it nodes have zero
+ * dimensions and handles don't position.
+ *
+ * Theming is done through the documented `--xy-*` CSS variables (React Flow v12
+ * reads them at runtime) scoped under `.starlight-flow`, so we never fight RF's
+ * internal layout classes. Colors come from Starlight tokens. */
+
+@import "@xyflow/react/dist/style.css";
+
+.starlight-flow {
+  --xy-background-color: transparent;
+  --xy-background-pattern-color: color-mix(in oklch, var(--foreground) 10%, transparent);
+
+  --xy-edge-stroke: color-mix(in oklch, var(--glow) 55%, transparent);
+  --xy-edge-stroke-selected: var(--glow);
+  --xy-edge-stroke-width: 1.5;
+  --xy-connectionline-stroke: var(--glow);
+  --xy-connectionline-stroke-width: 1.5;
+
+  --xy-handle-background-color: var(--primary);
+  --xy-handle-border-color: color-mix(in oklch, var(--background) 70%, transparent);
+
+  --xy-attribution-background-color: transparent;
+  --xy-attribution-color: color-mix(in oklch, var(--foreground) 40%, transparent);
+
+  --xy-controls-button-background-color: color-mix(in oklch, var(--card) 80%, transparent);
+  --xy-controls-button-background-color-hover: color-mix(in oklch, var(--primary) 18%, transparent);
+  --xy-controls-button-color: var(--foreground);
+  --xy-controls-button-color-hover: var(--foreground);
+  --xy-controls-button-border-color: color-mix(in oklch, var(--foreground) 14%, transparent);
+
+  --xy-minimap-background-color: color-mix(in oklch, var(--card) 60%, transparent);
+  --xy-minimap-mask-background-color: color-mix(in oklch, var(--background) 72%, transparent);
+
+  --xy-selection-background-color: color-mix(in oklch, var(--primary) 12%, transparent);
+  --xy-selection-border: 1px dashed color-mix(in oklch, var(--primary) 50%, transparent);
+}
+
+/* Controls + minimap chrome rounding (glass feel). */
+.starlight-flow .react-flow__controls {
+  border-radius: 0.75rem;
+  overflow: hidden;
+  box-shadow: 0 8px 30px -12px color-mix(in oklch, var(--background) 80%, transparent);
+}
+.starlight-flow .react-flow__controls-button {
+  border-bottom-color: color-mix(in oklch, var(--foreground) 10%, transparent);
+}
+.starlight-flow .react-flow__controls-button svg {
+  fill: currentColor;
+}
+
+/* Edge bloom on selection — pairs with the GlowEdge underlay. */
+.starlight-flow .react-flow__edge.selected .react-flow__edge-path,
+.starlight-flow .react-flow__edge:focus .react-flow__edge-path {
+  filter: drop-shadow(0 0 4px color-mix(in oklch, var(--glow) 60%, transparent));
+}
+
+/* Honor reduced-motion — kill the animated dash flow. */
+@media (prefers-reduced-motion: reduce) {
+  .starlight-flow .react-flow__edge-path,
+  .starlight-flow .react-flow__edge.animated .react-flow__edge-path {
+    animation: none !important;
+    stroke-dasharray: none !important;
+  }
+}

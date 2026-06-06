@@ -1,8 +1,160 @@
 import { query, mutation, internalMutation } from "./_generated/server";
+import type { QueryCtx, MutationCtx } from "./_generated/server";
 import { v } from "convex/values";
 import type { Id, Doc } from "./_generated/dataModel";
 import { requireCompany, tryCompany, now } from "./lib/access";
 import { INTEGRATIONS, integrationByKey } from "@/lib/catalog";
+import type { IntegrationDef } from "@/lib/catalog";
+
+// ---------------------------------------------------------------------------
+// Shared types + helpers for the unified provider catalog
+// ---------------------------------------------------------------------------
+
+/** Per-company connection state, derived from a companyIntegrations row. */
+export type ConnectionState = "connected" | "sandbox" | "not_connected";
+
+/**
+ * A normalized provider entry that the catalog query returns. It unions the
+ * shape of the in-code INTEGRATIONS[] defs with DB-backed integrationProviders
+ * rows and annotates each with the company's connection state.
+ */
+export interface ProviderEntry {
+  providerKey: string;
+  name: string;
+  provider: string;
+  category: string;
+  description: string;
+  authMethod: string;
+  scopes: string[];
+  toolDefinitions: Array<{
+    name: string;
+    description: string;
+    risk: "low" | "medium" | "high";
+    inputSchema?: unknown;
+  }>;
+  allowedRoles: string[];
+  approvalPolicy: "always" | "production_only" | "never";
+  sandboxSupported: boolean;
+  isCore: boolean;
+  icon: string;
+  docsUrl: string;
+  baseUrl?: string;
+  oauth?: unknown;
+  /** Where this provider definition came from. */
+  source: "builtin" | "custom";
+  /** True when a DB row (integrationProviders) overrode/extended a code def. */
+  fromDb: boolean;
+  /** Per-company connection annotation. */
+  connectionState: ConnectionState;
+  /** The raw companyIntegrations row, when connected/sandbox. */
+  instance: Doc<"companyIntegrations"> | null;
+  mode: "sandbox" | "prod";
+}
+
+/** Map a companyIntegrations status to the simplified connection state. */
+function connectionStateFromRow(
+  row: Doc<"companyIntegrations"> | null,
+): ConnectionState {
+  if (!row) return "not_connected";
+  if (row.status === "connected") return "connected";
+  if (row.status === "sandbox") return "sandbox";
+  // "not_connected" and "error" both collapse to not_connected for the UI.
+  return "not_connected";
+}
+
+/** Normalize an in-code IntegrationDef into a ProviderEntry skeleton. */
+function entryFromCodeDef(def: IntegrationDef): Omit<
+  ProviderEntry,
+  "connectionState" | "instance" | "mode"
+> {
+  return {
+    providerKey: def.key,
+    name: def.name,
+    provider: def.provider,
+    category: def.category,
+    description: def.description,
+    authMethod: def.authMethod,
+    scopes: def.scopes,
+    toolDefinitions: def.toolDefinitions,
+    allowedRoles: def.allowedRoles,
+    approvalPolicy: def.approvalPolicy,
+    sandboxSupported: def.sandboxSupported,
+    isCore: def.isCore,
+    icon: def.icon,
+    docsUrl: def.docsUrl,
+    source: "builtin",
+    fromDb: false,
+  };
+}
+
+/** Normalize a DB integrationProviders row into a ProviderEntry skeleton. */
+function entryFromDbRow(
+  row: Doc<"integrationProviders">,
+): Omit<ProviderEntry, "connectionState" | "instance" | "mode"> {
+  return {
+    providerKey: row.providerKey,
+    name: row.name,
+    provider: row.provider,
+    category: row.category,
+    description: row.description ?? "",
+    authMethod: row.authMethod,
+    scopes: row.scopes,
+    toolDefinitions: (row.toolDefinitions ?? []).map((t) => ({
+      name: t.name,
+      description: t.description,
+      risk: t.risk,
+      inputSchema: t.inputSchema,
+    })),
+    allowedRoles: row.allowedRoles ?? [],
+    approvalPolicy: row.approvalPolicy,
+    sandboxSupported: row.sandboxSupported,
+    isCore: row.isCore,
+    icon: row.icon ?? "Plug",
+    docsUrl: row.docsUrl ?? "",
+    baseUrl: row.baseUrl,
+    oauth: row.oauth,
+    source: row.source,
+    fromDb: true,
+  };
+}
+
+/**
+ * Resolve the merged provider catalog for a company: the in-code INTEGRATIONS[]
+ * list UNIONED with integrationProviders DB rows visible to the company
+ * (company-private OR global). DB rows OVERRIDE code defs by providerKey.
+ * Pure read of `ctx.db`; callers handle access.
+ */
+async function resolveCatalog(
+  ctx: QueryCtx | MutationCtx,
+  companyId: Id<"companies">,
+): Promise<Map<string, Omit<ProviderEntry, "connectionState" | "instance" | "mode">>> {
+  const byKey = new Map<
+    string,
+    Omit<ProviderEntry, "connectionState" | "instance" | "mode">
+  >();
+
+  // 1) Seed with in-code defs.
+  for (const def of INTEGRATIONS) {
+    byKey.set(def.key, entryFromCodeDef(def));
+  }
+
+  // 2) Union DB rows: global rows + this company's private rows. DB overrides.
+  const globalRows = await ctx.db
+    .query("integrationProviders")
+    .withIndex("by_global", (q) => q.eq("isGlobal", true))
+    .collect();
+  const companyRows = await ctx.db
+    .query("integrationProviders")
+    .withIndex("by_company", (q) => q.eq("companyId", companyId))
+    .collect();
+
+  // Global first, then company-private so private overrides global.
+  for (const row of [...globalRows, ...companyRows]) {
+    byKey.set(row.providerKey, entryFromDbRow(row));
+  }
+
+  return byKey;
+}
 
 // ---------------------------------------------------------------------------
 // Queries
@@ -65,6 +217,151 @@ export const get = query({
       .unique();
 
     return { def: def ?? null, instance };
+  },
+});
+
+// ---------------------------------------------------------------------------
+// Unified provider catalog (code INTEGRATIONS[] ∪ integrationProviders DB rows)
+// ---------------------------------------------------------------------------
+
+/**
+ * Unified provider catalog for a company.
+ *
+ * Unions the in-code INTEGRATIONS[] catalog with integrationProviders DB rows
+ * (DB overrides code by providerKey), and annotates each provider with the
+ * company's connection state derived from companyIntegrations:
+ *   connected | sandbox | not_connected.
+ *
+ * Resilient read: a stale / inaccessible company id returns the code-only
+ * catalog with every provider marked not_connected, never throws.
+ */
+export const listProviders = query({
+  args: { companyId: v.id("companies") },
+  handler: async (ctx, args): Promise<ProviderEntry[]> => {
+    const access = await tryCompany(ctx, args.companyId);
+
+    // Resolve catalog (code ∪ DB). If inaccessible, fall back to code-only with
+    // no connection rows so the UI can still browse providers.
+    const catalog = access
+      ? await resolveCatalog(ctx, args.companyId)
+      : new Map(INTEGRATIONS.map((d) => [d.key, entryFromCodeDef(d)] as const));
+
+    // Per-company connection rows (only when accessible).
+    const rowByKey: Record<string, Doc<"companyIntegrations">> = {};
+    if (access) {
+      const rows = await ctx.db
+        .query("companyIntegrations")
+        .withIndex("by_company", (q) => q.eq("companyId", args.companyId))
+        .collect();
+      for (const row of rows) {
+        rowByKey[row.integrationKey] = row;
+      }
+    }
+
+    const result: ProviderEntry[] = [];
+    for (const [key, base] of catalog) {
+      const instance = rowByKey[key] ?? null;
+      result.push({
+        ...base,
+        connectionState: connectionStateFromRow(instance),
+        instance,
+        mode: instance?.mode ?? "sandbox",
+      });
+    }
+    return result;
+  },
+});
+
+/**
+ * Resolve a single provider by key (code def OR DB row, DB overrides), with the
+ * company's connection annotation. Resilient: returns null on stale/missing.
+ */
+export const getProvider = query({
+  args: { companyId: v.id("companies"), providerKey: v.string() },
+  handler: async (ctx, args): Promise<ProviderEntry | null> => {
+    const access = await tryCompany(ctx, args.companyId);
+
+    // Prefer a DB row (company-private, then global), else the code def.
+    let base:
+      | Omit<ProviderEntry, "connectionState" | "instance" | "mode">
+      | null = null;
+
+    if (access) {
+      const dbRows = await ctx.db
+        .query("integrationProviders")
+        .withIndex("by_key", (q) => q.eq("providerKey", args.providerKey))
+        .collect();
+      // Visible rows: company-private (this company) or global.
+      const visible = dbRows.filter(
+        (r) =>
+          r.isGlobal ||
+          (r.companyId && r.companyId === args.companyId),
+      );
+      // Company-private wins over global.
+      const chosen =
+        visible.find((r) => r.companyId === args.companyId) ??
+        visible.find((r) => r.isGlobal) ??
+        null;
+      if (chosen) base = entryFromDbRow(chosen);
+    }
+
+    if (!base) {
+      const def = integrationByKey(args.providerKey);
+      if (def) base = entryFromCodeDef(def);
+    }
+
+    if (!base) return null;
+
+    let instance: Doc<"companyIntegrations"> | null = null;
+    if (access) {
+      instance = await ctx.db
+        .query("companyIntegrations")
+        .withIndex("by_company_key", (q) =>
+          q
+            .eq("companyId", args.companyId)
+            .eq("integrationKey", args.providerKey),
+        )
+        .unique();
+    }
+
+    return {
+      ...base,
+      connectionState: connectionStateFromRow(instance),
+      instance,
+      mode: instance?.mode ?? "sandbox",
+    };
+  },
+});
+
+/**
+ * List the company's actual integration connections (companyIntegrations rows),
+ * each enriched with the resolved provider name/category for display.
+ * Resilient: returns [] on stale/inaccessible company.
+ */
+export const listConnections = query({
+  args: { companyId: v.id("companies") },
+  handler: async (ctx, args) => {
+    const access = await tryCompany(ctx, args.companyId);
+    if (!access) return [];
+
+    const catalog = await resolveCatalog(ctx, args.companyId);
+
+    const rows = await ctx.db
+      .query("companyIntegrations")
+      .withIndex("by_company", (q) => q.eq("companyId", args.companyId))
+      .collect();
+
+    return rows.map((row) => {
+      const provider = catalog.get(row.integrationKey) ?? null;
+      return {
+        ...row,
+        connectionState: connectionStateFromRow(row),
+        providerName: provider?.name ?? row.integrationKey,
+        providerCategory: provider?.category ?? "other",
+        providerIcon: provider?.icon ?? "Plug",
+        approvalPolicy: provider?.approvalPolicy ?? "production_only",
+      };
+    });
   },
 });
 
@@ -260,6 +557,405 @@ export const setMode = mutation({
     }
 
     return await ctx.db.get(existing._id);
+  },
+});
+
+// ---------------------------------------------------------------------------
+// Unified connection mutations (work for code defs AND DB providers)
+// ---------------------------------------------------------------------------
+
+/**
+ * Resolve provider metadata (name, provider, approvalPolicy, scopes) by key,
+ * checking DB rows first (company-private then global), then the in-code
+ * catalog. Returns null when the key is unknown. Mutation ctx only.
+ */
+async function resolveProviderMeta(
+  ctx: MutationCtx,
+  companyId: Id<"companies">,
+  providerKey: string,
+): Promise<{
+  name: string;
+  provider: string;
+  approvalPolicy: "always" | "production_only" | "never";
+  scopes: string[];
+  authMethod: string;
+} | null> {
+  const dbRows = await ctx.db
+    .query("integrationProviders")
+    .withIndex("by_key", (q) => q.eq("providerKey", providerKey))
+    .collect();
+  const visible = dbRows.filter(
+    (r) => r.isGlobal || (r.companyId && r.companyId === companyId),
+  );
+  const chosen =
+    visible.find((r) => r.companyId === companyId) ??
+    visible.find((r) => r.isGlobal) ??
+    null;
+  if (chosen) {
+    return {
+      name: chosen.name,
+      provider: chosen.provider,
+      approvalPolicy: chosen.approvalPolicy,
+      scopes: chosen.scopes,
+      authMethod: chosen.authMethod,
+    };
+  }
+  const def = integrationByKey(providerKey);
+  if (def) {
+    return {
+      name: def.name,
+      provider: def.provider,
+      approvalPolicy: def.approvalPolicy,
+      scopes: def.scopes,
+      authMethod: def.authMethod,
+    };
+  }
+  return null;
+}
+
+/**
+ * Connect (or re-connect) an integration for a company by providerKey. Works
+ * for BOTH in-code catalog providers and DB-registered custom providers.
+ *
+ * mode "prod" + approvalPolicy !== "never"  → status "sandbox" + raises an
+ * approval + notification (production access is gated).
+ * Otherwise  → status "connected" (prod, policy never) or "sandbox" (sandbox).
+ *
+ * Upserts the companyIntegrations row keyed by (companyId, integrationKey).
+ */
+export const connectIntegration = mutation({
+  args: {
+    companyId: v.id("companies"),
+    integrationKey: v.string(),
+    mode: v.union(v.literal("sandbox"), v.literal("prod")),
+    config: v.optional(v.any()),
+  },
+  handler: async (ctx, args) => {
+    const { userId } = await requireCompany(ctx, args.companyId);
+
+    const meta = await resolveProviderMeta(
+      ctx,
+      args.companyId,
+      args.integrationKey,
+    );
+    if (!meta) {
+      throw new Error(`Unknown integration key: ${args.integrationKey}`);
+    }
+
+    const needsApproval =
+      args.mode === "prod" && meta.approvalPolicy !== "never";
+    const status = needsApproval ? "sandbox" : "connected";
+    const ts = now();
+
+    const existing = await ctx.db
+      .query("companyIntegrations")
+      .withIndex("by_company_key", (q) =>
+        q
+          .eq("companyId", args.companyId)
+          .eq("integrationKey", args.integrationKey),
+      )
+      .unique();
+
+    let instanceId: Id<"companyIntegrations">;
+
+    if (existing) {
+      await ctx.db.patch(existing._id, {
+        status,
+        mode: args.mode,
+        providerKey: args.integrationKey,
+        config: args.config ?? existing.config,
+        connectedByUserId: userId,
+        updatedAt: ts,
+      });
+      instanceId = existing._id;
+    } else {
+      instanceId = await ctx.db.insert("companyIntegrations", {
+        companyId: args.companyId,
+        integrationKey: args.integrationKey,
+        providerKey: args.integrationKey,
+        status,
+        mode: args.mode,
+        connectedScopes: meta.scopes,
+        connectedByUserId: userId,
+        config: args.config,
+        createdAt: ts,
+        updatedAt: ts,
+      });
+    }
+
+    if (needsApproval) {
+      await ctx.db.insert("approvals", {
+        companyId: args.companyId,
+        type: "integration",
+        title: `Connect ${meta.name} in production`,
+        description: `An agent or operator is requesting production access to ${meta.name} (${meta.provider}). Review scopes and approve to activate.`,
+        payload: { integrationKey: args.integrationKey, instanceId },
+        riskLevel: "high",
+        status: "pending",
+        requestedBy: "system",
+        requestedAt: ts,
+      });
+
+      await ctx.db.insert("notifications", {
+        companyId: args.companyId,
+        type: "approval_required",
+        title: `Production approval needed: ${meta.name}`,
+        body: `Connecting ${meta.name} in production requires your approval.`,
+        level: "approval",
+        read: false,
+        data: { integrationKey: args.integrationKey },
+        createdAt: ts,
+      });
+    }
+
+    return await ctx.db.get(instanceId);
+  },
+});
+
+/**
+ * Disconnect an integration by providerKey. Removes the companyIntegrations
+ * row and any stored credential for it. Idempotent.
+ */
+export const disconnectIntegration = mutation({
+  args: { companyId: v.id("companies"), integrationKey: v.string() },
+  handler: async (ctx, args) => {
+    await requireCompany(ctx, args.companyId);
+
+    const existing = await ctx.db
+      .query("companyIntegrations")
+      .withIndex("by_company_key", (q) =>
+        q
+          .eq("companyId", args.companyId)
+          .eq("integrationKey", args.integrationKey),
+      )
+      .unique();
+
+    if (existing) {
+      await ctx.db.delete(existing._id);
+    }
+
+    // Clean up any stored credential for this key.
+    const cred = await ctx.db
+      .query("integrationCredentials")
+      .withIndex("by_company_key", (q) =>
+        q
+          .eq("companyId", args.companyId)
+          .eq("integrationKey", args.integrationKey),
+      )
+      .unique();
+    if (cred) {
+      await ctx.db.delete(cred._id);
+    }
+
+    return { disconnected: !!existing };
+  },
+});
+
+/**
+ * Store (or rotate) a credential for an integration.
+ *
+ * SECURITY NOTE: the secret is base64-encoded for now — this is NOT real
+ * encryption. A follow-up must replace this with envelope/KMS encryption before
+ * any production secret is stored. The encoded blob lives in
+ * integrationCredentials.encrypted; non-secret lifecycle metadata (tokenType,
+ * scope, expiry) is stored alongside it.
+ */
+export const setIntegrationCredential = mutation({
+  args: {
+    companyId: v.id("companies"),
+    integrationKey: v.string(),
+    kind: v.union(v.literal("api_key"), v.literal("oauth")),
+    // The raw secret material (api key, or JSON-stringified OAuth token bundle).
+    secret: v.string(),
+    // Non-secret OAuth lifecycle metadata (optional).
+    tokenType: v.optional(v.string()),
+    scope: v.optional(v.string()),
+    expiresAt: v.optional(v.number()),
+    refreshExpiresAt: v.optional(v.number()),
+    meta: v.optional(v.any()),
+  },
+  handler: async (ctx, args) => {
+    await requireCompany(ctx, args.companyId);
+
+    const ts = now();
+    // TODO(security): replace base64 with real encryption (KMS / envelope).
+    const encrypted = Buffer.from(args.secret, "utf8").toString("base64");
+
+    const existing = await ctx.db
+      .query("integrationCredentials")
+      .withIndex("by_company_key", (q) =>
+        q
+          .eq("companyId", args.companyId)
+          .eq("integrationKey", args.integrationKey),
+      )
+      .unique();
+
+    let credId: Id<"integrationCredentials">;
+
+    if (existing) {
+      await ctx.db.patch(existing._id, {
+        kind: args.kind,
+        encrypted,
+        providerKey: args.integrationKey,
+        tokenType: args.tokenType,
+        scope: args.scope,
+        expiresAt: args.expiresAt,
+        refreshExpiresAt: args.refreshExpiresAt,
+        meta: args.meta ?? existing.meta,
+        rotatedAt: ts,
+      });
+      credId = existing._id;
+    } else {
+      credId = await ctx.db.insert("integrationCredentials", {
+        companyId: args.companyId,
+        integrationKey: args.integrationKey,
+        providerKey: args.integrationKey,
+        kind: args.kind,
+        encrypted,
+        tokenType: args.tokenType,
+        scope: args.scope,
+        expiresAt: args.expiresAt,
+        refreshExpiresAt: args.refreshExpiresAt,
+        obtainedAt: ts,
+        meta: args.meta,
+        createdAt: ts,
+      });
+    }
+
+    // Link the credential to the connection row if one exists.
+    const conn = await ctx.db
+      .query("companyIntegrations")
+      .withIndex("by_company_key", (q) =>
+        q
+          .eq("companyId", args.companyId)
+          .eq("integrationKey", args.integrationKey),
+      )
+      .unique();
+    if (conn && conn.credentialRef !== credId) {
+      await ctx.db.patch(conn._id, { credentialRef: credId, updatedAt: ts });
+    }
+
+    // Never return the secret material.
+    return { credentialId: credId, stored: true };
+  },
+});
+
+// ---------------------------------------------------------------------------
+// Custom provider registration (Integration Builder Agent)
+// ---------------------------------------------------------------------------
+
+/**
+ * Register a DB-backed custom provider for a company. This supplements the
+ * in-code INTEGRATIONS[] catalog; listProviders/getProvider union these in and
+ * a custom provider with the same providerKey as a code def OVERRIDES it.
+ *
+ * Upserts by (companyId, providerKey): re-registering updates the existing row.
+ */
+export const registerCustomProvider = mutation({
+  args: {
+    companyId: v.id("companies"),
+    providerKey: v.string(),
+    name: v.string(),
+    provider: v.string(),
+    category: v.string(),
+    authMethod: v.union(
+      v.literal("api_key"),
+      v.literal("oauth"),
+      v.literal("oauth2"),
+      v.literal("builtin"),
+      v.literal("none"),
+    ),
+    scopes: v.optional(v.array(v.string())),
+    baseUrl: v.optional(v.string()),
+    description: v.optional(v.string()),
+    oauth: v.optional(
+      v.object({
+        authorizationUrl: v.optional(v.string()),
+        tokenUrl: v.optional(v.string()),
+        refreshUrl: v.optional(v.string()),
+        clientIdRef: v.optional(v.string()),
+        redirectUri: v.optional(v.string()),
+        scopeDelimiter: v.optional(v.string()),
+        usesPkce: v.optional(v.boolean()),
+        audience: v.optional(v.string()),
+      }),
+    ),
+    toolDefinitions: v.optional(
+      v.array(
+        v.object({
+          name: v.string(),
+          description: v.string(),
+          risk: v.union(
+            v.literal("low"),
+            v.literal("medium"),
+            v.literal("high"),
+          ),
+          inputSchema: v.optional(v.any()),
+        }),
+      ),
+    ),
+    allowedRoles: v.optional(v.array(v.string())),
+    approvalPolicy: v.optional(
+      v.union(
+        v.literal("always"),
+        v.literal("production_only"),
+        v.literal("never"),
+      ),
+    ),
+    sandboxSupported: v.optional(v.boolean()),
+    icon: v.optional(v.string()),
+    docsUrl: v.optional(v.string()),
+    createdByAgentId: v.optional(v.id("agents")),
+  },
+  handler: async (ctx, args) => {
+    const { userId } = await requireCompany(ctx, args.companyId);
+    const ts = now();
+
+    // Upsert by (companyId, providerKey): find an existing company-private row.
+    const dbRows = await ctx.db
+      .query("integrationProviders")
+      .withIndex("by_key", (q) => q.eq("providerKey", args.providerKey))
+      .collect();
+    const existing =
+      dbRows.find((r) => r.companyId === args.companyId) ?? null;
+
+    const fields = {
+      providerKey: args.providerKey,
+      companyId: args.companyId,
+      isGlobal: false,
+      name: args.name,
+      provider: args.provider,
+      description: args.description,
+      category: args.category,
+      authMethod: args.authMethod,
+      scopes: args.scopes ?? [],
+      oauth: args.oauth,
+      baseUrl: args.baseUrl,
+      toolDefinitions: args.toolDefinitions,
+      allowedRoles: args.allowedRoles,
+      approvalPolicy: args.approvalPolicy ?? "production_only",
+      sandboxSupported: args.sandboxSupported ?? true,
+      isCore: false,
+      icon: args.icon,
+      docsUrl: args.docsUrl,
+      source: "custom" as const,
+      createdByUserId: userId,
+      createdByAgentId: args.createdByAgentId,
+      updatedAt: ts,
+    };
+
+    let providerId: Id<"integrationProviders">;
+    if (existing) {
+      await ctx.db.patch(existing._id, fields);
+      providerId = existing._id;
+    } else {
+      providerId = await ctx.db.insert("integrationProviders", {
+        ...fields,
+        createdAt: ts,
+      });
+    }
+
+    return await ctx.db.get(providerId);
   },
 });
 

@@ -1,0 +1,1415 @@
+import {
+  query,
+  mutation,
+  action,
+  internalAction,
+  internalMutation,
+  internalQuery,
+} from "./_generated/server";
+import { v } from "convex/values";
+import type { Doc, Id } from "./_generated/dataModel";
+import { internal } from "./_generated/api";
+import { generateText } from "ai";
+import { chatModel } from "./lib/ai";
+import { estimateCostCents } from "./lib/agentContext";
+import {
+  requireCompany,
+  tryCompany,
+  now,
+  type AnyCtx,
+} from "./lib/access";
+
+/**
+ * Agent-Ops: Workflows — the visual (n8n/Zapier-style) automation builder.
+ *
+ * A `workflows` row is the stable named definition. Its editable graph lives in
+ * `workflowVersions` (one immutable row per saved version → publish/rollback +
+ * history). `workflowRuns` + `workflowRunSteps` capture execution telemetry.
+ *
+ * Everything is COMPANY-SCOPED (same tenancy boundary as agents/rooms/tasks):
+ *   • READ queries authorize through `tryCompany` / `tryWorkflow` and return
+ *     null/[]/zeroed shapes on stale/inaccessible ids — they NEVER throw.
+ *   • MUTATIONS authorize through `requireCompany` / `requireWorkflow` and may
+ *     throw on auth failure.
+ *
+ * The run interpreter (`runWorkflow`) is a REAL but clearly SCAFFOLDED
+ * sequential engine: it topologically walks the graph from the trigger node,
+ * records a step per node, and executes a best-effort handler per node type.
+ * Limitations are commented inline at each handler. This is the seam a fuller
+ * engine (parallel branches, durable retries, sub-workflows, approval pausing)
+ * plugs into later.
+ */
+
+// ---------------------------------------------------------------------------
+// Local validators (the schema's `workflowNode` / `workflowEdge` object
+// validators are not exported, so we mirror their shape here for mutation args.
+// `data` is free-form per node type.)
+// ---------------------------------------------------------------------------
+
+const nodeArg = v.object({
+  id: v.string(),
+  type: v.union(
+    v.literal("trigger"),
+    v.literal("action"),
+    v.literal("condition"),
+    v.literal("transform"),
+    v.literal("api_request"),
+    v.literal("auth"),
+    v.literal("agent_decision"),
+    v.literal("llm_prompt"),
+    v.literal("webhook"),
+    v.literal("schedule"),
+    v.literal("retry"),
+    v.literal("output"),
+  ),
+  position: v.object({ x: v.number(), y: v.number() }),
+  data: v.any(),
+});
+
+const edgeArg = v.object({
+  id: v.string(),
+  source: v.string(),
+  target: v.string(),
+  sourceHandle: v.optional(v.string()),
+  targetHandle: v.optional(v.string()),
+  data: v.optional(v.any()),
+});
+
+const viewportArg = v.object({
+  x: v.number(),
+  y: v.number(),
+  zoom: v.number(),
+});
+
+type WorkflowNode = {
+  id: string;
+  type: Doc<"workflowVersions">["nodes"][number]["type"];
+  position: { x: number; y: number };
+  data: unknown;
+};
+type WorkflowEdge = {
+  id: string;
+  source: string;
+  target: string;
+  sourceHandle?: string;
+  targetHandle?: string;
+  data?: unknown;
+};
+
+// ---------------------------------------------------------------------------
+// Workflow access helpers (built on the company-scoped guards). Kept local —
+// convex/lib/access.ts is owned by another agent. A workflow is reachable iff
+// its owning company is reachable by the viewer.
+// ---------------------------------------------------------------------------
+
+/** THROWING: require viewer access to a workflow via its company. */
+async function requireWorkflow(
+  ctx: AnyCtx,
+  workflowId: Id<"workflows">,
+): Promise<{ userId: Id<"users">; workflow: Doc<"workflows"> }> {
+  const workflow = await ctx.db.get(workflowId);
+  if (!workflow) throw new Error("Workflow not found");
+  const { userId } = await requireCompany(ctx, workflow.companyId);
+  return { userId, workflow };
+}
+
+/** NON-THROWING: returns null on missing/inaccessible workflow. */
+async function tryWorkflow(
+  ctx: AnyCtx,
+  workflowId: Id<"workflows">,
+): Promise<{ userId: Id<"users">; workflow: Doc<"workflows"> } | null> {
+  const workflow = await ctx.db.get(workflowId);
+  if (!workflow) return null;
+  const access = await tryCompany(ctx, workflow.companyId);
+  if (!access) return null;
+  return { userId: access.userId, workflow };
+}
+
+// ===========================================================================
+// QUERIES (resilient reads — never throw; null/[]/zeroed on stale ids)
+// ===========================================================================
+
+/**
+ * listWorkflows(companyId) → cards for the builder index. Each card carries the
+ * denormalized run badges (runCount / lastRunStatus / lastRunAt) and a node
+ * count from the live draft-or-current version for a quick preview.
+ */
+export const listWorkflows = query({
+  args: { companyId: v.id("companies") },
+  handler: async (ctx, args) => {
+    const access = await tryCompany(ctx, args.companyId);
+    if (!access) return [];
+
+    const workflows = await ctx.db
+      .query("workflows")
+      .withIndex("by_company", (q) => q.eq("companyId", args.companyId))
+      .order("desc")
+      .collect();
+
+    const cards = await Promise.all(
+      workflows.map(async (wf) => {
+        // Prefer the published version's node count, fall back to the draft.
+        const versionId = wf.currentVersionId ?? wf.draftVersionId ?? null;
+        const version = versionId ? await ctx.db.get(versionId) : null;
+        return {
+          _id: wf._id,
+          name: wf.name,
+          description: wf.description ?? null,
+          status: wf.status,
+          triggerType: wf.triggerType,
+          category: wf.category ?? null,
+          tags: wf.tags ?? [],
+          nodeCount: version?.nodes.length ?? 0,
+          hasPublishedVersion: !!wf.currentVersionId,
+          hasDraft: !!wf.draftVersionId,
+          latestVersionNumber: wf.latestVersionNumber,
+          runCount: wf.runCount,
+          lastRunAt: wf.lastRunAt ?? null,
+          lastRunStatus: wf.lastRunStatus ?? null,
+          createdAt: wf.createdAt,
+          updatedAt: wf.updatedAt,
+        };
+      }),
+    );
+
+    return cards;
+  },
+});
+
+/**
+ * getWorkflow(workflowId) → { workflow, draftVersion, currentVersion }.
+ * Returns null when the workflow is missing/inaccessible.
+ */
+export const getWorkflow = query({
+  args: { workflowId: v.id("workflows") },
+  handler: async (ctx, args) => {
+    const access = await tryWorkflow(ctx, args.workflowId);
+    if (!access) return null;
+    const { workflow } = access;
+
+    const draftVersion = workflow.draftVersionId
+      ? await ctx.db.get(workflow.draftVersionId)
+      : null;
+    const currentVersion = workflow.currentVersionId
+      ? await ctx.db.get(workflow.currentVersionId)
+      : null;
+
+    return { workflow, draftVersion, currentVersion };
+  },
+});
+
+/**
+ * listRuns — by workflow OR by company (pass exactly one). Resilient: returns
+ * [] on stale/inaccessible ids. Newest first, capped.
+ */
+export const listRuns = query({
+  args: {
+    workflowId: v.optional(v.id("workflows")),
+    companyId: v.optional(v.id("companies")),
+    limit: v.optional(v.number()),
+  },
+  handler: async (ctx, args) => {
+    const take = Math.min(Math.max(args.limit ?? 50, 1), 200);
+
+    if (args.workflowId) {
+      const access = await tryWorkflow(ctx, args.workflowId);
+      if (!access) return [];
+      return await ctx.db
+        .query("workflowRuns")
+        .withIndex("by_workflow", (q) =>
+          q.eq("workflowId", args.workflowId as Id<"workflows">),
+        )
+        .order("desc")
+        .take(take);
+    }
+
+    if (args.companyId) {
+      const access = await tryCompany(ctx, args.companyId);
+      if (!access) return [];
+      return await ctx.db
+        .query("workflowRuns")
+        .withIndex("by_company", (q) =>
+          q.eq("companyId", args.companyId as Id<"companies">),
+        )
+        .order("desc")
+        .take(take);
+    }
+
+    return [];
+  },
+});
+
+/**
+ * getRun(runId) → { run, steps } with steps ordered by execution index.
+ * Returns null when the run is missing/inaccessible.
+ */
+export const getRun = query({
+  args: { runId: v.id("workflowRuns") },
+  handler: async (ctx, args) => {
+    const run = await ctx.db.get(args.runId);
+    if (!run) return null;
+    // Authorize via the run's company.
+    const access = await tryCompany(ctx, run.companyId);
+    if (!access) return null;
+
+    const steps = await ctx.db
+      .query("workflowRunSteps")
+      .withIndex("by_run_index", (q) => q.eq("runId", args.runId))
+      .order("asc")
+      .collect();
+
+    return { run, steps };
+  },
+});
+
+// ===========================================================================
+// MUTATIONS (authorize via require*; may throw)
+// ===========================================================================
+
+/**
+ * createWorkflow — seeds a draft `workflowVersion` with a single trigger node
+ * wired to an output node, and returns { workflowId, versionId }.
+ */
+export const createWorkflow = mutation({
+  args: {
+    companyId: v.id("companies"),
+    name: v.string(),
+    description: v.optional(v.string()),
+    triggerType: v.optional(
+      v.union(
+        v.literal("manual"),
+        v.literal("schedule"),
+        v.literal("webhook"),
+        v.literal("event"),
+        v.literal("agent"),
+      ),
+    ),
+  },
+  handler: async (ctx, args) => {
+    const { userId } = await requireCompany(ctx, args.companyId);
+    const ts = now();
+    const triggerType = args.triggerType ?? "manual";
+
+    // Insert the definition first (version 0 placeholder), then the seed draft,
+    // then patch the pointer + latestVersionNumber back onto the definition.
+    const workflowId = await ctx.db.insert("workflows", {
+      companyId: args.companyId,
+      name: args.name,
+      description: args.description,
+      status: "draft",
+      triggerType,
+      latestVersionNumber: 1,
+      runCount: 0,
+      createdByUserId: userId,
+      createdAt: ts,
+      updatedAt: ts,
+    });
+
+    // Seed graph: trigger → output.
+    const triggerNode: WorkflowNode = {
+      id: "trigger-1",
+      type: "trigger",
+      position: { x: 0, y: 0 },
+      data: {
+        label: "Trigger",
+        triggerType,
+      },
+    };
+    const outputNode: WorkflowNode = {
+      id: "output-1",
+      type: "output",
+      position: { x: 320, y: 0 },
+      data: { label: "Output" },
+    };
+    const seedEdge: WorkflowEdge = {
+      id: "edge-trigger-output",
+      source: triggerNode.id,
+      target: outputNode.id,
+    };
+
+    const versionId = await ctx.db.insert("workflowVersions", {
+      workflowId,
+      companyId: args.companyId,
+      version: 1,
+      nodes: [triggerNode, outputNode] as Doc<"workflowVersions">["nodes"],
+      edges: [seedEdge] as Doc<"workflowVersions">["edges"],
+      viewport: { x: 0, y: 0, zoom: 1 },
+      state: "draft",
+      createdByUserId: userId,
+      createdAt: ts,
+      updatedAt: ts,
+    });
+
+    await ctx.db.patch(workflowId, { draftVersionId: versionId, updatedAt: ts });
+
+    return { workflowId, versionId };
+  },
+});
+
+/**
+ * saveDraft — upsert the draft version's graph. If a draft version exists, we
+ * overwrite its nodes/edges/viewport in place (the draft is mutable until
+ * published). If none exists (e.g. it was published + cleared), we create a new
+ * draft and bump `latestVersionNumber`.
+ */
+export const saveDraft = mutation({
+  args: {
+    workflowId: v.id("workflows"),
+    nodes: v.array(nodeArg),
+    edges: v.array(edgeArg),
+    viewport: v.optional(viewportArg),
+  },
+  handler: async (ctx, args) => {
+    const { userId, workflow } = await requireWorkflow(ctx, args.workflowId);
+    const ts = now();
+
+    const nodes = args.nodes as Doc<"workflowVersions">["nodes"];
+    const edges = args.edges as Doc<"workflowVersions">["edges"];
+
+    // Existing mutable draft? Overwrite in place.
+    if (workflow.draftVersionId) {
+      const draft = await ctx.db.get(workflow.draftVersionId);
+      if (draft && draft.state === "draft") {
+        await ctx.db.patch(draft._id, {
+          nodes,
+          edges,
+          viewport: args.viewport ?? draft.viewport,
+          updatedAt: ts,
+        });
+        await ctx.db.patch(args.workflowId, { updatedAt: ts });
+        return { versionId: draft._id, version: draft.version, created: false };
+      }
+    }
+
+    // No live draft → create a new version on top and bump the counter.
+    const nextVersion = workflow.latestVersionNumber + 1;
+    const versionId = await ctx.db.insert("workflowVersions", {
+      workflowId: args.workflowId,
+      companyId: workflow.companyId,
+      version: nextVersion,
+      nodes,
+      edges,
+      viewport: args.viewport ?? { x: 0, y: 0, zoom: 1 },
+      state: "draft",
+      createdByUserId: userId,
+      createdAt: ts,
+      updatedAt: ts,
+    });
+
+    await ctx.db.patch(args.workflowId, {
+      draftVersionId: versionId,
+      latestVersionNumber: nextVersion,
+      updatedAt: ts,
+    });
+
+    return { versionId, version: nextVersion, created: true };
+  },
+});
+
+/**
+ * publishWorkflow — mark the draft version published, point currentVersionId at
+ * it, supersede the previously-published version, and set the definition active.
+ */
+export const publishWorkflow = mutation({
+  args: { workflowId: v.id("workflows") },
+  handler: async (ctx, args) => {
+    const { workflow } = await requireWorkflow(ctx, args.workflowId);
+    const ts = now();
+
+    if (!workflow.draftVersionId) {
+      throw new Error("Nothing to publish — this workflow has no draft.");
+    }
+    const draft = await ctx.db.get(workflow.draftVersionId);
+    if (!draft) throw new Error("Draft version not found.");
+
+    // Supersede the prior published version (if any and different).
+    if (
+      workflow.currentVersionId &&
+      workflow.currentVersionId !== draft._id
+    ) {
+      const prior = await ctx.db.get(workflow.currentVersionId);
+      if (prior && prior.state === "published") {
+        await ctx.db.patch(prior._id, { state: "superseded", updatedAt: ts });
+      }
+    }
+
+    await ctx.db.patch(draft._id, {
+      state: "published",
+      publishedAt: ts,
+      updatedAt: ts,
+    });
+
+    await ctx.db.patch(args.workflowId, {
+      currentVersionId: draft._id,
+      // The published version is no longer an editable draft.
+      draftVersionId: undefined,
+      status: "active",
+      updatedAt: ts,
+    });
+
+    return { versionId: draft._id, version: draft.version };
+  },
+});
+
+/**
+ * duplicateWorkflow — clone a definition + its live graph into a new draft.
+ */
+export const duplicateWorkflow = mutation({
+  args: {
+    workflowId: v.id("workflows"),
+    name: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const { userId, workflow } = await requireWorkflow(ctx, args.workflowId);
+    const ts = now();
+
+    // Source graph: prefer the published version, fall back to the draft.
+    const sourceVersionId =
+      workflow.currentVersionId ?? workflow.draftVersionId ?? null;
+    const source = sourceVersionId ? await ctx.db.get(sourceVersionId) : null;
+
+    const newWorkflowId = await ctx.db.insert("workflows", {
+      companyId: workflow.companyId,
+      name: args.name ?? `${workflow.name} (copy)`,
+      description: workflow.description,
+      status: "draft",
+      triggerType: workflow.triggerType,
+      latestVersionNumber: 1,
+      category: workflow.category,
+      tags: workflow.tags,
+      runCount: 0,
+      createdByUserId: userId,
+      createdAt: ts,
+      updatedAt: ts,
+    });
+
+    const versionId = await ctx.db.insert("workflowVersions", {
+      workflowId: newWorkflowId,
+      companyId: workflow.companyId,
+      version: 1,
+      nodes: (source?.nodes ?? []) as Doc<"workflowVersions">["nodes"],
+      edges: (source?.edges ?? []) as Doc<"workflowVersions">["edges"],
+      viewport: source?.viewport ?? { x: 0, y: 0, zoom: 1 },
+      variables: source?.variables,
+      inputSchema: source?.inputSchema,
+      state: "draft",
+      notes: source ? `Duplicated from ${workflow.name}` : undefined,
+      createdByUserId: userId,
+      createdAt: ts,
+      updatedAt: ts,
+    });
+
+    await ctx.db.patch(newWorkflowId, {
+      draftVersionId: versionId,
+      updatedAt: ts,
+    });
+
+    return { workflowId: newWorkflowId, versionId };
+  },
+});
+
+/** archiveWorkflow — soft-archive a definition (kept for run history). */
+export const archiveWorkflow = mutation({
+  args: { workflowId: v.id("workflows") },
+  handler: async (ctx, args) => {
+    await requireWorkflow(ctx, args.workflowId);
+    await ctx.db.patch(args.workflowId, {
+      status: "archived",
+      updatedAt: now(),
+    });
+    return { ok: true };
+  },
+});
+
+/** renameWorkflow — change name and/or description. */
+export const renameWorkflow = mutation({
+  args: {
+    workflowId: v.id("workflows"),
+    name: v.optional(v.string()),
+    description: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    await requireWorkflow(ctx, args.workflowId);
+    const patch: Partial<Doc<"workflows">> = { updatedAt: now() };
+    if (args.name !== undefined) patch.name = args.name;
+    if (args.description !== undefined) patch.description = args.description;
+    await ctx.db.patch(args.workflowId, patch);
+    return { ok: true };
+  },
+});
+
+// ===========================================================================
+// INTERNAL READ/WRITE HELPERS for the run interpreter
+// (Actions run with NO user identity, so they must go through internal*
+//  functions that skip auth — same pattern as convex/runtime.ts.)
+// ===========================================================================
+
+/** Load the workflow + the exact version to execute (published unless forced). */
+export const loadRunnableVersion = internalQuery({
+  args: {
+    workflowId: v.id("workflows"),
+    versionId: v.optional(v.id("workflowVersions")),
+  },
+  handler: async (ctx, args) => {
+    const workflow = await ctx.db.get(args.workflowId);
+    if (!workflow) return { workflow: null, version: null };
+
+    const versionId =
+      args.versionId ??
+      workflow.currentVersionId ??
+      workflow.draftVersionId ??
+      null;
+    const version = versionId ? await ctx.db.get(versionId) : null;
+    return { workflow, version };
+  },
+});
+
+/** Create the run row in `running` state. */
+export const insertRun = internalMutation({
+  args: {
+    workflowId: v.id("workflows"),
+    versionId: v.id("workflowVersions"),
+    companyId: v.id("companies"),
+    triggeredBy: v.union(
+      v.literal("user"),
+      v.literal("agent"),
+      v.literal("schedule"),
+      v.literal("webhook"),
+      v.literal("event"),
+      v.literal("system"),
+      v.literal("test"),
+    ),
+    triggeredByUserId: v.optional(v.id("users")),
+    triggeredByAgentId: v.optional(v.id("agents")),
+    roomId: v.optional(v.id("chatRooms")),
+    taskId: v.optional(v.id("tasks")),
+    triggerNodeId: v.optional(v.string()),
+    input: v.optional(v.any()),
+  },
+  handler: async (ctx, args) => {
+    const ts = now();
+    return await ctx.db.insert("workflowRuns", {
+      workflowId: args.workflowId,
+      versionId: args.versionId,
+      companyId: args.companyId,
+      status: "running",
+      triggeredBy: args.triggeredBy,
+      triggeredByUserId: args.triggeredByUserId,
+      triggeredByAgentId: args.triggeredByAgentId,
+      roomId: args.roomId,
+      taskId: args.taskId,
+      triggerNodeId: args.triggerNodeId,
+      input: args.input,
+      retryCount: 0,
+      startedAt: ts,
+      createdAt: ts,
+    });
+  },
+});
+
+/** Record one node's execution as a `workflowRunSteps` row. */
+export const insertStep = internalMutation({
+  args: {
+    runId: v.id("workflowRuns"),
+    workflowId: v.id("workflows"),
+    companyId: v.id("companies"),
+    nodeId: v.string(),
+    nodeType: v.union(
+      v.literal("trigger"),
+      v.literal("action"),
+      v.literal("condition"),
+      v.literal("transform"),
+      v.literal("api_request"),
+      v.literal("auth"),
+      v.literal("agent_decision"),
+      v.literal("llm_prompt"),
+      v.literal("webhook"),
+      v.literal("schedule"),
+      v.literal("retry"),
+      v.literal("output"),
+    ),
+    index: v.number(),
+    status: v.union(
+      v.literal("pending"),
+      v.literal("running"),
+      v.literal("waiting_approval"),
+      v.literal("succeeded"),
+      v.literal("failed"),
+      v.literal("skipped"),
+      v.literal("retrying"),
+    ),
+    input: v.optional(v.any()),
+    output: v.optional(v.any()),
+    logs: v.optional(
+      v.array(
+        v.object({
+          ts: v.number(),
+          level: v.union(
+            v.literal("debug"),
+            v.literal("info"),
+            v.literal("warn"),
+            v.literal("error"),
+          ),
+          message: v.string(),
+          data: v.optional(v.any()),
+        }),
+      ),
+    ),
+    error: v.optional(v.string()),
+    latencyMs: v.optional(v.number()),
+    costCents: v.optional(v.number()),
+    tokensIn: v.optional(v.number()),
+    tokensOut: v.optional(v.number()),
+    integrationKey: v.optional(v.string()),
+    toolKey: v.optional(v.string()),
+    agentId: v.optional(v.id("agents")),
+    startedAt: v.optional(v.number()),
+    finishedAt: v.optional(v.number()),
+  },
+  handler: async (ctx, args) => {
+    return await ctx.db.insert("workflowRunSteps", {
+      runId: args.runId,
+      workflowId: args.workflowId,
+      companyId: args.companyId,
+      nodeId: args.nodeId,
+      nodeType: args.nodeType,
+      index: args.index,
+      status: args.status,
+      input: args.input,
+      output: args.output,
+      logs: args.logs,
+      error: args.error,
+      retryCount: 0,
+      latencyMs: args.latencyMs,
+      costCents: args.costCents,
+      tokensIn: args.tokensIn,
+      tokensOut: args.tokensOut,
+      integrationKey: args.integrationKey,
+      toolKey: args.toolKey,
+      agentId: args.agentId,
+      startedAt: args.startedAt,
+      finishedAt: args.finishedAt,
+      createdAt: now(),
+    });
+  },
+});
+
+/** Finalize a run + roll the stats up onto the workflow definition. */
+export const finalizeRun = internalMutation({
+  args: {
+    runId: v.id("workflowRuns"),
+    workflowId: v.id("workflows"),
+    status: v.union(
+      v.literal("succeeded"),
+      v.literal("failed"),
+      v.literal("cancelled"),
+      v.literal("timed_out"),
+    ),
+    output: v.optional(v.any()),
+    error: v.optional(v.string()),
+    latencyMs: v.optional(v.number()),
+    costCents: v.optional(v.number()),
+    tokensIn: v.optional(v.number()),
+    tokensOut: v.optional(v.number()),
+    stepCount: v.optional(v.number()),
+  },
+  handler: async (ctx, args) => {
+    const ts = now();
+    await ctx.db.patch(args.runId, {
+      status: args.status,
+      output: args.output,
+      error: args.error,
+      latencyMs: args.latencyMs,
+      costCents: args.costCents,
+      tokensIn: args.tokensIn,
+      tokensOut: args.tokensOut,
+      stepCount: args.stepCount,
+      finishedAt: ts,
+    });
+
+    const run = await ctx.db.get(args.runId);
+    const workflow = await ctx.db.get(args.workflowId);
+    if (workflow) {
+      await ctx.db.patch(args.workflowId, {
+        runCount: workflow.runCount + 1,
+        lastRunAt: ts,
+        lastRunStatus: args.status,
+        updatedAt: ts,
+      });
+    }
+
+    // Best-effort model-cost ledger entry so workflow spend shows up in finance.
+    if (run && args.costCents && args.costCents > 0) {
+      try {
+        await ctx.runMutation(internal.ledger.recordModelCost, {
+          companyId: run.companyId,
+          agentId: run.triggeredByAgentId,
+          costCents: args.costCents,
+        });
+      } catch {
+        // Ledger is non-critical for the run result — swallow.
+      }
+    }
+  },
+});
+
+// ===========================================================================
+// THE INTERPRETER — internalAction runWorkflow
+// ===========================================================================
+
+type StepLog = {
+  ts: number;
+  level: "debug" | "info" | "warn" | "error";
+  message: string;
+  data?: unknown;
+};
+
+/** Coerce arbitrary node config into a usable string prompt. */
+function asPromptString(data: unknown): string {
+  if (data && typeof data === "object") {
+    const d = data as Record<string, unknown>;
+    if (typeof d.prompt === "string") return d.prompt;
+    if (typeof d.instruction === "string") return d.instruction;
+    if (typeof d.text === "string") return d.text;
+  }
+  return "";
+}
+
+/** Best-effort truthiness of a node.data.expression against the run input. */
+function evalCondition(data: unknown, input: unknown): boolean {
+  if (!data || typeof data !== "object") return true;
+  const d = data as Record<string, unknown>;
+  const expr = d.expression ?? d.condition;
+
+  // Boolean / number literals.
+  if (typeof expr === "boolean") return expr;
+  if (typeof expr === "number") return expr !== 0;
+
+  if (typeof expr === "string") {
+    const e = expr.trim().toLowerCase();
+    if (e === "" || e === "true" || e === "1" || e === "yes") return true;
+    if (e === "false" || e === "0" || e === "no") return false;
+    // "input.foo" style path lookups against the input object (best-effort).
+    if (e.startsWith("input.") && input && typeof input === "object") {
+      const path = expr.trim().slice("input.".length).split(".");
+      let cur: unknown = input;
+      for (const key of path) {
+        if (cur && typeof cur === "object" && key in (cur as object)) {
+          cur = (cur as Record<string, unknown>)[key];
+        } else {
+          return false;
+        }
+      }
+      return Boolean(cur);
+    }
+    // Unknown non-empty expression → treat as truthy (scaffold default).
+    return true;
+  }
+
+  // No expression provided → default-pass.
+  return expr === undefined ? true : Boolean(expr);
+}
+
+/**
+ * runWorkflow — SCAFFOLD sequential interpreter.
+ *
+ * Walks the graph from the trigger node, following edges. At each node it
+ * writes a `workflowRunSteps` row and executes a per-type handler:
+ *   • trigger              → seed the running payload from `input`.
+ *   • llm_prompt /
+ *     agent_decision       → chatModel() generateText on node.data.prompt
+ *                            (REAL inference; rolls up cost + tokens).
+ *   • transform            → passthrough (SCAFFOLD: no mapping engine yet).
+ *   • condition            → evaluate node.data.expression truthiness on the
+ *                            running payload, then pick the matching outgoing
+ *                            edge (true/false branch by sourceHandle/data).
+ *   • api_request          → if node.data has a public GET url, REAL fetch;
+ *                            otherwise record "needs credential" + skip.
+ *   • output               → collect the running payload into run.output.
+ *   • webhook/schedule/
+ *     retry/auth/action     → log + passthrough (SCAFFOLD: these are wiring
+ *                            seams for the real engine).
+ *
+ * LIMITATIONS (intentional, documented):
+ *   • Single linear path — at a fork we follow ONE outgoing edge (the matched
+ *     branch for conditions, else the first edge). No parallel fan-out / joins.
+ *   • No durable retries, no approval-pausing/resume, no sub-workflows.
+ *   • A hard node cap (MAX_STEPS) guards against cycles.
+ *   • Each LLM call is independent; there is no shared variable store beyond
+ *     the single `payload` threaded node-to-node.
+ */
+export const runWorkflow = internalAction({
+  args: {
+    workflowId: v.id("workflows"),
+    versionId: v.optional(v.id("workflowVersions")),
+    triggeredBy: v.union(
+      v.literal("user"),
+      v.literal("agent"),
+      v.literal("schedule"),
+      v.literal("webhook"),
+      v.literal("event"),
+      v.literal("system"),
+      v.literal("test"),
+    ),
+    triggeredByUserId: v.optional(v.id("users")),
+    triggeredByAgentId: v.optional(v.id("agents")),
+    roomId: v.optional(v.id("chatRooms")),
+    taskId: v.optional(v.id("tasks")),
+    input: v.optional(v.any()),
+  },
+  handler: async (
+    ctx,
+    args,
+  ): Promise<{
+    ok: boolean;
+    runId?: Id<"workflowRuns">;
+    status?: "succeeded" | "failed";
+    error?: string;
+  }> => {
+    const MAX_STEPS = 64;
+    const start = Date.now();
+
+    // --- Access gate: an agent-triggered run must be authorized FIRST. ---
+    // Actions have no ctx.db, so we authorize via the action-callable internal
+    // query `world.checkAgentWorkflowAccess` (delegates to the deny-safe
+    // tryAgentWorkflowAccess in convex/lib/access.ts). It returns a boolean; we
+    // throw WORKFLOW_DENIED here before doing any work — same gate semantics as
+    // access.ts assertAgentCanRunWorkflow, just reachable from an action.
+    if (args.triggeredByAgentId) {
+      const allowed = await ctx.runQuery(
+        internal.world.checkAgentWorkflowAccess,
+        {
+          agentId: args.triggeredByAgentId,
+          workflowId: args.workflowId,
+          roomId: args.roomId,
+        },
+      );
+      if (!allowed) {
+        throw new Error(
+          `WORKFLOW_DENIED: agent ${args.triggeredByAgentId} cannot trigger ` +
+            `workflow ${args.workflowId}` +
+            (args.roomId ? ` (room ${args.roomId})` : ""),
+        );
+      }
+    }
+
+    // --- Load the exact graph to execute. ---
+    const loaded = await ctx.runQuery(internal.workflows.loadRunnableVersion, {
+      workflowId: args.workflowId,
+      versionId: args.versionId,
+    });
+    const workflow = loaded.workflow;
+    const version = loaded.version;
+    if (!workflow || !version) {
+      return { ok: false, error: "Workflow or runnable version not found." };
+    }
+
+    const nodes = version.nodes as unknown as WorkflowNode[];
+    const edges = version.edges as unknown as WorkflowEdge[];
+    const nodeById = new Map(nodes.map((n) => [n.id, n]));
+    const outgoing = new Map<string, WorkflowEdge[]>();
+    for (const e of edges) {
+      const list = outgoing.get(e.source) ?? [];
+      list.push(e);
+      outgoing.set(e.source, list);
+    }
+
+    // Entry node: the trigger; fall back to a node with no inbound edge.
+    const inboundTargets = new Set(edges.map((e) => e.target));
+    const triggerNode =
+      nodes.find((n) => n.type === "trigger") ??
+      nodes.find((n) => !inboundTargets.has(n.id)) ??
+      nodes[0];
+
+    // --- Create the run row. ---
+    const runId = await ctx.runMutation(internal.workflows.insertRun, {
+      workflowId: args.workflowId,
+      versionId: version._id,
+      companyId: workflow.companyId,
+      triggeredBy: args.triggeredBy,
+      triggeredByUserId: args.triggeredByUserId,
+      triggeredByAgentId: args.triggeredByAgentId,
+      roomId: args.roomId,
+      taskId: args.taskId,
+      triggerNodeId: triggerNode?.id,
+      input: args.input,
+    });
+
+    if (!triggerNode) {
+      await ctx.runMutation(internal.workflows.finalizeRun, {
+        runId,
+        workflowId: args.workflowId,
+        status: "failed",
+        error: "Empty graph — no nodes to execute.",
+        latencyMs: Date.now() - start,
+        stepCount: 0,
+      });
+      return { ok: false, runId, error: "Empty graph." };
+    }
+
+    // --- Sequential walk. ---
+    let payload: unknown = args.input ?? {};
+    let runOutput: unknown = undefined;
+    let totalCost = 0;
+    let totalTokensIn = 0;
+    let totalTokensOut = 0;
+    let stepIndex = 0;
+    let runStatus: "succeeded" | "failed" = "succeeded";
+    let runError: string | undefined;
+
+    const visited = new Set<string>();
+    let cursor: WorkflowNode | undefined = triggerNode;
+
+    try {
+      while (cursor && stepIndex < MAX_STEPS) {
+        const node: WorkflowNode = cursor;
+        if (visited.has(node.id)) {
+          // Cycle guard: stop revisiting a node.
+          break;
+        }
+        visited.add(node.id);
+
+        const stepStart = Date.now();
+        const logs: StepLog[] = [];
+        const log = (
+          level: StepLog["level"],
+          message: string,
+          data?: unknown,
+        ) => logs.push({ ts: Date.now(), level, message, data });
+
+        let stepOutput: unknown = payload;
+        let stepStatus:
+          | "succeeded"
+          | "failed"
+          | "skipped" = "succeeded";
+        let stepError: string | undefined;
+        let stepCost = 0;
+        let stepTokensIn: number | undefined;
+        let stepTokensOut: number | undefined;
+        let chosenEdge: WorkflowEdge | undefined;
+
+        const nodeData = node.data as Record<string, unknown> | undefined;
+        const integrationKey =
+          nodeData && typeof nodeData.integrationKey === "string"
+            ? nodeData.integrationKey
+            : undefined;
+        const toolKey =
+          nodeData && typeof nodeData.toolKey === "string"
+            ? nodeData.toolKey
+            : undefined;
+
+        switch (node.type) {
+          case "trigger": {
+            // Seed the payload from the run input.
+            log("info", "Trigger fired", { triggeredBy: args.triggeredBy });
+            stepOutput = payload;
+            break;
+          }
+
+          case "llm_prompt":
+          case "agent_decision": {
+            // REAL inference via the AI gateway.
+            const prompt = asPromptString(node.data);
+            if (!prompt) {
+              log("warn", "No prompt configured on node — skipping LLM call.");
+              stepStatus = "skipped";
+              break;
+            }
+            const system =
+              node.type === "agent_decision"
+                ? "You are an automation step inside a workflow. Read the input " +
+                  "context and the instruction, then respond with the decision " +
+                  "or result as plain text. Be concise and deterministic."
+                : "You are an automation step inside a workflow. Follow the " +
+                  "instruction using the provided input context. Respond with " +
+                  "the result as plain text.";
+            const userContent =
+              `Instruction:\n${prompt}\n\n` +
+              `Input context (JSON):\n${JSON.stringify(payload).slice(0, 4000)}`;
+
+            const { text, usage } = await generateText({
+              model: chatModel(
+                typeof nodeData?.model === "string"
+                  ? (nodeData.model as string)
+                  : undefined,
+              ),
+              system,
+              messages: [{ role: "user", content: userContent }],
+            });
+            stepCost = estimateCostCents(usage);
+            stepTokensIn = usage?.inputTokens;
+            stepTokensOut = usage?.outputTokens;
+            stepOutput = { text: text?.trim() ?? "", input: payload };
+            payload = stepOutput;
+            log("info", "LLM step completed", {
+              costCents: stepCost,
+              tokensIn: stepTokensIn,
+              tokensOut: stepTokensOut,
+            });
+            break;
+          }
+
+          case "transform": {
+            // SCAFFOLD: no mapping/expression engine yet — passthrough.
+            log(
+              "info",
+              "Transform passthrough (scaffold — no mapping engine wired).",
+            );
+            stepOutput = payload;
+            break;
+          }
+
+          case "condition": {
+            // Evaluate truthiness on the running payload, then pick the branch.
+            const result = evalCondition(node.data, payload);
+            log("info", `Condition evaluated → ${result}`, {
+              expression:
+                (node.data as Record<string, unknown> | undefined)
+                  ?.expression ?? null,
+            });
+            const branchEdges = outgoing.get(node.id) ?? [];
+            // Match an outgoing edge whose handle/data names the branch.
+            const wantHandle = result ? "true" : "false";
+            chosenEdge =
+              branchEdges.find((e) => {
+                const handle = (e.sourceHandle ?? "").toLowerCase();
+                const label = (
+                  (e.data as Record<string, unknown> | undefined)
+                    ?.branch as string | undefined
+                )?.toLowerCase();
+                return handle === wantHandle || label === wantHandle;
+              }) ??
+              // Fall back: index 0 for true, 1 for false, else first edge.
+              (result ? branchEdges[0] : branchEdges[1] ?? branchEdges[0]);
+            stepOutput = { condition: result, input: payload };
+            break;
+          }
+
+          case "api_request": {
+            // REAL fetch ONLY for a public GET url; otherwise mark needs-credential.
+            const url =
+              nodeData && typeof nodeData.url === "string"
+                ? (nodeData.url as string)
+                : undefined;
+            const method =
+              nodeData && typeof nodeData.method === "string"
+                ? (nodeData.method as string).toUpperCase()
+                : "GET";
+            const requiresAuth = !!integrationKey || !!nodeData?.auth;
+
+            if (!url || method !== "GET" || requiresAuth) {
+              // SCAFFOLD: credentialed / non-GET calls are not executed here.
+              log(
+                "warn",
+                "api_request needs credential or non-GET — skipped (scaffold).",
+                { url: url ?? null, method, integrationKey: integrationKey ?? null },
+              );
+              stepStatus = "skipped";
+              stepOutput = {
+                skipped: true,
+                reason: "needs credential",
+                url: url ?? null,
+              };
+              break;
+            }
+
+            try {
+              const res = await fetch(url, { method: "GET" });
+              const contentType = res.headers.get("content-type") ?? "";
+              const body = contentType.includes("application/json")
+                ? await res.json()
+                : (await res.text()).slice(0, 8000);
+              stepOutput = { status: res.status, ok: res.ok, body };
+              payload = stepOutput;
+              log("info", `GET ${url} → ${res.status}`);
+            } catch (err) {
+              stepStatus = "failed";
+              stepError = err instanceof Error ? err.message : String(err);
+              log("error", "api_request fetch failed", { error: stepError });
+            }
+            break;
+          }
+
+          case "output": {
+            // Collect the running payload as the run output.
+            runOutput = payload;
+            log("info", "Output collected.");
+            stepOutput = payload;
+            break;
+          }
+
+          case "webhook":
+          case "schedule":
+          case "retry":
+          case "auth":
+          case "action": {
+            // SCAFFOLD: wiring seams for the real engine. Log + passthrough so
+            // the run continues and the builder sees the node executed.
+            log(
+              "info",
+              `${node.type} node passthrough (scaffold).`,
+              integrationKey ? { integrationKey } : undefined,
+            );
+            stepOutput = payload;
+            break;
+          }
+
+          default: {
+            log("warn", `Unknown node type — passthrough.`);
+            stepOutput = payload;
+          }
+        }
+
+        // Record the step.
+        await ctx.runMutation(internal.workflows.insertStep, {
+          runId,
+          workflowId: args.workflowId,
+          companyId: workflow.companyId,
+          nodeId: node.id,
+          nodeType: node.type,
+          index: stepIndex,
+          status: stepStatus,
+          input: payload === stepOutput ? undefined : payload,
+          output: stepOutput,
+          logs,
+          error: stepError,
+          latencyMs: Date.now() - stepStart,
+          costCents: stepCost > 0 ? stepCost : undefined,
+          tokensIn: stepTokensIn,
+          tokensOut: stepTokensOut,
+          integrationKey,
+          toolKey,
+          agentId: args.triggeredByAgentId,
+          startedAt: stepStart,
+          finishedAt: Date.now(),
+        });
+
+        totalCost += stepCost;
+        totalTokensIn += stepTokensIn ?? 0;
+        totalTokensOut += stepTokensOut ?? 0;
+        stepIndex += 1;
+
+        // A failed step aborts the run.
+        if (stepStatus === "failed") {
+          runStatus = "failed";
+          runError = stepError ?? "Step failed.";
+          break;
+        }
+
+        // Advance the cursor.
+        const next: WorkflowEdge | undefined =
+          chosenEdge ?? (outgoing.get(node.id) ?? [])[0];
+        cursor = next ? nodeById.get(next.target) : undefined;
+      }
+
+      if (stepIndex >= MAX_STEPS) {
+        // Hit the cycle/size guard — note it without failing the work done.
+        runError = runError ?? `Stopped at step cap (${MAX_STEPS}).`;
+      }
+    } catch (err) {
+      runStatus = "failed";
+      runError = err instanceof Error ? err.message : String(err);
+    }
+
+    await ctx.runMutation(internal.workflows.finalizeRun, {
+      runId,
+      workflowId: args.workflowId,
+      status: runStatus,
+      output: runOutput,
+      error: runError,
+      latencyMs: Date.now() - start,
+      costCents: totalCost > 0 ? totalCost : undefined,
+      tokensIn: totalTokensIn > 0 ? totalTokensIn : undefined,
+      tokensOut: totalTokensOut > 0 ? totalTokensOut : undefined,
+      stepCount: stepIndex,
+    });
+
+    return { ok: runStatus === "succeeded", runId, status: runStatus };
+  },
+});
+
+// ===========================================================================
+// PUBLIC testRun — run a workflow as triggeredBy "test" from the builder.
+// ===========================================================================
+
+/**
+ * testRun — authorize the caller against the workflow's company (throws on
+ * auth failure), then kick the interpreter as a "test" run. Returns the runId
+ * so the builder can subscribe to getRun for live step telemetry.
+ */
+export const testRun = action({
+  args: {
+    workflowId: v.id("workflows"),
+    input: v.optional(v.any()),
+  },
+  handler: async (ctx, args): Promise<{ runId: Id<"workflowRuns"> | null; ok: boolean; error?: string }> => {
+    // Authorize from the action context via an internal query (actions have no
+    // db access). requireWorkflowAccess throws if the caller can't reach it.
+    const access = await ctx.runQuery(
+      internal.workflows.assertCallerWorkflowAccess,
+      { workflowId: args.workflowId },
+    );
+    if (!access.ok) {
+      return { runId: null, ok: false, error: access.error };
+    }
+
+    const result = await ctx.runAction(internal.workflows.runWorkflow, {
+      workflowId: args.workflowId,
+      triggeredBy: "test",
+      triggeredByUserId: access.userId ?? undefined,
+      input: args.input,
+    });
+
+    return {
+      runId: result.runId ?? null,
+      ok: result.ok,
+      error: result.error,
+    };
+  },
+});
+
+/**
+ * Authorize the current viewer against a workflow's company from inside an
+ * action (which can't access requireCompany directly). Resilient: returns
+ * { ok:false } rather than throwing so testRun can return a clean error.
+ */
+export const assertCallerWorkflowAccess = internalQuery({
+  args: { workflowId: v.id("workflows") },
+  handler: async (ctx, args) => {
+    const access = await tryWorkflow(ctx, args.workflowId);
+    if (!access) {
+      return { ok: false as const, error: "Workflow not found or access denied." };
+    }
+    return { ok: true as const, userId: access.userId };
+  },
+});
+
+// ===========================================================================
+// seedStarterWorkflows — demo content for the builder (internalMutation).
+// ===========================================================================
+
+/**
+ * seedStarterWorkflows(companyId) — create one example "Spotify — change song"
+ * workflow as a DRAFT so the builder opens with real demo content:
+ *
+ *   trigger → auth(spotify) → api_request(search) → action(set playback) → output
+ *
+ * It is intentionally a DRAFT (not published/active): the api_request + action
+ * nodes reference the `spotify` integration and would record "needs credential"
+ * until the operator connects Spotify. This gives the builder a realistic,
+ * fully-wired graph to explore without performing any real-world action.
+ */
+export const seedStarterWorkflows = internalMutation({
+  args: { companyId: v.id("companies") },
+  handler: async (ctx, args) => {
+    const company = await ctx.db.get(args.companyId);
+    if (!company) return { ok: false, error: "Company not found." };
+    const ts = now();
+
+    const workflowId = await ctx.db.insert("workflows", {
+      companyId: args.companyId,
+      name: "Spotify — change song",
+      description:
+        "Demo: search Spotify for a track and set it as the current playback. " +
+        "Connect the Spotify integration to run it for real.",
+      status: "draft",
+      triggerType: "manual",
+      latestVersionNumber: 1,
+      category: "Demo",
+      tags: ["spotify", "demo", "music"],
+      runCount: 0,
+      createdAt: ts,
+      updatedAt: ts,
+    });
+
+    const nodes: WorkflowNode[] = [
+      {
+        id: "trigger-1",
+        type: "trigger",
+        position: { x: 0, y: 120 },
+        data: {
+          label: "Manual trigger",
+          triggerType: "manual",
+          // Declared input the operator types when running.
+          inputHint: { query: "Song name to play" },
+        },
+      },
+      {
+        id: "auth-1",
+        type: "auth",
+        position: { x: 280, y: 120 },
+        data: {
+          label: "Spotify auth",
+          integrationKey: "spotify",
+          provider: "spotify",
+          scopes: ["user-modify-playback-state", "user-read-playback-state"],
+        },
+      },
+      {
+        id: "api-search-1",
+        type: "api_request",
+        position: { x: 560, y: 120 },
+        data: {
+          label: "Search track",
+          integrationKey: "spotify",
+          method: "GET",
+          // Real endpoint — but credentialed, so the scaffold records
+          // "needs credential" and skips until Spotify is connected.
+          url: "https://api.spotify.com/v1/search",
+          query: { type: "track", q: "{{input.query}}", limit: 1 },
+          auth: true,
+        },
+      },
+      {
+        id: "action-play-1",
+        type: "action",
+        position: { x: 840, y: 120 },
+        data: {
+          label: "Set playback",
+          integrationKey: "spotify",
+          toolKey: "spotify.set_playback",
+          method: "PUT",
+          url: "https://api.spotify.com/v1/me/player/play",
+          // body references the previous step's first search result uri.
+          body: { uris: ["{{steps.api-search-1.output.body.tracks.items.0.uri}}"] },
+          auth: true,
+        },
+      },
+      {
+        id: "output-1",
+        type: "output",
+        position: { x: 1120, y: 120 },
+        data: { label: "Done" },
+      },
+    ];
+
+    const edges: WorkflowEdge[] = [
+      { id: "e-trigger-auth", source: "trigger-1", target: "auth-1" },
+      { id: "e-auth-search", source: "auth-1", target: "api-search-1" },
+      { id: "e-search-play", source: "api-search-1", target: "action-play-1" },
+      { id: "e-play-output", source: "action-play-1", target: "output-1" },
+    ];
+
+    const versionId = await ctx.db.insert("workflowVersions", {
+      workflowId,
+      companyId: args.companyId,
+      version: 1,
+      nodes: nodes as Doc<"workflowVersions">["nodes"],
+      edges: edges as Doc<"workflowVersions">["edges"],
+      viewport: { x: 0, y: 0, zoom: 0.85 },
+      inputSchema: {
+        type: "object",
+        properties: { query: { type: "string", title: "Song name" } },
+        required: ["query"],
+      },
+      state: "draft",
+      notes: "Starter demo workflow.",
+      createdAt: ts,
+      updatedAt: ts,
+    });
+
+    await ctx.db.patch(workflowId, { draftVersionId: versionId, updatedAt: ts });
+
+    return { ok: true, workflowId, versionId };
+  },
+});

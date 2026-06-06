@@ -9,6 +9,7 @@
  */
 
 import type * as admin from "../admin.js";
+import type * as agentBuilder from "../agentBuilder.js";
 import type * as agents from "../agents.js";
 import type * as ai from "../ai.js";
 import type * as analytics from "../analytics.js";
@@ -37,6 +38,7 @@ import type * as seed from "../seed.js";
 import type * as tasks from "../tasks.js";
 import type * as telemetry from "../telemetry.js";
 import type * as users from "../users.js";
+import type * as workflows from "../workflows.js";
 import type * as workspaces from "../workspaces.js";
 import type * as world from "../world.js";
 
@@ -48,6 +50,7 @@ import type {
 
 declare const fullApi: ApiFromModules<{
   admin: typeof admin;
+  agentBuilder: typeof agentBuilder;
   agents: typeof agents;
   ai: typeof ai;
   analytics: typeof analytics;
@@ -76,6 +79,7 @@ declare const fullApi: ApiFromModules<{
   tasks: typeof tasks;
   telemetry: typeof telemetry;
   users: typeof users;
+  workflows: typeof workflows;
   workspaces: typeof workspaces;
   world: typeof world;
 }>;

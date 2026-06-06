@@ -13,6 +13,14 @@ import type {
 
 export type AnyCtx = QueryCtx | MutationCtx;
 
+/**
+ * A context with read access to the database. Both query and mutation contexts
+ * qualify; actions do NOT (they have no `ctx.db`). The workflow/tool permission
+ * helpers below take a `DbCtx` so they can be called from queries and mutations
+ * directly, and from actions only via `ctx.runQuery(internal...)` wrappers.
+ */
+export type DbCtx = QueryCtx | MutationCtx;
+
 export function now(): number {
   return Date.now();
 }
@@ -214,4 +222,129 @@ export function generateAgentName(seed: number): string {
   const a = ADJECTIVES[seed % ADJECTIVES.length];
   const n = NOUNS[(seed * 7 + 3) % NOUNS.length];
   return `${a} ${n}`;
+}
+
+// ---------------------------------------------------------------------------
+// Workflow + tool access control (Agent-Ops permission model)
+//
+// These authorize an AGENT (not a user) to trigger a workflow or invoke a tool.
+// They read the deployed grant tables:
+//   - agentWorkflowPermissions {agentId, workflowId, canTrigger, canEdit}
+//     index by_agent_workflow
+//   - roomWorkflowPermissions  {roomId, workflowId, canTrigger}
+//     index by_room_workflow
+//   - agentToolPermissions     {agentId, toolKey, integrationKey?, effect}
+//     index by_agent_tool  (effect = "allow" | "deny"; DENY WINS)
+//
+// `assert*` variants THROW on denial (use from mutations / actions-via-runQuery).
+// `try*` variants return a plain boolean and never throw (safe inside read
+// queries that power UI gating). Actions cannot use ctx.db, so they call the
+// `checkAgentWorkflowAccess` internalQuery (see convex/world.ts) via
+// ctx.runQuery, which delegates to `tryAgentWorkflowAccess` here.
+// ---------------------------------------------------------------------------
+
+/**
+ * NON-THROWING: may `agentId` trigger `workflowId`?
+ *
+ * Returns true when EITHER:
+ *  - an `agentWorkflowPermissions` row (by_agent_workflow) has canTrigger=true, OR
+ *  - (`roomId` given) a `roomWorkflowPermissions` row (by_room_workflow) has
+ *    canTrigger=true for that room+workflow.
+ *
+ * Resilient: any missing/stale id resolves to `false`, never throws — safe to
+ * call from a read query.
+ */
+export async function tryAgentWorkflowAccess(
+  ctx: DbCtx,
+  agentId: Id<"agents">,
+  workflowId: Id<"workflows">,
+  roomId?: Id<"chatRooms">,
+): Promise<boolean> {
+  const agentGrant = await ctx.db
+    .query("agentWorkflowPermissions")
+    .withIndex("by_agent_workflow", (q) =>
+      q.eq("agentId", agentId).eq("workflowId", workflowId),
+    )
+    .first();
+  if (agentGrant?.canTrigger) return true;
+
+  if (roomId) {
+    const roomGrant = await ctx.db
+      .query("roomWorkflowPermissions")
+      .withIndex("by_room_workflow", (q) =>
+        q.eq("roomId", roomId).eq("workflowId", workflowId),
+      )
+      .first();
+    if (roomGrant?.canTrigger) return true;
+  }
+
+  return false;
+}
+
+/**
+ * THROWING: assert `agentId` may trigger `workflowId` (optionally room-scoped).
+ * Throws `WORKFLOW_DENIED` unless a triggering grant exists at the agent level
+ * or (when `roomId` is given) the room level. Use this at the top of any
+ * workflow-trigger mutation/action path — it is the single gate.
+ */
+export async function assertAgentCanRunWorkflow(
+  ctx: DbCtx,
+  agentId: Id<"agents">,
+  workflowId: Id<"workflows">,
+  roomId?: Id<"chatRooms">,
+): Promise<void> {
+  const ok = await tryAgentWorkflowAccess(ctx, agentId, workflowId, roomId);
+  if (!ok) {
+    throw new Error(
+      `WORKFLOW_DENIED: agent ${agentId} cannot trigger workflow ${workflowId}` +
+        (roomId ? ` (room ${roomId})` : ""),
+    );
+  }
+}
+
+/**
+ * NON-THROWING: may `agentId` use the tool identified by `toolKey`?
+ *
+ * Resolution (DENY WINS):
+ *  1. If any `agentToolPermissions` row (by_agent_tool) has effect="deny" → false.
+ *  2. Else if any such row has effect="allow" → true.
+ *  3. Else if `toolKey` is in the agent's `toolsAllowed` array → true.
+ *  4. Else → false.
+ *
+ * Resilient: a missing agent resolves to `false`, never throws.
+ */
+export async function tryAgentCanUseTool(
+  ctx: DbCtx,
+  agentId: Id<"agents">,
+  toolKey: string,
+): Promise<boolean> {
+  const rows = await ctx.db
+    .query("agentToolPermissions")
+    .withIndex("by_agent_tool", (q) =>
+      q.eq("agentId", agentId).eq("toolKey", toolKey),
+    )
+    .collect();
+
+  // Explicit deny always wins over any allow grant or the toolsAllowed list.
+  if (rows.some((r) => r.effect === "deny")) return false;
+  if (rows.some((r) => r.effect === "allow")) return true;
+
+  const agent = await ctx.db.get(agentId);
+  if (!agent) return false;
+  return agent.toolsAllowed.includes(toolKey);
+}
+
+/**
+ * THROWING: assert `agentId` may use `toolKey`. Throws `TOOL_DENIED` when an
+ * explicit deny exists or when no allow grant / toolsAllowed entry covers it.
+ */
+export async function assertAgentCanUseTool(
+  ctx: DbCtx,
+  agentId: Id<"agents">,
+  toolKey: string,
+): Promise<void> {
+  const ok = await tryAgentCanUseTool(ctx, agentId, toolKey);
+  if (!ok) {
+    throw new Error(`TOOL_DENIED: agent ${agentId} cannot use tool ${toolKey}`);
+  }
 }

@@ -52,6 +52,51 @@ export const priority = v.union(
   v.literal("urgent"),
 );
 
+// ---------------------------------------------------------------------------
+// Agent-Ops: workflow builder validators (n8n/Zapier-style node graph).
+// The graph is stored JSON-in-row on workflowVersions (nodes[] + edges[]).
+// ---------------------------------------------------------------------------
+export const workflowNodeType = v.union(
+  v.literal("trigger"),
+  v.literal("action"),
+  v.literal("condition"),
+  v.literal("transform"),
+  v.literal("api_request"),
+  v.literal("auth"),
+  v.literal("agent_decision"),
+  v.literal("llm_prompt"),
+  v.literal("webhook"),
+  v.literal("schedule"),
+  v.literal("retry"),
+  v.literal("output"),
+);
+
+const workflowNode = v.object({
+  id: v.string(),
+  type: workflowNodeType,
+  position: v.object({ x: v.number(), y: v.number() }),
+  data: v.any(),
+});
+
+const workflowEdge = v.object({
+  id: v.string(),
+  source: v.string(),
+  target: v.string(),
+  sourceHandle: v.optional(v.string()),
+  targetHandle: v.optional(v.string()),
+  data: v.optional(v.any()),
+});
+
+export const runStatus = v.union(
+  v.literal("queued"),
+  v.literal("running"),
+  v.literal("waiting_approval"),
+  v.literal("succeeded"),
+  v.literal("failed"),
+  v.literal("cancelled"),
+  v.literal("timed_out"),
+);
+
 const position = v.object({ x: v.number(), y: v.number() });
 
 export default defineSchema({
@@ -198,6 +243,55 @@ export default defineSchema({
       revenueAttributedCents: v.number(),
       avgLatencyMs: v.number(),
     }),
+    // --- Agent Builder (additive, all optional) ---
+    avatarUrl: v.optional(v.string()),
+    avatarStorageId: v.optional(v.id("_storage")),
+    accentColor: v.optional(v.string()),
+    tagline: v.optional(v.string()),
+    skillProfile: v.optional(
+      v.object({
+        skills: v.optional(v.array(v.string())),
+        proficiencies: v.optional(v.any()),
+        specialties: v.optional(v.array(v.string())),
+        seniority: v.optional(
+          v.union(
+            v.literal("junior"),
+            v.literal("mid"),
+            v.literal("senior"),
+            v.literal("lead"),
+          ),
+        ),
+      }),
+    ),
+    dmEnabled: v.optional(v.boolean()),
+    statusBehavior: v.optional(
+      v.union(
+        v.literal("always_on"),
+        v.literal("working_hours"),
+        v.literal("focus"),
+        v.literal("away"),
+      ),
+    ),
+    escalationBehavior: v.optional(
+      v.object({
+        onBlocked: v.optional(
+          v.union(
+            v.literal("escalate_to_ceo"),
+            v.literal("escalate_to_user"),
+            v.literal("delegate"),
+            v.literal("retry"),
+            v.literal("halt"),
+          ),
+        ),
+        escalateToAgentId: v.optional(v.id("agents")),
+        autoApproveUnderCents: v.optional(v.number()),
+      }),
+    ),
+    /** Standalone agents (built outside the company wizard) flag for filtering. */
+    createdVia: v.optional(
+      v.union(v.literal("wizard"), v.literal("builder")),
+    ),
+    createdByUserId: v.optional(v.id("users")),
     createdAt: v.number(),
     updatedAt: v.number(),
   })
@@ -386,6 +480,22 @@ export default defineSchema({
     connectedByUserId: v.optional(v.id("users")),
     lastHealthCheckAt: v.optional(v.number()),
     config: v.optional(v.any()),
+    // --- OAuth runtime metadata (additive, optional) ---
+    providerKey: v.optional(v.string()),
+    oauthState: v.optional(
+      v.union(
+        v.literal("disconnected"),
+        v.literal("pending"),
+        v.literal("connected"),
+        v.literal("expired"),
+        v.literal("revoked"),
+      ),
+    ),
+    grantedScopes: v.optional(v.array(v.string())),
+    accountLabel: v.optional(v.string()),
+    externalAccountId: v.optional(v.string()),
+    webhookSlug: v.optional(v.string()),
+    lastErrorMessage: v.optional(v.string()),
     createdAt: v.number(),
     updatedAt: v.number(),
   })
@@ -398,6 +508,14 @@ export default defineSchema({
     kind: v.union(v.literal("api_key"), v.literal("oauth")),
     encrypted: v.string(),
     meta: v.optional(v.any()),
+    // --- OAuth token lifecycle (non-secret; secret stays in `encrypted`) ---
+    providerKey: v.optional(v.string()),
+    tokenType: v.optional(v.string()),
+    scope: v.optional(v.string()),
+    expiresAt: v.optional(v.number()),
+    refreshExpiresAt: v.optional(v.number()),
+    obtainedAt: v.optional(v.number()),
+    rotatedAt: v.optional(v.number()),
     createdAt: v.number(),
   }).index("by_company_key", ["companyId", "integrationKey"]),
 
@@ -752,7 +870,8 @@ export default defineSchema({
     .index("by_company", ["companyId"])
     .index("by_company_kind", ["companyId", "kind"])
     .index("by_task", ["taskId"])
-    .index("by_folder", ["folderId"]),
+    .index("by_folder", ["folderId"])
+    .index("by_company_primary_agent", ["companyId", "primaryAgentId"]),
 
   /** Which agents/users belong to a room (drives routing + presence). */
   roomParticipants: defineTable({
@@ -853,4 +972,318 @@ export default defineSchema({
   })
     .index("by_company", ["companyId"])
     .index("by_agent", ["agentId"]),
+
+  // -------------------------------------------------------------------------
+  // Agent-Ops: workflow builder (n8n/Zapier-style) — definitions + versions
+  // -------------------------------------------------------------------------
+  workflows: defineTable({
+    companyId: v.id("companies"),
+    name: v.string(),
+    description: v.optional(v.string()),
+    status: v.union(
+      v.literal("draft"),
+      v.literal("active"),
+      v.literal("paused"),
+      v.literal("archived"),
+    ),
+    triggerType: v.union(
+      v.literal("manual"),
+      v.literal("schedule"),
+      v.literal("webhook"),
+      v.literal("event"),
+      v.literal("agent"),
+    ),
+    currentVersionId: v.optional(v.id("workflowVersions")),
+    draftVersionId: v.optional(v.id("workflowVersions")),
+    latestVersionNumber: v.number(),
+    category: v.optional(v.string()),
+    tags: v.optional(v.array(v.string())),
+    runCount: v.number(),
+    lastRunAt: v.optional(v.number()),
+    lastRunStatus: v.optional(runStatus),
+    createdByUserId: v.optional(v.id("users")),
+    createdByAgentId: v.optional(v.id("agents")),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_company", ["companyId"])
+    .index("by_company_status", ["companyId", "status"])
+    .index("by_company_trigger", ["companyId", "triggerType"]),
+
+  workflowVersions: defineTable({
+    workflowId: v.id("workflows"),
+    companyId: v.id("companies"),
+    version: v.number(),
+    nodes: v.array(workflowNode),
+    edges: v.array(workflowEdge),
+    viewport: v.optional(
+      v.object({ x: v.number(), y: v.number(), zoom: v.number() }),
+    ),
+    variables: v.optional(v.any()),
+    inputSchema: v.optional(v.any()),
+    state: v.union(
+      v.literal("draft"),
+      v.literal("published"),
+      v.literal("superseded"),
+    ),
+    notes: v.optional(v.string()),
+    publishedAt: v.optional(v.number()),
+    createdByUserId: v.optional(v.id("users")),
+    createdByAgentId: v.optional(v.id("agents")),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_workflow", ["workflowId"])
+    .index("by_workflow_version", ["workflowId", "version"])
+    .index("by_company", ["companyId"]),
+
+  // -------------------------------------------------------------------------
+  // Agent-Ops: workflow runs + per-node step telemetry
+  // -------------------------------------------------------------------------
+  workflowRuns: defineTable({
+    workflowId: v.id("workflows"),
+    versionId: v.id("workflowVersions"),
+    companyId: v.id("companies"),
+    status: runStatus,
+    triggeredBy: v.union(
+      v.literal("user"),
+      v.literal("agent"),
+      v.literal("schedule"),
+      v.literal("webhook"),
+      v.literal("event"),
+      v.literal("system"),
+      v.literal("test"),
+    ),
+    triggeredByUserId: v.optional(v.id("users")),
+    triggeredByAgentId: v.optional(v.id("agents")),
+    roomId: v.optional(v.id("chatRooms")),
+    taskId: v.optional(v.id("tasks")),
+    triggerNodeId: v.optional(v.string()),
+    input: v.optional(v.any()),
+    output: v.optional(v.any()),
+    error: v.optional(v.string()),
+    retryCount: v.number(),
+    latencyMs: v.optional(v.number()),
+    costCents: v.optional(v.number()),
+    tokensIn: v.optional(v.number()),
+    tokensOut: v.optional(v.number()),
+    stepCount: v.optional(v.number()),
+    idempotencyKey: v.optional(v.string()),
+    startedAt: v.optional(v.number()),
+    finishedAt: v.optional(v.number()),
+    createdAt: v.number(),
+  })
+    .index("by_workflow", ["workflowId"])
+    .index("by_company", ["companyId"])
+    .index("by_company_status", ["companyId", "status"])
+    .index("by_workflow_status", ["workflowId", "status"])
+    .index("by_idempotency", ["idempotencyKey"]),
+
+  workflowRunSteps: defineTable({
+    runId: v.id("workflowRuns"),
+    workflowId: v.id("workflows"),
+    companyId: v.id("companies"),
+    nodeId: v.string(),
+    nodeType: workflowNodeType,
+    index: v.number(),
+    status: v.union(
+      v.literal("pending"),
+      v.literal("running"),
+      v.literal("waiting_approval"),
+      v.literal("succeeded"),
+      v.literal("failed"),
+      v.literal("skipped"),
+      v.literal("retrying"),
+    ),
+    input: v.optional(v.any()),
+    output: v.optional(v.any()),
+    logs: v.optional(
+      v.array(
+        v.object({
+          ts: v.number(),
+          level: v.union(
+            v.literal("debug"),
+            v.literal("info"),
+            v.literal("warn"),
+            v.literal("error"),
+          ),
+          message: v.string(),
+          data: v.optional(v.any()),
+        }),
+      ),
+    ),
+    error: v.optional(v.string()),
+    retryCount: v.number(),
+    latencyMs: v.optional(v.number()),
+    costCents: v.optional(v.number()),
+    tokensIn: v.optional(v.number()),
+    tokensOut: v.optional(v.number()),
+    integrationKey: v.optional(v.string()),
+    toolKey: v.optional(v.string()),
+    agentId: v.optional(v.id("agents")),
+    approvalId: v.optional(v.id("approvals")),
+    startedAt: v.optional(v.number()),
+    finishedAt: v.optional(v.number()),
+    createdAt: v.number(),
+  })
+    .index("by_run", ["runId"])
+    .index("by_run_index", ["runId", "index"])
+    .index("by_workflow", ["workflowId"])
+    .index("by_company", ["companyId"]),
+
+  // -------------------------------------------------------------------------
+  // Agent-Ops: permission grants (single source of truth for access)
+  // -------------------------------------------------------------------------
+  agentWorkflowPermissions: defineTable({
+    companyId: v.id("companies"),
+    agentId: v.id("agents"),
+    workflowId: v.id("workflows"),
+    canTrigger: v.boolean(),
+    canEdit: v.boolean(),
+    grantedByUserId: v.optional(v.id("users")),
+    createdAt: v.number(),
+  })
+    .index("by_agent", ["agentId"])
+    .index("by_workflow", ["workflowId"])
+    .index("by_agent_workflow", ["agentId", "workflowId"])
+    .index("by_company", ["companyId"]),
+
+  roomWorkflowPermissions: defineTable({
+    companyId: v.id("companies"),
+    roomId: v.id("chatRooms"),
+    workflowId: v.id("workflows"),
+    canTrigger: v.boolean(),
+    autoTriggerOn: v.optional(v.string()),
+    grantedByUserId: v.optional(v.id("users")),
+    createdAt: v.number(),
+  })
+    .index("by_room", ["roomId"])
+    .index("by_workflow", ["workflowId"])
+    .index("by_room_workflow", ["roomId", "workflowId"])
+    .index("by_company", ["companyId"]),
+
+  agentToolPermissions: defineTable({
+    companyId: v.id("companies"),
+    agentId: v.id("agents"),
+    toolKey: v.string(),
+    integrationKey: v.optional(v.string()),
+    effect: v.union(v.literal("allow"), v.literal("deny")),
+    requiresApproval: v.optional(v.boolean()),
+    maxCallsPerRun: v.optional(v.number()),
+    spendCapCents: v.optional(v.number()),
+    grantedByUserId: v.optional(v.id("users")),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_agent", ["agentId"])
+    .index("by_agent_tool", ["agentId", "toolKey"])
+    .index("by_company", ["companyId"]),
+
+  // -------------------------------------------------------------------------
+  // Agent-Ops: DB-backed integration provider catalog + webhooks + triggers
+  // (supplements the in-code INTEGRATIONS[] catalog; reconciled by providerKey)
+  // -------------------------------------------------------------------------
+  integrationProviders: defineTable({
+    providerKey: v.string(),
+    workspaceId: v.optional(v.id("workspaces")),
+    companyId: v.optional(v.id("companies")),
+    isGlobal: v.boolean(),
+    name: v.string(),
+    provider: v.string(),
+    description: v.optional(v.string()),
+    category: v.string(),
+    authMethod: v.union(
+      v.literal("api_key"),
+      v.literal("oauth"),
+      v.literal("oauth2"),
+      v.literal("builtin"),
+      v.literal("none"),
+    ),
+    scopes: v.array(v.string()),
+    oauth: v.optional(
+      v.object({
+        authorizationUrl: v.optional(v.string()),
+        tokenUrl: v.optional(v.string()),
+        refreshUrl: v.optional(v.string()),
+        clientIdRef: v.optional(v.string()),
+        redirectUri: v.optional(v.string()),
+        scopeDelimiter: v.optional(v.string()),
+        usesPkce: v.optional(v.boolean()),
+        audience: v.optional(v.string()),
+      }),
+    ),
+    baseUrl: v.optional(v.string()),
+    toolDefinitions: v.optional(
+      v.array(
+        v.object({
+          name: v.string(),
+          description: v.string(),
+          risk: riskLevel,
+          inputSchema: v.optional(v.any()),
+        }),
+      ),
+    ),
+    allowedRoles: v.optional(v.array(v.string())),
+    approvalPolicy: v.union(
+      v.literal("always"),
+      v.literal("production_only"),
+      v.literal("never"),
+    ),
+    sandboxSupported: v.boolean(),
+    isCore: v.boolean(),
+    icon: v.optional(v.string()),
+    docsUrl: v.optional(v.string()),
+    source: v.union(v.literal("builtin"), v.literal("custom")),
+    createdByUserId: v.optional(v.id("users")),
+    createdByAgentId: v.optional(v.id("agents")),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_key", ["providerKey"])
+    .index("by_workspace", ["workspaceId"])
+    .index("by_company", ["companyId"])
+    .index("by_global", ["isGlobal"]),
+
+  integrationWebhooks: defineTable({
+    companyId: v.id("companies"),
+    providerKey: v.optional(v.string()),
+    workflowId: v.optional(v.id("workflows")),
+    triggerNodeId: v.optional(v.string()),
+    slug: v.string(),
+    secret: v.optional(v.string()),
+    method: v.optional(v.string()),
+    enabled: v.boolean(),
+    lastReceivedAt: v.optional(v.number()),
+    receiveCount: v.number(),
+    createdByUserId: v.optional(v.id("users")),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_company", ["companyId"])
+    .index("by_slug", ["slug"])
+    .index("by_workflow", ["workflowId"])
+    .index("by_company_provider", ["companyId", "providerKey"]),
+
+  integrationTriggers: defineTable({
+    companyId: v.optional(v.id("companies")),
+    providerKey: v.string(),
+    triggerKey: v.string(),
+    name: v.string(),
+    description: v.optional(v.string()),
+    kind: v.union(
+      v.literal("webhook"),
+      v.literal("poll"),
+      v.literal("schedule"),
+      v.literal("event"),
+    ),
+    schedule: v.optional(v.string()),
+    pollIntervalMs: v.optional(v.number()),
+    payloadSchema: v.optional(v.any()),
+    enabled: v.boolean(),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_provider", ["providerKey"])
+    .index("by_provider_trigger", ["providerKey", "triggerKey"])
+    .index("by_company", ["companyId"]),
 });

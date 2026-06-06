@@ -130,6 +130,71 @@ export const listRooms = query({
   },
 });
 
+/**
+ * The viewer's DM rooms (kind="dm") for a company, with the other-side agent
+ * resolved (name/role/avatar/state) + unread + last activity, newest first.
+ * Resilient: returns [] on a stale/inaccessible company id.
+ */
+export const listDms = query({
+  args: { companyId: v.id("companies") },
+  handler: async (ctx, args) => {
+    const access = await tryCompany(ctx, args.companyId);
+    if (!access) return [];
+    const { userId } = access;
+
+    const rooms = await ctx.db
+      .query("chatRooms")
+      .withIndex("by_company_kind", (q) =>
+        q.eq("companyId", args.companyId).eq("kind", "dm"),
+      )
+      .collect();
+
+    const reads = await ctx.db
+      .query("roomReads")
+      .withIndex("by_user", (q) => q.eq("userId", userId))
+      .collect();
+    const lastReadByRoom = new Map<string, number>(
+      reads.map((r) => [String(r.roomId), r.lastReadAt]),
+    );
+
+    const agentCache = new Map<string, Doc<"agents"> | null>();
+    const getAgent = async (id: Id<"agents">) => {
+      const key = String(id);
+      if (!agentCache.has(key)) agentCache.set(key, await ctx.db.get(id));
+      return agentCache.get(key) ?? null;
+    };
+
+    const out = await Promise.all(
+      rooms
+        .filter((r) => r.status === "open")
+        .map(async (r) => {
+          const agent = r.primaryAgentId
+            ? await getAgent(r.primaryAgentId)
+            : null;
+          const lastMessageAt = r.lastMessageAt ?? r.createdAt;
+          return {
+            id: r._id,
+            agentId: r.primaryAgentId ?? null,
+            agentName: agent?.name ?? r.name,
+            agentRole: agent?.role ?? null,
+            agentRoleKey: agent?.roleKey ?? null,
+            agentIsCeo: agent?.isCeo ?? false,
+            agentState: agent?.currentState ?? null,
+            avatarUrl: agent?.avatarUrl ?? null,
+            accentColor: agent?.accentColor ?? null,
+            lastMessageAt,
+            lastMessagePreview: r.lastMessagePreview ?? null,
+            messageCount: r.messageCount,
+            unread:
+              (r.lastMessageAt ?? 0) > (lastReadByRoom.get(String(r._id)) ?? 0),
+          };
+        }),
+    );
+
+    return out.sort((a, b) => b.lastMessageAt - a.lastMessageAt);
+  },
+});
+
 /** A single room's detail + its participant agents. */
 export const getRoom = query({
   args: { roomId: v.id("chatRooms") },
@@ -167,6 +232,86 @@ export const getRoom = query({
         state: a.currentState,
       })),
     };
+  },
+});
+
+/**
+ * Agents currently participating in a room (id/name/role/avatar/state).
+ * Resilient: [] on stale room or inaccessible company.
+ */
+export const listRoomAgents = query({
+  args: { roomId: v.id("chatRooms") },
+  handler: async (ctx, args) => {
+    const room = await ctx.db.get(args.roomId);
+    if (!room) return [];
+    const access = await tryCompany(ctx, room.companyId);
+    if (!access) return [];
+
+    const participants = await ctx.db
+      .query("roomParticipants")
+      .withIndex("by_room", (q) => q.eq("roomId", args.roomId))
+      .collect();
+    const agentIds = participants
+      .map((p) => p.agentId)
+      .filter((id): id is Id<"agents"> => Boolean(id));
+    const agents = (
+      await Promise.all(agentIds.map((id) => ctx.db.get(id)))
+    ).filter((a): a is Doc<"agents"> => Boolean(a));
+
+    return agents.map((a) => ({
+      id: a._id,
+      name: a.name,
+      role: a.role,
+      roleKey: a.roleKey,
+      isCeo: a.isCeo,
+      state: a.currentState,
+      avatarUrl: a.avatarUrl ?? null,
+      accentColor: a.accentColor ?? null,
+      status: a.status,
+    }));
+  },
+});
+
+/**
+ * Company agents NOT yet in the room (for the invite popup). Excludes archived
+ * agents. Resilient: [] on stale room or inaccessible company.
+ */
+export const listAddableAgents = query({
+  args: { roomId: v.id("chatRooms") },
+  handler: async (ctx, args) => {
+    const room = await ctx.db.get(args.roomId);
+    if (!room) return [];
+    const access = await tryCompany(ctx, room.companyId);
+    if (!access) return [];
+
+    const participants = await ctx.db
+      .query("roomParticipants")
+      .withIndex("by_room", (q) => q.eq("roomId", args.roomId))
+      .collect();
+    const present = new Set(
+      participants
+        .map((p) => p.agentId)
+        .filter((id): id is Id<"agents"> => Boolean(id))
+        .map((id) => String(id)),
+    );
+
+    const agents = await ctx.db
+      .query("agents")
+      .withIndex("by_company", (q) => q.eq("companyId", room.companyId))
+      .collect();
+
+    return agents
+      .filter((a) => a.status !== "archived" && !present.has(String(a._id)))
+      .map((a) => ({
+        id: a._id,
+        name: a.name,
+        role: a.role,
+        roleKey: a.roleKey,
+        isCeo: a.isCeo,
+        state: a.currentState,
+        avatarUrl: a.avatarUrl ?? null,
+        accentColor: a.accentColor ?? null,
+      }));
   },
 });
 
@@ -363,6 +508,145 @@ export const markRead = mutation({
 });
 
 /**
+ * Find-or-create a 1:1 DM room with a single agent. Idempotent: re-running for
+ * the same (company, agent) returns the existing room. Adds the agent + the
+ * viewer as participants so the DM surfaces for this user.
+ */
+export const ensureDmRoom = mutation({
+  args: { companyId: v.id("companies"), agentId: v.id("agents") },
+  handler: async (ctx, args): Promise<{ roomId: Id<"chatRooms"> }> => {
+    const { userId } = await requireCompany(ctx, args.companyId);
+
+    const agent = await ctx.db.get(args.agentId);
+    if (!agent || agent.companyId !== args.companyId) {
+      throw new Error("Agent not found in this company");
+    }
+
+    // Reuse an existing dm room for this agent if one exists.
+    const existing = await ctx.db
+      .query("chatRooms")
+      .withIndex("by_company_primary_agent", (q) =>
+        q.eq("companyId", args.companyId).eq("primaryAgentId", args.agentId),
+      )
+      .filter((q) => q.eq(q.field("kind"), "dm"))
+      .first();
+
+    let roomId: Id<"chatRooms">;
+    if (existing) {
+      roomId = existing._id;
+      // Reopen if it had been archived.
+      if (existing.status !== "open") {
+        await ctx.db.patch(roomId, { status: "open", updatedAt: now() });
+      }
+    } else {
+      const ts = now();
+      const count = (
+        await ctx.db
+          .query("chatRooms")
+          .withIndex("by_company", (q) => q.eq("companyId", args.companyId))
+          .collect()
+      ).length;
+      roomId = await ctx.db.insert("chatRooms", {
+        companyId: args.companyId,
+        kind: "dm",
+        name: agent.name,
+        topic: agent.role,
+        primaryAgentId: args.agentId,
+        status: "open",
+        messageCount: 0,
+        order: count,
+        createdBy: "user",
+        createdByUserId: userId,
+        createdAt: ts,
+        updatedAt: ts,
+      });
+    }
+
+    // Ensure the agent participant exists.
+    await ensureParticipant(ctx, {
+      roomId,
+      companyId: args.companyId,
+      agentId: args.agentId,
+      role: "member",
+    });
+    // Ensure the viewer participant exists (owner of their own DM).
+    await ensureUserParticipant(ctx, {
+      roomId,
+      companyId: args.companyId,
+      userId,
+    });
+
+    return { roomId };
+  },
+});
+
+/**
+ * Add an agent to a room as a member (idempotent) and post a "<name> joined"
+ * system message. Used by the room invite popup.
+ */
+export const addAgentToRoom = mutation({
+  args: { roomId: v.id("chatRooms"), agentId: v.id("agents") },
+  handler: async (ctx, args): Promise<{ added: boolean }> => {
+    const room = await ctx.db.get(args.roomId);
+    if (!room) throw new Error("Room not found");
+    await requireCompany(ctx, room.companyId);
+
+    const agent = await ctx.db.get(args.agentId);
+    if (!agent || agent.companyId !== room.companyId) {
+      throw new Error("Agent not found in this company");
+    }
+
+    const existing = await ctx.db
+      .query("roomParticipants")
+      .withIndex("by_room_agent", (q) =>
+        q.eq("roomId", args.roomId).eq("agentId", args.agentId),
+      )
+      .first();
+    if (existing) return { added: false };
+
+    await ctx.db.insert("roomParticipants", {
+      roomId: args.roomId,
+      companyId: room.companyId,
+      agentId: args.agentId,
+      role: "member",
+      addedAt: now(),
+    });
+    await postSystemMessageImpl(ctx, args.roomId, `${agent.name} joined the room.`);
+    return { added: true };
+  },
+});
+
+/**
+ * Remove an agent from a room and post a "<name> left" system message.
+ * No-op if the agent isn't a participant.
+ */
+export const removeAgentFromRoom = mutation({
+  args: { roomId: v.id("chatRooms"), agentId: v.id("agents") },
+  handler: async (ctx, args): Promise<{ removed: boolean }> => {
+    const room = await ctx.db.get(args.roomId);
+    if (!room) throw new Error("Room not found");
+    await requireCompany(ctx, room.companyId);
+
+    const existing = await ctx.db
+      .query("roomParticipants")
+      .withIndex("by_room_agent", (q) =>
+        q.eq("roomId", args.roomId).eq("agentId", args.agentId),
+      )
+      .first();
+    if (!existing) return { removed: false };
+
+    await ctx.db.delete(existing._id);
+    const agent = await ctx.db.get(args.agentId);
+    await postSystemMessageImpl(
+      ctx,
+      args.roomId,
+      `${agent?.name ?? "An agent"} left the room.`,
+    );
+    return { removed: true };
+  },
+});
+
+/**
  * Post a user message into a room and route it to the agent(s) that should
  * reply: every @mentioned agent, or — if none are mentioned — the CEO agent,
  * who may then delegate. Schedules the AI responder(s).
@@ -461,6 +745,80 @@ async function touchRoomImpl(
     messageCount: (room.messageCount ?? 0) + 1,
     updatedAt: ts,
   });
+}
+
+/** Insert an agent participant row if one doesn't already exist. */
+async function ensureParticipant(
+  ctx: MutationCtx,
+  args: {
+    roomId: Id<"chatRooms">;
+    companyId: Id<"companies">;
+    agentId: Id<"agents">;
+    role: "owner" | "member" | "observer";
+  },
+): Promise<void> {
+  const existing = await ctx.db
+    .query("roomParticipants")
+    .withIndex("by_room_agent", (q) =>
+      q.eq("roomId", args.roomId).eq("agentId", args.agentId),
+    )
+    .first();
+  if (existing) return;
+  await ctx.db.insert("roomParticipants", {
+    roomId: args.roomId,
+    companyId: args.companyId,
+    agentId: args.agentId,
+    role: args.role,
+    addedAt: now(),
+  });
+}
+
+/** Insert a user participant row if one doesn't already exist (no by-user index → scan room). */
+async function ensureUserParticipant(
+  ctx: MutationCtx,
+  args: {
+    roomId: Id<"chatRooms">;
+    companyId: Id<"companies">;
+    userId: Id<"users">;
+  },
+): Promise<void> {
+  const participants = await ctx.db
+    .query("roomParticipants")
+    .withIndex("by_room", (q) => q.eq("roomId", args.roomId))
+    .collect();
+  if (participants.some((p) => p.userId && String(p.userId) === String(args.userId))) {
+    return;
+  }
+  await ctx.db.insert("roomParticipants", {
+    roomId: args.roomId,
+    companyId: args.companyId,
+    userId: args.userId,
+    role: "owner",
+    addedAt: now(),
+  });
+}
+
+/** Insert a system message into a room + touch its denormalized activity. */
+async function postSystemMessageImpl(
+  ctx: MutationCtx,
+  roomId: Id<"chatRooms">,
+  content: string,
+): Promise<void> {
+  const room = await ctx.db.get(roomId);
+  if (!room) return;
+  const ts = now();
+  await ctx.db.insert("roomMessages", {
+    roomId,
+    companyId: room.companyId,
+    authorType: "system",
+    content,
+    mentions: [],
+    routedToAgentIds: [],
+    taskId: room.taskId,
+    kind: "event",
+    createdAt: ts,
+  });
+  await touchRoomImpl(ctx, roomId, content, ts);
 }
 
 async function ensureCompanyRoomsImpl(
