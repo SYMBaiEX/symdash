@@ -13,8 +13,7 @@ import {
   ChevronDown,
   Loader2,
   ListTodo,
-  Users,
-  Receipt,
+  Bot,
   Sparkles,
   Workflow,
   Activity,
@@ -167,8 +166,7 @@ const FOOTER_TOOLS: {
   href?: string;
 }[] = [
   { key: "tasks", label: "Tasks", icon: ListTodo },
-  { key: "agents", label: "Agents", icon: Users },
-  { key: "ledger", label: "Ledger", icon: Receipt },
+  { key: "agents", label: "Agent Builder", icon: Bot },
   { key: "upgrades", label: "Upgrades", icon: Sparkles },
   { key: "integrations", label: "Integrations", icon: Workflow },
   { key: "traces", label: "Traces", icon: Activity },

@@ -573,9 +573,18 @@ const CATEGORY_LABELS: Record<string, string> = {
 export function AgentBuilder({
   companyId,
   agentId: initialAgentId,
+  embedded = false,
 }: {
   companyId: Id<"companies">;
   agentId?: Id<"agents"> | null;
+  /**
+   * When true the builder runs WITHOUT syncing the selected agent to the
+   * /agents/builder URL — selection lives entirely in internal state. This lets
+   * the company shell render the builder in-pane (the canonical "Agents" view)
+   * without navigating away to the global Home shell. Default false (the global
+   * /agents/builder route keeps deep-linkable URLs).
+   */
+  embedded?: boolean;
 }) {
   const router = useRouter();
 
@@ -839,7 +848,8 @@ export function AgentBuilder({
         announce(`${state.name} created.`);
         hydratedFor.current = null; // force re-hydrate on next push
         setActiveAgentId(newId);
-        router.replace(`/agents/builder?companyId=${companyId}&agentId=${newId}`);
+        if (!embedded)
+          router.replace(`/agents/builder?companyId=${companyId}&agentId=${newId}`);
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -857,6 +867,7 @@ export function AgentBuilder({
     createAgent,
     reconcilePermissions,
     router,
+    embedded,
   ]);
 
   // --- Archive. ---
@@ -869,20 +880,21 @@ export function AgentBuilder({
       announce(`${state.name} archived.`);
       hydratedFor.current = null;
       setActiveAgentId(null);
-      router.replace(`/agents/builder?companyId=${companyId}`);
+      if (!embedded) router.replace(`/agents/builder?companyId=${companyId}`);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       toast.error("Archive failed — " + msg);
     }
-  }, [activeAgentId, archiveAgent, state.name, companyId, router]);
+  }, [activeAgentId, archiveAgent, state.name, companyId, router, embedded]);
 
   const selectAgent = useCallback(
     (id: string) => {
       setActiveAgentId(id as Id<"agents">);
       setMobileShowRoster(false);
-      router.replace(`/agents/builder?companyId=${companyId}&agentId=${id}`);
+      if (!embedded)
+        router.replace(`/agents/builder?companyId=${companyId}&agentId=${id}`);
     },
-    [companyId, router],
+    [companyId, router, embedded],
   );
   const startNew = useCallback(() => {
     hydratedFor.current = null;
@@ -891,8 +903,8 @@ export function AgentBuilder({
     initialIntegrations.current = [];
     initialWorkflowIds.current = [];
     setMobileShowRoster(false);
-    router.replace(`/agents/builder?companyId=${companyId}`);
-  }, [companyId, router]);
+    if (!embedded) router.replace(`/agents/builder?companyId=${companyId}`);
+  }, [companyId, router, embedded]);
 
   const agentsLoading = agents === undefined;
   const agentsError = agents === null;

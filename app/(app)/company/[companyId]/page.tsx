@@ -32,7 +32,7 @@ import { VoiceStage } from "@/components/voice/VoiceStage";
 import { MembersPanel } from "@/components/chat/MembersPanel";
 import { CommandGraph } from "@/components/game/CommandGraph";
 import { TaskBoard } from "@/components/tasks/TaskBoard";
-import { AgentRoster } from "@/components/agents/AgentRoster";
+import { AgentBuilder } from "@/components/agents/AgentBuilder";
 import { CompanyLedger } from "@/components/company/CompanyLedger";
 import { UpgradeShop } from "@/components/company/UpgradeShop";
 import { CompanyIntegrations } from "@/components/integrations/CompanyIntegrations";
@@ -167,9 +167,12 @@ function MainPane({
         </div>
       );
     case "agents":
+      // Canonical Agent Builder IN-COMPANY (roster + editor) — the SAME
+      // component as the global /agents/builder page, embedded so selecting an
+      // agent stays in the company shell instead of jumping to the Home shell.
       return (
-        <div className="flex h-full flex-col overflow-hidden p-3 sm:p-4 lg:p-6">
-          <AgentRoster companyId={companyId} />
+        <div className="flex h-full min-h-0 w-full overflow-hidden">
+          <AgentBuilder companyId={companyId} embedded />
         </div>
       );
     case "ledger":
