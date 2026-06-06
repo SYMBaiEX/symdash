@@ -1,10 +1,14 @@
 "use client";
 
-import { useEffect } from "react";
+import * as React from "react";
 import Link from "next/link";
-import { usePathname, useParams, useRouter } from "next/navigation";
+import {
+  usePathname,
+  useParams,
+  useRouter,
+  useSearchParams,
+} from "next/navigation";
 import { useQuery } from "convex/react";
-import { useAuthActions } from "@convex-dev/auth/react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import * as Lucide from "lucide-react";
@@ -19,107 +23,106 @@ import {
   DrawerTitle,
   DrawerDescription,
 } from "@/components/ui/drawer";
-import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { ChannelSidebar } from "@/components/shell/ChannelSidebar";
+import { HomeSidebar } from "@/components/shell/HomeSidebar";
 import {
-  CompanySidebarContent,
-  CommandCenterSidebar,
-} from "@/components/shell/CompanySidebar";
+  ServerRailItem,
+  type RailCompany,
+} from "@/components/shell/ServerRailItem";
+
+// Must mirror ChannelSidebar's local ShellView union.
+type ShellView =
+  | "command"
+  | "room"
+  | "tasks"
+  | "agents"
+  | "ledger"
+  | "upgrades"
+  | "integrations"
+  | "traces"
+  | "settings";
 
 // ---------------------------------------------------------------------------
-// Company switcher column (mini rail inside the drawer)
+// MobileServerRail — the Discord server rail inside the drawer (tap to switch).
+// Non-drag (touch scroll stays smooth); folders render as labeled groups.
 // ---------------------------------------------------------------------------
 
-function CompanySwitcher({
+function MobileServerRail({
   activeCompanyId,
   onNavigate,
 }: {
-  activeCompanyId?: Id<"companies">;
+  activeCompanyId: Id<"companies"> | null;
   onNavigate: () => void;
 }) {
-  const pathname = usePathname();
+  const pathname = usePathname() ?? "";
+  const layout = useQuery(api.nav.listRailLayout);
   const setCreateCompanyOpen = useUIStore((s) => s.setCreateCompanyOpen);
-  // Match the desktop rail: every reachable server (owned + invited).
-  const companies = useQuery(api.companies.listAccessible);
 
-  const isCommandCenter =
-    pathname === "/command-center" || pathname === "/";
+  const onServer = pathname.startsWith("/company/");
+  const homeActive = !onServer;
+  const entries = layout?.entries ?? [];
 
   return (
     <nav
-      aria-label="Company switcher"
-      className="brushed flex w-[60px] shrink-0 flex-col items-center gap-2 border-r border-border/40 py-3 overflow-y-auto"
+      aria-label="Servers"
+      className="brushed flex w-[64px] shrink-0 flex-col items-center gap-2 overflow-y-auto border-r border-border/40 py-3"
     >
+      {/* Home */}
       <Link
         href="/command-center"
         onClick={onNavigate}
-        aria-label="Command Center"
-        aria-current={isCommandCenter ? "page" : undefined}
+        aria-label="Home"
+        aria-current={homeActive ? "page" : undefined}
         className={cn(
-          "relative flex h-11 w-11 items-center justify-center rounded-2xl transition-all duration-200",
-          isCommandCenter
-            ? "neu ring-glow bg-primary/20 text-primary ring-2 ring-primary/55"
-            : "text-muted-foreground hover:text-primary hover:bg-primary/10",
+          "relative flex size-11 items-center justify-center rounded-2xl transition-all",
+          homeActive
+            ? "bg-primary/20 text-primary ring-2 ring-primary/55"
+            : "text-muted-foreground hover:bg-primary/10 hover:text-primary",
         )}
       >
-        <Lucide.Rocket className="h-5 w-5" />
-        {isCommandCenter && (
-          <span className="absolute left-0 top-1/2 h-5 w-[3px] -translate-y-1/2 rounded-r-full bg-primary" />
-        )}
+        <Lucide.Rocket className="size-5" />
       </Link>
 
       <Separator className="my-0.5 w-8 bg-border opacity-20" />
 
-      {companies === undefined
+      {layout === undefined
         ? Array.from({ length: 2 }).map((_, i) => (
             <div
               key={i}
-              className="h-11 w-11 animate-pulse rounded-2xl bg-muted/30"
+              className="size-11 animate-pulse rounded-2xl bg-muted/30"
             />
           ))
-        : companies.map((company) => {
-            const isActive =
-              activeCompanyId === company._id ||
-              pathname.includes(`/company/${company._id}`);
-            const initials = company.name
-              .split(" ")
-              .map((w: string) => w[0])
-              .slice(0, 2)
-              .join("")
-              .toUpperCase();
-            return (
-              <Link
-                key={company._id}
-                href={`/company/${company._id}`}
-                onClick={onNavigate}
-                aria-label={company.name}
-                aria-current={isActive ? "page" : undefined}
-                className={cn(
-                  "relative flex h-11 w-11 items-center justify-center rounded-2xl transition-all duration-200",
-                  isActive
-                    ? "neu ring-glow bg-primary/15 text-primary ring-2 ring-primary/55"
-                    : "text-muted-foreground hover:text-primary hover:bg-primary/10",
-                )}
+        : entries.map((entry) =>
+            entry.type === "folder" ? (
+              <div
+                key={entry.id}
+                className="flex w-full flex-col items-center gap-1.5 rounded-2xl py-1.5"
+                style={{
+                  background: `color-mix(in oklch, ${entry.folder.color ?? "var(--primary)"} 8%, transparent)`,
+                }}
               >
-                <Avatar className="h-8 w-8 rounded-xl">
-                  <AvatarFallback
-                    className={cn(
-                      "rounded-xl border-0 text-[10px] font-bold",
-                      isActive
-                        ? "bg-primary/20 text-primary"
-                        : "bg-muted/50 text-muted-foreground",
-                    )}
-                  >
-                    {initials || <Lucide.Building2 className="h-3.5 w-3.5" />}
-                  </AvatarFallback>
-                </Avatar>
-                {isActive && (
-                  <span className="absolute left-0 top-1/2 h-5 w-[3px] -translate-y-1/2 rounded-r-full bg-primary" />
-                )}
-              </Link>
-            );
-          })}
+                {(entry.companies as RailCompany[]).map((c) => (
+                  <div key={String(c._id)} onClick={onNavigate}>
+                    <ServerRailItem
+                      company={c}
+                      active={c._id === activeCompanyId}
+                      unread={c.unread}
+                      nested
+                    />
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div key={entry.id} onClick={onNavigate}>
+                <ServerRailItem
+                  company={entry.company as RailCompany}
+                  active={entry.company._id === activeCompanyId}
+                  unread={entry.company.unread}
+                />
+              </div>
+            ),
+          )}
 
       <button
         type="button"
@@ -127,41 +130,84 @@ function CompanySwitcher({
           setCreateCompanyOpen(true);
           onNavigate();
         }}
-        aria-label="Create new company"
-        className="flex h-11 w-11 items-center justify-center rounded-2xl border border-dashed border-border/40 text-muted-foreground transition-all hover:border-primary/40 hover:bg-primary/8 hover:text-primary"
+        aria-label="Add a server"
+        className="flex size-11 items-center justify-center rounded-2xl border border-dashed border-border/40 text-muted-foreground transition-all hover:border-emerald-400/50 hover:bg-emerald-400/10 hover:text-emerald-400"
       >
-        <Lucide.Plus className="h-4 w-4" />
+        <Lucide.Plus className="size-4" />
       </button>
     </nav>
   );
 }
 
 // ---------------------------------------------------------------------------
-// MobileNavDrawer
+// DrawerChannelNav — the real ChannelSidebar wired to URL navigation + close.
 // ---------------------------------------------------------------------------
 
-/**
- * Left slide-in nav drawer for mobile + tablet (DESIGN_BIBLE §5.2).
- *
- * Contains the company switcher (mini rail), the full company sidebar nav +
- * crew (or command-center nav off-route), and account actions. Opens from the
- * TopBar hamburger or `cmd/ctrl+b`; never mounts on desktop so its backdrop can
- * never block the inline rail + sidebar.
- */
+function DrawerChannelNav({
+  companyId,
+  onNavigate,
+}: {
+  companyId: Id<"companies">;
+  onNavigate: () => void;
+}) {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const view = (searchParams.get("view") as ShellView | null) ?? "room";
+  const room = searchParams.get("room") as Id<"chatRooms"> | null;
+
+  const onSelectView = React.useCallback(
+    (v: string) => {
+      if (v === "settings") {
+        router.push("/settings");
+      } else {
+        router.push(`/company/${companyId}?view=${v}`);
+      }
+      onNavigate();
+    },
+    [companyId, router, onNavigate],
+  );
+
+  const onSelectRoom = React.useCallback(
+    (id: Id<"chatRooms">) => {
+      router.push(`/company/${companyId}?view=room&room=${id}`);
+      onNavigate();
+    },
+    [companyId, router, onNavigate],
+  );
+
+  return (
+    <div className="min-w-0 flex-1 overflow-hidden">
+      <ChannelSidebar
+        companyId={companyId}
+        activeView={view}
+        activeRoomId={room}
+        onSelectView={onSelectView}
+        onSelectRoom={onSelectRoom}
+      />
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// MobileNavDrawer — the Discord swipe panel (server rail + channels/home).
+//
+// Opens from the TopBar hamburger, `cmd/ctrl+b`, or an edge swipe (see
+// EdgeSwipeOpener). Renders the SAME components as desktop: the listRailLayout
+// server rail + the real ChannelSidebar (on a server) or HomeSidebar (global
+// tools). Never mounts ≥lg so it can't block the inline desktop shell.
+// ---------------------------------------------------------------------------
+
 export function MobileNavDrawer() {
   const params = useParams();
-  const router = useRouter();
-  const { signOut } = useAuthActions();
   const companyId =
     (params?.companyId as Id<"companies"> | undefined) ?? undefined;
 
   const { navDrawerOpen, setNavDrawerOpen, toggleNavDrawer } = useUIStore();
 
-  // cmd/ctrl+b toggles the drawer (mirrors desktop sidebar toggle convention).
-  useEffect(() => {
+  // cmd/ctrl+b toggles the drawer (mirrors the desktop sidebar convention).
+  React.useEffect(() => {
     function onKey(e: KeyboardEvent) {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "b") {
-        // Only intercept below lg, where this drawer is the nav surface.
         if (window.matchMedia("(min-width: 1024px)").matches) return;
         e.preventDefault();
         toggleNavDrawer();
@@ -171,76 +217,75 @@ export function MobileNavDrawer() {
     return () => window.removeEventListener("keydown", onKey);
   }, [toggleNavDrawer]);
 
-  function close() {
-    setNavDrawerOpen(false);
-  }
-
-  async function handleSignOut() {
-    close();
-    await signOut();
-    router.replace("/");
-  }
+  const close = React.useCallback(
+    () => setNavDrawerOpen(false),
+    [setNavDrawerOpen],
+  );
 
   return (
-    <Drawer
-      direction="left"
-      open={navDrawerOpen}
-      onOpenChange={setNavDrawerOpen}
-    >
-      <DrawerContent className="w-[19rem] max-w-[88vw] p-0 lg:hidden">
+    <Drawer direction="left" open={navDrawerOpen} onOpenChange={setNavDrawerOpen}>
+      <DrawerContent className="w-[20rem] max-w-[90vw] p-0 lg:hidden">
         <DrawerHeader className="sr-only">
           <DrawerTitle>Navigation</DrawerTitle>
           <DrawerDescription>
-            Switch companies and navigate views.
+            Switch servers and channels.
           </DrawerDescription>
         </DrawerHeader>
 
         <div className="flex h-full min-h-0">
-          {/* Company switcher rail */}
-          <CompanySwitcher
-            activeCompanyId={companyId}
+          <MobileServerRail
+            activeCompanyId={companyId ?? null}
             onNavigate={close}
           />
-
-          {/* Sidebar content */}
-          <div className="flex min-w-0 flex-1 flex-col">
-            <div className="min-h-0 flex-1 overflow-y-auto">
-              {companyId ? (
-                <CompanySidebarContent
-                  companyId={companyId}
-                  onNavigate={close}
-                />
-              ) : (
-                <CommandCenterSidebar />
-              )}
+          {companyId ? (
+            <DrawerChannelNav companyId={companyId} onNavigate={close} />
+          ) : (
+            <div className="min-w-0 flex-1 overflow-hidden">
+              <HomeSidebar />
             </div>
-
-            {/* Account actions */}
-            <div className="flex shrink-0 items-center gap-1 border-t border-border/40 bg-muted/20 px-2 py-2">
-              <Button
-                asChild
-                variant="ghost"
-                size="sm"
-                className="h-11 flex-1 justify-start gap-2 rounded-xl text-muted-foreground hover:text-primary hover:bg-primary/10"
-              >
-                <Link href="/settings" onClick={close}>
-                  <Lucide.Settings className="h-4 w-4" />
-                  Settings
-                </Link>
-              </Button>
-              <Button
-                variant="ghost"
-                size="icon"
-                aria-label="Sign out"
-                onClick={handleSignOut}
-                className="h-11 w-11 rounded-xl text-muted-foreground hover:text-destructive hover:bg-destructive/10"
-              >
-                <Lucide.LogOut className="h-4 w-4" />
-              </Button>
-            </div>
-          </div>
+          )}
         </div>
       </DrawerContent>
     </Drawer>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// EdgeSwipeOpener — a thin left-edge zone that opens the drawer on a rightward
+// swipe (Discord-mobile). Mounted globally; inert ≥lg and while the drawer is
+// open. Pointer-based so it works for touch + mouse drag.
+// ---------------------------------------------------------------------------
+
+export function EdgeSwipeOpener() {
+  const { navDrawerOpen, setNavDrawerOpen } = useUIStore();
+  const start = React.useRef<{ x: number; y: number } | null>(null);
+
+  if (navDrawerOpen) return null;
+
+  return (
+    <div
+      aria-hidden
+      className="fixed left-0 top-0 z-[var(--z-overlay)] h-full w-4 touch-none lg:hidden"
+      style={{ touchAction: "pan-y" }}
+      onPointerDown={(e) => {
+        start.current = { x: e.clientX, y: e.clientY };
+      }}
+      onPointerMove={(e) => {
+        if (!start.current) return;
+        const dx = e.clientX - start.current.x;
+        const dy = e.clientY - start.current.y;
+        // A decisive rightward swipe (not a vertical scroll) opens the drawer.
+        if (dx > 36 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+          start.current = null;
+          setNavDrawerOpen(true);
+        }
+      }}
+      onPointerUp={() => {
+        start.current = null;
+      }}
+      onPointerCancel={() => {
+        start.current = null;
+      }}
+    />
   );
 }

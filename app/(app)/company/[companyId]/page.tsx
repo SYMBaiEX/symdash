@@ -264,6 +264,16 @@ export default function CompanyPage() {
   const activeRoom = rooms?.find((r) => r.id === activeRoomId) ?? null;
 
   const [mobileShowChannels, setMobileShowChannels] = React.useState(true);
+  // When the active room/view changes (e.g. selected from the mobile nav
+  // drawer), reveal the content pane on mobile. Reconciled during render — no
+  // effect — so the initial channel-list view + the "back" button still work
+  // (back keeps the same room, so navKey is unchanged and this doesn't fire).
+  const navKey = `${view}:${activeRoomId ?? ""}`;
+  const [prevNavKey, setPrevNavKey] = React.useState(navKey);
+  if (prevNavKey !== navKey) {
+    setPrevNavKey(navKey);
+    setMobileShowChannels(false);
+  }
   // Desktop (xl+): the members panel is a persistent column, shown by default
   // and toggled by the chat header's "Members" button. Mobile (< xl): it's a
   // drawer opened by the same button.

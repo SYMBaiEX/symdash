@@ -11,7 +11,7 @@ import { HomeSidebar } from "@/components/shell/HomeSidebar";
 import { Inspector } from "@/components/shell/Inspector";
 import { CommandMenu } from "@/components/shell/CommandMenu";
 import { TopBar } from "@/components/shell/TopBar";
-import { MobileNavDrawer } from "@/components/shell/MobileNavDrawer";
+import { MobileNavDrawer, EdgeSwipeOpener } from "@/components/shell/MobileNavDrawer";
 import { MobileTabBar } from "@/components/shell/MobileTabBar";
 import { ApprovalsInbox } from "@/components/approvals/ApprovalsInbox";
 import { AgentChat } from "@/components/agents/AgentChat";
@@ -176,6 +176,8 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
 
           {/* ── Global overlays (mounted once, open via UIStore) ── */}
           <MobileNavDrawer />
+          {/* Edge-swipe to reveal the nav drawer (mobile/tablet) */}
+          <EdgeSwipeOpener />
           <CommandMenu />
           <ApprovalsInbox />
           <AgentChat />
