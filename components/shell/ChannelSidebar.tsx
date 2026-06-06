@@ -26,8 +26,11 @@ import {
   MoreVertical,
   Pencil,
   Trash2,
+  UserPlus,
+  LogOut,
   type LucideIcon,
 } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { cn } from "@/lib/utils";
@@ -35,6 +38,8 @@ import { agentHue } from "@/components/chat/types";
 import { useVoice } from "@/components/voice/VoiceProvider";
 import { useUIStore } from "@/lib/store";
 import { useCollapsed } from "@/hooks/use-collapsed";
+import { UserArea } from "@/components/shell/UserArea";
+import InviteDialog from "@/components/social/InviteDialog";
 import {
   Tooltip,
   TooltipContent,
@@ -182,8 +187,21 @@ export function ChannelSidebar({
   const renameFolder = useMutation(api.rooms.renameFolder);
   const deleteFolder = useMutation(api.rooms.deleteFolder);
   const moveRoomToFolder = useMutation(api.rooms.moveRoomToFolder);
+  const removeMember = useMutation(api.invites.removeMember);
+  const viewer = useQuery(api.users.viewer);
+  const router = useRouter();
   const voice = useVoice();
   const openCreateTask = useUIStore((s) => s.openCreateTask);
+  const [inviteOpen, setInviteOpen] = React.useState(false);
+
+  // The viewer can leave a server they were invited to (not their own).
+  const isOwner =
+    viewer?.userId != null && company?.createdBy === viewer.userId;
+  const handleLeaveServer = async () => {
+    if (!viewer?.userId || isOwner) return;
+    await removeMember({ companyId, userId: viewer.userId });
+    router.push("/command-center");
+  };
   const voicePresence = useQuery(api.voiceData.listCompanyVoicePresence, {
     companyId,
   }) as
@@ -330,28 +348,66 @@ export function ChannelSidebar({
       aria-label="Channels"
       className="glass-panel flex h-full w-full flex-col overflow-hidden rounded-none sm:w-62 sm:shrink-0 sm:rounded-2xl"
     >
-      {/* Company header --------------------------------------------------- */}
-      <header className="flex items-center gap-2.5 border-b border-border/60 px-3.5 py-3">
-        <span
-          aria-hidden
-          className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/12 text-sm font-semibold text-primary ring-1 ring-primary/25"
-          style={{ boxShadow: "0 0 16px -6px var(--glow)" }}
-        >
-          {company?.name ? company.name.charAt(0).toUpperCase() : "·"}
-        </span>
-        <span className="min-w-0 flex-1">
-          {company === undefined ? (
-            <span className="block h-3.5 w-28 animate-pulse rounded bg-muted/50" />
-          ) : (
-            <span className="block truncate font-heading text-sm font-semibold leading-tight text-foreground">
-              {company?.name ?? "Workspace"}
+      {/* Server header — dropdown (invite / settings / leave) ------------- */}
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <button
+            type="button"
+            aria-label="Server menu"
+            className="group flex w-full items-center gap-2.5 border-b border-border/60 px-3.5 py-3 text-left outline-none transition-colors hover:bg-muted/30 focus-visible:ring-2 focus-visible:ring-ring data-[state=open]:bg-muted/30"
+          >
+            <span
+              aria-hidden
+              className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/12 text-sm font-semibold text-primary ring-1 ring-primary/25"
+              style={{ boxShadow: "0 0 16px -6px var(--glow)" }}
+            >
+              {company?.name ? company.name.charAt(0).toUpperCase() : "·"}
             </span>
+            <span className="min-w-0 flex-1">
+              {company === undefined ? (
+                <span className="block h-3.5 w-28 animate-pulse rounded bg-muted/50" />
+              ) : (
+                <span className="block truncate font-heading text-sm font-semibold leading-tight text-foreground">
+                  {company?.name ?? "Workspace"}
+                </span>
+              )}
+              <span className="mt-0.5 block text-[10px] uppercase tracking-[0.16em] text-muted-foreground/70">
+                Command Net
+              </span>
+            </span>
+            <ChevronDown className="size-4 shrink-0 text-muted-foreground/70 transition-transform group-data-[state=open]:rotate-180" />
+          </button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="start" className="w-56">
+          <DropdownMenuItem onSelect={() => setInviteOpen(true)}>
+            <UserPlus className="size-4" />
+            Invite people
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => onSelectView("settings")}>
+            <Settings className="size-4" />
+            Server settings
+          </DropdownMenuItem>
+          {!isOwner && (
+            <>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                variant="destructive"
+                onSelect={() => void handleLeaveServer()}
+              >
+                <LogOut className="size-4" />
+                Leave server
+              </DropdownMenuItem>
+            </>
           )}
-          <span className="mt-0.5 block text-[10px] uppercase tracking-[0.16em] text-muted-foreground/70">
-            Command Net
-          </span>
-        </span>
-      </header>
+        </DropdownMenuContent>
+      </DropdownMenu>
+
+      {/* Controlled invite dialog (opened from the server menu). */}
+      <InviteDialog
+        companyId={companyId}
+        open={inviteOpen}
+        onOpenChange={setInviteOpen}
+      />
 
       {/* Scroll body ------------------------------------------------------ */}
       <div className="min-h-0 flex-1 overflow-y-auto px-2 py-2.5">
@@ -750,6 +806,9 @@ export function ChannelSidebar({
           })}
         </div>
       </footer>
+
+      {/* User area — identity + voice controls + account ------------------- */}
+      <UserArea />
     </nav>
   );
 }

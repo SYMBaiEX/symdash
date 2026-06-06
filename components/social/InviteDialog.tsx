@@ -92,6 +92,9 @@ export interface InviteDialogProps {
   companyId: Id<"companies">;
   /** Optional custom trigger; defaults to a Starlight "Invite" button. */
   trigger?: React.ReactNode;
+  /** Controlled open state (e.g. opened from a menu item). */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
 }
 
 /**
@@ -103,25 +106,42 @@ export interface InviteDialogProps {
  * pending invites with one-click revoke. Mount it anywhere a company server is
  * in scope (e.g. the channel sidebar header).
  */
-export default function InviteDialog({ companyId, trigger }: InviteDialogProps) {
-  const [open, setOpen] = React.useState(false);
+export default function InviteDialog({
+  companyId,
+  trigger,
+  open: openProp,
+  onOpenChange,
+}: InviteDialogProps) {
+  const [openState, setOpenState] = React.useState(false);
+  // Controlled when an `open` prop is supplied; else self-managed.
+  const open = openProp ?? openState;
+  const setOpen = React.useCallback(
+    (next: boolean) => {
+      setOpenState(next);
+      onOpenChange?.(next);
+    },
+    [onOpenChange],
+  );
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>
-        {trigger ?? (
-          <button
-            type="button"
-            className={cn(
-              "flex h-10 items-center justify-center gap-2 rounded-xl bg-primary/12 px-3.5 text-sm font-medium text-primary transition-colors",
-              "hover:bg-primary/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-            )}
-          >
-            <UserPlus className="size-4" aria-hidden />
-            Invite
-          </button>
-        )}
-      </DialogTrigger>
+      {/* Controlled callers (e.g. a menu item) omit the trigger entirely. */}
+      {(trigger || openProp === undefined) && (
+        <DialogTrigger asChild>
+          {trigger ?? (
+            <button
+              type="button"
+              className={cn(
+                "flex h-10 items-center justify-center gap-2 rounded-xl bg-primary/12 px-3.5 text-sm font-medium text-primary transition-colors",
+                "hover:bg-primary/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              )}
+            >
+              <UserPlus className="size-4" aria-hidden />
+              Invite
+            </button>
+          )}
+        </DialogTrigger>
+      )}
       {/* Keyed remount on open → transient form state resets without an effect. */}
       {open && <InviteBody key={String(companyId)} companyId={companyId} />}
     </Dialog>

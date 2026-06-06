@@ -27,6 +27,7 @@ export type RailCompany = {
   name: string;
   archetype: string;
   status: string;
+  unread?: boolean;
 };
 
 function initialsOf(name: string): string {
@@ -141,6 +142,7 @@ export function ServerFolderItem({
   onToggle: () => void;
 }) {
   const containsActive = companies.some((c) => c._id === activeCompanyId);
+  const childUnread = companies.some((c) => c.unread);
   const accent = color ?? "var(--primary)";
 
   return (
@@ -154,7 +156,10 @@ export function ServerFolderItem({
           aria-label={`${name} folder`}
           className="group relative flex size-12 items-center justify-center outline-none"
         >
-          <PillIndicator active={containsActive && collapsed} />
+          <PillIndicator
+            active={containsActive && collapsed}
+            hasUnread={collapsed && childUnread}
+          />
           <span
             className={cn(
               "grid size-full place-items-center overflow-hidden rounded-[22px] p-1.5 transition-all duration-200 group-hover:rounded-2xl",
@@ -199,6 +204,7 @@ export function ServerFolderItem({
               key={String(c._id)}
               company={c}
               active={c._id === activeCompanyId}
+              unread={c.unread}
               nested
             />
           ))}

@@ -29,15 +29,18 @@ type CompanyLite = {
   archetype: string;
   status: string;
   workspaceId: Id<"workspaces">;
+  /** Any open room in this server has activity past the viewer's last read. */
+  unread: boolean;
 };
 
-function lite(c: Doc<"companies">): CompanyLite {
+function lite(c: Doc<"companies">, unread: boolean): CompanyLite {
   return {
     _id: c._id,
     name: c.name,
     archetype: c.archetype,
     status: c.status,
     workspaceId: c.workspaceId,
+    unread,
   };
 }
 
@@ -89,6 +92,31 @@ export const listRailLayout = query({
 
     const companies = await accessibleCompanies(ctx, userId);
 
+    // Per-company unread: any open room with activity past the viewer's last
+    // read mark. One pass over the viewer's read marks + each server's rooms.
+    const reads = await ctx.db
+      .query("roomReads")
+      .withIndex("by_user", (q) => q.eq("userId", userId))
+      .collect();
+    const lastReadByRoom = new Map<string, number>(
+      reads.map((r) => [String(r.roomId), r.lastReadAt]),
+    );
+    const unreadByCompany = new Map<string, boolean>();
+    for (const c of companies) {
+      const rooms = await ctx.db
+        .query("chatRooms")
+        .withIndex("by_company", (q) => q.eq("companyId", c._id))
+        .collect();
+      const unread = rooms.some(
+        (r) =>
+          r.status === "open" &&
+          (r.lastMessageAt ?? 0) > (lastReadByRoom.get(String(r._id)) ?? 0),
+      );
+      unreadByCompany.set(String(c._id), unread);
+    }
+    const liteOf = (c: Doc<"companies">) =>
+      lite(c, unreadByCompany.get(String(c._id)) ?? false);
+
     const folders = (
       await ctx.db
         .query("serverFolders")
@@ -116,11 +144,11 @@ export const listRailLayout = query({
       const it = itemByCompany.get(String(c._id));
       const fid = it?.folderId ? String(it.folderId) : null;
       if (fid && folderIds.has(fid)) {
-        childrenByFolder.get(fid)!.push({ order: it!.order, company: lite(c) });
+        childrenByFolder.get(fid)!.push({ order: it!.order, company: liteOf(c) });
       } else {
         topLevel.push({
           order: it?.order ?? Number.MAX_SAFE_INTEGER,
-          company: lite(c),
+          company: liteOf(c),
         });
       }
     }

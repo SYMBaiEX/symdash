@@ -343,7 +343,11 @@ function CompanySlot({
     <ContextMenu>
       <ContextMenuTrigger asChild>
         <div className="relative flex justify-center">
-          <ServerRailItem company={company} active={active} />
+          <ServerRailItem
+            company={company}
+            active={active}
+            unread={company.unread}
+          />
           {/* Centered "combine into folder" drop zone (hot only while a drag
               hovers its center). */}
           <span

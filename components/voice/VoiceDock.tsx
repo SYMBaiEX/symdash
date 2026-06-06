@@ -36,8 +36,9 @@ export function VoiceDock() {
           transition={{ duration: 0.18, ease: "easeOut" }}
           className={cn(
             "glass-panel fixed left-3 z-[var(--z-overlay)] w-[260px] max-w-[calc(100vw-1.5rem)] rounded-xl border border-emerald-500/25 p-2 shadow-2xl shadow-black/40",
-            // Sit above the mobile tab bar; hug the CompanyRail on md+.
-            "bottom-[calc(3.75rem+env(safe-area-inset-bottom))] md:bottom-3 md:left-[4.75rem]",
+            // Mobile only — sits above the tab bar. On md+ the voice controls
+            // live in the sidebar UserArea, so this floating dock is hidden.
+            "bottom-[calc(3.75rem+env(safe-area-inset-bottom))] md:hidden",
           )}
           role="region"
           aria-label="Voice connection"
