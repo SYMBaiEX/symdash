@@ -325,9 +325,13 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
         identityRef.current = result.identity;
         displayNameRef.current = result.displayName || name;
 
+        // Init WITHOUT grabbing media — acquiring the mic (getUserMedia +
+        // device/permission init) must NOT gate the connection, or "join" feels
+        // slow. We connect first, then enable the mic in the background below
+        // (listen-first, like Discord). This is the fast path.
         const meeting = await RealtimeKitClient.init({
           authToken: result.token,
-          defaults: { audio: true, video: false },
+          defaults: { audio: false, video: false },
         });
         meetingRef.current = meeting;
 
@@ -363,6 +367,11 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
         setConnected(true);
         setConnecting(false);
         resync();
+
+        // Now that we're connected, turn the mic on in the BACKGROUND. The
+        // self "audioUpdate" listener re-syncs + heartbeats when it lands; if
+        // there's no mic / permission denied we simply stay listen-only.
+        void meeting.self.enableAudio().catch(() => {});
 
         try {
           await joinVoiceMut({
