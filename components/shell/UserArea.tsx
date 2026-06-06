@@ -109,48 +109,10 @@ export function UserArea({ className }: { className?: string }) {
               <PhoneOff className="size-4" />
             </button>
           </div>
-        </div>
-      )}
 
-      {/* Identity + quick actions */}
-      <div className="flex items-center gap-1 px-2 py-2">
-        <div className="flex min-w-0 flex-1 items-center gap-2 rounded-lg px-1.5 py-1">
-          <span
-            aria-hidden
-            className="relative flex size-8 shrink-0 items-center justify-center overflow-hidden rounded-full text-xs font-semibold"
-            style={{
-              background: avatarUrl
-                ? undefined
-                : `color-mix(in oklch, ${hue} 22%, transparent)`,
-              color: hue,
-              border: `1px solid color-mix(in oklch, ${hue} 45%, transparent)`,
-              boxShadow: `0 0 10px color-mix(in oklch, ${hue} 30%, transparent)`,
-            }}
-          >
-            {avatarUrl ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={avatarUrl} alt="" className="size-full object-cover" />
-            ) : (
-              displayName.charAt(0).toUpperCase()
-            )}
-            <span
-              aria-hidden
-              className="absolute -bottom-0.5 -right-0.5 size-2.5 rounded-full bg-emerald-400 ring-2 ring-background"
-            />
-          </span>
-          <span className="min-w-0 flex-1">
-            <span className="block truncate text-sm font-medium text-foreground">
-              {displayName}
-            </span>
-            <span className="block truncate text-[11px] text-muted-foreground">
-              {inVoice ? activeRoomName ?? "In voice" : status}
-            </span>
-          </span>
-        </div>
-
-        {/* Voice controls — only while in a voice channel */}
-        {inVoice && (
-          <>
+          {/* Voice management controls — their own row under the status, so they
+              don't crowd the identity/footer row. */}
+          <div className="mt-1.5 flex items-center justify-center gap-1.5 border-t border-emerald-500/15 pt-1.5">
             <ActionButton
               label={muted ? "Unmute" : "Mute"}
               onClick={() => void toggleMute()}
@@ -193,8 +155,45 @@ export function UserArea({ className }: { className?: string }) {
                 <Headphones className="size-4" />
               )}
             </ActionButton>
-          </>
-        )}
+          </div>
+        </div>
+      )}
+
+      {/* Identity + quick actions */}
+      <div className="flex items-center gap-1 px-2 py-2">
+        <div className="flex min-w-0 flex-1 items-center gap-2 rounded-lg px-1.5 py-1">
+          <span
+            aria-hidden
+            className="relative flex size-8 shrink-0 items-center justify-center overflow-hidden rounded-full text-xs font-semibold"
+            style={{
+              background: avatarUrl
+                ? undefined
+                : `color-mix(in oklch, ${hue} 22%, transparent)`,
+              color: hue,
+              border: `1px solid color-mix(in oklch, ${hue} 45%, transparent)`,
+              boxShadow: `0 0 10px color-mix(in oklch, ${hue} 30%, transparent)`,
+            }}
+          >
+            {avatarUrl ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={avatarUrl} alt="" className="size-full object-cover" />
+            ) : (
+              displayName.charAt(0).toUpperCase()
+            )}
+            <span
+              aria-hidden
+              className="absolute -bottom-0.5 -right-0.5 size-2.5 rounded-full bg-emerald-400 ring-2 ring-background"
+            />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-sm font-medium text-foreground">
+              {displayName}
+            </span>
+            <span className="block truncate text-[11px] text-muted-foreground">
+              {inVoice ? activeRoomName ?? "In voice" : status}
+            </span>
+          </span>
+        </div>
 
         <Tooltip>
           <TooltipTrigger asChild>
