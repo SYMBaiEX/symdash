@@ -2,24 +2,26 @@ import {
   RealtimeAgent,
   RealtimeKitTransport,
   TextComponent,
-  WorkersAIFluxSTT,
-  WorkersAITTS,
+  DeepgramSTT,
+  ElevenLabsTTS,
 } from "@cloudflare/realtime-agents";
 
 /**
  * Space Case — Realtime Voice Agent Worker.
  *
  * A "speak-only" voice bot. The Space Case app + Convex own everything smart:
- * wake-word detection ("hey <agent>"), the agent's brain (the room AI loop),
- * the Siri overlay, and the chat reply. When a reply is finalized, Convex
+ * wake-word detection ("hey <agent>"), the agent's brain (room AI loop), the
+ * Siri overlay, and the chat reply. When a reply is finalized, Convex
  * (`voiceAgents.speakViaWorker`) mints a RealtimeKit participant token for
- * `agent:<id>` and POSTs `/speak` here. This Worker joins the meeting once (as a
- * Durable Object keyed by meetingId) and SPEAKS the text via Workers AI TTS.
+ * `agent:<id>` and POSTs `/speak` here. This Worker joins the meeting once (a
+ * Durable Object keyed by meetingId) and SPEAKS the text.
  *
- * STT (WorkersAIFluxSTT) is wired into the pipeline because the SDK pipeline
- * expects a full transport→STT→text→TTS→transport chain, but transcripts are
- * intentionally ignored here (the app already does STT for captions + wake
- * words) — see SpeakProcessor.onTranscript.
+ * NOTE on TTS: the published `@cloudflare/realtime-agents` (0.0.6) ships only
+ * DeepgramSTT + ElevenLabsTTS — there is no Workers AI TTS component yet. So
+ * this Worker speaks via ElevenLabs and transcribes via Deepgram. Swap to the
+ * Workers AI components once they're published. STT is wired only because the
+ * pipeline expects the full transport→STT→text→TTS→transport chain; transcripts
+ * are intentionally ignored (the app already does STT for captions + wake words).
  *
  * Endpoints (all require `meetingId` query param):
  *   POST /speak    { agentToken, text, agentId, agentName, persistent? }  (X-Worker-Secret)
@@ -28,7 +30,6 @@ import {
  */
 
 export interface Env {
-  AI: Ai;
   VOICE_AGENT: DurableObjectNamespace<VoiceAgent>;
   /** RealtimeKit (Cloudflare Realtime) account id. */
   RTK_ACCOUNT_ID: string;
@@ -36,6 +37,12 @@ export interface Env {
   RTK_API_TOKEN: string;
   /** Shared secret gating /speak + /deinit (must match Convex VOICE_AGENT_WORKER_SECRET). */
   WORKER_SHARED_SECRET: string;
+  /** Deepgram API key (STT). */
+  DEEPGRAM_API_KEY: string;
+  /** ElevenLabs API key (TTS). */
+  ELEVENLABS_API_KEY: string;
+  /** Optional ElevenLabs voice id. */
+  ELEVENLABS_VOICE_ID?: string;
 }
 
 interface SpeakPayload {
@@ -53,10 +60,10 @@ interface SpeakPayload {
  * push finished replies in via `speak()` (inherited from TextComponent).
  */
 class SpeakProcessor extends TextComponent {
-  async onTranscript(
+  onTranscript(
     _text: string,
-    _reply: (text: string) => void,
-  ): Promise<void> {
+    _reply: (text: string | ReadableStream<Uint8Array>) => void,
+  ): void {
     // Intentionally ignore live transcripts — replies are pushed from Convex.
   }
 }
@@ -65,10 +72,6 @@ export class VoiceAgent extends RealtimeAgent<Env> {
   private joined = false;
   private processor: SpeakProcessor | null = null;
   private transport: RealtimeKitTransport | null = null;
-
-  constructor(ctx: DurableObjectState, env: Env) {
-    super(ctx, env);
-  }
 
   /** Join the meeting (once) and speak `text`. Invoked via Durable Object RPC. */
   async speak(p: SpeakPayload): Promise<{ ok: boolean }> {
@@ -79,9 +82,14 @@ export class VoiceAgent extends RealtimeAgent<Env> {
         await this.initPipeline(
           [
             this.transport,
-            new WorkersAIFluxSTT(this.env.AI),
+            new DeepgramSTT(this.env.DEEPGRAM_API_KEY),
             this.processor,
-            new WorkersAITTS(this.env.AI),
+            new ElevenLabsTTS(
+              this.env.ELEVENLABS_API_KEY,
+              this.env.ELEVENLABS_VOICE_ID
+                ? { voice_id: this.env.ELEVENLABS_VOICE_ID }
+                : undefined,
+            ),
             this.transport,
           ],
           p.meetingId,
@@ -89,22 +97,12 @@ export class VoiceAgent extends RealtimeAgent<Env> {
           this.env.RTK_ACCOUNT_ID,
           this.env.RTK_API_TOKEN,
         );
-        const { meeting } = this.transport;
-        // Leave + clean up when the call ends so the DO doesn't linger.
-        try {
-          meeting.self.on("roomLeft", () => {
-            void this.deinit();
-          });
-        } catch {
-          /* event name may vary across SDK versions — best effort */
-        }
-        await meeting.join();
+        await this.transport.meeting.join();
         this.joined = true;
       }
-      this.processor?.speak(p.text);
+      await this.processor?.speak(p.text);
       return { ok: true };
     } catch {
-      // Reset so a later /speak can retry a fresh join.
       this.joined = false;
       this.processor = null;
       this.transport = null;

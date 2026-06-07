@@ -40,19 +40,26 @@ All require a `meetingId` query param. `/speak` and `/deinit` require the
 
 ## Deploy
 
+> **TTS provider note:** the published `@cloudflare/realtime-agents` (0.0.6) ships
+> only **DeepgramSTT + ElevenLabsTTS** — there is no Workers AI TTS component yet.
+> So this Worker uses **Deepgram** (STT) + **ElevenLabs** (TTS) and needs their
+> API keys. Swap to Workers AI once those components are published.
+
 ```bash
 cd realtime-voice-agent
 npm install
 
-# 1) Set the RealtimeKit account id (not secret) in wrangler.jsonc `vars`,
-#    or as a secret:
+# 1) RealtimeKit account id — set in wrangler.jsonc `vars`, or as a secret.
 npx wrangler secret put RTK_ACCOUNT_ID      # Cloudflare Realtime account id
 
 # 2) Secrets:
-npx wrangler secret put RTK_API_TOKEN       # RealtimeKit API token (cfat_...)
-npx wrangler secret put WORKER_SHARED_SECRET  # any strong random string
+npx wrangler secret put RTK_API_TOKEN          # RealtimeKit API token (cfat_...)
+npx wrangler secret put WORKER_SHARED_SECRET   # any strong random string
+npx wrangler secret put DEEPGRAM_API_KEY       # Deepgram (STT)
+npx wrangler secret put ELEVENLABS_API_KEY     # ElevenLabs (TTS)
+# optional: npx wrangler secret put ELEVENLABS_VOICE_ID
 
-# 3) Deploy
+# 3) Deploy (needs a Cloudflare API token with Workers scope, or `wrangler login`)
 npx wrangler deploy
 ```
 
