@@ -280,7 +280,7 @@ export function CallStage({
           <div className="max-w-2xl space-y-0.5 rounded-xl bg-black/70 px-4 py-2 text-center backdrop-blur-sm">
             {voice.captions.map((c) => (
               <p key={c.id} className="text-sm leading-snug text-white">
-                <span className="font-semibold text-emerald-300">{c.name}: </span>
+                <span className="font-semibold text-emerald-400">{c.name}: </span>
                 {c.text}
               </p>
             ))}

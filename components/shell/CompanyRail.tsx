@@ -42,6 +42,17 @@ import type { Id } from "@/convex/_generated/dataModel";
 // Servers come from `nav.listRailLayout` — per-user folders + ordering.
 // ---------------------------------------------------------------------------
 
+// Glowy-green neumorphic + skeuomorphic treatment for the collapse/expand
+// toggle: a raised emerald button (outer drop shadow bottom-right, soft light
+// top-left), a tactile inset top highlight, and an emerald glow halo.
+const NEUMORPHIC_GREEN: React.CSSProperties = {
+  background:
+    "linear-gradient(145deg, color-mix(in oklch, var(--background) 70%, #10b981 14%), color-mix(in oklch, var(--background) 86%, #059669 8%))",
+  border: "1px solid rgba(16,185,129,0.35)",
+  boxShadow:
+    "0 0 12px rgba(16,185,129,0.45), 3px 3px 7px rgba(0,0,0,0.55), -2px -2px 5px rgba(255,255,255,0.05), inset 0 1px 0 rgba(255,255,255,0.18), inset 0 -1px 2px rgba(0,0,0,0.35)",
+};
+
 // The growing left "pill" indicator shared by every rail entry.
 function RailActiveBar({ active }: { active: boolean }) {
   return (
@@ -211,9 +222,10 @@ export function CompanyRail() {
               onClick={toggleExpanded}
               aria-label="Collapse sidebar"
               title="Collapse sidebar"
-              className="flex size-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="group flex size-8 items-center justify-center rounded-lg text-emerald-300 transition-all duration-200 hover:text-emerald-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/50 active:translate-y-px"
+              style={NEUMORPHIC_GREEN}
             >
-              <Lucide.PanelLeftClose className="size-4" />
+              <Lucide.PanelLeftClose className="size-4 drop-shadow-[0_0_4px_rgba(16,185,129,0.6)]" />
             </button>
           </div>
         ) : (
@@ -222,9 +234,10 @@ export function CompanyRail() {
               type="button"
               onClick={toggleExpanded}
               aria-label="Expand sidebar"
-              className="flex size-11 items-center justify-center rounded-2xl text-muted-foreground transition-all duration-200 hover:bg-primary/12 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background"
+              className="flex size-11 items-center justify-center rounded-2xl text-emerald-300 transition-all duration-200 hover:text-emerald-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/50 active:translate-y-px"
+              style={NEUMORPHIC_GREEN}
             >
-              <Lucide.PanelLeftOpen className="size-5" />
+              <Lucide.PanelLeftOpen className="size-5 drop-shadow-[0_0_5px_rgba(16,185,129,0.6)]" />
             </button>
           </RailTooltip>
         )}
