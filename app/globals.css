@@ -183,7 +183,10 @@
     font-feature-settings: "rlig" 1, "calt" 1;
   }
   html {
-    @apply font-sans;
+    @apply bg-background font-sans;
+    /* iOS standalone PWA paints the safe-area / overscroll regions with the
+       <html> background, not <body>. Without this, the bottom home-indicator
+       area renders as an OS-black bar that appears to push content up. */
   }
   h1, h2, h3, h4, .font-heading {
     font-family: var(--font-heading), var(--font-sans), sans-serif;
