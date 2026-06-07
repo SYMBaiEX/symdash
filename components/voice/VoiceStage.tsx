@@ -203,6 +203,7 @@ export function CallStage({
         </details>
       )}
 
+      <div className="flex min-h-0 flex-1 flex-col sm:flex-row">
       <div
         className={cn(
           "flex min-h-0 flex-1 flex-col gap-4",
@@ -268,6 +269,33 @@ export function CallStage({
         )}
       </div>
 
+      {/* Channel chat shares the screen space (participants reflow) rather than
+          overlaying the call. Side column on desktop; stacked below on mobile. */}
+      {canChat && chatOpen && companyId && (
+        <aside className="flex h-72 min-h-0 flex-col border-t border-border/60 bg-card/40 sm:h-auto sm:w-96 sm:shrink-0 sm:border-l sm:border-t-0">
+          <div className="flex shrink-0 items-center justify-between border-b border-border/60 px-3 py-2.5">
+            <span className="flex items-center gap-2 text-sm font-semibold text-foreground">
+              <MessageSquare className="size-4 text-emerald-400" aria-hidden />
+              Channel chat
+            </span>
+            <button
+              type="button"
+              onClick={() => setChatOpen(false)}
+              aria-label="Close chat"
+              title="Close chat"
+              className="flex size-7 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <X className="size-4" />
+            </button>
+          </div>
+          <VoiceChannelChat
+            roomId={target.id as Id<"chatRooms">}
+            companyId={companyId}
+          />
+        </aside>
+      )}
+      </div>
+
       {/* Live captions overlay — pinned to the TOP of the call (clears the
           channel header in full-pane; sits just inside the frame when embedded). */}
       {hereConnected && voice.captionsEnabled && voice.captions.length > 0 && (
@@ -290,30 +318,6 @@ export function CallStage({
 
       {hereConnected && (
         <VoiceAgentOverlay scope={target.scope} scopeId={target.id} />
-      )}
-
-      {canChat && chatOpen && companyId && (
-        <div className="absolute inset-y-0 right-0 z-20 flex w-full flex-col border-l border-border/60 bg-card shadow-xl sm:w-96">
-          <div className="flex shrink-0 items-center justify-between border-b border-border/60 px-3 py-2.5">
-            <span className="flex items-center gap-2 text-sm font-semibold text-foreground">
-              <MessageSquare className="size-4 text-emerald-400" aria-hidden />
-              Channel chat
-            </span>
-            <button
-              type="button"
-              onClick={() => setChatOpen(false)}
-              aria-label="Close chat"
-              title="Close chat"
-              className="flex size-7 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              <X className="size-4" />
-            </button>
-          </div>
-          <VoiceChannelChat
-            roomId={target.id as Id<"chatRooms">}
-            companyId={companyId}
-          />
-        </div>
       )}
 
       {hereConnected && <ControlBar />}
