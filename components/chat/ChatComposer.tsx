@@ -8,6 +8,8 @@ import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { cn } from "@/lib/utils";
 import { agentHue, type AgentMentionLite } from "./types";
+import { useTypingPing } from "@/hooks/useTyping";
+import { TypingIndicator } from "./TypingIndicator";
 
 /**
  * The floating composer — a centered glass pill with @mention autocomplete.
@@ -26,6 +28,7 @@ export function ChatComposer({
   autoFocus?: boolean;
 }) {
   const send = useMutation(api.rooms.send);
+  const typing = useTypingPing("room", roomId ?? "");
   const [value, setValue] = React.useState("");
   const [sending, setSending] = React.useState(false);
   const [mentionQuery, setMentionQuery] = React.useState<string | null>(null);
@@ -92,6 +95,7 @@ export function ChatComposer({
     setMentionQuery(null);
     try {
       await send({ roomId, content });
+      typing.clear();
     } catch {
       // Restore the draft so the user doesn't lose it.
       setValue(content);
@@ -99,7 +103,7 @@ export function ChatComposer({
       setSending(false);
       requestAnimationFrame(() => taRef.current?.focus());
     }
-  }, [value, roomId, sending, send]);
+  }, [value, roomId, sending, send, typing]);
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (mentionQuery !== null && suggestions.length > 0) {
@@ -190,6 +194,12 @@ export function ChatComposer({
         )}
       </AnimatePresence>
 
+      {roomId && (
+        <div className="px-1 pb-1">
+          <TypingIndicator surface="room" surfaceId={roomId} />
+        </div>
+      )}
+
       <div className="glass-panel flex items-end gap-2 rounded-2xl p-1.5 pl-3.5 shadow-xl shadow-black/30">
         <div className="flex h-10 shrink-0 items-center" aria-hidden>
           <AtSign className="size-4 text-muted-foreground" />
@@ -208,6 +218,7 @@ export function ChatComposer({
           onChange={(e) => {
             setValue(e.target.value);
             updateMentionState(e.target.value, e.target.selectionStart ?? 0);
+            if (roomId && e.target.value.trim()) typing.ping();
           }}
           onKeyDown={onKeyDown}
           onClick={(e) =>

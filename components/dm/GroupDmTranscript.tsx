@@ -12,6 +12,8 @@ import { Markdown } from "@/components/chat/Markdown";
 import { agentHue } from "@/components/chat/types";
 import { useNowTick } from "@/lib/presence";
 import { DmCallControls, DmCallPanel } from "@/components/voice/DmCall";
+import { useTypingPing } from "@/hooks/useTyping";
+import { TypingIndicator } from "@/components/chat/TypingIndicator";
 
 /**
  * GroupDmTranscript — a multi-person (Discord-style) group DM transcript +
@@ -54,6 +56,7 @@ export function GroupDmTranscript({
   const now = useNowTick();
   const data = useQuery(api.dmGroups.listGroupMessages, { groupId, limit: 150 });
   const send = useMutation(api.dmGroups.sendGroupMessage);
+  const typing = useTypingPing("group", groupId);
   const markRead = useMutation(api.dmGroups.markGroupRead);
   const leave = useMutation(api.dmGroups.leaveGroup);
 
@@ -88,6 +91,7 @@ export function GroupDmTranscript({
     setDraft("");
     try {
       await send({ groupId, content });
+      typing.clear();
     } catch {
       toast.error("Couldn't send your message.");
       setDraft(content);
@@ -95,7 +99,7 @@ export function GroupDmTranscript({
       setSending(false);
       taRef.current?.focus();
     }
-  }, [draft, sending, send, groupId]);
+  }, [draft, sending, send, groupId, typing]);
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === "Enter" && !e.shiftKey) {
@@ -274,11 +278,15 @@ export function GroupDmTranscript({
 
       {/* Composer */}
       <div className="shrink-0 border-t border-border/60 px-4 py-3">
+        <TypingIndicator surface="group" surfaceId={groupId} className="pb-1.5" />
         <div className="glass-inset flex items-end gap-2 rounded-2xl border border-white/[0.08] px-3 py-2 focus-within:border-primary/45 focus-within:ring-1 focus-within:ring-primary/45">
           <textarea
             ref={taRef}
             value={draft}
-            onChange={(e) => setDraft(e.target.value)}
+            onChange={(e) => {
+              setDraft(e.target.value);
+              if (e.target.value.trim()) typing.ping();
+            }}
             onKeyDown={onKeyDown}
             rows={1}
             placeholder={`Message ${title}…`}

@@ -1551,6 +1551,22 @@ export default defineSchema({
     .index("by_company", ["companyId"]),
 
   /**
+   * Ephemeral "is typing" signals. One row per (surface, surfaceId, user),
+   * refreshed by a throttled client ping; the client filters by a ~6s staleness
+   * window for display. Cleared on send / blur. Surfaces: room (channels +
+   * agent DMs), dm (user↔user), group (group DMs).
+   */
+  typingSignals: defineTable({
+    surface: v.union(v.literal("room"), v.literal("dm"), v.literal("group")),
+    surfaceId: v.string(),
+    userId: v.id("users"),
+    displayName: v.string(),
+    updatedAt: v.number(),
+  })
+    .index("by_surface", ["surface", "surfaceId"])
+    .index("by_surface_user", ["surface", "surfaceId", "userId"]),
+
+  /**
    * Maps a RealtimeKit meeting id back to the conversation it backs, so
    * incoming webhooks (which only know the meeting id) can update the right
    * call's presence. Written when a meeting is first bound to a scope.

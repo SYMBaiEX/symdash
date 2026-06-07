@@ -12,6 +12,8 @@ import { Markdown } from "@/components/chat/Markdown";
 import { agentHue } from "@/components/chat/types";
 import { isOnline, useNowTick } from "@/lib/presence";
 import { DmCallControls, DmCallPanel } from "@/components/voice/DmCall";
+import { useTypingPing } from "@/hooks/useTyping";
+import { TypingIndicator } from "@/components/chat/TypingIndicator";
 
 /**
  * UserDmTranscript — a 1:1 human↔human DM transcript + composer.
@@ -55,6 +57,7 @@ export function UserDmTranscript({
   const now = useNowTick();
   const data = useQuery(api.directMessages.listDirectMessages, { threadId, limit: 150 });
   const send = useMutation(api.directMessages.sendDirectMessage);
+  const typing = useTypingPing("dm", threadId);
   const markRead = useMutation(api.directMessages.markDirectRead);
 
   const [draft, setDraft] = React.useState("");
@@ -90,6 +93,7 @@ export function UserDmTranscript({
     setDraft("");
     try {
       await send({ threadId, content });
+      typing.clear();
     } catch {
       toast.error("Couldn't send your message.");
       setDraft(content);
@@ -97,7 +101,7 @@ export function UserDmTranscript({
       setSending(false);
       taRef.current?.focus();
     }
-  }, [draft, sending, send, threadId]);
+  }, [draft, sending, send, threadId, typing]);
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === "Enter" && !e.shiftKey) {
@@ -279,11 +283,15 @@ export function UserDmTranscript({
 
       {/* Composer */}
       <div className="shrink-0 border-t border-border/60 px-4 py-3">
+        <TypingIndicator surface="dm" surfaceId={threadId} className="pb-1.5" />
         <div className="glass-inset flex items-end gap-2 rounded-2xl border border-white/[0.08] px-3 py-2 focus-within:border-primary/45 focus-within:ring-1 focus-within:ring-primary/45">
           <textarea
             ref={taRef}
             value={draft}
-            onChange={(e) => setDraft(e.target.value)}
+            onChange={(e) => {
+              setDraft(e.target.value);
+              if (e.target.value.trim()) typing.ping();
+            }}
             onKeyDown={onKeyDown}
             rows={1}
             placeholder={`Message ${name.split(/\s+/)[0]}…`}
