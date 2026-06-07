@@ -93,9 +93,12 @@ function parseInner(
 export function RailServers({
   entries,
   activeCompanyId,
+  expanded = false,
 }: {
   entries: RailEntry[];
   activeCompanyId: Id<"companies"> | null;
+  /** Render labelled rows (icon + name) instead of the icon-only pills. */
+  expanded?: boolean;
 }) {
   const createServerFolder = useMutation(api.nav.createServerFolder);
   const moveServer = useMutation(api.nav.moveServer);
@@ -309,6 +312,7 @@ export function RailServers({
             activeCompanyId={activeCompanyId}
             folders={folders}
             dragging={activeId === entry.id}
+            expanded={expanded}
             onToggleFolder={(fid, collapsed) =>
               void setFolderCollapsed({ folderId: fid, collapsed })
             }
@@ -369,6 +373,7 @@ function SortableEntry({
   activeCompanyId,
   folders,
   dragging,
+  expanded,
   onToggleFolder,
   onMoveToFolder,
   onRemoveFromFolder,
@@ -381,6 +386,7 @@ function SortableEntry({
   activeCompanyId: Id<"companies"> | null;
   folders: FolderEntry["folder"][];
   dragging: boolean;
+  expanded: boolean;
   onToggleFolder: (folderId: Id<"serverFolders">, collapsed: boolean) => void;
   onMoveToFolder: (
     companyId: Id<"companies">,
@@ -416,6 +422,7 @@ function SortableEntry({
         <FolderSlot
           entry={entry}
           activeCompanyId={activeCompanyId}
+          expanded={expanded}
           onToggle={() =>
             onToggleFolder(entry.folder.id, !entry.folder.collapsed)
           }
@@ -428,6 +435,7 @@ function SortableEntry({
           company={entry.company}
           active={entry.company._id === activeCompanyId}
           folders={folders}
+          expanded={expanded}
           onMoveToFolder={onMoveToFolder}
           onNewFolder={onNewFolder}
         />
@@ -444,12 +452,14 @@ function CompanySlot({
   company,
   active,
   folders,
+  expanded,
   onMoveToFolder,
   onNewFolder,
 }: {
   company: RailCompany;
   active: boolean;
   folders: FolderEntry["folder"][];
+  expanded: boolean;
   onMoveToFolder: (
     companyId: Id<"companies">,
     folderId: Id<"serverFolders">,
@@ -468,6 +478,7 @@ function CompanySlot({
             company={company}
             active={active}
             unread={company.unread}
+            expanded={expanded}
           />
           {/* Centered "combine into folder" drop zone (hot only while a drag
               hovers its center). */}
@@ -517,6 +528,7 @@ function CompanySlot({
 function FolderSlot({
   entry,
   activeCompanyId,
+  expanded,
   onToggle,
   onRename,
   onDelete,
@@ -524,6 +536,7 @@ function FolderSlot({
 }: {
   entry: FolderEntry;
   activeCompanyId: Id<"companies"> | null;
+  expanded: boolean;
   onToggle: () => void;
   onRename: () => void;
   onDelete: () => void;
@@ -550,6 +563,7 @@ function FolderSlot({
             companies={entry.companies}
             activeCompanyId={activeCompanyId}
             folderId={entry.folder.id}
+            expanded={expanded}
             onToggle={onToggle}
           />
         </div>

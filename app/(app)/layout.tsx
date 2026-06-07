@@ -4,6 +4,7 @@ import { usePathname } from "next/navigation";
 import { Authenticated, AuthLoading, Unauthenticated } from "convex/react";
 import { BootstrapGate } from "@/components/shell/BootstrapGate";
 import { VoiceProvider } from "@/components/voice/VoiceProvider";
+import { CallOverlay } from "@/components/voice/CallOverlay";
 import { CompanyRail } from "@/components/shell/CompanyRail";
 import { Inspector } from "@/components/shell/Inspector";
 import { CommandMenu } from "@/components/shell/CommandMenu";
@@ -16,6 +17,8 @@ import { CreateCompanyDialog } from "@/components/shell/CreateCompanyDialog";
 import { GlobalCreateTaskDialog } from "@/components/tasks/GlobalCreateTaskDialog";
 import { PresenceHeartbeat } from "@/components/PresenceHeartbeat";
 import { Skeleton } from "@/components/ui/skeleton";
+import { cn } from "@/lib/utils";
+import { useUIStore } from "@/lib/store";
 
 // ---------------------------------------------------------------------------
 // Full-screen auth loading skeleton
@@ -84,6 +87,10 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   // column. There is no global second sidebar: every route — global tools, the
   // DM home, and company pages — renders its own in-page chrome (panel /
   // sidebar) into <main>. Public invite pages render bare via UnauthGate.
+  //
+  // The rail can be widened to its labelled "slim open" state; the content
+  // column shifts its left offset to match so nothing is hidden behind it.
+  const railExpanded = useUIStore((s) => s.railExpanded);
   return (
     <>
       <AuthLoading>
@@ -127,7 +134,12 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
               ≥lg (64px); no offset on mobile where the rail is hidden and the
               TopBar + bottom MobileTabBar carry navigation instead.
             */}
-            <div className="relative z-10 flex flex-1 flex-col min-w-0 overflow-hidden md:pl-14 lg:pl-16">
+            <div
+              className={cn(
+                "relative z-10 flex flex-1 flex-col min-w-0 overflow-hidden transition-[padding] duration-200",
+                railExpanded ? "md:pl-60" : "md:pl-14 lg:pl-16",
+              )}
+            >
               {/* Mobile-only top app-bar (hidden ≥md; tablet+ uses the rail) */}
               <TopBar />
 
@@ -160,6 +172,10 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
               <MobileTabBar />
             </div>
           </div>
+
+          {/* Persistent call dock — floats on the right edge whenever you're in
+              a voice channel or a DM/group call, across every route. */}
+          <CallOverlay />
 
           {/* ── Global overlays (mounted once, open via UIStore) ── */}
           <MobileNavDrawer />

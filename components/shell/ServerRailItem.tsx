@@ -90,15 +90,69 @@ export function ServerRailItem({
   active,
   unread = false,
   nested = false,
+  expanded = false,
 }: {
   company: RailCompany;
   active: boolean;
   unread?: boolean;
   /** Slightly smaller when rendered inside an expanded folder. */
   nested?: boolean;
+  /** Render as a labelled row (icon + name) for the expanded rail. */
+  expanded?: boolean;
 }) {
   const initials = initialsOf(company.name);
   const dim = nested ? "size-9" : "size-12";
+
+  const badge =
+    initials !== "·"
+      ? initials
+      : createElement(iconFor(company.archetype), {
+          className: "size-4",
+          "aria-hidden": true,
+        });
+
+  // Expanded rail: full-width row with the squircle icon + the server name.
+  if (expanded) {
+    return (
+      <Link
+        href={`/company/${company._id}`}
+        aria-label={company.name}
+        aria-current={active ? "page" : undefined}
+        className={cn(
+          "group relative flex h-11 w-full items-center gap-2.5 rounded-xl px-1.5 outline-none transition-all duration-200",
+          "focus-visible:ring-2 focus-visible:ring-ring",
+          active ? "bg-primary/10" : "hover:bg-primary/8",
+        )}
+      >
+        <PillIndicator active={active} hasUnread={unread} />
+        <span
+          className={cn(
+            "flex size-9 shrink-0 items-center justify-center overflow-hidden rounded-xl text-[11px] font-bold ring-1 transition-all duration-200",
+            active
+              ? "bg-muted/60 text-primary ring-border/40"
+              : "bg-muted/45 text-muted-foreground ring-border/40 group-hover:bg-primary/12 group-hover:text-primary group-hover:ring-primary/40",
+          )}
+        >
+          {badge}
+        </span>
+        <span
+          className={cn(
+            "flex-1 truncate text-left text-sm font-medium transition-colors",
+            active ? "text-primary" : "text-foreground/90 group-hover:text-foreground",
+          )}
+        >
+          {company.name}
+        </span>
+        {unread && (
+          <span
+            aria-hidden
+            className="size-2 shrink-0 rounded-full bg-primary"
+            style={{ boxShadow: "0 0 6px var(--glow)" }}
+          />
+        )}
+      </Link>
+    );
+  }
 
   return (
     <RailTooltip label={company.name}>
@@ -121,12 +175,7 @@ export function ServerRailItem({
               : "rounded-[22px] bg-muted/45 text-muted-foreground ring-border/40 group-hover:rounded-2xl group-hover:bg-primary/12 group-hover:text-primary group-hover:ring-primary/40",
           )}
         >
-          {initials !== "·"
-            ? initials
-            : createElement(iconFor(company.archetype), {
-                className: "size-4",
-                "aria-hidden": true,
-              })}
+          {badge}
         </span>
       </Link>
     </RailTooltip>
@@ -144,6 +193,7 @@ export function ServerFolderItem({
   companies,
   activeCompanyId,
   folderId,
+  expanded = false,
   onToggle,
 }: {
   name: string;
@@ -153,11 +203,84 @@ export function ServerFolderItem({
   activeCompanyId: Id<"companies"> | null;
   /** Owning folder id — enables drag of inner servers when expanded. */
   folderId?: Id<"serverFolders">;
+  /** Render labelled rows (icon + name) for the expanded rail. */
+  expanded?: boolean;
   onToggle: () => void;
 }) {
   const containsActive = companies.some((c) => c._id === activeCompanyId);
   const childUnread = companies.some((c) => c.unread);
   const accent = color ?? "var(--primary)";
+
+  // Expanded rail: a labelled folder row with a disclosure chevron, then the
+  // member servers (each as its own labelled row) indented beneath when open.
+  if (expanded) {
+    return (
+      <div className="flex w-full flex-col gap-0.5">
+        <button
+          type="button"
+          onClick={onToggle}
+          aria-expanded={!collapsed}
+          aria-label={`${name} folder`}
+          className="group relative flex h-11 w-full items-center gap-2.5 rounded-xl px-1.5 outline-none transition-colors hover:bg-primary/8 focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <PillIndicator
+            active={containsActive && collapsed}
+            hasUnread={collapsed && childUnread}
+          />
+          <span
+            className="flex size-9 shrink-0 items-center justify-center rounded-xl ring-1 ring-border/40"
+            style={{ background: `color-mix(in oklch, ${accent} 16%, transparent)` }}
+          >
+            {createElement(collapsed ? Lucide.Folder : Lucide.FolderOpen, {
+              className: "size-4",
+              style: { color: accent },
+              "aria-hidden": true,
+            })}
+          </span>
+          <span className="flex-1 truncate text-left text-sm font-medium text-foreground/90 group-hover:text-foreground">
+            {name}
+          </span>
+          <Lucide.ChevronDown
+            className={cn(
+              "size-4 shrink-0 text-muted-foreground transition-transform duration-200",
+              collapsed && "-rotate-90",
+            )}
+            aria-hidden
+          />
+        </button>
+
+        {!collapsed &&
+          (folderId ? (
+            <SortableContext items={companies.map((c) => innerId(folderId, c._id))}>
+              <div className="flex flex-col gap-0.5 pl-3">
+                {companies.map((c) => (
+                  <InnerServerItem
+                    key={String(c._id)}
+                    company={c}
+                    folderId={folderId}
+                    active={c._id === activeCompanyId}
+                    expanded
+                  />
+                ))}
+              </div>
+            </SortableContext>
+          ) : (
+            <div className="flex flex-col gap-0.5 pl-3">
+              {companies.map((c) => (
+                <ServerRailItem
+                  key={String(c._id)}
+                  company={c}
+                  active={c._id === activeCompanyId}
+                  unread={c.unread}
+                  expanded
+                  nested
+                />
+              ))}
+            </div>
+          ))}
+      </div>
+    );
+  }
 
   return (
     <div className="flex w-full flex-col items-center gap-2">
@@ -262,10 +385,13 @@ export function InnerServerItem({
   company,
   folderId,
   active,
+  expanded = false,
 }: {
   company: RailCompany;
   folderId: Id<"serverFolders">;
   active: boolean;
+  /** Render as a labelled row for the expanded rail. */
+  expanded?: boolean;
 }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } =
     useSortable({ id: innerId(folderId, company._id) });
@@ -288,6 +414,7 @@ export function InnerServerItem({
         company={company}
         active={active}
         unread={company.unread}
+        expanded={expanded}
         nested
       />
     </div>

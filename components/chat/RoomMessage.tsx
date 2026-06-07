@@ -121,7 +121,13 @@ export const RoomMessage = React.memo(function RoomMessage({
           isOwn ? "max-w-[78%] items-end" : "max-w-[86%] items-start",
         )}
       >
-        {!isOwn && (
+        {isOwn ? (
+          // The viewer's own messages are tagged "Me" (right-aligned) so the
+          // sender label is never blank — mirrors how teammates/agents are named.
+          <div className="flex items-center px-0.5">
+            <span className="text-xs font-medium text-muted-foreground">Me</span>
+          </div>
+        ) : (
           <div className="flex items-center gap-1.5 px-0.5">
             <span className="text-xs font-medium text-foreground/90" style={{ color: accent }}>
               {message.authorName}

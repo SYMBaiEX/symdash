@@ -235,9 +235,15 @@ export function CallStage({
         )}
       </div>
 
-      {/* Live captions overlay (above the control bar). */}
+      {/* Live captions overlay — pinned to the TOP of the call (clears the
+          channel header in full-pane; sits just inside the frame when embedded). */}
       {hereConnected && voice.captionsEnabled && voice.captions.length > 0 && (
-        <div className="pointer-events-none absolute inset-x-0 bottom-[4.75rem] z-10 flex justify-center px-4">
+        <div
+          className={cn(
+            "pointer-events-none absolute inset-x-0 z-10 flex justify-center px-4",
+            embedded ? "top-2" : "top-[3.75rem]",
+          )}
+        >
           <div className="max-w-2xl space-y-0.5 rounded-xl bg-black/70 px-4 py-2 text-center backdrop-blur-sm">
             {voice.captions.map((c) => (
               <p key={c.id} className="text-sm leading-snug text-white">

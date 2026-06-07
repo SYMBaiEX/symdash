@@ -22,8 +22,14 @@ import type { Id } from "@/convex/_generated/dataModel";
 // ---------------------------------------------------------------------------
 // CompanyRail — the Discord-style server selector.
 //
+// Two widths, toggled by the user (persisted as `railExpanded`):
+//   • collapsed — a slim icon strip (default), tooltips name each entry
+//   • expanded  — a "nice slim open" rail that shows the icon AND the label for
+//                 every server + route, so names are visible at a glance
+//
 // Pure server rail (top → bottom):
-//   • Home (rocket → Command Center)            — top, active off-server
+//   • Expand / collapse toggle
+//   • Home (rocket → Command Center)            — active off-server
 //   • Direct Messages (→ /dms)
 //   • Discover (compass → /discover)
 //   • Command palette (⌘K)
@@ -33,11 +39,118 @@ import type { Id } from "@/convex/_generated/dataModel";
 //   • Settings (gear → /settings)               — bottom
 //   • Notifications / Sign out
 //
-// Deeper global tools (Integrations, Agent Builder, Analytics, Admin) are
-// reached in-company and from Settings → Workspace tools, keeping the global
-// rail decluttered. Servers come from `nav.listRailLayout` — per-user folders +
-// ordering.
+// Servers come from `nav.listRailLayout` — per-user folders + ordering.
 // ---------------------------------------------------------------------------
+
+// The growing left "pill" indicator shared by every rail entry.
+function RailActiveBar({ active }: { active: boolean }) {
+  return (
+    <span
+      aria-hidden
+      className={cn(
+        "absolute -left-2 top-1/2 w-1 -translate-y-1/2 rounded-r-full bg-foreground transition-all duration-200",
+        active ? "h-8" : "h-0 group-hover:h-5",
+      )}
+      style={active ? { boxShadow: "0 0 6px 1px var(--glow)" } : undefined}
+    />
+  );
+}
+
+/**
+ * A single first-class rail entry (route link or action button), rendered for
+ * both rail widths: a centered icon (collapsed, with a hover tooltip) or an
+ * icon + label row (expanded).
+ */
+function RailItem({
+  expanded,
+  active,
+  label,
+  icon,
+  href,
+  onClick,
+  ariaLabel,
+  badgeCount = 0,
+  tone = "default",
+}: {
+  expanded: boolean;
+  active: boolean;
+  label: string;
+  icon: React.ReactNode;
+  href?: string;
+  onClick?: () => void;
+  ariaLabel?: string;
+  badgeCount?: number;
+  tone?: "default" | "destructive";
+}) {
+  const cls = cn(
+    "group relative flex items-center outline-none transition-all duration-200",
+    "focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background",
+    expanded ? "h-11 w-full gap-3 rounded-xl px-2.5" : "size-11 justify-center rounded-2xl",
+    active
+      ? cn("text-primary", expanded && "bg-primary/10")
+      : tone === "destructive"
+        ? "text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+        : "text-muted-foreground hover:bg-primary/12 hover:text-primary",
+  );
+
+  const cornerBadge =
+    badgeCount > 0 && !active ? (
+      <span
+        aria-hidden
+        className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full border-2 border-background bg-primary px-1 text-[10px] font-semibold leading-none tabular-nums text-primary-foreground"
+        style={{ boxShadow: "0 0 8px var(--glow)" }}
+      >
+        {badgeCount > 9 ? "9+" : badgeCount}
+      </span>
+    ) : null;
+
+  const trailingBadge =
+    badgeCount > 0 ? (
+      <span
+        aria-hidden
+        className="flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1.5 text-[10px] font-semibold leading-none tabular-nums text-primary-foreground"
+      >
+        {badgeCount > 99 ? "99+" : badgeCount}
+      </span>
+    ) : null;
+
+  const body = expanded ? (
+    <>
+      <RailActiveBar active={active} />
+      <span className="flex size-6 shrink-0 items-center justify-center">{icon}</span>
+      <span className="flex-1 truncate text-left text-sm font-medium">{label}</span>
+      {trailingBadge}
+    </>
+  ) : (
+    <>
+      <RailActiveBar active={active} />
+      {icon}
+      {cornerBadge}
+    </>
+  );
+
+  let el: React.ReactNode;
+  if (href) {
+    el = (
+      <Link
+        href={href}
+        aria-label={ariaLabel ?? label}
+        aria-current={active ? "page" : undefined}
+        className={cls}
+      >
+        {body}
+      </Link>
+    );
+  } else {
+    el = (
+      <button type="button" onClick={onClick} aria-label={ariaLabel ?? label} className={cls}>
+        {body}
+      </button>
+    );
+  }
+
+  return expanded ? <>{el}</> : <RailTooltip label={label}>{el}</RailTooltip>;
+}
 
 export function CompanyRail() {
   const pathname = usePathname() ?? "";
@@ -45,6 +158,8 @@ export function CompanyRail() {
   const { signOut } = useAuthActions();
   const setCommandOpen = useUIStore((s) => s.setCommandOpen);
   const setCreateCompanyOpen = useUIStore((s) => s.setCreateCompanyOpen);
+  const expanded = useUIStore((s) => s.railExpanded);
+  const toggleExpanded = useUIStore((s) => s.toggleRailExpanded);
 
   const layout = useQuery(api.nav.listRailLayout);
   const allDms = useQuery(api.rooms.listAllDms, {});
@@ -79,184 +194,183 @@ export function CompanyRail() {
   return (
     <TooltipProvider delayDuration={300}>
       <nav
-        className="brushed fixed left-0 top-0 bottom-0 z-[var(--z-overlay)] hidden w-14 flex-col items-center border-r border-border/40 pt-[calc(0.75rem+env(safe-area-inset-top))] pb-3 gap-1.5 shadow-[2px_0_24px_0_rgba(0,0,0,0.35)] md:flex lg:w-[68px]"
+        className={cn(
+          "brushed fixed left-0 top-0 bottom-0 z-[var(--z-overlay)] hidden flex-col border-r border-border/40 pt-[calc(0.75rem+env(safe-area-inset-top))] pb-3 gap-1.5 shadow-[2px_0_24px_0_rgba(0,0,0,0.35)] transition-[width] duration-200 md:flex",
+          expanded ? "w-60 items-stretch px-2" : "w-14 items-center lg:w-[68px]",
+        )}
         aria-label="Server navigation rail"
       >
+        {/* ── Expand / collapse toggle ──────────────────────────────── */}
+        {expanded ? (
+          <div className="mb-0.5 flex items-center gap-2 px-1.5">
+            <span className="flex-1 truncate text-sm font-semibold tracking-tight text-foreground">
+              Space Case
+            </span>
+            <button
+              type="button"
+              onClick={toggleExpanded}
+              aria-label="Collapse sidebar"
+              title="Collapse sidebar"
+              className="flex size-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <Lucide.PanelLeftClose className="size-4" />
+            </button>
+          </div>
+        ) : (
+          <RailTooltip label="Expand sidebar">
+            <button
+              type="button"
+              onClick={toggleExpanded}
+              aria-label="Expand sidebar"
+              className="flex size-11 items-center justify-center rounded-2xl text-muted-foreground transition-all duration-200 hover:bg-primary/12 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background"
+            >
+              <Lucide.PanelLeftOpen className="size-5" />
+            </button>
+          </RailTooltip>
+        )}
+
         {/* ── Home / Command Center ───────────────────────────────── */}
-        <RailTooltip label="Home">
-          <Link
-            href="/command-center"
-            className={cn(
-              "group relative flex size-11 items-center justify-center rounded-2xl outline-none transition-all duration-200",
-              "focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background",
-              homeActive
-                ? "text-primary"
-                : "text-muted-foreground hover:rounded-2xl hover:bg-primary/12 hover:text-primary",
-            )}
-            aria-label="Home — Command Center"
-            aria-current={homeActive ? "page" : undefined}
-          >
-            <span
-              aria-hidden
-              className={cn(
-                "absolute -left-2 top-1/2 w-1 -translate-y-1/2 rounded-r-full bg-foreground transition-all duration-200",
-                homeActive ? "h-9" : "h-0 group-hover:h-5",
-              )}
-              style={homeActive ? { boxShadow: "0 0 6px 1px var(--glow)" } : undefined}
-            />
-            <Lucide.Rocket className="size-5" />
-          </Link>
-        </RailTooltip>
+        <RailItem
+          expanded={expanded}
+          active={homeActive}
+          href="/command-center"
+          label="Home"
+          ariaLabel="Home — Command Center"
+          icon={<Lucide.Rocket className="size-5" />}
+        />
 
         {/* ── Direct Messages ──────────────────────────────────────── */}
-        <RailTooltip label="Direct Messages">
-          <Link
-            href="/dms"
-            className={cn(
-              "group relative flex size-11 items-center justify-center rounded-2xl outline-none transition-all duration-200",
-              "focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background",
-              onDms
-                ? "text-primary"
-                : "text-muted-foreground hover:rounded-2xl hover:bg-primary/12 hover:text-primary",
-            )}
-            aria-label={
-              dmUnread > 0
-                ? `Direct Messages, ${dmUnread} unread`
-                : "Direct Messages"
-            }
-            aria-current={onDms ? "page" : undefined}
-          >
-            <span
-              aria-hidden
-              className={cn(
-                "absolute -left-2 top-1/2 w-1 -translate-y-1/2 rounded-r-full bg-foreground transition-all duration-200",
-                onDms ? "h-9" : "h-0 group-hover:h-5",
-              )}
-              style={onDms ? { boxShadow: "0 0 6px 1px var(--glow)" } : undefined}
-            />
-            <Lucide.MessageCircle className="size-5" />
-            {dmUnread > 0 && !onDms && (
-              <span
-                aria-hidden
-                className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full border-2 border-background bg-primary px-1 text-[10px] font-semibold leading-none tabular-nums text-primary-foreground"
-                style={{ boxShadow: "0 0 8px var(--glow)" }}
-              >
-                {dmUnread > 9 ? "9+" : dmUnread}
-              </span>
-            )}
-          </Link>
-        </RailTooltip>
+        <RailItem
+          expanded={expanded}
+          active={onDms}
+          href="/dms"
+          label="Direct Messages"
+          ariaLabel={dmUnread > 0 ? `Direct Messages, ${dmUnread} unread` : "Direct Messages"}
+          icon={<Lucide.MessageCircle className="size-5" />}
+          badgeCount={dmUnread}
+        />
 
         {/* ── Discover (public server directory) ───────────────────── */}
-        <RailTooltip label="Discover">
-          <Link
-            href="/discover"
-            className={cn(
-              "group relative flex size-11 items-center justify-center rounded-2xl outline-none transition-all duration-200",
-              "focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background",
-              onDiscover
-                ? "text-primary"
-                : "text-muted-foreground hover:rounded-2xl hover:bg-primary/12 hover:text-primary",
-            )}
-            aria-label="Discover servers"
-            aria-current={onDiscover ? "page" : undefined}
-          >
-            <span
-              aria-hidden
-              className={cn(
-                "absolute -left-2 top-1/2 w-1 -translate-y-1/2 rounded-r-full bg-foreground transition-all duration-200",
-                onDiscover ? "h-9" : "h-0 group-hover:h-5",
-              )}
-              style={onDiscover ? { boxShadow: "0 0 6px 1px var(--glow)" } : undefined}
-            />
-            <Lucide.Compass className="size-5" />
-          </Link>
-        </RailTooltip>
+        <RailItem
+          expanded={expanded}
+          active={onDiscover}
+          href="/discover"
+          label="Discover"
+          ariaLabel="Discover servers"
+          icon={<Lucide.Compass className="size-5" />}
+        />
 
         {/* ── Command palette ──────────────────────────────────────── */}
-        <RailTooltip label="Search (⌘K)">
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label="Open command palette"
-            onClick={() => setCommandOpen(true)}
-            className="size-9 rounded-xl text-muted-foreground transition-all duration-150 hover:bg-primary/10 hover:text-primary focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <Lucide.Search className="size-4" />
-          </Button>
-        </RailTooltip>
+        <RailItem
+          expanded={expanded}
+          active={false}
+          onClick={() => setCommandOpen(true)}
+          label={expanded ? "Search" : "Search (⌘K)"}
+          ariaLabel="Open command palette"
+          icon={<Lucide.Search className="size-5" />}
+        />
 
-        <Separator className="my-0.5 w-8 bg-border opacity-20" />
+        <Separator
+          className={cn("my-0.5 bg-border opacity-20", expanded ? "w-full" : "mx-auto w-8")}
+        />
 
         {/* ── Servers + folders ────────────────────────────────────── */}
-        <div className="flex w-full min-h-0 flex-1 flex-col items-center gap-2 overflow-y-auto px-2 py-1 scrollbar-none">
+        <div
+          className={cn(
+            "flex w-full min-h-0 flex-1 flex-col gap-2 overflow-y-auto py-1 scrollbar-none",
+            expanded ? "items-stretch px-0.5" : "items-center px-2",
+          )}
+        >
           {layout === undefined ? (
             Array.from({ length: 3 }).map((_, i) => (
               <div
                 key={i}
-                className="size-12 animate-pulse rounded-[22px] bg-muted/30"
+                className={cn(
+                  "animate-pulse rounded-[22px] bg-muted/30",
+                  expanded ? "h-11 w-full rounded-xl" : "size-12",
+                )}
               />
             ))
           ) : (
             <RailServers
               entries={entries as RailEntry[]}
               activeCompanyId={activeCompanyId}
+              expanded={expanded}
             />
           )}
 
           {/* ── Create company ──────────────────────────────────────── */}
-          <RailTooltip label="Add a server">
+          {expanded ? (
             <button
               type="button"
               onClick={() => setCreateCompanyOpen(true)}
               aria-label="Create new company"
-              className="group flex size-12 items-center justify-center rounded-[22px] border border-dashed border-border/40 text-muted-foreground transition-all duration-150 hover:rounded-2xl hover:border-emerald-400/50 hover:bg-emerald-400/10 hover:text-emerald-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="group flex h-11 w-full items-center gap-3 rounded-xl px-2.5 text-muted-foreground transition-all duration-150 hover:bg-emerald-400/10 hover:text-emerald-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
-              <Lucide.Plus className="size-5" />
+              <span className="flex size-9 shrink-0 items-center justify-center rounded-xl border border-dashed border-border/40 transition-colors group-hover:border-emerald-400/50">
+                <Lucide.Plus className="size-5" />
+              </span>
+              <span className="flex-1 truncate text-left text-sm font-medium">Add a server</span>
             </button>
-          </RailTooltip>
+          ) : (
+            <RailTooltip label="Add a server">
+              <button
+                type="button"
+                onClick={() => setCreateCompanyOpen(true)}
+                aria-label="Create new company"
+                className="group flex size-12 items-center justify-center rounded-[22px] border border-dashed border-border/40 text-muted-foreground transition-all duration-150 hover:rounded-2xl hover:border-emerald-400/50 hover:bg-emerald-400/10 hover:text-emerald-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <Lucide.Plus className="size-5" />
+              </button>
+            </RailTooltip>
+          )}
         </div>
 
-        {/* ── Bottom: notifications + sign out ─────────────────────── */}
-        <Separator className="my-0.5 w-8 bg-border opacity-20" />
-        <div className="mt-0.5 flex flex-col items-center gap-1">
-          {/* ── Settings ──────────────────────────────────────────── */}
-          <RailTooltip label="Settings">
-            <Link
-              href="/settings"
-              aria-label="Settings"
-              aria-current={onSettings ? "page" : undefined}
-              className={cn(
-                "relative flex size-9 items-center justify-center rounded-xl outline-none transition-all duration-150",
-                "focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background",
-                onSettings
-                  ? "text-primary"
-                  : "text-muted-foreground hover:bg-primary/10 hover:text-primary",
-              )}
-            >
-              <span
-                aria-hidden
-                className={cn(
-                  "absolute -left-[14px] top-1/2 w-1 -translate-y-1/2 rounded-r-full bg-foreground transition-all duration-200",
-                  onSettings ? "h-7" : "h-0",
-                )}
-                style={onSettings ? { boxShadow: "0 0 6px 1px var(--glow)" } : undefined}
-              />
-              <Lucide.Settings className="size-4" />
-            </Link>
-          </RailTooltip>
-          <NotificationsButton />
-          <RailTooltip label="Sign out">
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label="Sign out"
-              onClick={handleSignOut}
-              className="size-9 rounded-xl text-muted-foreground transition-all duration-150 hover:bg-destructive/10 hover:text-destructive focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              <Lucide.LogOut className="size-4" />
-            </Button>
-          </RailTooltip>
+        {/* ── Bottom: settings + notifications + sign out ──────────── */}
+        <Separator
+          className={cn("my-0.5 bg-border opacity-20", expanded ? "w-full" : "mx-auto w-8")}
+        />
+        <div className={cn("mt-0.5 flex flex-col gap-1", expanded ? "items-stretch" : "items-center")}>
+          <RailItem
+            expanded={expanded}
+            active={onSettings}
+            href="/settings"
+            label="Settings"
+            icon={<Lucide.Settings className="size-5" />}
+          />
+
+          {expanded ? (
+            <div className="flex items-center gap-1 px-1.5 pt-0.5">
+              <NotificationsButton />
+              <span className="flex-1 truncate text-sm font-medium text-muted-foreground">
+                Notifications
+              </span>
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label="Sign out"
+                onClick={handleSignOut}
+                className="size-9 rounded-xl text-muted-foreground transition-all duration-150 hover:bg-destructive/10 hover:text-destructive focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <Lucide.LogOut className="size-4" />
+              </Button>
+            </div>
+          ) : (
+            <>
+              <NotificationsButton />
+              <RailTooltip label="Sign out">
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label="Sign out"
+                  onClick={handleSignOut}
+                  className="size-9 rounded-xl text-muted-foreground transition-all duration-150 hover:bg-destructive/10 hover:text-destructive focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <Lucide.LogOut className="size-4" />
+                </Button>
+              </RailTooltip>
+            </>
+          )}
         </div>
       </nav>
     </TooltipProvider>

@@ -49,6 +49,11 @@ interface UIState {
   navDrawerOpen: boolean;
   /** Desktop/tablet sidebar collapsed to an icon-rail (persisted). */
   sidebarCollapsed: boolean;
+  /**
+   * Server rail expanded to its slim labelled state (icons + names) vs. the
+   * default icon-only strip. Persisted so the preference sticks.
+   */
+  railExpanded: boolean;
   worldPaused: boolean;
   worldSpeed: number;
   hoveredAgentId: string | null;
@@ -74,6 +79,8 @@ interface UIState {
   toggleNavDrawer: () => void;
   setSidebarCollapsed: (collapsed: boolean) => void;
   toggleSidebarCollapsed: () => void;
+  setRailExpanded: (expanded: boolean) => void;
+  toggleRailExpanded: () => void;
   setHoveredAgent: (id: string | null) => void;
   togglePause: () => void;
   setWorldSpeed: (n: number) => void;
@@ -101,6 +108,7 @@ export const useUIStore = create<UIState>()(
       settingsSection: "overview",
       navDrawerOpen: false,
       sidebarCollapsed: false,
+      railExpanded: false,
       worldPaused: false,
       worldSpeed: 1,
       hoveredAgentId: null,
@@ -146,6 +154,8 @@ export const useUIStore = create<UIState>()(
       setSidebarCollapsed: (collapsed) => set({ sidebarCollapsed: collapsed }),
       toggleSidebarCollapsed: () =>
         set((s) => ({ sidebarCollapsed: !s.sidebarCollapsed })),
+      setRailExpanded: (expanded) => set({ railExpanded: expanded }),
+      toggleRailExpanded: () => set((s) => ({ railExpanded: !s.railExpanded })),
       setHoveredAgent: (id) => set({ hoveredAgentId: id }),
       togglePause: () => set((s) => ({ worldPaused: !s.worldPaused })),
       setWorldSpeed: (n) => set({ worldSpeed: n }),
@@ -159,9 +169,12 @@ export const useUIStore = create<UIState>()(
     }),
     {
       name: "spacecase-ui",
-      storage: ssrSafeStorage<{ sidebarCollapsed: boolean }>(),
-      // Only persist the durable sidebar preference; everything else is ephemeral.
-      partialize: (s) => ({ sidebarCollapsed: s.sidebarCollapsed }),
+      storage: ssrSafeStorage<{ sidebarCollapsed: boolean; railExpanded: boolean }>(),
+      // Only persist the durable sidebar preferences; everything else is ephemeral.
+      partialize: (s) => ({
+        sidebarCollapsed: s.sidebarCollapsed,
+        railExpanded: s.railExpanded,
+      }),
     },
   ),
 );
