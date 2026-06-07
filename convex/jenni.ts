@@ -376,114 +376,189 @@ export const deliverCallSummary = internalMutation({
 });
 
 // ---------------------------------------------------------------------------
-// Voice summon → reply in the channel chat (as Jenni) + DM link
+// Voice summon → reply in the conversation (as Jenni). Works in any scope:
+// room (voice channels), dm (1:1 calls), group (group calls).
 // ---------------------------------------------------------------------------
 
-/** Post a message into a room AS JENNI (her bot user). Returns the message id. */
-export const postJenniRoomMessage = internalMutation({
-  args: { roomId: v.id("chatRooms"), content: v.string() },
-  handler: async (ctx, args): Promise<{ messageId: Id<"roomMessages"> | null }> => {
-    const room = await ctx.db.get(args.roomId);
-    if (!room) return { messageId: null };
+const jenniScope = v.union(
+  v.literal("room"),
+  v.literal("dm"),
+  v.literal("group"),
+);
+
+/** Post a message AS JENNI into the right surface for a scope. */
+export const postJenniMessageScoped = internalMutation({
+  args: { scope: jenniScope, scopeId: v.string(), content: v.string() },
+  handler: async (ctx, args): Promise<{ messageId: string | null }> => {
     const jenniId = await ensureJenni(ctx);
     const ts = now();
-    const messageId = await ctx.db.insert("roomMessages", {
-      roomId: args.roomId,
-      companyId: room.companyId,
-      authorType: "user",
+    if (args.scope === "room") {
+      const roomId = ctx.db.normalizeId("chatRooms", args.scopeId);
+      if (!roomId) return { messageId: null };
+      const room = await ctx.db.get(roomId);
+      if (!room) return { messageId: null };
+      const messageId = await ctx.db.insert("roomMessages", {
+        roomId,
+        companyId: room.companyId,
+        authorType: "user",
+        authorUserId: jenniId,
+        content: args.content,
+        mentions: [],
+        routedToAgentIds: [],
+        kind: "text",
+        createdAt: ts,
+      });
+      await ctx.db.patch(roomId, {
+        lastMessageAt: ts,
+        lastMessagePreview: args.content.slice(0, 140),
+        messageCount: (room.messageCount ?? 0) + 1,
+        updatedAt: ts,
+      });
+      return { messageId };
+    }
+    if (args.scope === "dm") {
+      const id = ctx.db.normalizeId("directThreads", args.scopeId);
+      if (!id) return { messageId: null };
+      const t = await ctx.db.get(id);
+      if (!t) return { messageId: null };
+      await postFromJenni(ctx, id, jenniId, args.content);
+      return { messageId: id };
+    }
+    const id = ctx.db.normalizeId("dmGroups", args.scopeId);
+    if (!id) return { messageId: null };
+    const g = await ctx.db.get(id);
+    if (!g) return { messageId: null };
+    const messageId = await ctx.db.insert("dmGroupMessages", {
+      groupId: id,
       authorUserId: jenniId,
       content: args.content,
-      mentions: [],
-      routedToAgentIds: [],
-      kind: "text",
       createdAt: ts,
     });
-    await ctx.db.patch(args.roomId, {
+    await ctx.db.patch(id, {
       lastMessageAt: ts,
       lastMessagePreview: args.content.slice(0, 140),
-      messageCount: (room.messageCount ?? 0) + 1,
-      updatedAt: ts,
+      lastMessageByUserId: jenniId,
+      messageCount: g.messageCount + 1,
     });
     return { messageId };
   },
 });
 
-/** Recent room transcript + names, for Jenni's reply context. */
-export const loadJenniContext = internalQuery({
-  args: { roomId: v.id("chatRooms") },
+/** Recent transcript + a human label for Jenni's reply context, any scope. */
+export const loadJenniContextScoped = internalQuery({
+  args: { scope: jenniScope, scopeId: v.string() },
   handler: async (ctx, args) => {
-    const room = await ctx.db.get(args.roomId);
-    if (!room) return null;
-    const company = await ctx.db.get(room.companyId);
     const jenniProfile = await ctx.db
       .query("profiles")
       .withIndex("by_username", (q) => q.eq("username", JENNI_USERNAME))
       .unique();
     const jenniUserId = jenniProfile?.userId;
-
-    const rows = await ctx.db
-      .query("roomMessages")
-      .withIndex("by_room", (q) => q.eq("roomId", args.roomId))
-      .order("desc")
-      .take(16);
-    rows.reverse();
-
+    const nameOf = async (uid: Id<"users">) => {
+      if (jenniUserId && String(uid) === String(jenniUserId)) return "Jenni";
+      const p = await ctx.db
+        .query("profiles")
+        .withIndex("by_user", (q) => q.eq("userId", uid))
+        .unique();
+      return p?.displayName ?? "User";
+    };
     const recent: Array<{ role: "user" | "assistant"; content: string }> = [];
-    for (const m of rows) {
-      if (m.pending || m.kind !== "text" || !m.content?.trim()) continue;
-      let speaker = "User";
-      if (m.authorType === "agent" && m.authorAgentId) {
-        const a = await ctx.db.get(m.authorAgentId);
-        speaker = a?.name ?? "Agent";
-      } else if (m.authorUserId) {
-        if (jenniUserId && String(m.authorUserId) === String(jenniUserId)) {
-          recent.push({ role: "assistant", content: m.content });
-          continue;
+    let label = "a call";
+    let companyId: Id<"companies"> | null = null;
+    let roomName: string | null = null;
+
+    if (args.scope === "room") {
+      const roomId = ctx.db.normalizeId("chatRooms", args.scopeId);
+      if (!roomId) return null;
+      const room = await ctx.db.get(roomId);
+      if (!room) return null;
+      const company = await ctx.db.get(room.companyId);
+      companyId = room.companyId;
+      roomName = room.name;
+      label = `the "${room.name}" channel of ${company?.name ?? "a workspace"}`;
+      const rows = await ctx.db
+        .query("roomMessages")
+        .withIndex("by_room", (q) => q.eq("roomId", roomId))
+        .order("desc")
+        .take(16);
+      rows.reverse();
+      for (const m of rows) {
+        if (m.pending || m.kind !== "text" || !m.content?.trim()) continue;
+        if (m.authorType === "agent" && m.authorAgentId) {
+          const a = await ctx.db.get(m.authorAgentId);
+          recent.push({ role: "user", content: `${a?.name ?? "Agent"}: ${m.content}` });
+        } else if (m.authorUserId) {
+          const who = await nameOf(m.authorUserId);
+          if (who === "Jenni") recent.push({ role: "assistant", content: m.content });
+          else recent.push({ role: "user", content: `${who}: ${m.content}` });
         }
-        const p = await ctx.db
-          .query("profiles")
-          .withIndex("by_user", (q) => q.eq("userId", m.authorUserId!))
-          .unique();
-        speaker = p?.displayName ?? "User";
-      } else if (m.authorType === "system") {
-        speaker = "System";
       }
-      recent.push({ role: "user", content: `${speaker}: ${m.content}` });
+    } else if (args.scope === "dm") {
+      const id = ctx.db.normalizeId("directThreads", args.scopeId);
+      if (!id) return null;
+      const t = await ctx.db.get(id);
+      if (!t) return null;
+      label = "your direct message";
+      const rows = await ctx.db
+        .query("directMessages")
+        .withIndex("by_thread", (q) => q.eq("threadId", id))
+        .order("desc")
+        .take(16);
+      rows.reverse();
+      for (const m of rows) {
+        if (m.deletedAt != null || !m.content?.trim()) continue;
+        const who = await nameOf(m.authorUserId);
+        if (who === "Jenni") recent.push({ role: "assistant", content: m.content });
+        else recent.push({ role: "user", content: `${who}: ${m.content}` });
+      }
+    } else {
+      const id = ctx.db.normalizeId("dmGroups", args.scopeId);
+      if (!id) return null;
+      const g = await ctx.db.get(id);
+      if (!g) return null;
+      label = g.title ? `the "${g.title}" group chat` : "the group chat";
+      const rows = await ctx.db
+        .query("dmGroupMessages")
+        .withIndex("by_group", (q) => q.eq("groupId", id))
+        .order("desc")
+        .take(16);
+      rows.reverse();
+      for (const m of rows) {
+        if (m.deletedAt != null || !m.content?.trim()) continue;
+        const who = await nameOf(m.authorUserId);
+        if (who === "Jenni") recent.push({ role: "assistant", content: m.content });
+        else recent.push({ role: "user", content: `${who}: ${m.content}` });
+      }
     }
 
-    return {
-      roomName: room.name,
-      companyId: room.companyId,
-      companyName: company?.name ?? "this workspace",
-      recent,
-    };
+    return { label, companyId, roomName, recent };
   },
 });
 
 /**
- * Generate Jenni's spoken reply: answer the request, post it to the channel
- * chat as Jenni, drive the overlay, speak it via the Worker (TTS), and DM the
- * asker a link back to the channel.
+ * Generate Jenni's spoken reply for ANY scope: answer, post it into the
+ * conversation as Jenni, drive the overlay, and speak it via the Worker. For
+ * room scope she also DMs the asker a link back to the channel.
  */
 export const runVoiceReply = internalAction({
   args: {
     sessionId: v.id("voiceAgentSessions"),
-    roomId: v.id("chatRooms"),
-    companyId: v.id("companies"),
+    scope: jenniScope,
+    scopeId: v.string(),
     userId: v.id("users"),
     request: v.string(),
   },
   handler: async (ctx, args) => {
     const config = await ctx.runQuery(internal.jenni.getJenniConfig, {});
-    const context = await ctx.runQuery(internal.jenni.loadJenniContext, {
-      roomId: args.roomId,
+    const context = await ctx.runQuery(internal.jenni.loadJenniContextScoped, {
+      scope: args.scope,
+      scopeId: args.scopeId,
     });
 
     const system =
       `${config.systemPrompt}\n\n` +
-      `You're speaking aloud in a live voice call in the "${context?.roomName ?? "voice"}" ` +
-      `channel of ${context?.companyName ?? "a workspace"}. Keep your reply concise and ` +
-      `conversational (2–4 sentences) since it's read out loud.`;
+      `You're speaking aloud in a live voice call in ${context?.label ?? "a call"}. ` +
+      `Keep your reply concise and conversational (2–4 sentences) since it's read ` +
+      `out loud. The person may keep talking with you after this.`;
 
     const messages: Array<{ role: "user" | "assistant"; content: string }> =
       context?.recent ? [...context.recent] : [];
@@ -508,8 +583,9 @@ export const runVoiceReply = internalAction({
       answer = "Sorry, I hit a snag reaching my brain. Try me again in a sec.";
     }
 
-    const posted = await ctx.runMutation(internal.jenni.postJenniRoomMessage, {
-      roomId: args.roomId,
+    const posted = await ctx.runMutation(internal.jenni.postJenniMessageScoped, {
+      scope: args.scope,
+      scopeId: args.scopeId,
       content: answer,
     });
     await ctx.runMutation(internal.voiceAgents.completeSession, {
@@ -521,16 +597,46 @@ export const runVoiceReply = internalAction({
       text: answer,
     });
 
-    const room = context?.roomName ?? "a voice channel";
-    const url =
-      `/company/${args.companyId}?view=room&room=${args.roomId}` +
-      (posted.messageId ? `&msg=${posted.messageId}` : "");
-    const dm =
-      `🛰️ You asked me in **#${room}**:\n> ${args.request}\n\n${answer}\n\n` +
-      `[Open #${room}](${url})`;
-    await ctx.runMutation(internal.jenni.dmJenniLink, {
-      userId: args.userId,
-      text: dm,
+    // Room scope: DM the asker a link back to the channel (they're not in the
+    // channel's text chat otherwise). DM/group: they're already here.
+    if (args.scope === "room" && context?.companyId) {
+      const room = context.roomName ?? "a voice channel";
+      const url =
+        `/company/${context.companyId}?view=room&room=${args.scopeId}` +
+        (posted.messageId ? `&msg=${posted.messageId}` : "");
+      await ctx.runMutation(internal.jenni.dmJenniLink, {
+        userId: args.userId,
+        text: `🛰️ You asked me in **#${room}**:\n> ${args.request}\n\n${answer}\n\n[Open #${room}](${url})`,
+      });
+    }
+  },
+});
+
+/**
+ * Announce Jenni joining a call (persistent "hey Jenni join"): post + speak a
+ * short greeting, which also makes the Worker join the meeting as a participant.
+ * The session then stays in listening for follow-up questions.
+ */
+export const announceJoin = internalAction({
+  args: {
+    sessionId: v.id("voiceAgentSessions"),
+    scope: jenniScope,
+    scopeId: v.string(),
+    text: v.string(),
+  },
+  handler: async (ctx, args) => {
+    await ctx.runMutation(internal.jenni.postJenniMessageScoped, {
+      scope: args.scope,
+      scopeId: args.scopeId,
+      content: args.text,
+    });
+    await ctx.runMutation(internal.voiceAgents.completeSession, {
+      sessionId: args.sessionId,
+      response: args.text,
+    });
+    await ctx.scheduler.runAfter(0, internal.voiceAgents.speakViaWorker, {
+      sessionId: args.sessionId,
+      text: args.text,
     });
   },
 });

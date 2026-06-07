@@ -35,6 +35,11 @@ const scopeValidator = v.union(
   v.literal("group"),
 );
 
+type Scope = "room" | "dm" | "group";
+
+/** How long a session stays in "listening" awaiting a follow-up before it ends. */
+const FOLLOWUP_WINDOW_MS = 25_000;
+
 function tokenize(s: string): string {
   return s.toLowerCase().replace(/[^a-z0-9]/g, "");
 }
@@ -84,55 +89,94 @@ async function dispatchReply(
   ctx: MutationCtx,
   args: {
     sessionId: Id<"voiceAgentSessions">;
+    scope: Scope;
     scopeId: string;
     request: string;
     viewer: Id<"users">;
-    /** Company agent, or null when this is the global system agent (Jenni). */
+    /** Company agent (room scope), or null for the global system agent (Jenni). */
     agentId: Id<"agents"> | null;
     systemSlug: string | null;
   },
 ) {
-  const roomId = ctx.db.normalizeId("chatRooms", args.scopeId);
-  if (!roomId) return;
-  const room = await ctx.db.get(roomId);
-  if (!room) return;
-
   const ts = now();
-  await ctx.db.insert("roomMessages", {
-    roomId,
-    companyId: room.companyId,
-    authorType: "user",
-    authorUserId: args.viewer,
-    content: args.request,
-    mentions: args.agentId ? [args.agentId] : [],
-    routedToAgentIds: args.agentId ? [args.agentId] : [],
-    taskId: room.taskId,
-    kind: "text",
-    createdAt: ts,
-  });
-  await ctx.db.patch(roomId, {
-    lastMessageAt: ts,
-    lastMessagePreview: args.request.slice(0, 140),
-    messageCount: (room.messageCount ?? 0) + 1,
-    updatedAt: ts,
-  });
+  const preview = args.request.slice(0, 140);
 
-  if (args.agentId) {
-    // Company agent → LEAN voice reply (fast single-shot, not the 6-step tool
-    // loop). Posts to chat + overlay + speaks. Full task work is via @mention.
-    await ctx.scheduler.runAfter(120, internal.voiceAgents.runVoiceReply, {
-      sessionId: args.sessionId,
-      roomId,
-      agentId: args.agentId,
-      request: args.request,
-    });
-  } else if (args.systemSlug === JENNI_SLUG) {
-    // Jenni (global system agent) → her own brain; replies in chat, speaks via
-    // the Worker, and DMs the asker a link.
-    await ctx.scheduler.runAfter(150, internal.jenni.runVoiceReply, {
-      sessionId: args.sessionId,
+  // 1) Post the spoken request into the conversation (as the summoning user).
+  if (args.scope === "room") {
+    const roomId = ctx.db.normalizeId("chatRooms", args.scopeId);
+    if (!roomId) return;
+    const room = await ctx.db.get(roomId);
+    if (!room) return;
+    await ctx.db.insert("roomMessages", {
       roomId,
       companyId: room.companyId,
+      authorType: "user",
+      authorUserId: args.viewer,
+      content: args.request,
+      mentions: args.agentId ? [args.agentId] : [],
+      routedToAgentIds: args.agentId ? [args.agentId] : [],
+      taskId: room.taskId,
+      kind: "text",
+      createdAt: ts,
+    });
+    await ctx.db.patch(roomId, {
+      lastMessageAt: ts,
+      lastMessagePreview: preview,
+      messageCount: (room.messageCount ?? 0) + 1,
+      updatedAt: ts,
+    });
+    // Company agent → lean voice reply (room scope only).
+    if (args.agentId) {
+      await ctx.scheduler.runAfter(120, internal.voiceAgents.runVoiceReply, {
+        sessionId: args.sessionId,
+        roomId,
+        agentId: args.agentId,
+        request: args.request,
+      });
+      return;
+    }
+  } else if (args.scope === "dm") {
+    const id = ctx.db.normalizeId("directThreads", args.scopeId);
+    if (!id) return;
+    const t = await ctx.db.get(id);
+    if (!t) return;
+    await ctx.db.insert("directMessages", {
+      threadId: id,
+      authorUserId: args.viewer,
+      content: args.request,
+      createdAt: ts,
+    });
+    await ctx.db.patch(id, {
+      lastMessageAt: ts,
+      lastMessagePreview: preview,
+      lastMessageByUserId: args.viewer,
+      messageCount: t.messageCount + 1,
+    });
+  } else {
+    const id = ctx.db.normalizeId("dmGroups", args.scopeId);
+    if (!id) return;
+    const g = await ctx.db.get(id);
+    if (!g) return;
+    await ctx.db.insert("dmGroupMessages", {
+      groupId: id,
+      authorUserId: args.viewer,
+      content: args.request,
+      createdAt: ts,
+    });
+    await ctx.db.patch(id, {
+      lastMessageAt: ts,
+      lastMessagePreview: preview,
+      lastMessageByUserId: args.viewer,
+      messageCount: g.messageCount + 1,
+    });
+  }
+
+  // 2) Jenni (any scope) replies via her own brain → chat + overlay + voice.
+  if (args.systemSlug === JENNI_SLUG) {
+    await ctx.scheduler.runAfter(150, internal.jenni.runVoiceReply, {
+      sessionId: args.sessionId,
+      scope: args.scope,
+      scopeId: args.scopeId,
       userId: args.viewer,
       request: args.request,
     });
@@ -150,7 +194,8 @@ export const summon = mutation({
   args: {
     scope: scopeValidator,
     scopeId: v.string(),
-    companyId: v.id("companies"),
+    /** Required for company agents (room scope). Absent in DM/group calls. */
+    companyId: v.optional(v.id("companies")),
     name: v.string(),
     request: v.optional(v.string()),
     persistent: v.optional(v.boolean()),
@@ -160,8 +205,40 @@ export const summon = mutation({
   handler: async (ctx, args) => {
     const viewer = await getViewerId(ctx);
     if (!viewer) return { found: false as const };
-    const access = await tryCompany(ctx, args.companyId);
-    if (!access) return { found: false as const };
+
+    // Access check + resolve the bound meeting id, per scope.
+    let meetingId: string | undefined;
+    if (args.scope === "room") {
+      if (!args.companyId || !(await tryCompany(ctx, args.companyId))) {
+        return { found: false as const };
+      }
+      const rid = ctx.db.normalizeId("chatRooms", args.scopeId);
+      const room = rid ? await ctx.db.get(rid) : null;
+      meetingId = room?.realtimeMeetingId ?? undefined;
+    } else if (args.scope === "dm") {
+      const id = ctx.db.normalizeId("directThreads", args.scopeId);
+      const t = id ? await ctx.db.get(id) : null;
+      if (
+        !t ||
+        (String(t.userAId) !== String(viewer) &&
+          String(t.userBId) !== String(viewer))
+      ) {
+        return { found: false as const };
+      }
+      meetingId = t.realtimeMeetingId ?? undefined;
+    } else {
+      const id = ctx.db.normalizeId("dmGroups", args.scopeId);
+      if (!id) return { found: false as const };
+      const mem = await ctx.db
+        .query("dmGroupMembers")
+        .withIndex("by_group_user", (q) =>
+          q.eq("groupId", id).eq("userId", viewer),
+        )
+        .unique();
+      if (!mem) return { found: false as const };
+      const g = await ctx.db.get(id);
+      meetingId = g?.realtimeMeetingId ?? undefined;
+    }
 
     // Cross-client dedup: if this exact utterance already summoned, return it.
     const current = await ctx.db
@@ -183,8 +260,8 @@ export const summon = mutation({
       }
     }
 
-    // Resolve the target: the global system agent (Jenni) if the name is
-    // reserved, otherwise a company agent.
+    // Resolve the target. Jenni (reserved name) works in ANY scope; company
+    // agents only in room scope (they belong to a company).
     let target:
       | {
           agentId: Id<"agents"> | null;
@@ -210,6 +287,9 @@ export const summon = mutation({
         accentColor: cfg?.accentColor ?? JENNI_CONFIG_DEFAULTS.accentColor,
       };
     } else {
+      if (args.scope !== "room" || !args.companyId) {
+        return { found: false as const }; // only Jenni is summonable in DM/group
+      }
       const agent = await findAgent(ctx, args.companyId, args.name);
       if (!agent) return { found: false as const };
       target = {
@@ -224,13 +304,6 @@ export const summon = mutation({
     const request = args.request?.trim() || undefined;
     const persistent = !!args.persistent;
     const ts = now();
-
-    let meetingId: string | undefined;
-    const rid = ctx.db.normalizeId("chatRooms", args.scopeId);
-    if (rid) {
-      const room = await ctx.db.get(rid);
-      meetingId = room?.realtimeMeetingId ?? undefined;
-    }
 
     // One orb at a time per call — clear any prior session for this target.
     for (const s of current) await ctx.db.delete(s._id);
@@ -257,11 +330,21 @@ export const summon = mutation({
     if (request) {
       await dispatchReply(ctx, {
         sessionId,
+        scope: args.scope,
         scopeId: args.scopeId,
         request,
         viewer,
         agentId: target.agentId,
         systemSlug: target.systemSlug,
+      });
+    } else if (persistent && target.systemSlug === JENNI_SLUG) {
+      // "hey Jenni join" — she joins the call as a participant + greets, then
+      // stays in listening for follow-up questions.
+      await ctx.scheduler.runAfter(0, internal.jenni.announceJoin, {
+        sessionId,
+        scope: args.scope,
+        scopeId: args.scopeId,
+        text: `Hey, ${target.name} here — I'm in the call. Ask me anything.`,
       });
     }
 
@@ -294,6 +377,7 @@ export const submitVoiceRequest = mutation({
     });
     await dispatchReply(ctx, {
       sessionId: args.sessionId,
+      scope: session.scope,
       scopeId: session.scopeId,
       request,
       viewer,
@@ -304,12 +388,13 @@ export const submitVoiceRequest = mutation({
   },
 });
 
-/** Manually dismiss the overlay (non-persistent sessions only). */
+/** Manually end a session ("stop"/"that's all"/close). Ends it regardless of
+ * persistence — an explicit stop dismisses Jenni from the conversation. */
 export const dismissSession = mutation({
   args: { sessionId: v.id("voiceAgentSessions") },
   handler: async (ctx, args) => {
     const s = await ctx.db.get(args.sessionId);
-    if (s && !s.persistent) await ctx.db.delete(args.sessionId);
+    if (s) await ctx.db.delete(args.sessionId);
     return { ok: true };
   },
 });
@@ -368,7 +453,7 @@ export const completeSession = internalMutation({
         response: text || "Sorry, I hit a snag.",
         updatedAt: ts,
       });
-      await ctx.scheduler.runAfter(4000, internal.voiceAgents.endSession, {
+      await ctx.scheduler.runAfter(4000, internal.voiceAgents.afterSpeak, {
         sessionId: args.sessionId,
       });
       return { ok: true };
@@ -382,7 +467,7 @@ export const completeSession = internalMutation({
     // Approximate spoken duration so the orb lingers while the reply is read out.
     const words = text ? text.split(/\s+/).length : 0;
     const speakMs = Math.min(22_000, Math.max(4500, words * 320));
-    await ctx.scheduler.runAfter(speakMs, internal.voiceAgents.endSession, {
+    await ctx.scheduler.runAfter(speakMs, internal.voiceAgents.afterSpeak, {
       sessionId: args.sessionId,
     });
     return { ok: true };
@@ -466,24 +551,46 @@ export const speakViaWorker = internalAction({
   },
 });
 
-/** End a session: delete it, or (persistent) drop back to idle "listening". */
-export const endSession = internalMutation({
+/**
+ * After Jenni/the agent finishes speaking, drop back to "listening" so the user
+ * can ask a follow-up WITHOUT re-saying the wake word (conversational mode).
+ * Then schedule an idle cleanup that ends the session after a quiet window.
+ */
+export const afterSpeak = internalMutation({
   args: { sessionId: v.id("voiceAgentSessions") },
   handler: async (ctx, args) => {
     const s = await ctx.db.get(args.sessionId);
     if (!s) return { ok: false };
-    // Only end if still in the speaking/done phase (a fresh summon may have
-    // re-armed this session in the meantime).
+    // A fresh summon/follow-up may have re-armed this session already.
     if (s.state !== "speaking" && s.state !== "done") return { ok: false };
-    if (s.persistent) {
-      await ctx.db.patch(args.sessionId, {
-        state: "listening",
-        request: undefined,
-        response: undefined,
-        updatedAt: now(),
-      });
-      return { ok: true, kept: true };
-    }
+    await ctx.db.patch(args.sessionId, {
+      state: "listening",
+      request: undefined,
+      response: undefined,
+      updatedAt: now(),
+    });
+    await ctx.scheduler.runAfter(
+      FOLLOWUP_WINDOW_MS,
+      internal.voiceAgents.idleCleanup,
+      { sessionId: args.sessionId },
+    );
+    return { ok: true };
+  },
+});
+
+/**
+ * End a session that's been idle in "listening" past the follow-up window —
+ * unless it's a persistent join (Jenni stays in the call) or a follow-up
+ * refreshed `updatedAt` (a new cleanup is already scheduled for it).
+ */
+export const idleCleanup = internalMutation({
+  args: { sessionId: v.id("voiceAgentSessions") },
+  handler: async (ctx, args) => {
+    const s = await ctx.db.get(args.sessionId);
+    if (!s) return { ok: false };
+    if (s.state !== "listening") return { ok: false }; // re-engaged
+    if (now() - s.updatedAt < FOLLOWUP_WINDOW_MS - 1000) return { ok: false };
+    if (s.persistent) return { ok: true, kept: true }; // joined the call — stays
     await ctx.db.delete(args.sessionId);
     return { ok: true };
   },

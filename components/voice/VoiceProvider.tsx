@@ -119,6 +119,12 @@ function sameTarget(a: VoiceTarget | null, b: VoiceTarget | null): boolean {
   return !!a && !!b && a.scope === b.scope && a.id === b.id;
 }
 
+/** Conversational follow-up window — next utterance continues the convo. */
+const CONVO_WINDOW_MS = 25_000;
+/** Phrases that END a voice-agent conversation. */
+const STOP_PHRASE =
+  /^\s*(?:stop|end|that'?s all|that is all|never\s?mind|cancel|dismiss|no thanks?|we'?re good|good ?bye|bye jenni|leave|go away|thank you,? jenni|thanks,? jenni)\b/i;
+
 /** High-res clock (falls back to Date.now when performance is unavailable). */
 function perfNow(): number {
   return typeof performance !== "undefined" ? performance.now() : Date.now();
@@ -167,6 +173,7 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
   const heartbeatMut = useMutation(api.voiceData.heartbeatVoice);
   const summonMut = useMutation(api.voiceAgents.summon);
   const submitVoiceRequestMut = useMutation(api.voiceAgents.submitVoiceRequest);
+  const dismissSessionMut = useMutation(api.voiceAgents.dismissSession);
 
   const [activeTarget, setActiveTarget] = React.useState<VoiceTarget | null>(
     null,
@@ -346,16 +353,19 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
     [refreshDevices],
   );
 
-  // Wake-word ("hey <agent> …") handler. Runs in voice channels (room scope).
-  // We DON'T try to identify the local speaker (the transcript's
-  // customParticipantId isn't reliably populated) — instead every client may
-  // fire and the server dedups by `utteranceId`, so a given utterance summons
-  // exactly once no matter how many people are in the call.
+  // Wake-word ("hey <agent> …") handler. Works in voice channels (room scope,
+  // any company agent + Jenni) AND in DM/group calls (Jenni only — no company).
+  // We DON'T identify the local speaker (transcript customParticipantId isn't
+  // reliable); every client may fire and the server dedups by `utteranceId`.
+  //
+  // Conversational mode: after a reply the session stays "listening", so the
+  // NEXT utterance (no wake word needed) continues the conversation — until a
+  // stop phrase or a quiet window. Saying "hey <name>" again re-engages/switches.
   const handleWakeWord = React.useCallback(
     async (text: string, utteranceId: string) => {
       const target = activeTargetRef.current;
-      if (!target || target.scope !== "room" || !target.companyId) return;
-      const companyId = target.companyId as Id<"companies">;
+      if (!target) return;
+      const companyId = target.companyId as Id<"companies"> | undefined;
 
       const m = text.match(
         /^\s*(?:hey|hi|yo|okay|ok)[\s,]+([a-z][a-z'’-]*)\b([\s\S]*)$/i,
@@ -370,7 +380,7 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
         awaitingRequestRef.current = null;
         try {
           const res = await summonMut({
-            scope: "room",
+            scope: target.scope,
             scopeId: target.id,
             companyId,
             name,
@@ -378,10 +388,11 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
             persistent,
             utteranceId,
           });
-          if (res?.found && !request && res.sessionId) {
+          // Keep the conversation open for follow-ups (with or without request).
+          if (res?.found && res.sessionId) {
             awaitingRequestRef.current = {
               sessionId: res.sessionId,
-              expiresAt: Date.now() + 12_000,
+              expiresAt: Date.now() + CONVO_WINDOW_MS,
             };
           }
         } catch {
@@ -390,24 +401,34 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
         return;
       }
 
-      // Not a wake word — if an agent is waiting (was summoned bare), use this
-      // utterance as the request.
+      // No wake word — if a conversation is open, this is a follow-up or a stop.
       const pending = awaitingRequestRef.current;
-      if (pending && Date.now() < pending.expiresAt) {
+      if (!pending || Date.now() >= pending.expiresAt) {
+        if (pending) awaitingRequestRef.current = null;
+        return;
+      }
+      const sessionId = pending.sessionId as Id<"voiceAgentSessions">;
+      if (STOP_PHRASE.test(text)) {
         awaitingRequestRef.current = null;
         try {
-          await submitVoiceRequestMut({
-            sessionId: pending.sessionId as Id<"voiceAgentSessions">,
-            request: text,
-          });
+          await dismissSessionMut({ sessionId });
         } catch {
-          /* submit failed — silent */
+          /* ignore */
         }
-      } else if (pending) {
-        awaitingRequestRef.current = null;
+        return;
+      }
+      // Continue the conversation; re-arm the window for the next turn.
+      awaitingRequestRef.current = {
+        sessionId,
+        expiresAt: Date.now() + CONVO_WINDOW_MS,
+      };
+      try {
+        await submitVoiceRequestMut({ sessionId, request: text });
+      } catch {
+        /* submit failed — silent */
       }
     },
-    [summonMut, submitVoiceRequestMut],
+    [summonMut, submitVoiceRequestMut, dismissSessionMut],
   );
 
   // Live captions: upsert by utterance id, keep the last few lines, and clear
