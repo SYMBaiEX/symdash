@@ -46,6 +46,8 @@ import type * as lib_worldgen from "../lib/worldgen.js";
 import type * as members from "../members.js";
 import type * as nav from "../nav.js";
 import type * as notifications from "../notifications.js";
+import type * as push from "../push.js";
+import type * as pushNode from "../pushNode.js";
 import type * as roles from "../roles.js";
 import type * as rooms from "../rooms.js";
 import type * as runtime from "../runtime.js";
@@ -105,6 +107,8 @@ declare const fullApi: ApiFromModules<{
   members: typeof members;
   nav: typeof nav;
   notifications: typeof notifications;
+  push: typeof push;
+  pushNode: typeof pushNode;
   roles: typeof roles;
   rooms: typeof rooms;
   runtime: typeof runtime;

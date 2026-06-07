@@ -1,5 +1,6 @@
 import { query, mutation, internalMutation } from "./_generated/server";
 import { v } from "convex/values";
+import { internal } from "./_generated/api";
 import { requireViewer, now } from "./lib/access";
 
 // ---------------------------------------------------------------------------
@@ -131,6 +132,20 @@ export const create = internalMutation({
       data: args.data,
       createdAt: now(),
     });
+
+    // Fan out a web push to the recipient's installed devices (best-effort).
+    if (args.userId) {
+      await ctx.scheduler.runAfter(0, internal.pushNode.deliver, {
+        userId: args.userId,
+        payload: {
+          title: args.title,
+          body: args.body,
+          url: args.link ?? "/command-center",
+          tag: args.type,
+        },
+      });
+    }
+
     return id;
   },
 });
@@ -176,6 +191,21 @@ export const createForCompanyMembers = internalMutation({
           link: args.link,
           data: args.data,
           createdAt: now(),
+        }),
+      ),
+    );
+
+    // Fan out web push to each member's devices (best-effort).
+    await Promise.all(
+      members.map((member) =>
+        ctx.scheduler.runAfter(0, internal.pushNode.deliver, {
+          userId: member.userId,
+          payload: {
+            title: args.title,
+            body: args.body,
+            url: args.link ?? "/command-center",
+            tag: args.type,
+          },
         }),
       ),
     );

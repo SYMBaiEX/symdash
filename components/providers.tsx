@@ -5,6 +5,8 @@ import { ConvexReactClient } from "convex/react";
 import { MotionConfig } from "motion/react";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { Toaster } from "@/components/ui/sonner";
+import { ServiceWorkerRegistrar } from "@/components/pwa/ServiceWorkerRegistrar";
+import { InstallPrompt } from "@/components/pwa/InstallPrompt";
 import { SPRING_SETTLE } from "@/lib/motion";
 
 // NOTE: do NOT set `expectAuth: true` here. On Vercel it leaves the Convex
@@ -38,6 +40,10 @@ export function Providers({ children }: { children: React.ReactNode }) {
         <div id="sc-alert" role="alert" aria-live="assertive" aria-atomic="true" className="sr-only" />
 
         <Toaster position="bottom-right" theme="dark" />
+
+        {/* PWA: service-worker lifecycle + add-to-home-screen prompt. */}
+        <ServiceWorkerRegistrar />
+        <InstallPrompt />
       </MotionConfig>
     </ConvexAuthNextjsProvider>
   );

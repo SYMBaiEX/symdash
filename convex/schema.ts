@@ -814,6 +814,22 @@ export default defineSchema({
     .index("by_company", ["companyId"])
     .index("by_user_read", ["userId", "read"]),
 
+  // Web Push (PWA) subscriptions. One row per browser/device endpoint; a user
+  // may have several. Keyed by the push endpoint so re-subscribes upsert.
+  pushSubscriptions: defineTable({
+    userId: v.id("users"),
+    endpoint: v.string(),
+    /** Client public key (base64url) used to encrypt the payload. */
+    p256dh: v.string(),
+    /** Client auth secret (base64url). */
+    auth: v.string(),
+    expirationTime: v.optional(v.number()),
+    userAgent: v.optional(v.string()),
+    createdAt: v.number(),
+  })
+    .index("by_user", ["userId"])
+    .index("by_endpoint", ["endpoint"]),
+
   chatMessages: defineTable({
     companyId: v.id("companies"),
     agentId: v.id("agents"),

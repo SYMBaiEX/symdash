@@ -13,9 +13,25 @@ const spaceGrotesk = Space_Grotesk({
 });
 
 export const metadata: Metadata = {
+  metadataBase: new URL(
+    process.env.NEXT_PUBLIC_SITE_URL ?? "https://spacecase.app",
+  ),
+  applicationName: "Space Case",
   title: "Space Case — AI Command Center",
   description:
     "Create AI-run companies, approve integrations, and watch agents do real work in a living deep-space command center.",
+  // The <link rel="manifest"> is injected automatically from app/manifest.ts.
+  appleWebApp: {
+    capable: true,
+    title: "Space Case",
+    statusBarStyle: "black-translucent",
+  },
+  formatDetection: { telephone: false },
+  icons: {
+    // favicon.ico + icon.svg are picked up by file convention; declare the
+    // Apple touch icon (generated into public/) explicitly.
+    apple: [{ url: "/apple-icon.png", sizes: "180x180", type: "image/png" }],
+  },
 };
 
 export const viewport: Viewport = {

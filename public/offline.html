@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#0B0C0E" />
+    <title>Offline — Space Case</title>
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #0b0c0e;
+        --fg: #f4f6f8;
+        --muted: #9aa3ad;
+        --glow: #8ed7f5;
+        --primary: #7fcbf0;
+        --line: rgba(143, 203, 240, 0.16);
+      }
+      * { box-sizing: border-box; }
+      html, body { height: 100%; margin: 0; }
+      body {
+        background:
+          radial-gradient(1200px 600px at 50% -10%, #11233a 0%, transparent 60%),
+          var(--bg);
+        color: var(--fg);
+        font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+        display: grid;
+        place-items: center;
+        padding: max(24px, env(safe-area-inset-top)) 24px;
+        text-align: center;
+      }
+      .card {
+        max-width: 30rem;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 1rem;
+      }
+      .glyph {
+        width: 84px;
+        height: 84px;
+        filter: drop-shadow(0 0 28px rgba(142, 215, 245, 0.35));
+        animation: float 6s ease-in-out infinite;
+      }
+      @keyframes float {
+        0%, 100% { transform: translateY(0); }
+        50% { transform: translateY(-6px); }
+      }
+      h1 { font-size: 1.5rem; margin: 0.25rem 0 0; letter-spacing: -0.01em; }
+      p { color: var(--muted); line-height: 1.55; margin: 0; }
+      .btn {
+        margin-top: 0.5rem;
+        appearance: none;
+        border: 1px solid var(--line);
+        background: color-mix(in oklab, var(--primary) 14%, transparent);
+        color: var(--fg);
+        font: inherit;
+        font-weight: 600;
+        padding: 0.65rem 1.25rem;
+        border-radius: 0.85rem;
+        cursor: pointer;
+        transition: background 160ms ease, transform 160ms ease;
+      }
+      .btn:hover { background: color-mix(in oklab, var(--primary) 24%, transparent); }
+      .btn:active { transform: translateY(1px); }
+      .hint { font-size: 0.8rem; color: var(--muted); opacity: 0.8; }
+      @media (prefers-reduced-motion: reduce) { .glyph { animation: none; } }
+    </style>
+  </head>
+  <body>
+    <main class="card">
+      <svg class="glyph" viewBox="0 0 64 64" aria-hidden="true">
+        <g transform="translate(32 32)">
+          <ellipse rx="24" ry="10" fill="none" stroke="#7FCBF0" stroke-width="2" opacity="0.6" transform="rotate(-28)" />
+          <path d="M0 -20 L4 -4 L20 0 L4 4 L0 20 L-4 4 L-20 0 L-4 -4 Z" fill="#8ED7F5" />
+          <circle r="4.5" fill="#F4F6F8" />
+        </g>
+      </svg>
+      <h1>You&rsquo;re offline</h1>
+      <p>
+        Space Case lost its connection to mission control. Your agents keep
+        working on the server &mdash; reconnect to pick up where you left off.
+      </p>
+      <button class="btn" onclick="location.reload()">Try reconnecting</button>
+      <p class="hint">This page will reload automatically when you&rsquo;re back online.</p>
+    </main>
+    <script>
+      // Auto-reload the moment connectivity returns.
+      window.addEventListener("online", () => location.reload());
+    </script>
+  </body>
+</html>

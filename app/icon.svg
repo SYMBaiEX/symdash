@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" role="img" aria-label="Space Case">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="38%" r="75%">
+      <stop offset="0%" stop-color="#11233a"/>
+      <stop offset="70%" stop-color="#0B0C0E"/>
+    </radialGradient>
+  </defs>
+  <rect width="64" height="64" rx="14" fill="url(#bg)"/>
+  <g transform="translate(32 32)">
+    <ellipse rx="24" ry="10" fill="none" stroke="#7FCBF0" stroke-width="2" opacity="0.6" transform="rotate(-28)"/>
+    <path d="M0 -20 L4 -4 L20 0 L4 4 L0 20 L-4 4 L-20 0 L-4 -4 Z" fill="#8ED7F5"/>
+    <circle r="4.5" fill="#F4F6F8"/>
+  </g>
+</svg>
