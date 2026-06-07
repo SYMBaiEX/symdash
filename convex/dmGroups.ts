@@ -5,6 +5,13 @@ import type { QueryCtx, MutationCtx } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { requireViewer, getViewerId, now } from "./lib/access";
 import { userCard } from "./friends";
+import { messageAttachments } from "./schema";
+import {
+  reactionView,
+  toggleReaction,
+  resolveAttachments,
+  previewText,
+} from "./lib/messages";
 
 /**
  * Group DMs (Discord-style multi-person direct messages). Workspace-global,
@@ -134,26 +141,44 @@ export const createGroup = mutation({
 
 /** Post a message to a group. Member-gated. Updates last-message + read mark. */
 export const sendGroupMessage = mutation({
-  args: { groupId: v.id("dmGroups"), content: v.string() },
+  args: {
+    groupId: v.id("dmGroups"),
+    content: v.string(),
+    attachments: v.optional(messageAttachments),
+    replyToMessageId: v.optional(v.id("dmGroupMessages")),
+  },
   handler: async (ctx, args) => {
     const viewerId = await requireViewer(ctx);
     const mem = await membership(ctx, args.groupId, viewerId);
     if (!mem) throw new Error("Not a member of this group");
     const content = args.content.trim();
-    if (!content) return { messageId: null };
+    const attachments = args.attachments ?? [];
+    if (!content && attachments.length === 0) return { messageId: null };
     const group = await ctx.db.get(args.groupId);
     if (!group) throw new Error("Group not found");
+
+    // Only quote a message from this same group.
+    let replyToMessageId: Id<"dmGroupMessages"> | undefined;
+    if (args.replyToMessageId) {
+      const parent = await ctx.db.get(args.replyToMessageId);
+      if (parent && String(parent.groupId) === String(args.groupId)) {
+        replyToMessageId = args.replyToMessageId;
+      }
+    }
 
     const ts = now();
     const messageId = await ctx.db.insert("dmGroupMessages", {
       groupId: args.groupId,
       authorUserId: viewerId,
       content,
+      ...(attachments.length ? { attachments } : {}),
+      ...(replyToMessageId ? { replyToMessageId } : {}),
       createdAt: ts,
     });
+    const preview = previewText(content, attachments.length, false);
     await ctx.db.patch(args.groupId, {
       lastMessageAt: ts,
-      lastMessagePreview: content.slice(0, 140),
+      lastMessagePreview: preview.slice(0, 140),
       lastMessageByUserId: viewerId,
       messageCount: group.messageCount + 1,
     });
@@ -172,7 +197,7 @@ export const sendGroupMessage = mutation({
         userId: m.userId,
         type: "dm_group",
         title: groupName,
-        body: `${sender.name}: ${content.slice(0, 120)}`,
+        body: `${sender.name}: ${preview.slice(0, 120)}`,
         level: "info" as const,
         link: `/dms?group=${args.groupId}`,
       });
@@ -189,6 +214,94 @@ export const markGroupRead = mutation({
     const mem = await membership(ctx, args.groupId, viewerId);
     if (!mem) return { ok: false };
     await ctx.db.patch(mem._id, { lastReadAt: now() });
+    return { ok: true };
+  },
+});
+
+// ---------------------------------------------------------------------------
+// Message interactions: react / edit / delete / pin (member-gated).
+// ---------------------------------------------------------------------------
+
+/** Load a group message, asserting the viewer belongs to its group. */
+async function groupMessageIfMember(
+  ctx: MutationCtx,
+  messageId: Id<"dmGroupMessages">,
+  viewerId: Id<"users">,
+) {
+  const msg = await ctx.db.get(messageId);
+  if (!msg) return null;
+  const mem = await membership(ctx, msg.groupId, viewerId);
+  if (!mem) return null;
+  return { msg, mem };
+}
+
+/** Toggle an emoji reaction. Any member may react. */
+export const reactToGroupMessage = mutation({
+  args: { messageId: v.id("dmGroupMessages"), emoji: v.string() },
+  handler: async (ctx, args) => {
+    const viewerId = await requireViewer(ctx);
+    const found = await groupMessageIfMember(ctx, args.messageId, viewerId);
+    if (!found) throw new Error("No access to this message.");
+    if (found.msg.deletedAt != null) return { ok: false };
+    const emoji = args.emoji.slice(0, 16);
+    await ctx.db.patch(args.messageId, {
+      reactions: toggleReaction(found.msg.reactions, emoji, viewerId),
+    });
+    return { ok: true };
+  },
+});
+
+/** Edit your own group message. */
+export const editGroupMessage = mutation({
+  args: { messageId: v.id("dmGroupMessages"), content: v.string() },
+  handler: async (ctx, args) => {
+    const viewerId = await requireViewer(ctx);
+    const found = await groupMessageIfMember(ctx, args.messageId, viewerId);
+    if (!found) throw new Error("No access to this message.");
+    if (String(found.msg.authorUserId) !== String(viewerId)) {
+      throw new Error("You can only edit your own messages.");
+    }
+    if (found.msg.deletedAt != null) return { ok: false };
+    const content = args.content.trim();
+    if (!content && (found.msg.attachments?.length ?? 0) === 0) {
+      throw new Error("Message can't be empty.");
+    }
+    await ctx.db.patch(args.messageId, { content, editedAt: now() });
+    return { ok: true };
+  },
+});
+
+/** Soft-delete your own group message. */
+export const deleteGroupMessage = mutation({
+  args: { messageId: v.id("dmGroupMessages") },
+  handler: async (ctx, args) => {
+    const viewerId = await requireViewer(ctx);
+    const found = await groupMessageIfMember(ctx, args.messageId, viewerId);
+    if (!found) throw new Error("No access to this message.");
+    if (String(found.msg.authorUserId) !== String(viewerId)) {
+      throw new Error("You can only delete your own messages.");
+    }
+    await ctx.db.patch(args.messageId, {
+      deletedAt: now(),
+      content: "",
+      attachments: [],
+      reactions: [],
+    });
+    return { ok: true };
+  },
+});
+
+/** Pin / unpin a group message for everyone. Any member may pin. */
+export const setGroupMessagePinned = mutation({
+  args: { messageId: v.id("dmGroupMessages"), pinned: v.boolean() },
+  handler: async (ctx, args) => {
+    const viewerId = await requireViewer(ctx);
+    const found = await groupMessageIfMember(ctx, args.messageId, viewerId);
+    if (!found) throw new Error("No access to this message.");
+    await ctx.db.patch(args.messageId, {
+      pinnedAt: args.pinned ? now() : undefined,
+      pinnedByUserId: args.pinned ? viewerId : undefined,
+    });
     return { ok: true };
   },
 });
@@ -346,19 +459,55 @@ export const listGroupMessages = query({
       .take(limit);
     rows.reverse();
 
-    const nameById = new Map(allCards.map((c) => [c.userId, c]));
-    const messages = rows.map((m) => {
-      const card = nameById.get(m.authorUserId);
-      return {
-        id: m._id,
-        authorUserId: m.authorUserId,
-        authorName: card?.name ?? "User",
-        authorAvatarUrl: card?.avatarUrl ?? null,
-        mine: m.authorUserId === viewerId,
-        content: m.content,
-        createdAt: m.createdAt,
-      };
-    });
+    const nameById = new Map(allCards.map((c) => [String(c.userId), c]));
+    const rowById = new Map(rows.map((r) => [String(r._id), r]));
+    const nameOf = (uid: Id<"users">) => nameById.get(String(uid))?.name ?? "User";
+
+    const messages = await Promise.all(
+      rows.map(async (m) => {
+        const card = nameById.get(String(m.authorUserId));
+        const deleted = m.deletedAt != null;
+        let replyTo = null as {
+          id: Id<"dmGroupMessages">;
+          authorName: string;
+          preview: string;
+          deleted: boolean;
+        } | null;
+        if (m.replyToMessageId) {
+          const parent =
+            rowById.get(String(m.replyToMessageId)) ??
+            (await ctx.db.get(m.replyToMessageId));
+          if (parent) {
+            const pDeleted = parent.deletedAt != null;
+            replyTo = {
+              id: parent._id,
+              authorName: nameOf(parent.authorUserId),
+              preview: previewText(
+                parent.content,
+                parent.attachments?.length ?? 0,
+                pDeleted,
+              ),
+              deleted: pDeleted,
+            };
+          }
+        }
+        return {
+          id: m._id,
+          authorUserId: m.authorUserId,
+          authorName: card?.name ?? "User",
+          authorAvatarUrl: card?.avatarUrl ?? null,
+          mine: m.authorUserId === viewerId,
+          content: deleted ? "" : m.content,
+          attachments: deleted ? [] : await resolveAttachments(ctx, m.attachments),
+          reactions: deleted ? [] : reactionView(m.reactions, viewerId),
+          replyTo,
+          editedAt: m.editedAt ?? null,
+          deleted,
+          pinned: m.pinnedAt != null,
+          createdAt: m.createdAt,
+        };
+      }),
+    );
 
     return {
       group: {

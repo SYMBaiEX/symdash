@@ -14,11 +14,26 @@ import { isOnline, useNowTick } from "@/lib/presence";
 import { DmCallControls, DmCallPanel } from "@/components/voice/DmCall";
 import { useTypingPing } from "@/hooks/useTyping";
 import { TypingIndicator } from "@/components/chat/TypingIndicator";
+import {
+  MessageReactions,
+  MessageHoverActions,
+  MessageReplyPreview,
+  MessageAttachments,
+  type ChatAttachment,
+  type ChatReaction,
+  type ChatReplyPreview,
+} from "@/components/chat/MessageInteractions";
+import {
+  useAttachmentUploads,
+  AttachButton,
+  AttachmentTray,
+} from "@/components/chat/AttachmentUploader";
 
 /**
  * UserDmTranscript — a 1:1 human↔human DM transcript + composer.
- * Backed by `api.directMessages.*` (no agents, no AI reply). Mirrors the agent
- * DM transcript's look so the merged DM home feels consistent.
+ * Backed by `api.directMessages.*` (no agents, no AI reply). Supports the full
+ * message-interaction layer: emoji reactions, reply/quote, edit + delete of your
+ * own messages, pin, copy, and media uploads (drag, paste, or the paperclip).
  */
 
 type UserMessage = {
@@ -28,8 +43,16 @@ type UserMessage = {
   authorAvatarUrl: string | null;
   mine: boolean;
   content: string;
+  attachments: ChatAttachment[];
+  reactions: ChatReaction[];
+  replyTo: ChatReplyPreview | null;
+  editedAt: number | null;
+  deleted: boolean;
+  pinned: boolean;
   createdAt: number;
 };
+
+type ReplyTarget = { id: Id<"directMessages">; authorName: string; preview: string };
 
 function dayLabel(ts: number, now: number): string {
   const d = new Date(ts);
@@ -45,6 +68,14 @@ function timeLabel(ts: number): string {
   return new Date(ts).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
 }
 
+/** A short, reply-banner-friendly preview of a message. */
+function quickPreview(m: UserMessage): string {
+  if (m.deleted) return "deleted message";
+  if (m.content.trim()) return m.content.trim();
+  if (m.attachments.length) return m.attachments.length === 1 ? "Attachment" : `${m.attachments.length} attachments`;
+  return "";
+}
+
 export function UserDmTranscript({
   threadId,
   fallbackName,
@@ -57,11 +88,18 @@ export function UserDmTranscript({
   const now = useNowTick();
   const data = useQuery(api.directMessages.listDirectMessages, { threadId, limit: 150 });
   const send = useMutation(api.directMessages.sendDirectMessage);
+  const react = useMutation(api.directMessages.reactToDirectMessage);
+  const editMessage = useMutation(api.directMessages.editDirectMessage);
+  const deleteMessage = useMutation(api.directMessages.deleteDirectMessage);
+  const setPinned = useMutation(api.directMessages.setDirectMessagePinned);
   const typing = useTypingPing("dm", threadId);
   const markRead = useMutation(api.directMessages.markDirectRead);
+  const uploads = useAttachmentUploads();
 
   const [draft, setDraft] = React.useState("");
   const [sending, setSending] = React.useState(false);
+  const [replyTarget, setReplyTarget] = React.useState<ReplyTarget | null>(null);
+  const [editing, setEditing] = React.useState<{ id: Id<"directMessages">; value: string } | null>(null);
   const scrollRef = React.useRef<HTMLDivElement | null>(null);
   const taRef = React.useRef<HTMLTextAreaElement | null>(null);
 
@@ -86,29 +124,97 @@ export function UserDmTranscript({
   const online = isOnline(thread?.lastActiveAt ?? null, now);
   const loading = data === undefined;
 
+  const focusComposer = React.useCallback(() => {
+    requestAnimationFrame(() => taRef.current?.focus());
+  }, []);
+
   const submit = React.useCallback(async () => {
     const content = draft.trim();
-    if (!content || sending) return;
+    const attachments = uploads.attachmentsPayload();
+    if ((!content && attachments.length === 0) || sending || uploads.uploading) return;
     setSending(true);
+    const prevDraft = draft;
     setDraft("");
+    const replyToMessageId = replyTarget?.id;
     try {
-      await send({ threadId, content });
+      await send({
+        threadId,
+        content,
+        ...(attachments.length ? { attachments } : {}),
+        ...(replyToMessageId ? { replyToMessageId } : {}),
+      });
+      uploads.clear();
+      setReplyTarget(null);
       typing.clear();
     } catch {
       toast.error("Couldn't send your message.");
-      setDraft(content);
+      setDraft(prevDraft);
     } finally {
       setSending(false);
       taRef.current?.focus();
     }
-  }, [draft, sending, send, threadId, typing]);
+  }, [draft, uploads, sending, send, threadId, typing, replyTarget]);
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === "Escape" && replyTarget) {
+      setReplyTarget(null);
+      return;
+    }
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
       void submit();
     }
   };
+
+  const onReact = React.useCallback(
+    (messageId: Id<"directMessages">, emoji: string) => {
+      void react({ messageId, emoji }).catch(() => toast.error("Couldn't react."));
+    },
+    [react],
+  );
+
+  const onReply = React.useCallback(
+    (m: UserMessage) => {
+      setReplyTarget({ id: m.id, authorName: m.mine ? "yourself" : m.authorName, preview: quickPreview(m) });
+      setEditing(null);
+      focusComposer();
+    },
+    [focusComposer],
+  );
+
+  const onCopy = React.useCallback((m: UserMessage) => {
+    void navigator.clipboard
+      .writeText(m.content)
+      .then(() => toast.success("Copied to clipboard"))
+      .catch(() => toast.error("Couldn't copy."));
+  }, []);
+
+  const onPin = React.useCallback(
+    (m: UserMessage) => {
+      void setPinned({ messageId: m.id, pinned: !m.pinned })
+        .then(() => toast.success(m.pinned ? "Unpinned" : "Pinned"))
+        .catch(() => toast.error("Couldn't update pin."));
+    },
+    [setPinned],
+  );
+
+  const onDelete = React.useCallback(
+    (m: UserMessage) => {
+      void deleteMessage({ messageId: m.id }).catch(() => toast.error("Couldn't delete."));
+    },
+    [deleteMessage],
+  );
+
+  const saveEdit = React.useCallback(async () => {
+    if (!editing) return;
+    const content = editing.value.trim();
+    try {
+      await editMessage({ messageId: editing.id, content });
+      setEditing(null);
+    } catch {
+      toast.error("Couldn't save your edit.");
+    }
+  }, [editing, editMessage]);
 
   if (data === null) {
     return (
@@ -209,8 +315,12 @@ export function UserDmTranscript({
             const grouped =
               prev &&
               !showDay &&
+              !m.replyTo &&
+              !m.pinned &&
               prev.authorUserId === m.authorUserId &&
               m.createdAt - prev.createdAt < 5 * 60_000;
+            const align = m.mine ? "right" : "left";
+            const isEditing = editing?.id === m.id;
             return (
               <React.Fragment key={m.id}>
                 {showDay && (
@@ -247,32 +357,112 @@ export function UserDmTranscript({
                       )}
                     </span>
                   ) : null}
-                  <div className={cn("flex min-w-0 flex-col", m.mine ? "ml-auto items-end" : "items-start")}>
+                  <div className={cn("flex min-w-0 flex-col gap-1", m.mine ? "ml-auto items-end" : "items-start")}>
+                    {m.pinned && !m.deleted && (
+                      <span className={cn("flex items-center gap-1 px-1 text-[10px] font-medium text-amber-400/90", m.mine && "flex-row-reverse")}>
+                        <Lucide.Pin className="size-2.5" aria-hidden />
+                        Pinned
+                      </span>
+                    )}
                     {!grouped && (
-                      <div
-                        className={cn(
-                          "mb-0.5 flex items-baseline gap-2",
-                          m.mine && "flex-row-reverse",
-                        )}
-                      >
+                      <div className={cn("flex items-baseline gap-2", m.mine && "flex-row-reverse")}>
                         <span className="text-xs font-semibold text-foreground">
                           {m.mine ? "You" : m.authorName}
                         </span>
-                        <span className="text-[10px] text-muted-foreground/70">
-                          {timeLabel(m.createdAt)}
-                        </span>
+                        <span className="text-[10px] text-muted-foreground/70">{timeLabel(m.createdAt)}</span>
                       </div>
                     )}
-                    <div
-                      className={cn(
-                        "max-w-[min(34rem,80%)] rounded-2xl px-3 py-2 text-sm",
-                        m.mine
-                          ? "bg-primary/15 text-foreground ring-1 ring-primary/25"
-                          : "glass-inset text-foreground",
-                      )}
-                    >
-                      <Markdown>{m.content}</Markdown>
-                    </div>
+
+                    {m.replyTo && <MessageReplyPreview reply={m.replyTo} align={align} />}
+
+                    {m.deleted ? (
+                      <div className="flex items-center gap-1.5 rounded-2xl bg-muted/20 px-3 py-2 text-xs italic text-muted-foreground">
+                        <Lucide.Ban className="size-3.5" aria-hidden />
+                        This message was deleted
+                      </div>
+                    ) : isEditing ? (
+                      <div className="w-full max-w-[min(34rem,80%)]">
+                        <textarea
+                          autoFocus
+                          value={editing.value}
+                          onChange={(e) => setEditing({ id: m.id, value: e.target.value })}
+                          onKeyDown={(e) => {
+                            if (e.key === "Escape") setEditing(null);
+                            if (e.key === "Enter" && !e.shiftKey) {
+                              e.preventDefault();
+                              void saveEdit();
+                            }
+                          }}
+                          rows={2}
+                          className="w-full resize-none rounded-2xl bg-primary/10 px-3 py-2 text-sm text-foreground ring-1 ring-primary/30 focus:outline-none focus:ring-primary/50"
+                        />
+                        <div className="mt-1 flex items-center gap-2 text-[11px] text-muted-foreground">
+                          <button type="button" onClick={() => void saveEdit()} className="font-medium text-primary hover:underline">
+                            Save
+                          </button>
+                          <span aria-hidden>·</span>
+                          <button type="button" onClick={() => setEditing(null)} className="hover:underline">
+                            Cancel
+                          </button>
+                          <span className="text-muted-foreground/60">Enter to save · Esc to cancel</span>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className={cn("group/msg relative flex items-end gap-1", m.mine && "flex-row-reverse")}>
+                        <div className={cn("flex max-w-[min(34rem,80%)] flex-col gap-1.5", m.mine && "items-end")}>
+                          {m.content.trim() && (
+                            <div
+                              className={cn(
+                                "rounded-2xl px-3 py-2 text-sm",
+                                m.mine
+                                  ? "bg-primary/15 text-foreground ring-1 ring-primary/25"
+                                  : "glass-inset text-foreground",
+                              )}
+                            >
+                              <Markdown>{m.content}</Markdown>
+                              {m.editedAt && (
+                                <span className="ml-1 align-baseline text-[10px] text-muted-foreground/60">(edited)</span>
+                              )}
+                            </div>
+                          )}
+                          {m.attachments.length > 0 && (
+                            <MessageAttachments attachments={m.attachments} align={align} />
+                          )}
+                        </div>
+                        {/* Hover toolbar */}
+                        <div className="pointer-events-none absolute -top-3 opacity-0 transition-opacity group-hover/msg:pointer-events-auto group-hover/msg:opacity-100"
+                          style={m.mine ? { left: 0 } : { right: 0 }}
+                        >
+                          <MessageHoverActions
+                            pinned={m.pinned}
+                            align={align}
+                            handlers={{
+                              onReact: (emoji) => onReact(m.id, emoji),
+                              onReply: () => onReply(m),
+                              onCopy: () => onCopy(m),
+                              onPin: () => onPin(m),
+                              ...(m.mine
+                                ? {
+                                    onEdit: () => {
+                                      setEditing({ id: m.id, value: m.content });
+                                      setReplyTarget(null);
+                                    },
+                                    onDelete: () => onDelete(m),
+                                  }
+                                : {}),
+                            }}
+                          />
+                        </div>
+                      </div>
+                    )}
+
+                    {!m.deleted && m.reactions.length > 0 && (
+                      <MessageReactions
+                        reactions={m.reactions}
+                        align={align}
+                        onReact={(emoji) => onReact(m.id, emoji)}
+                      />
+                    )}
                   </div>
                 </div>
               </React.Fragment>
@@ -282,9 +472,40 @@ export function UserDmTranscript({
       </div>
 
       {/* Composer */}
-      <div className="shrink-0 border-t border-border/60 px-4 py-3">
+      <div
+        className="shrink-0 border-t border-border/60 px-4 py-3"
+        onDragOver={(e) => e.preventDefault()}
+        onDrop={(e) => {
+          if (e.dataTransfer.files?.length) {
+            e.preventDefault();
+            void uploads.addFiles(e.dataTransfer.files);
+          }
+        }}
+      >
         <TypingIndicator surface="dm" surfaceId={threadId} className="pb-1.5" />
-        <div className="glass-inset flex items-end gap-2 rounded-2xl border border-white/[0.08] px-3 py-2 focus-within:border-primary/45 focus-within:ring-1 focus-within:ring-primary/45">
+
+        {replyTarget && (
+          <div className="mb-1.5 flex items-center gap-2 rounded-xl bg-muted/25 px-3 py-1.5 text-xs">
+            <Lucide.Reply className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+            <span className="min-w-0 flex-1 truncate text-muted-foreground">
+              Replying to <span className="font-medium text-foreground">{replyTarget.authorName}</span>
+              {replyTarget.preview ? ` · ${replyTarget.preview}` : ""}
+            </span>
+            <button
+              type="button"
+              onClick={() => setReplyTarget(null)}
+              aria-label="Cancel reply"
+              className="flex size-5 items-center justify-center rounded-md text-muted-foreground hover:bg-muted/50 hover:text-foreground"
+            >
+              <Lucide.X className="size-3.5" />
+            </button>
+          </div>
+        )}
+
+        <AttachmentTray items={uploads.items} onRemove={uploads.removeItem} />
+
+        <div className="glass-inset flex items-end gap-2 rounded-2xl border border-white/[0.08] px-2 py-2 focus-within:border-primary/45 focus-within:ring-1 focus-within:ring-primary/45">
+          <AttachButton onFiles={uploads.addFiles} disabled={sending} />
           <textarea
             ref={taRef}
             value={draft}
@@ -293,6 +514,12 @@ export function UserDmTranscript({
               if (e.target.value.trim()) typing.ping();
             }}
             onKeyDown={onKeyDown}
+            onPaste={(e) => {
+              if (e.clipboardData.files?.length) {
+                e.preventDefault();
+                void uploads.addFiles(e.clipboardData.files);
+              }
+            }}
             rows={1}
             placeholder={`Message ${name.split(/\s+/)[0]}…`}
             aria-label={`Message ${name}`}
@@ -301,7 +528,7 @@ export function UserDmTranscript({
           <button
             type="button"
             onClick={() => void submit()}
-            disabled={!draft.trim() || sending}
+            disabled={(!draft.trim() && !uploads.hasReady) || sending || uploads.uploading}
             aria-label="Send message"
             aria-busy={sending}
             className="tactile flex size-9 shrink-0 items-center justify-center rounded-xl bg-primary/15 text-primary transition-colors hover:bg-primary/25 disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"

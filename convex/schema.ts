@@ -39,6 +39,33 @@ export const taskStatus = v.union(
   v.literal("cancelled"),
 );
 
+/**
+ * Emoji reactions on a message. One bucket per distinct emoji, holding the ids
+ * of everyone who reacted with it. Counts + "did I react" derive from the array
+ * length / membership at read time, so there's no separate reactions table.
+ */
+export const messageReactions = v.array(
+  v.object({
+    emoji: v.string(),
+    userIds: v.array(v.id("users")),
+  }),
+);
+
+/**
+ * A media/file attachment on a message. The blob lives in Convex storage; we
+ * keep enough metadata to render it (image grid vs. file chip) without a fetch.
+ */
+export const messageAttachments = v.array(
+  v.object({
+    storageId: v.id("_storage"),
+    name: v.string(),
+    mime: v.string(),
+    size: v.number(),
+    width: v.optional(v.number()),
+    height: v.optional(v.number()),
+  }),
+);
+
 export const riskLevel = v.union(
   v.literal("low"),
   v.literal("medium"),
@@ -966,6 +993,13 @@ export default defineSchema({
     ),
     /** Pending = an agent reply is scheduled/streaming; done = settled. */
     pending: v.optional(v.boolean()),
+    /** Emoji reactions, file attachments, edit/delete + pin state (Discord-style). */
+    reactions: v.optional(messageReactions),
+    attachments: v.optional(messageAttachments),
+    editedAt: v.optional(v.number()),
+    deletedAt: v.optional(v.number()),
+    pinnedAt: v.optional(v.number()),
+    pinnedByUserId: v.optional(v.id("users")),
     meta: v.optional(v.any()),
     createdAt: v.number(),
   })
@@ -1029,6 +1063,13 @@ export default defineSchema({
     threadId: v.id("directThreads"),
     authorUserId: v.id("users"),
     content: v.string(),
+    replyToMessageId: v.optional(v.id("directMessages")),
+    reactions: v.optional(messageReactions),
+    attachments: v.optional(messageAttachments),
+    editedAt: v.optional(v.number()),
+    deletedAt: v.optional(v.number()),
+    pinnedAt: v.optional(v.number()),
+    pinnedByUserId: v.optional(v.id("users")),
     createdAt: v.number(),
   }).index("by_thread", ["threadId"]),
 
@@ -1075,6 +1116,13 @@ export default defineSchema({
     groupId: v.id("dmGroups"),
     authorUserId: v.id("users"),
     content: v.string(),
+    replyToMessageId: v.optional(v.id("dmGroupMessages")),
+    reactions: v.optional(messageReactions),
+    attachments: v.optional(messageAttachments),
+    editedAt: v.optional(v.number()),
+    deletedAt: v.optional(v.number()),
+    pinnedAt: v.optional(v.number()),
+    pinnedByUserId: v.optional(v.id("users")),
     createdAt: v.number(),
   }).index("by_group", ["groupId"]),
 
