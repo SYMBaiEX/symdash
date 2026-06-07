@@ -55,6 +55,8 @@ import {
 interface StageTile {
   key: string;
   name: string;
+  /** This is the viewer's own tile — its camera self-view is mirrored. */
+  isLocal: boolean;
   speaking: boolean;
   muted: boolean;
   videoOn: boolean;
@@ -68,6 +70,7 @@ function fromParticipant(p: VoiceParticipant): StageTile {
   return {
     key: p.identity,
     name: p.name,
+    isLocal: p.isLocal,
     speaking: p.isSpeaking,
     muted: p.isMuted,
     videoOn: p.videoOn,
@@ -118,6 +121,7 @@ export function CallStage({
     : (presence ?? []).map((p) => ({
         key: p.identity,
         name: p.displayName,
+        isLocal: false,
         speaking: Boolean(p.speaking),
         muted: Boolean(p.muted),
         videoOn: Boolean(p.video),
@@ -439,7 +443,7 @@ function Tile({
   height?: number;
   onAspect?: (key: string, aspect: number) => void;
 }) {
-  const { name, speaking, muted, videoTrack, weak } = tile;
+  const { name, isLocal, speaking, muted, videoTrack, weak } = tile;
   const hue = agentHue(name);
   const sized = Boolean(width && height);
   const style: React.CSSProperties | undefined = sized ? { width, height } : undefined;
@@ -467,7 +471,9 @@ function Tile({
       >
         <MediaSurface
           track={videoTrack}
-          className="size-full object-cover"
+          // Mirror only your OWN camera (selfie view) — remote cameras and any
+          // screen share must stay un-flipped so people + on-screen text read right.
+          className={cn("size-full object-cover", isLocal && "-scale-x-100")}
           onAspect={onAspect ? handleAspect : undefined}
         />
         <span className="absolute bottom-1.5 left-1.5 flex max-w-[calc(100%-0.75rem)] items-center gap-1 rounded-md bg-black/60 px-1.5 py-0.5 text-[11px] font-medium text-white">
