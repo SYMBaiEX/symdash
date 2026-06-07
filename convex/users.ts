@@ -12,6 +12,7 @@ import {
   APP_CONFIG_KEY,
   now,
 } from "./lib/access";
+import { ensureJenniDmForUser } from "./jenni";
 
 // ---------------------------------------------------------------------------
 // viewer
@@ -96,6 +97,10 @@ export const bootstrap = mutation({
         acceptedAt: now(),
       });
     }
+
+    // Every user has a DM with Jenni by default (idempotent; seeds her welcome
+    // the first time). Runs on every login so new + existing users are covered.
+    await ensureJenniDmForUser(ctx, userId);
 
     // Check if the viewer already owns a workspace
     const existingWorkspace = await ctx.db

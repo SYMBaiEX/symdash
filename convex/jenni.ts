@@ -41,6 +41,14 @@ const JENNI_DEFAULT_PROMPT =
   "concise, and genuinely useful. When you don't know something specific to " +
   "their workspace, say so plainly rather than guessing.";
 
+/** One-time intro Jenni sends when her DM thread is first created. */
+const JENNI_WELCOME =
+  "👋 Hi, I'm **Jenni** — your Space Case assistant.\n\n" +
+  "• Summon me by voice in any voice channel: just say **“hey Jenni”** and " +
+  "I'll answer right in that channel's chat.\n" +
+  "• After your DM & group calls, I'll drop a quick summary here.\n\n" +
+  "This is your direct line to me — I'll keep handy notes and links in here.";
+
 /** Default config (used as fallback before the systemAgents row is written). */
 export const JENNI_CONFIG_DEFAULTS = {
   slug: JENNI_SLUG,
@@ -222,6 +230,23 @@ async function postFromJenni(
   });
 }
 
+/**
+ * Ensure a user has a DM thread with Jenni, seeding her welcome message the
+ * first time. Idempotent — safe to call on every login. Skips Jenni herself.
+ */
+export async function ensureJenniDmForUser(
+  ctx: MutationCtx,
+  userId: Id<"users">,
+): Promise<void> {
+  const jenniId = await ensureJenni(ctx);
+  if (String(jenniId) === String(userId)) return;
+  const threadId = await ensureThread(ctx, jenniId, userId);
+  const thread = await ctx.db.get(threadId);
+  if ((thread?.messageCount ?? 0) === 0) {
+    await postFromJenni(ctx, threadId, jenniId, JENNI_WELCOME);
+  }
+}
+
 /** DM a single user as Jenni (used for the voice-reply link). */
 export const dmJenniLink = internalMutation({
   args: { userId: v.id("users"), text: v.string() },
@@ -255,6 +280,26 @@ export const ensureJenniUser = internalMutation({
 export const renameReservedAgentsMigration = internalMutation({
   args: {},
   handler: async (ctx) => renameReservedAgentsImpl(ctx),
+});
+
+/**
+ * Backfill a Jenni DM (with welcome) for every existing real user. New users
+ * get theirs automatically on first login (users.bootstrap). Run once:
+ *   npx convex run jenni:backfillJenniDms
+ */
+export const backfillJenniDms = internalMutation({
+  args: {},
+  handler: async (ctx) => {
+    const jenniId = await ensureJenni(ctx);
+    const profiles = await ctx.db.query("profiles").collect();
+    let processed = 0;
+    for (const p of profiles) {
+      if (p.isBot || String(p.userId) === String(jenniId)) continue;
+      await ensureJenniDmForUser(ctx, p.userId);
+      processed++;
+    }
+    return { processed };
+  },
 });
 
 /** Jenni's current config, falling back to defaults before she's seeded. */
