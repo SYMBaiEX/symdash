@@ -121,10 +121,17 @@ export const RoomMessage = React.memo(function RoomMessage({
               isUser ? "rounded-tr-sm" : "rounded-tl-sm",
             )}
           >
-            {renderMarkdown && text ? <Markdown>{text}</Markdown> : text}
+            {/* Real text once it streams in. Until then, a placeholder ack so the
+                agent "answers" immediately instead of sitting silent behind the
+                dots while tools run — the real reply overwrites it on arrival. */}
+            {text ? (
+              renderMarkdown ? <Markdown>{text}</Markdown> : text
+            ) : message.pending && !isUser ? (
+              <span className="text-foreground/80">On it — working on that</span>
+            ) : null}
             {message.pending && (
               <span className="inline-flex items-center gap-1.5 align-middle text-muted-foreground">
-                {text ? "  " : null}
+                {"  "}
                 <PendingDots />
               </span>
             )}

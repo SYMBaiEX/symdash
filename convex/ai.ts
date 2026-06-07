@@ -703,8 +703,11 @@ export const replyInRoom = internalAction({
       (args.allowDelegation
         ? "If it's clearly outside your specialty, use handoff_to_teammate. "
         : "") +
-      "After any tool use, write ONE short, in-character sentence to the operator " +
-      "summarizing what you did or found.";
+      "When a request needs work, BEGIN your reply with ONE short, in-character " +
+      "sentence acknowledging it (e.g. \"On it — pulling that together now.\") in the " +
+      "SAME turn as your first tool call, so the operator hears from you while the " +
+      "tools run; don't narrate every individual call. Once the work is done, write " +
+      "your answer or findings. If no tools are needed, just reply directly.";
 
     // Open a streaming assistant message; its parts grow as the loop runs so the
     // operator watches the tool calls happen live (Convex reactivity).
@@ -730,7 +733,19 @@ export const replyInRoom = internalAction({
         messages,
         tools,
         stopWhen: stepCountIs(6),
-        onStepFinish: async ({ toolCalls, toolResults }) => {
+        onStepFinish: async ({ text, toolCalls, toolResults }) => {
+          // Stream the agent's words as soon as a step produces them. A step
+          // that both speaks AND calls tools (e.g. the opening "on it" line, or
+          // per-step status) overwrites the single live text line so the
+          // operator hears back mid-run without the lines stacking up. The
+          // closing answer replaces it via finalizeAgentMessage.
+          const stepText = text?.trim();
+          if (stepText && (toolCalls?.length ?? 0) > 0) {
+            await ctx.runMutation(internal.rooms.streamAgentText, {
+              messageId,
+              text: stepText,
+            });
+          }
           for (const call of toolCalls ?? []) {
             const res = (toolResults ?? []).find(
               (r) => r.toolCallId === call.toolCallId,

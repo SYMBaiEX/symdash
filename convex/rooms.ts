@@ -1367,17 +1367,53 @@ export const appendMessagePart = internalMutation({
   },
 });
 
-/** Finalize a streaming agent message: append the final text + clear pending. */
+/**
+ * Replace the single live text part of a streaming agent message. The agent's
+ * words are ONE evolving line (an opening ack, then per-step status) — each
+ * update overwrites the last so they don't stack into a wall of narration.
+ * Tool parts are left untouched; the text is kept at the front.
+ */
+export const streamAgentText = internalMutation({
+  args: { messageId: v.id("roomMessages"), text: v.string() },
+  handler: async (ctx, args) => {
+    const m = await ctx.db.get(args.messageId);
+    if (!m) return;
+    const text = args.text.trim();
+    if (!text) return;
+    const meta = (m.meta ?? {}) as { parts?: unknown[] };
+    const tools = (Array.isArray(meta.parts) ? meta.parts : []).filter(
+      (p) => (p as { type?: string })?.type !== "text",
+    );
+    await ctx.db.patch(args.messageId, {
+      meta: { ...meta, parts: [{ type: "text", text }, ...tools] },
+    });
+  },
+});
+
+/** Finalize a streaming agent message: set the final text + clear pending. */
 export const finalizeAgentMessage = internalMutation({
   args: { messageId: v.id("roomMessages"), content: v.string() },
   handler: async (ctx, args) => {
     const m = await ctx.db.get(args.messageId);
     if (!m) return;
     const meta = (m.meta ?? {}) as { parts?: unknown[] };
-    const parts = Array.isArray(meta.parts) ? [...meta.parts] : [];
+    const existing = Array.isArray(meta.parts) ? [...meta.parts] : [];
     const content = args.content.trim();
-    if (content) parts.push({ type: "text", text: content });
-    const preview = content || "Done.";
+    // The closing answer REPLACES the live status line (it doesn't stack under
+    // it). If the model produced no final text, keep whatever last streamed.
+    let parts = existing;
+    if (content) {
+      const tools = existing.filter(
+        (p) => (p as { type?: string })?.type !== "text",
+      );
+      parts = [{ type: "text", text: content }, ...tools];
+    }
+    const existingText = (
+      existing.find((p) => (p as { type?: string })?.type === "text") as
+        | { text?: string }
+        | undefined
+    )?.text;
+    const preview = content || existingText || "Done.";
     await ctx.db.patch(args.messageId, {
       content: preview,
       pending: false,
