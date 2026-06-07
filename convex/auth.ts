@@ -32,8 +32,17 @@ const googleConfigured = Boolean(
   process.env.AUTH_GOOGLE_ID && process.env.AUTH_GOOGLE_SECRET,
 );
 
+// Anonymous "Explore the demo" sign-in is a LOCAL-DEV convenience only. It is
+// opt-in via ENABLE_GUEST_AUTH=true on the deployment (set on dev, left unset on
+// prod) so guest sessions can never be created in production.
+const guestEnabled = process.env.ENABLE_GUEST_AUTH === "true";
+
 export const { auth, signIn, signOut, store, isAuthenticated } = convexAuth({
-  providers: [Password, ...(googleConfigured ? [Google] : []), Anonymous],
+  providers: [
+    Password,
+    ...(googleConfigured ? [Google] : []),
+    ...(guestEnabled ? [Anonymous] : []),
+  ],
   callbacks: {
     async createOrUpdateUser(ctx, { existingUserId, type, profile }) {
       // Mirror the default impl: convert verification flags → timestamps.

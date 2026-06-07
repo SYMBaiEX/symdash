@@ -12,6 +12,8 @@ import { HeroCTA } from "@/components/landing/HeroCTA";
 // ---------------------------------------------------------------------------
 
 export default function LandingPage() {
+  // Anonymous demo is a local-dev convenience only (see convex/auth.ts).
+  const guestEnabled = process.env.NEXT_PUBLIC_ENABLE_GUEST_AUTH === "true";
   return (
     <LandingShell>
       <section className="mx-auto flex min-h-full w-full max-w-3xl flex-col items-center justify-center px-6 py-12 text-center">
@@ -60,7 +62,7 @@ export default function LandingPage() {
           transition={{ delay: 0.5, duration: 0.5 }}
           className="mt-8 text-xs tracking-wide text-muted-foreground/50"
         >
-          No credit card required &mdash; anonymous demo available
+          No credit card required{guestEnabled ? " — anonymous demo available" : ""}
         </motion.p>
       </section>
     </LandingShell>

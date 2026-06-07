@@ -39,6 +39,11 @@ export function AuthForm({ defaultMode = "signin" }: { defaultMode?: AuthMode } 
   const signupStatus = useQuery(api.users.signupStatus);
   const signupsLocked = signupStatus?.signupsLocked ?? false;
 
+  // Anonymous "Explore the demo" sign-in is a local-dev convenience only —
+  // shown only when NEXT_PUBLIC_ENABLE_GUEST_AUTH=true (unset in production).
+  // Must stay in sync with the backend ENABLE_GUEST_AUTH flag (convex/auth.ts).
+  const guestEnabled = process.env.NEXT_PUBLIC_ENABLE_GUEST_AUTH === "true";
+
   async function handleGoogle() {
     setGoogleLoading(true);
     try {
@@ -301,44 +306,49 @@ export function AuthForm({ defaultMode = "signin" }: { defaultMode?: AuthMode } 
             {googleLoading ? "Redirecting…" : "Continue with Google"}
           </Button>
 
-          <div className="my-5 flex items-center gap-3">
-            <Separator className="flex-1 bg-border/30" />
-            <span className="text-[10px] text-muted-foreground uppercase tracking-widest">or</span>
-            <Separator className="flex-1 bg-border/30" />
-          </div>
+          {/* Demo / guest sign-in — LOCAL DEV ONLY (gated by the flag). */}
+          {guestEnabled && (
+            <>
+              <div className="my-5 flex items-center gap-3">
+                <Separator className="flex-1 bg-border/30" />
+                <span className="text-[10px] text-muted-foreground uppercase tracking-widest">or</span>
+                <Separator className="flex-1 bg-border/30" />
+              </div>
 
-          {/* Demo button — starlight accent, prominent */}
-          <Button
-            variant="outline"
-            className={cn(
-              "w-full font-semibold tracking-wide rounded-xl tactile",
-              "border-primary/40 text-primary bg-primary/8",
-              "hover:bg-primary/15 hover:border-primary/60 ring-glow",
-              "transition-all duration-200"
-            )}
-            onClick={handleDemo}
-            disabled={loading || demoLoading || signupsLocked}
-            aria-label="Explore the demo without an account"
-          >
-            {demoLoading ? (
-              <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-            ) : signupsLocked ? (
-              <Lock className="w-4 h-4 mr-2" />
-            ) : (
-              <Zap className="w-4 h-4 mr-2" />
-            )}
-            {demoLoading
-              ? "Launching demo…"
-              : signupsLocked
-                ? "Demo disabled"
-                : "Explore the demo"}
-          </Button>
+              {/* Demo button — starlight accent, prominent */}
+              <Button
+                variant="outline"
+                className={cn(
+                  "w-full font-semibold tracking-wide rounded-xl tactile",
+                  "border-primary/40 text-primary bg-primary/8",
+                  "hover:bg-primary/15 hover:border-primary/60 ring-glow",
+                  "transition-all duration-200"
+                )}
+                onClick={handleDemo}
+                disabled={loading || demoLoading || signupsLocked}
+                aria-label="Explore the demo without an account"
+              >
+                {demoLoading ? (
+                  <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                ) : signupsLocked ? (
+                  <Lock className="w-4 h-4 mr-2" />
+                ) : (
+                  <Zap className="w-4 h-4 mr-2" />
+                )}
+                {demoLoading
+                  ? "Launching demo…"
+                  : signupsLocked
+                    ? "Demo disabled"
+                    : "Explore the demo"}
+              </Button>
 
-          <p className="mt-3 text-center text-[11px] text-muted-foreground/50">
-            {signupsLocked
-              ? "Sign-ups are currently disabled"
-              : "No account needed — anonymous session"}
-          </p>
+              <p className="mt-3 text-center text-[11px] text-muted-foreground/50">
+                {signupsLocked
+                  ? "Sign-ups are currently disabled"
+                  : "No account needed — anonymous session"}
+              </p>
+            </>
+          )}
         </div>
 
         {/* Footer */}
