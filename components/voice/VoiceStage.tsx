@@ -23,6 +23,8 @@ import {
   Aperture,
   FileText,
   ChevronDown,
+  MessageSquare,
+  X,
 } from "lucide-react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
@@ -41,6 +43,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { VoiceChannelChat } from "./VoiceChannelChat";
 
 /**
  * CallStage — the participant grid + controls for ANY call target (a company
@@ -81,16 +84,21 @@ function fromParticipant(p: VoiceParticipant): StageTile {
 export function CallStage({
   target,
   title,
+  companyId,
   embedded = false,
   hideWhenEmpty = false,
 }: {
   target: VoiceTarget;
   title: string;
+  /** Set for room-scope voice channels — enables the channel chat panel. */
+  companyId?: Id<"companies">;
   embedded?: boolean;
   /** When embedded: render nothing until a call is active or someone's in it. */
   hideWhenEmpty?: boolean;
 }) {
   const voice = useVoice();
+  const [chatOpen, setChatOpen] = React.useState(false);
+  const canChat = !embedded && target.scope === "room" && !!companyId;
   const presence = useQuery(api.voiceData.listVoicePresence, {
     scope: target.scope,
     scopeId: target.id,
@@ -161,6 +169,23 @@ export function CallStage({
               Voice channel{tiles.length ? ` · ${tiles.length} connected` : ""}
             </p>
           </div>
+          {canChat && (
+            <button
+              type="button"
+              onClick={() => setChatOpen((v) => !v)}
+              aria-pressed={chatOpen}
+              aria-label="Channel chat"
+              title="Channel chat"
+              className={cn(
+                "flex size-9 shrink-0 items-center justify-center rounded-xl transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                chatOpen
+                  ? "bg-emerald-500/15 text-emerald-400"
+                  : "text-muted-foreground hover:bg-muted/50 hover:text-foreground",
+              )}
+            >
+              <MessageSquare className="size-5" />
+            </button>
+          )}
         </header>
       )}
 
@@ -252,6 +277,30 @@ export function CallStage({
               </p>
             ))}
           </div>
+        </div>
+      )}
+
+      {canChat && chatOpen && companyId && (
+        <div className="absolute inset-y-0 right-0 z-20 flex w-full flex-col border-l border-border/60 bg-card shadow-xl sm:w-96">
+          <div className="flex shrink-0 items-center justify-between border-b border-border/60 px-3 py-2.5">
+            <span className="flex items-center gap-2 text-sm font-semibold text-foreground">
+              <MessageSquare className="size-4 text-emerald-400" aria-hidden />
+              Channel chat
+            </span>
+            <button
+              type="button"
+              onClick={() => setChatOpen(false)}
+              aria-label="Close chat"
+              title="Close chat"
+              className="flex size-7 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <X className="size-4" />
+            </button>
+          </div>
+          <VoiceChannelChat
+            roomId={target.id as Id<"chatRooms">}
+            companyId={companyId}
+          />
         </div>
       )}
 
@@ -704,11 +753,19 @@ function NotConfigured() {
 export function VoiceStage({
   roomId,
   roomName,
+  companyId,
 }: {
   roomId: Id<"chatRooms">;
   roomName: string;
+  companyId?: Id<"companies">;
 }) {
-  return <CallStage target={{ scope: "room", id: roomId }} title={roomName} />;
+  return (
+    <CallStage
+      target={{ scope: "room", id: roomId }}
+      title={roomName}
+      companyId={companyId}
+    />
+  );
 }
 
 export default VoiceStage;

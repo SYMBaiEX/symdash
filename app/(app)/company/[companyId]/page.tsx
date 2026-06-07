@@ -158,7 +158,13 @@ function MainPane({
       // workspace (management-first, with a Conversation tab); text channels
       // render plain chat.
       if (activeRoom?.kind === "voice" && roomId) {
-        return <VoiceStage roomId={roomId} roomName={activeRoom.name} />;
+        return (
+          <VoiceStage
+            roomId={roomId}
+            roomName={activeRoom.name}
+            companyId={companyId}
+          />
+        );
       }
       if (activeRoom?.kind === "task" && roomId) {
         return (
