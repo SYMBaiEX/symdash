@@ -115,10 +115,14 @@ export function DmSidebar({
   return (
     <div className="flex h-full min-h-0 flex-col">
       {/* Header */}
-      <header className="flex h-13 shrink-0 items-center gap-2.5 border-b border-border/60 px-4">
-        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-accent/25 bg-accent/15 ring-1 ring-accent/10">
-          <Lucide.AtSign className="h-3.5 w-3.5 text-accent" />
-        </div>
+      <header className="hud-sheen relative flex h-13 shrink-0 items-center gap-2.5 border-b border-border/60 px-4">
+        <span
+          aria-hidden
+          className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-primary/12 text-primary ring-1 ring-primary/25"
+          style={{ boxShadow: "0 0 16px -6px var(--glow)" }}
+        >
+          <Lucide.AtSign className="size-4" />
+        </span>
         <h1 className="min-w-0 flex-1 truncate font-heading text-sm font-semibold tracking-tight text-foreground">
           Messages
         </h1>
@@ -131,16 +135,24 @@ export function DmSidebar({
           onClick={onSelectFriends}
           aria-current={view.kind === "friends" ? "page" : undefined}
           className={cn(
-            "flex min-h-11 w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+            "tactile group flex min-h-11 w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
             view.kind === "friends"
-              ? "bg-primary/15 text-primary"
+              ? "bg-primary/15 text-foreground"
               : "text-muted-foreground hover:bg-muted/40 hover:text-foreground",
           )}
         >
-          <Lucide.Users className="size-5 shrink-0" aria-hidden />
+          <Lucide.Users
+            className={cn(
+              "size-5 shrink-0",
+              view.kind === "friends"
+                ? "text-primary"
+                : "text-muted-foreground/70 group-hover:text-foreground",
+            )}
+            aria-hidden
+          />
           <span className="flex-1">Friends</span>
           {pendingCount > 0 && (
-            <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-destructive px-1.5 text-[11px] font-semibold text-destructive-foreground">
+            <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-destructive px-1.5 text-[11px] font-semibold tabular-nums text-destructive-foreground">
               {pendingCount}
             </span>
           )}
@@ -149,14 +161,14 @@ export function DmSidebar({
 
       {/* Direct messages label + new */}
       <div className="flex shrink-0 items-center justify-between px-4 pb-1 pt-3">
-        <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground/70">
+        <span className="text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground/70">
           Direct Messages
         </span>
         <button
           type="button"
           onClick={onNewDm}
           aria-label="Start a new conversation"
-          className="flex size-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="tactile flex size-6 items-center justify-center rounded-md text-muted-foreground/70 transition-colors hover:bg-muted/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <Lucide.Plus className="size-4" aria-hidden />
         </button>
@@ -178,8 +190,14 @@ export function DmSidebar({
               ))}
             </ul>
           ) : convos.length === 0 ? (
-            <div className="flex flex-col items-center gap-2 px-4 py-10 text-center">
-              <Lucide.MessageSquarePlus className="size-6 text-muted-foreground/50" aria-hidden />
+            <div className="flex flex-col items-center gap-2.5 px-4 py-10 text-center">
+              <span
+                aria-hidden
+                className="flex size-11 items-center justify-center rounded-2xl bg-muted/30 text-primary ring-1 ring-border/40"
+                style={{ boxShadow: "0 0 22px -8px var(--glow)" }}
+              >
+                <Lucide.MessageSquarePlus className="size-5" />
+              </span>
               <p className="text-xs text-muted-foreground">
                 No conversations yet. Tap <span className="font-medium text-foreground">+</span> to
                 message a friend or an agent.
@@ -274,8 +292,8 @@ function ConvoRow({
         onClick={onClick}
         aria-current={active ? "page" : undefined}
         className={cn(
-          "group flex min-h-12 w-full items-center gap-3 rounded-xl px-2 py-1.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-          active ? "bg-muted/60" : "hover:bg-muted/40",
+          "tactile group flex min-h-12 w-full items-center gap-3 rounded-xl px-2 py-1.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+          active ? "bg-primary/15" : "hover:bg-muted/40",
         )}
       >
         <span className="relative shrink-0">
@@ -286,6 +304,7 @@ function ConvoRow({
               background: avatarUrl ? undefined : `color-mix(in oklch, ${hue} 22%, transparent)`,
               color: hue,
               border: `1px solid color-mix(in oklch, ${hue} 45%, transparent)`,
+              boxShadow: active ? `0 0 12px -2px color-mix(in oklch, ${hue} 40%, transparent)` : undefined,
             }}
           >
             {icon ? (
@@ -312,7 +331,11 @@ function ConvoRow({
             <span
               className={cn(
                 "truncate text-sm",
-                unread ? "font-semibold text-foreground" : "font-medium text-foreground/90",
+                active
+                  ? "font-semibold text-foreground"
+                  : unread
+                    ? "font-semibold text-foreground"
+                    : "font-medium text-foreground/90",
               )}
             >
               {name}
@@ -332,7 +355,8 @@ function ConvoRow({
         {unread && (
           <span
             aria-label="Unread"
-            className="size-2.5 shrink-0 rounded-full bg-primary shadow-[0_0_8px_var(--glow)]"
+            className="size-2.5 shrink-0 rounded-full bg-primary"
+            style={{ boxShadow: "0 0 8px var(--glow)" }}
           />
         )}
       </button>

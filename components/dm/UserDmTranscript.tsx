@@ -121,12 +121,12 @@ export function UserDmTranscript({
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
       {/* Header */}
-      <header className="flex shrink-0 items-center gap-3 border-b border-border/60 px-4 py-2.5">
+      <header className="hud-sheen relative flex shrink-0 items-center gap-3 border-b border-border/60 px-4 py-2.5">
         <button
           type="button"
           onClick={onBack}
           aria-label="Back to messages"
-          className="flex size-9 items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:hidden"
+          className="tactile flex size-9 items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:hidden"
         >
           <Lucide.ChevronLeft className="size-5" />
         </button>
@@ -138,6 +138,7 @@ export function UserDmTranscript({
               background: thread?.avatarUrl ? undefined : `color-mix(in oklch, ${hue} 22%, transparent)`,
               color: hue,
               border: `1px solid color-mix(in oklch, ${hue} 45%, transparent)`,
+              boxShadow: `0 0 12px color-mix(in oklch, ${hue} 28%, transparent)`,
             }}
           >
             {thread?.avatarUrl ? (
@@ -187,6 +188,7 @@ export function UserDmTranscript({
               style={{
                 background: `color-mix(in oklch, ${hue} 14%, transparent)`,
                 border: `1px solid color-mix(in oklch, ${hue} 30%, transparent)`,
+                boxShadow: `0 0 28px -10px color-mix(in oklch, ${hue} 60%, transparent)`,
               }}
             >
               <Lucide.MessageSquare className="size-5" style={{ color: hue }} />
@@ -293,7 +295,8 @@ export function UserDmTranscript({
             onClick={() => void submit()}
             disabled={!draft.trim() || sending}
             aria-label="Send message"
-            className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-primary/15 text-primary transition-colors hover:bg-primary/25 disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            aria-busy={sending}
+            className="tactile flex size-9 shrink-0 items-center justify-center rounded-xl bg-primary/15 text-primary transition-colors hover:bg-primary/25 disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             {sending ? (
               <Lucide.Loader2 className="size-4 animate-spin" aria-hidden />

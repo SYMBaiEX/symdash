@@ -113,20 +113,26 @@ export function FriendsPanel({
   return (
     <div className="flex h-full min-h-0 flex-col">
       {/* Header + tabs */}
-      <header className="flex shrink-0 items-center gap-3 border-b border-border/60 px-4 py-2.5">
+      <header className="hud-sheen relative flex shrink-0 items-center gap-3 border-b border-border/60 px-4 py-2.5">
         {onBack && (
           <button
             type="button"
             onClick={onBack}
             aria-label="Back to messages"
-            className="flex size-9 items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:hidden"
+            className="tactile flex size-9 items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:hidden"
           >
             <Lucide.ChevronLeft className="size-5" />
           </button>
         )}
         <Lucide.Users className="size-5 shrink-0 text-primary" aria-hidden />
-        <h2 className="text-sm font-semibold text-foreground">Friends</h2>
-        <div className="ml-2 flex items-center gap-1" role="tablist" aria-label="Friends">
+        <h2 className="min-w-0 shrink truncate font-heading text-sm font-semibold text-foreground">
+          Friends
+        </h2>
+        <div
+          className="scrollbar-thin -mr-1 ml-1 flex min-w-0 flex-1 items-center gap-1 overflow-x-auto pr-1 sm:ml-2 sm:flex-initial"
+          role="tablist"
+          aria-label="Friends"
+        >
           {TABS.map((t) => (
             <button
               key={t.key}
@@ -135,7 +141,7 @@ export function FriendsPanel({
               aria-selected={tab === t.key}
               onClick={() => setTab(t.key)}
               className={cn(
-                "relative rounded-lg px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                "tactile relative shrink-0 rounded-lg px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                 tab === t.key
                   ? t.key === "add"
                     ? "bg-emerald-500/15 text-emerald-400"
@@ -146,7 +152,7 @@ export function FriendsPanel({
             >
               {t.label}
               {t.key === "pending" && pendingCount > 0 && (
-                <span className="ml-1 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-semibold text-destructive-foreground">
+                <span className="ml-1 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-semibold tabular-nums text-destructive-foreground">
                   {pendingCount}
                 </span>
               )}
@@ -189,7 +195,7 @@ export function FriendsPanel({
             />
           ) : (
             <ul className="space-y-0.5">
-              <li className="px-2 pb-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground/70">
+              <li className="px-2 pb-1 text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground/70">
                 {tab === "online" ? `Online — ${online.length}` : `All — ${list.length}`}
               </li>
               {shown.map((f) => (
@@ -213,7 +219,7 @@ export function FriendsPanel({
                       type="button"
                       onClick={() => void message(f.userId)}
                       aria-label={`Message ${f.name}`}
-                      className="flex size-9 items-center justify-center rounded-full bg-muted/50 text-muted-foreground transition-colors hover:bg-primary/15 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      className="tactile flex size-9 items-center justify-center rounded-full bg-muted/50 text-muted-foreground transition-colors hover:bg-primary/15 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
                       <Lucide.MessageSquare className="size-4" aria-hidden />
                     </button>
@@ -225,7 +231,7 @@ export function FriendsPanel({
                         ).catch(() => toast.error("Couldn't remove."))
                       }
                       aria-label={`Remove ${f.name}`}
-                      className="flex size-9 items-center justify-center rounded-full bg-muted/50 text-muted-foreground opacity-0 transition-all hover:bg-destructive/15 hover:text-destructive focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring group-hover:opacity-100"
+                      className="tactile flex size-9 items-center justify-center rounded-full bg-muted/50 text-muted-foreground opacity-0 transition-all hover:bg-destructive/15 hover:text-destructive focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring group-hover:opacity-100"
                     >
                       <Lucide.UserMinus className="size-4" aria-hidden />
                     </button>
@@ -270,7 +276,7 @@ function PendingTab({
     <div className="space-y-4">
       {incoming.length > 0 && (
         <section>
-          <h3 className="px-2 pb-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground/70">
+          <h3 className="px-2 pb-1 text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground/70">
             Incoming — {incoming.length}
           </h3>
           <ul className="space-y-0.5">
@@ -290,7 +296,7 @@ function PendingTab({
                   type="button"
                   onClick={() => onRespond(f.userId, true)}
                   aria-label={`Accept ${f.name}`}
-                  className="flex size-9 items-center justify-center rounded-full bg-emerald-500/15 text-emerald-400 transition-colors hover:bg-emerald-500/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="tactile flex size-9 items-center justify-center rounded-full bg-emerald-500/15 text-emerald-400 transition-colors hover:bg-emerald-500/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   <Lucide.Check className="size-4" aria-hidden />
                 </button>
@@ -298,7 +304,7 @@ function PendingTab({
                   type="button"
                   onClick={() => onRespond(f.userId, false)}
                   aria-label={`Decline ${f.name}`}
-                  className="flex size-9 items-center justify-center rounded-full bg-muted/50 text-muted-foreground transition-colors hover:bg-destructive/15 hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="tactile flex size-9 items-center justify-center rounded-full bg-muted/50 text-muted-foreground transition-colors hover:bg-destructive/15 hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   <Lucide.X className="size-4" aria-hidden />
                 </button>
@@ -309,7 +315,7 @@ function PendingTab({
       )}
       {outgoing.length > 0 && (
         <section>
-          <h3 className="px-2 pb-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground/70">
+          <h3 className="px-2 pb-1 text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground/70">
             Outgoing — {outgoing.length}
           </h3>
           <ul className="space-y-0.5">
@@ -326,7 +332,8 @@ function PendingTab({
                 <button
                   type="button"
                   onClick={() => onCancel(f.userId)}
-                  className="rounded-lg px-2.5 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-destructive/15 hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  aria-label={`Cancel request to ${f.name}`}
+                  className="tactile rounded-lg px-2.5 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-destructive/15 hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   Cancel
                 </button>
@@ -363,7 +370,7 @@ function AddFriend() {
   return (
     <div className="space-y-3">
       <div>
-        <p className="mb-1.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground/80">
+        <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground/80">
           Add a friend
         </p>
         <div className="relative">
@@ -409,7 +416,7 @@ function AddFriend() {
                 <button
                   type="button"
                   onClick={() => void add(u.userId, u.name)}
-                  className="rounded-lg bg-emerald-500/15 px-2.5 py-1 text-xs font-medium text-emerald-400 hover:bg-emerald-500/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="tactile rounded-lg bg-emerald-500/15 px-2.5 py-1 text-xs font-medium text-emerald-400 transition-colors hover:bg-emerald-500/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   Accept
                 </button>
@@ -418,7 +425,7 @@ function AddFriend() {
                   type="button"
                   onClick={() => void add(u.userId, u.name)}
                   aria-label={`Add ${u.name}`}
-                  className="flex items-center gap-1.5 rounded-lg bg-primary/12 px-2.5 py-1 text-xs font-medium text-primary hover:bg-primary/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="tactile flex items-center gap-1.5 rounded-lg bg-primary/12 px-2.5 py-1 text-xs font-medium text-primary transition-colors hover:bg-primary/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   <Lucide.UserPlus className="size-3.5" aria-hidden />
                   Add
@@ -462,8 +469,14 @@ function Empty({
   hint: string;
 }) {
   return (
-    <div className="flex flex-col items-center justify-center gap-2 px-4 py-16 text-center">
-      <Icon className="size-7 text-muted-foreground/50" aria-hidden />
+    <div className="flex flex-col items-center justify-center gap-2.5 px-4 py-16 text-center">
+      <span
+        aria-hidden
+        className="flex size-12 items-center justify-center rounded-2xl bg-muted/30 text-muted-foreground/70 ring-1 ring-border/40"
+        style={{ boxShadow: "0 0 22px -10px var(--glow)" }}
+      >
+        <Icon className="size-5" />
+      </span>
       <p className="text-sm font-medium text-foreground">{title}</p>
       <p className="max-w-[18rem] text-xs text-muted-foreground">{hint}</p>
     </div>

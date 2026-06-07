@@ -230,7 +230,7 @@ function NewDmDialog({
                 type="button"
                 onClick={close}
                 aria-label="Close"
-                className="flex size-7 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="tactile flex size-7 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <Lucide.X className="size-4" />
               </button>
@@ -249,7 +249,7 @@ function NewDmDialog({
                     setServerId(null);
                   }}
                   className={cn(
-                    "flex-1 rounded-lg px-3 py-1.5 text-xs font-medium capitalize transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    "tactile flex-1 rounded-lg px-3 py-1.5 text-xs font-medium capitalize transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                     tab === t
                       ? "bg-primary/15 text-primary"
                       : "text-muted-foreground hover:bg-muted/40 hover:text-foreground",
@@ -313,8 +313,14 @@ function PeoplePicker({
   }
   if (friends.length === 0) {
     return (
-      <div className="flex flex-col items-center gap-2 px-4 py-10 text-center">
-        <Lucide.UserPlus className="size-6 text-muted-foreground/50" aria-hidden />
+      <div className="flex flex-col items-center gap-2.5 px-4 py-10 text-center">
+        <span
+          aria-hidden
+          className="flex size-11 items-center justify-center rounded-2xl bg-muted/30 text-muted-foreground/70 ring-1 ring-border/40"
+          style={{ boxShadow: "0 0 22px -10px var(--glow)" }}
+        >
+          <Lucide.UserPlus className="size-5" />
+        </span>
         <p className="text-sm text-muted-foreground">
           Add friends to message them — open Friends → Add Friend.
         </p>
@@ -330,7 +336,7 @@ function PeoplePicker({
             <button
               type="button"
               onClick={() => void start(f.userId)}
-              className="flex min-h-11 w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="tactile flex min-h-11 w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <span className="relative shrink-0">
                 <span
@@ -418,8 +424,14 @@ function GroupPicker({
   }
   if (friends.length === 0) {
     return (
-      <div className="flex flex-col items-center gap-2 px-4 py-10 text-center">
-        <Lucide.UserPlus className="size-6 text-muted-foreground/50" aria-hidden />
+      <div className="flex flex-col items-center gap-2.5 px-4 py-10 text-center">
+        <span
+          aria-hidden
+          className="flex size-11 items-center justify-center rounded-2xl bg-muted/30 text-muted-foreground/70 ring-1 ring-border/40"
+          style={{ boxShadow: "0 0 22px -10px var(--glow)" }}
+        >
+          <Lucide.UserPlus className="size-5" />
+        </span>
         <p className="text-sm text-muted-foreground">
           Add friends first — you can only build a group from your friends.
         </p>
@@ -445,7 +457,7 @@ function GroupPicker({
                 onClick={() => toggle(f.userId)}
                 aria-pressed={on}
                 className={cn(
-                  "flex min-h-11 w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  "tactile flex min-h-11 w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                   on ? "bg-primary/15" : "hover:bg-muted/40",
                 )}
               >
@@ -497,7 +509,8 @@ function GroupPicker({
         type="button"
         onClick={() => void create()}
         disabled={selected.size === 0 || creating}
-        className="mt-1 flex h-10 items-center justify-center gap-2 rounded-xl bg-primary/90 px-4 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        aria-busy={creating}
+        className="tactile gloss mt-1 flex h-10 items-center justify-center gap-2 rounded-xl bg-primary/90 px-4 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         {creating ? (
           <Lucide.Loader2 className="size-4 animate-spin" aria-hidden />
@@ -552,7 +565,7 @@ function AgentPicker({
         <button
           type="button"
           onClick={() => onPickServer(null)}
-          className="mb-1 flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-medium text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="tactile mb-1 flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <Lucide.ChevronLeft className="size-3.5" aria-hidden /> Servers
         </button>
@@ -606,8 +619,14 @@ function AgentPicker({
   }
   if (servers.length === 0) {
     return (
-      <div className="flex flex-col items-center gap-2 px-4 py-10 text-center">
-        <Lucide.Hash className="size-6 text-muted-foreground/50" aria-hidden />
+      <div className="flex flex-col items-center gap-2.5 px-4 py-10 text-center">
+        <span
+          aria-hidden
+          className="flex size-11 items-center justify-center rounded-2xl bg-muted/30 text-muted-foreground/70 ring-1 ring-border/40"
+          style={{ boxShadow: "0 0 22px -10px var(--glow)" }}
+        >
+          <Lucide.Hash className="size-5" />
+        </span>
         <p className="text-sm text-muted-foreground">
           No servers yet. Create or join a server to message its agents.
         </p>
@@ -621,7 +640,7 @@ function AgentPicker({
           <button
             type="button"
             onClick={() => onPickServer(s.id)}
-            className="group flex min-h-11 w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="tactile group flex min-h-11 w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <span
               aria-hidden

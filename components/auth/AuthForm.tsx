@@ -21,12 +21,15 @@ function safeRedirect(raw: string | null): string {
   return "/command-center";
 }
 
-export function AuthForm() {
+/** Which auth flow the form opens on. Routed: /signin → "signin", /signup → "signup". */
+export type AuthMode = "signin" | "signup";
+
+export function AuthForm({ defaultMode = "signin" }: { defaultMode?: AuthMode } = {}) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const redirectTo = safeRedirect(searchParams.get("redirectTo"));
   const { signIn } = useAuthActions();
-  const [tab, setTab] = useState<"signin" | "signup">("signin");
+  const [tab, setTab] = useState<AuthMode>(defaultMode);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
@@ -115,7 +118,9 @@ export function AuthForm() {
             </h1>
           </div>
           <p className="text-sm text-muted-foreground tracking-wide">
-            Run AI companies. Watch them work.
+            {tab === "signup"
+              ? "Create your command center."
+              : "Run AI companies. Watch them work."}
           </p>
         </div>
 

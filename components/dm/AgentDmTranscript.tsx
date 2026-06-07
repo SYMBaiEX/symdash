@@ -84,12 +84,12 @@ export function AgentDmTranscript({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-      <header className="flex shrink-0 items-center gap-3 border-b border-border/60 px-4 py-2.5">
+      <header className="hud-sheen relative flex shrink-0 items-center gap-3 border-b border-border/60 px-4 py-2.5">
         <button
           type="button"
           onClick={onBack}
           aria-label="Back to messages"
-          className="flex size-9 items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:hidden"
+          className="tactile flex size-9 items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:hidden"
         >
           <ChevronLeft className="size-5" />
         </button>
@@ -165,6 +165,7 @@ export function AgentDmTranscript({
               style={{
                 background: `color-mix(in oklch, ${hue} 14%, transparent)`,
                 border: `1px solid color-mix(in oklch, ${hue} 30%, transparent)`,
+                boxShadow: `0 0 28px -10px color-mix(in oklch, ${hue} 60%, transparent)`,
               }}
             >
               <MessageSquare className="size-5" style={{ color: hue }} />
@@ -196,8 +197,11 @@ export function AgentDmTranscript({
 export function DmEmptyState({ hasDms }: { hasDms: boolean }) {
   return (
     <div className="flex h-full flex-col items-center justify-center gap-3 px-6 text-center">
-      <span className="flex size-14 items-center justify-center rounded-2xl bg-muted/30 ring-1 ring-border/40">
-        <AtSign className="size-6 text-muted-foreground/60" />
+      <span
+        className="flex size-14 items-center justify-center rounded-2xl bg-muted/30 text-primary ring-1 ring-border/40"
+        style={{ boxShadow: "0 0 24px color-mix(in oklch, var(--glow) 45%, transparent)" }}
+      >
+        <AtSign className="size-6" />
       </span>
       <div className="space-y-1">
         <p className="text-sm font-medium text-foreground">
