@@ -72,11 +72,11 @@ export default function DmsPage() {
       : undefined;
 
   return (
-    <section className="glass-panel relative flex min-h-0 min-w-0 w-full flex-1 overflow-hidden rounded-none md:rounded-2xl">
-      {/* Left: DM sidebar */}
+    <div className="relative flex min-h-0 min-w-0 w-full flex-1 overflow-hidden sm:gap-2.5 sm:p-2.5">
+      {/* Left: DM sidebar — its own floating glass panel */}
       <aside
         className={cn(
-          "min-h-0 w-full shrink-0 flex-col border-r border-border/60 bg-card/40 backdrop-blur-sm sm:flex sm:w-72",
+          "glass-panel min-h-0 w-full shrink-0 flex-col overflow-hidden rounded-none sm:flex sm:w-72 sm:rounded-2xl",
           mainOpen ? "hidden sm:flex" : "flex",
         )}
       >
@@ -94,10 +94,10 @@ export default function DmsPage() {
         />
       </aside>
 
-      {/* Right: main pane */}
+      {/* Right: main pane — its own floating glass panel */}
       <main
         className={cn(
-          "min-w-0 flex-1 flex-col overflow-hidden",
+          "glass-panel min-w-0 flex-1 flex-col overflow-hidden rounded-none sm:rounded-2xl",
           mainOpen ? "flex" : "hidden sm:flex",
         )}
       >
@@ -156,7 +156,7 @@ export default function DmsPage() {
           setView({ kind: "group", groupId });
         }}
       />
-    </section>
+    </div>
   );
 }
 

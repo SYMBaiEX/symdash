@@ -15,7 +15,8 @@ import { DiscoverDirectory } from "@/components/discover/DiscoverDirectory";
  */
 export default function DiscoverPage() {
   return (
-    <section className="glass-panel flex min-h-0 min-w-0 w-full flex-1 flex-col overflow-hidden rounded-none md:rounded-2xl">
+    <div className="flex min-h-0 min-w-0 w-full flex-1 overflow-hidden sm:p-2.5">
+    <section className="glass-panel flex min-h-0 min-w-0 w-full flex-1 flex-col overflow-hidden rounded-none sm:rounded-2xl">
       {/* Slim header — icon badge + title + eyebrow. */}
       <header className="flex h-13 shrink-0 items-center gap-3 border-b border-border/60 px-4 sm:px-5">
         <span
@@ -37,5 +38,6 @@ export default function DiscoverPage() {
 
       <DiscoverDirectory />
     </section>
+    </div>
   );
 }
