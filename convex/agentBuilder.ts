@@ -34,6 +34,7 @@ import {
   tryCompany,
   tryAgent,
   now,
+  isReservedAgentName,
 } from "./lib/access";
 import { roleTemplateByKey } from "@/lib/catalog";
 
@@ -319,6 +320,11 @@ export const createAgent = mutation({
   },
   handler: async (ctx, args): Promise<{ agentId: Id<"agents"> }> => {
     const { userId, company } = await requireCompany(ctx, args.companyId);
+    if (isReservedAgentName(args.name)) {
+      throw new Error(
+        '"Jenni" is reserved for the Space Case system assistant. Pick another name.',
+      );
+    }
 
     const template = roleTemplateByKey(args.roleKey);
     if (!template) throw new Error(`Unknown role key: ${args.roleKey}`);
@@ -430,7 +436,14 @@ export const updateAgent = mutation({
     const { agent, company } = await requireAgent(ctx, args.agentId);
 
     const patch: Partial<Doc<"agents">> = { updatedAt: now() };
-    if (args.name !== undefined) patch.name = args.name;
+    if (args.name !== undefined) {
+      if (isReservedAgentName(args.name)) {
+        throw new Error(
+          '"Jenni" is reserved for the Space Case system assistant. Pick another name.',
+        );
+      }
+      patch.name = args.name;
+    }
     if (args.role !== undefined) patch.role = args.role;
     if (args.personality !== undefined) patch.personality = args.personality;
     if (args.systemPrompt !== undefined) patch.systemPrompt = args.systemPrompt;

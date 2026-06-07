@@ -11,6 +11,7 @@ import {
   tryAgent,
   now,
   generateAgentName,
+  isReservedAgentName,
 } from "./lib/access";
 import { roleTemplateByKey } from "@/lib/catalog";
 
@@ -136,6 +137,11 @@ export const createFromRole = mutation({
 
     const resolvedName =
       args.name ?? template.name ?? generateAgentName(agentCount);
+    if (isReservedAgentName(resolvedName)) {
+      throw new Error(
+        '"Jenni" is reserved for the Space Case system assistant. Pick another name.',
+      );
+    }
 
     const ts = now();
     const agentId = await ctx.db.insert("agents", {
@@ -208,6 +214,11 @@ export const hire = mutation({
   },
   handler: async (ctx, args) => {
     await requireCompany(ctx, args.companyId);
+    if (isReservedAgentName(args.proposal.name)) {
+      throw new Error(
+        '"Jenni" is reserved for the Space Case system assistant. Pick another name.',
+      );
+    }
 
     const template = roleTemplateByKey(args.proposal.roleKey);
     if (!template) throw new Error(`Unknown role key: ${args.proposal.roleKey}`);

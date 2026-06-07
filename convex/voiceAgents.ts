@@ -9,7 +9,8 @@ import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
-import { getViewerId, tryCompany, now } from "./lib/access";
+import { getViewerId, tryCompany, now, isReservedAgentName } from "./lib/access";
+import { JENNI_SLUG, JENNI_CONFIG_DEFAULTS } from "./jenni";
 
 /**
  * Voice agents — "hey <agent>" summoning inside a call.
@@ -81,9 +82,11 @@ async function dispatchReply(
   args: {
     sessionId: Id<"voiceAgentSessions">;
     scopeId: string;
-    agentId: Id<"agents">;
     request: string;
     viewer: Id<"users">;
+    /** Company agent, or null when this is the global system agent (Jenni). */
+    agentId: Id<"agents"> | null;
+    systemSlug: string | null;
   },
 ) {
   const roomId = ctx.db.normalizeId("chatRooms", args.scopeId);
@@ -98,8 +101,8 @@ async function dispatchReply(
     authorType: "user",
     authorUserId: args.viewer,
     content: args.request,
-    mentions: [args.agentId],
-    routedToAgentIds: [args.agentId],
+    mentions: args.agentId ? [args.agentId] : [],
+    routedToAgentIds: args.agentId ? [args.agentId] : [],
     taskId: room.taskId,
     kind: "text",
     createdAt: ts,
@@ -111,15 +114,26 @@ async function dispatchReply(
     updatedAt: ts,
   });
 
-  // WS4 will branch here to trigger the Cloudflare Worker (voice + chat) when
-  // VOICE_AGENT_WORKER_URL is configured. Until then, reply in chat only.
-  await ctx.scheduler.runAfter(150, internal.ai.replyInRoom, {
-    roomId,
-    agentId: args.agentId,
-    triggerMessageId: messageId,
-    allowDelegation: false,
-    voiceSessionId: args.sessionId,
-  });
+  if (args.agentId) {
+    // Company agent → existing room AI pipeline (chat reply + overlay + voice).
+    await ctx.scheduler.runAfter(150, internal.ai.replyInRoom, {
+      roomId,
+      agentId: args.agentId,
+      triggerMessageId: messageId,
+      allowDelegation: false,
+      voiceSessionId: args.sessionId,
+    });
+  } else if (args.systemSlug === JENNI_SLUG) {
+    // Jenni (global system agent) → her own brain; replies in chat, speaks via
+    // the Worker, and DMs the asker a link.
+    await ctx.scheduler.runAfter(150, internal.jenni.runVoiceReply, {
+      sessionId: args.sessionId,
+      roomId,
+      companyId: room.companyId,
+      userId: args.viewer,
+      request: args.request,
+    });
+  }
 }
 
 /**
@@ -166,8 +180,43 @@ export const summon = mutation({
       }
     }
 
-    const agent = await findAgent(ctx, args.companyId, args.name);
-    if (!agent) return { found: false as const };
+    // Resolve the target: the global system agent (Jenni) if the name is
+    // reserved, otherwise a company agent.
+    let target:
+      | {
+          agentId: Id<"agents"> | null;
+          systemSlug: string | null;
+          name: string;
+          avatarUrl?: string;
+          accentColor?: string;
+        }
+      | null = null;
+
+    if (isReservedAgentName(args.name)) {
+      const cfg = await ctx.db
+        .query("systemAgents")
+        .withIndex("by_slug", (q) => q.eq("slug", JENNI_SLUG))
+        .unique();
+      const enabled = cfg ? cfg.enabled : JENNI_CONFIG_DEFAULTS.enabled;
+      if (!enabled) return { found: false as const };
+      target = {
+        agentId: null,
+        systemSlug: JENNI_SLUG,
+        name: cfg?.name ?? JENNI_CONFIG_DEFAULTS.name,
+        avatarUrl: cfg?.avatarUrl ?? JENNI_CONFIG_DEFAULTS.avatarUrl,
+        accentColor: cfg?.accentColor ?? JENNI_CONFIG_DEFAULTS.accentColor,
+      };
+    } else {
+      const agent = await findAgent(ctx, args.companyId, args.name);
+      if (!agent) return { found: false as const };
+      target = {
+        agentId: agent._id,
+        systemSlug: null,
+        name: agent.name,
+        avatarUrl: agent.avatarUrl,
+        accentColor: agent.accentColor,
+      };
+    }
 
     const request = args.request?.trim() || undefined;
     const persistent = !!args.persistent;
@@ -187,10 +236,11 @@ export const summon = mutation({
       scope: args.scope,
       scopeId: args.scopeId,
       companyId: args.companyId,
-      agentId: agent._id,
-      agentName: agent.name,
-      agentAvatarUrl: agent.avatarUrl,
-      agentAccentColor: agent.accentColor,
+      agentId: target.agentId ?? undefined,
+      systemAgentSlug: target.systemSlug ?? undefined,
+      agentName: target.name,
+      agentAvatarUrl: target.avatarUrl,
+      agentAccentColor: target.accentColor,
       state: request ? "thinking" : "listening",
       request,
       persistent,
@@ -205,17 +255,18 @@ export const summon = mutation({
       await dispatchReply(ctx, {
         sessionId,
         scopeId: args.scopeId,
-        agentId: agent._id,
         request,
         viewer,
+        agentId: target.agentId,
+        systemSlug: target.systemSlug,
       });
     }
 
     return {
       found: true as const,
       sessionId,
-      agentId: agent._id,
-      agentName: agent.name,
+      agentId: target.agentId,
+      agentName: target.name,
       state: request ? ("thinking" as const) : ("listening" as const),
     };
   },
@@ -241,9 +292,10 @@ export const submitVoiceRequest = mutation({
     await dispatchReply(ctx, {
       sessionId: args.sessionId,
       scopeId: session.scopeId,
-      agentId: session.agentId,
       request,
       viewer,
+      agentId: session.agentId ?? null,
+      systemSlug: session.systemAgentSlug ?? null,
     });
     return { ok: true };
   },
@@ -275,7 +327,8 @@ export const getSession = query({
     const s = rows.sort((a, b) => b.updatedAt - a.updatedAt)[0];
     return {
       id: s._id,
-      agentId: s.agentId,
+      agentId: s.agentId ?? null,
+      systemAgentSlug: s.systemAgentSlug ?? null,
       agentName: s.agentName,
       agentAvatarUrl: s.agentAvatarUrl ?? null,
       agentAccentColor: s.agentAccentColor ?? null,
@@ -349,7 +402,8 @@ export const loadVoiceSession = internalQuery({
     return {
       scope: s.scope,
       scopeId: s.scopeId,
-      agentId: s.agentId,
+      agentId: s.agentId ?? null,
+      systemAgentSlug: s.systemAgentSlug ?? null,
       agentName: s.agentName,
       meetingId: s.meetingId ?? null,
       persistent: !!s.persistent,
@@ -372,9 +426,13 @@ export const speakViaWorker = internalAction({
     });
     if (!session || !session.meetingId) return;
 
+    // Participant id for the bot: the agent id, or "jenni" for the system agent.
+    const participantId = session.agentId
+      ? String(session.agentId)
+      : (session.systemAgentSlug ?? "agent");
     const minted = await ctx.runAction(internal.voice.mintAgentToken, {
       meetingId: session.meetingId,
-      agentId: String(session.agentId),
+      agentId: participantId,
       agentName: session.agentName,
     });
     if (!minted) return;
@@ -393,7 +451,7 @@ export const speakViaWorker = internalAction({
           body: JSON.stringify({
             agentToken: minted.token,
             text,
-            agentId: String(session.agentId),
+            agentId: participantId,
             agentName: session.agentName,
             persistent: session.persistent,
           }),

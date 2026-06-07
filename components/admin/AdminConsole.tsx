@@ -44,6 +44,7 @@ import {
   HudMeta,
 } from "@/components/ui/hud-panel";
 import { LoadingPanel, ErrorState } from "@/components/common/states";
+import { JenniAdminSection } from "./JenniAdminSection";
 
 // ── helpers ────────────────────────────────────────────────────────────────
 
@@ -312,6 +313,9 @@ export function AdminConsole() {
           </HudPanel.Body>
         </HudPanel>
       </motion.section>
+
+      {/* ── Jenni (global system agent) ── */}
+      <JenniAdminSection />
 
       {/* ── Admins ── */}
       <motion.section variants={fadeRise} initial="initial" animate="animate">

@@ -318,6 +318,19 @@ export const SEED_ADMIN_EMAIL = "solsymbaiex@gmail.com";
 /** The fixed key for the singleton global app config row. */
 export const APP_CONFIG_KEY = "global";
 
+/**
+ * Agent names reserved for global system agents (e.g. Jenni). Company agents
+ * can't use these — Jenni works across every server and DMs people directly, so
+ * a same-named company agent would be ambiguous. Compared by the same tokenize
+ * rule used for @mentions (lowercase, alphanumerics only).
+ */
+export const RESERVED_AGENT_NAMES = new Set(["jenni", "jenny"]);
+
+export function isReservedAgentName(name: string): boolean {
+  const token = name.trim().toLowerCase().replace(/[^a-z0-9]/g, "");
+  return RESERVED_AGENT_NAMES.has(token);
+}
+
 /** Lowercased email for a user id, or null. */
 export async function getUserEmail(
   ctx: AnyCtx,

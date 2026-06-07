@@ -1595,7 +1595,10 @@ export default defineSchema({
     scope: v.union(v.literal("room"), v.literal("dm"), v.literal("group")),
     scopeId: v.string(),
     companyId: v.optional(v.id("companies")),
-    agentId: v.id("agents"),
+    /** Company agent, OR absent for a global system agent (see systemAgentSlug). */
+    agentId: v.optional(v.id("agents")),
+    /** Set when the summoned agent is a global system agent (e.g. "jenni"). */
+    systemAgentSlug: v.optional(v.string()),
     agentName: v.string(),
     agentAvatarUrl: v.optional(v.string()),
     agentAccentColor: v.optional(v.string()),
@@ -1616,6 +1619,26 @@ export default defineSchema({
     createdAt: v.number(),
     updatedAt: v.number(),
   }).index("by_scope", ["scope", "scopeId"]),
+
+  /**
+   * Global "system agents" — app-level assistants (e.g. Jenni) that aren't tied
+   * to one company. Config is editable only by the seed admin via the admin
+   * panel. The bot's identity (DMs, room authoring) lives on a real users +
+   * profiles row referenced by `userId`; this row holds her editable brain.
+   */
+  systemAgents: defineTable({
+    slug: v.string(), // stable key, e.g. "jenni"
+    userId: v.id("users"), // the bot's users row (authoring + DMs)
+    name: v.string(),
+    tagline: v.optional(v.string()),
+    systemPrompt: v.string(),
+    model: v.optional(v.string()),
+    avatarUrl: v.optional(v.string()),
+    accentColor: v.optional(v.string()),
+    enabled: v.boolean(),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  }).index("by_slug", ["slug"]),
 
   // -------------------------------------------------------------------------
   // Server rail layout — PER-USER Discord-style server folders + ordering.

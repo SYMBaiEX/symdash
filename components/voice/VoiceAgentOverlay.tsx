@@ -12,7 +12,8 @@ type SessionState = "listening" | "thinking" | "speaking" | "done";
 
 interface VoiceAgentSessionView {
   id: string;
-  agentId: string;
+  agentId: string | null;
+  systemAgentSlug?: string | null;
   agentName: string;
   agentAvatarUrl: string | null;
   agentAccentColor: string | null;

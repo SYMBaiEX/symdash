@@ -9,6 +9,12 @@ import {
   APP_CONFIG_KEY,
   now,
 } from "./lib/access";
+import {
+  applyJenniConfig,
+  renameReservedAgentsImpl,
+  JENNI_SLUG,
+  JENNI_CONFIG_DEFAULTS,
+} from "./jenni";
 
 /**
  * Platform administration. All functions require an authenticated admin
@@ -250,5 +256,72 @@ export const setUserBanned = mutation({
         bannedAt: banned ? now() : undefined,
       });
     }
+  },
+});
+
+// ---------------------------------------------------------------------------
+// Jenni — the global system agent. VIEWABLE by any admin; EDITABLE only by the
+// seed admin (solsymbaiex@gmail.com), since she works across every server and
+// DMs people directly.
+// ---------------------------------------------------------------------------
+
+/** Throw unless the viewer is the seed admin (stricter than requireAdmin). */
+async function requireSeedAdmin(ctx: MutationCtx): Promise<void> {
+  const userId = await requireAdmin(ctx);
+  const email = await getUserEmail(ctx, userId);
+  if (email !== SEED_ADMIN_EMAIL) {
+    throw new Error("Only the owner can modify Jenni.");
+  }
+}
+
+export const getJenniConfig = query({
+  args: {},
+  handler: async (ctx) => {
+    const userId = await requireAdmin(ctx);
+    const email = await getUserEmail(ctx, userId);
+    const row = await ctx.db
+      .query("systemAgents")
+      .withIndex("by_slug", (q) => q.eq("slug", JENNI_SLUG))
+      .unique();
+    const config = {
+      name: row?.name ?? JENNI_CONFIG_DEFAULTS.name,
+      tagline: row?.tagline ?? JENNI_CONFIG_DEFAULTS.tagline,
+      systemPrompt: row?.systemPrompt ?? JENNI_CONFIG_DEFAULTS.systemPrompt,
+      model: row?.model ?? "",
+      avatarUrl: row?.avatarUrl ?? JENNI_CONFIG_DEFAULTS.avatarUrl,
+      accentColor: row?.accentColor ?? JENNI_CONFIG_DEFAULTS.accentColor,
+      enabled: row?.enabled ?? JENNI_CONFIG_DEFAULTS.enabled,
+    };
+    return {
+      config,
+      canEdit: email === SEED_ADMIN_EMAIL,
+      seedAdminEmail: SEED_ADMIN_EMAIL,
+      initialized: !!row,
+    };
+  },
+});
+
+export const updateJenniConfig = mutation({
+  args: {
+    name: v.optional(v.string()),
+    tagline: v.optional(v.string()),
+    systemPrompt: v.optional(v.string()),
+    model: v.optional(v.string()),
+    avatarUrl: v.optional(v.string()),
+    accentColor: v.optional(v.string()),
+    enabled: v.optional(v.boolean()),
+  },
+  handler: async (ctx, args) => {
+    await requireSeedAdmin(ctx);
+    return await applyJenniConfig(ctx, args);
+  },
+});
+
+/** Rename any company agents whose name collides with the reserved set. */
+export const renameReservedAgents = mutation({
+  args: {},
+  handler: async (ctx) => {
+    await requireSeedAdmin(ctx);
+    return await renameReservedAgentsImpl(ctx);
   },
 });
