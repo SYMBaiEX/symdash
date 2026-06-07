@@ -1,6 +1,7 @@
 import { tool, type ToolSet } from "ai";
 import { z } from "zod";
 import { internal } from "./_generated/api";
+import { weatherTool } from "./lib/weatherTool";
 import type { ActionCtx } from "./_generated/server";
 import type { Id } from "./_generated/dataModel";
 import { resolveApiKey } from "./lib/integrationAuth";
@@ -380,6 +381,8 @@ export function buildAgentTools(
         return { artifactId, title, kind, summary: summary ?? undefined };
       }),
     }),
+
+    get_weather: weatherTool,
   };
 
   if (allowDelegation && teammates.length > 0) {

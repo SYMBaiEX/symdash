@@ -6,10 +6,11 @@ import {
 import type { MutationCtx } from "./_generated/server";
 import { v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
-import { generateText } from "ai";
+import { generateText, stepCountIs } from "ai";
 import { internal } from "./_generated/api";
 import { now, isReservedAgentName } from "./lib/access";
 import { chatModel } from "./lib/ai";
+import { weatherTool } from "./lib/weatherTool";
 import { pairKey } from "./friends";
 
 /**
@@ -499,6 +500,8 @@ export const runVoiceReply = internalAction({
         model: chatModel(config.model ?? undefined),
         system,
         messages,
+        tools: { get_weather: weatherTool },
+        stopWhen: stepCountIs(3),
       });
       answer = result.text?.trim() || answer;
     } catch {
