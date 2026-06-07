@@ -23,7 +23,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 
 function AuthSkeleton() {
   return (
-    <div className="fixed inset-0 flex bg-background">
+    <div className="relative flex h-dvh w-full bg-background">
       {/* Rail skeleton — tablet + desktop only */}
       <div className="hidden w-14 border-r border-border/40 brushed flex-col items-center py-3 gap-3 md:flex lg:w-16">
         <Skeleton className="h-10 w-10 rounded-xl" />
@@ -66,7 +66,7 @@ function UnauthGate({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   if (pathname?.startsWith("/invite/")) {
     return (
-      <div className="fixed inset-0 overflow-y-auto bg-background">{children}</div>
+      <div className="relative h-dvh w-full overflow-y-auto bg-background">{children}</div>
     );
   }
   if (typeof window !== "undefined") {
@@ -104,7 +104,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
             Starlight ambiance — faint ice-blue crown glow fading to deep charcoal.
           */}
           <div
-            className="fixed inset-0 flex overflow-hidden bg-background"
+            className="relative flex h-dvh w-full overflow-hidden bg-background"
             style={{
               background:
                 "radial-gradient(ellipse 90% 45% at 50% -5%, hsl(var(--primary)/0.09) 0%, transparent 70%), hsl(var(--background))",
