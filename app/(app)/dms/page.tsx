@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { useSearchParams } from "next/navigation";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useQuery, useMutation } from "convex/react";
 import * as Lucide from "lucide-react";
@@ -35,6 +36,14 @@ import { cn } from "@/lib/utils";
  * the selected conversation's transcript. Mobile drills in/out (sidebar ⇄ pane).
  */
 export default function DmsPage() {
+  return (
+    <React.Suspense fallback={null}>
+      <DmsPageInner />
+    </React.Suspense>
+  );
+}
+
+function DmsPageInner() {
   const agentDms = useQuery(api.rooms.listAllDms, {}) as AgentDmRow[] | undefined;
   const userThreads = useQuery(api.directMessages.listDirectThreads, {}) as
     | UserDmThread[]
@@ -47,6 +56,41 @@ export default function DmsPage() {
 
   const [view, setView] = React.useState<DmView>({ kind: "none" });
   const [newDmOpen, setNewDmOpen] = React.useState(false);
+
+  // Deep-link support: /dms?thread=<id> | ?group=<id> | ?agent=<roomId> opens
+  // that conversation (used by the call "back" button + notification clicks).
+  const searchParams = useSearchParams();
+  const threadParam = searchParams.get("thread");
+  const groupParam = searchParams.get("group");
+  const agentParam = searchParams.get("agent");
+  const appliedParamRef = React.useRef<string | null>(null);
+
+  React.useEffect(() => {
+    if (groupParam && appliedParamRef.current !== `g:${groupParam}`) {
+      appliedParamRef.current = `g:${groupParam}`;
+      setView({ kind: "group", groupId: groupParam as Id<"dmGroups"> });
+    } else if (
+      threadParam &&
+      userThreads &&
+      appliedParamRef.current !== `t:${threadParam}`
+    ) {
+      const t = userThreads.find((x) => x.threadId === threadParam);
+      if (t) {
+        appliedParamRef.current = `t:${threadParam}`;
+        setView({ kind: "user", threadId: t.threadId, otherUserId: t.otherUserId });
+      }
+    } else if (
+      agentParam &&
+      agentDms &&
+      appliedParamRef.current !== `a:${agentParam}`
+    ) {
+      const row = agentDms.find((r) => r.id === agentParam);
+      if (row) {
+        appliedParamRef.current = `a:${agentParam}`;
+        setView({ kind: "agent", row });
+      }
+    }
+  }, [groupParam, threadParam, agentParam, userThreads, agentDms]);
 
   const openUserDm = React.useCallback(
     (threadId: Id<"directThreads">, otherUserId: Id<"users">) => {

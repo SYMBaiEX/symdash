@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { useRouter } from "next/navigation";
 import {
   GripVertical,
   User,
@@ -8,6 +9,7 @@ import {
   Columns3,
   Grid2x2,
   ChevronLeft,
+  CornerUpLeft,
   Minimize2,
   Mic,
   MicOff,
@@ -186,11 +188,28 @@ function OverlayTile({ p, w, h }: { p: VoiceParticipant; w: number; h: number })
 
 export function CallOverlay() {
   const voice = useVoice();
+  const router = useRouter();
   const [view, setView] = React.useState<ViewMode>("speaker");
   const [collapsed, setCollapsed] = React.useState(false);
   const { ref, y, dragging, movedRef, handlers } = useEdgeDrag();
 
   const connected = voice.connected && Boolean(voice.activeTarget);
+
+  // Where this call came from — the button jumps back to that conversation.
+  const origin = React.useMemo((): { href: string; label: string } | null => {
+    const t = voice.activeTarget;
+    if (!t) return null;
+    if (t.scope === "room" && t.companyId) {
+      return {
+        href: `/company/${t.companyId}?view=room&room=${t.id}`,
+        label: "Back to channel",
+      };
+    }
+    if (t.scope === "dm") return { href: `/dms?thread=${t.id}`, label: "Back to DM" };
+    if (t.scope === "group")
+      return { href: `/dms?group=${t.id}`, label: "Back to group" };
+    return null;
+  }, [voice.activeTarget]);
 
   // Order participants so active speakers (then cameras-on) float to the front
   // of the fixed-size views; the active speaker also drives the 1×1 view.
@@ -270,6 +289,18 @@ export function CallOverlay() {
           <GripVertical className="size-4" aria-hidden />
           <span className="size-1.5 rounded-full bg-emerald-400 shadow-[0_0_6px_var(--glow)]" aria-hidden />
         </span>
+
+        {origin && (
+          <button
+            type="button"
+            onClick={() => router.push(origin.href)}
+            aria-label={origin.label}
+            title={origin.label}
+            className="flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <CornerUpLeft className="size-4" />
+          </button>
+        )}
 
         <div className="mx-auto flex items-center gap-0.5 rounded-lg bg-muted/40 p-0.5">
           {(Object.keys(VIEWS) as ViewMode[]).map((mode) => {
