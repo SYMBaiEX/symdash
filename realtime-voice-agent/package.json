@@ -1,0 +1,20 @@
+{
+  "name": "spacecase-realtime-voice-agent",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Cloudflare Worker that joins a Space Case RealtimeKit call as a voice agent and speaks replies via Workers AI TTS.",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "types": "wrangler types",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@cloudflare/realtime-agents": "^0.0.6"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20250601.0",
+    "typescript": "^5.6.0",
+    "wrangler": "^4.0.0"
+  }
+}

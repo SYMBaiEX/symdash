@@ -1,4 +1,4 @@
-import { action } from "./_generated/server";
+import { action, internalAction } from "./_generated/server";
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
 
@@ -135,5 +135,52 @@ export const getToken = action({
       identity: String(resolved.userId),
       displayName: resolved.displayName,
     };
+  },
+});
+
+/**
+ * Mint a RealtimeKit participant token for a VOICE AGENT (the Cloudflare Worker
+ * bot). Joins an existing meeting as `agent:<agentId>` with the member preset so
+ * it can publish audio (TTS). Returns null when RealtimeKit isn't configured or
+ * the add-participant call fails — voice is always best-effort (chat still
+ * works). Called by `voiceAgents.speakViaWorker`.
+ */
+export const mintAgentToken = internalAction({
+  args: {
+    meetingId: v.string(),
+    agentId: v.string(),
+    agentName: v.string(),
+  },
+  handler: async (ctx, args): Promise<{ token: string } | null> => {
+    const accountId = process.env.REALTIMEKIT_ACCOUNT_ID;
+    const appId = process.env.REALTIMEKIT_APP_ID;
+    const apiToken = process.env.REALTIMEKIT_API_TOKEN;
+    if (!accountId || !appId || !apiToken) return null;
+    const memberPreset =
+      process.env.REALTIMEKIT_PRESET_MEMBER ?? "group_call_participant";
+    const base = `${RTK_API_BASE}/accounts/${accountId}/realtime/kit/${appId}`;
+    const headers = {
+      Authorization: `Bearer ${apiToken}`,
+      "Content-Type": "application/json",
+    };
+    try {
+      const res = await fetch(
+        `${base}/meetings/${args.meetingId}/participants`,
+        {
+          method: "POST",
+          headers,
+          body: JSON.stringify({
+            name: args.agentName,
+            preset_name: memberPreset,
+            custom_participant_id: `agent:${args.agentId}`,
+          }),
+        },
+      );
+      if (!res.ok) return null;
+      const participant = unwrap<{ token: string }>(await res.json());
+      return { token: participant.token };
+    } catch {
+      return null;
+    }
   },
 });

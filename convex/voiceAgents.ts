@@ -1,4 +1,10 @@
-import { query, mutation, internalMutation } from "./_generated/server";
+import {
+  query,
+  mutation,
+  internalMutation,
+  internalQuery,
+  internalAction,
+} from "./_generated/server";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -307,6 +313,78 @@ export const completeSession = internalMutation({
       sessionId: args.sessionId,
     });
     return { ok: true };
+  },
+});
+
+// ---------------------------------------------------------------------------
+// Voice (WS4) — push the agent's reply text to the Cloudflare Worker so it
+// SPEAKS it in the call via Workers AI TTS. No-op when the Worker isn't
+// configured (chat-only fallback). The Worker is a pure "join + speak" bot;
+// STT, the agent brain, the overlay, and chat all stay in this stack.
+// ---------------------------------------------------------------------------
+
+/** Minimal session fields needed to mint an agent token + reach the Worker. */
+export const loadVoiceSession = internalQuery({
+  args: { sessionId: v.id("voiceAgentSessions") },
+  handler: async (ctx, args) => {
+    const s = await ctx.db.get(args.sessionId);
+    if (!s) return null;
+    return {
+      scope: s.scope,
+      scopeId: s.scopeId,
+      agentId: s.agentId,
+      agentName: s.agentName,
+      meetingId: s.meetingId ?? null,
+      persistent: !!s.persistent,
+    };
+  },
+});
+
+/** Have the Worker speak `text` as the agent in the call. Best-effort. */
+export const speakViaWorker = internalAction({
+  args: { sessionId: v.id("voiceAgentSessions"), text: v.string() },
+  handler: async (ctx, args) => {
+    const workerUrl = process.env.VOICE_AGENT_WORKER_URL;
+    const secret = process.env.VOICE_AGENT_WORKER_SECRET;
+    if (!workerUrl || !secret) return; // chat-only mode
+    const text = args.text.trim();
+    if (!text) return;
+
+    const session = await ctx.runQuery(internal.voiceAgents.loadVoiceSession, {
+      sessionId: args.sessionId,
+    });
+    if (!session || !session.meetingId) return;
+
+    const minted = await ctx.runAction(internal.voice.mintAgentToken, {
+      meetingId: session.meetingId,
+      agentId: String(session.agentId),
+      agentName: session.agentName,
+    });
+    if (!minted) return;
+
+    try {
+      await fetch(
+        `${workerUrl.replace(/\/$/, "")}/speak?meetingId=${encodeURIComponent(
+          session.meetingId,
+        )}`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "X-Worker-Secret": secret,
+          },
+          body: JSON.stringify({
+            agentToken: minted.token,
+            text,
+            agentId: String(session.agentId),
+            agentName: session.agentName,
+            persistent: session.persistent,
+          }),
+        },
+      );
+    } catch {
+      // Voice is best-effort — the chat reply already landed.
+    }
   },
 });
 

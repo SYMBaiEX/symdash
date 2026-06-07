@@ -17,6 +17,8 @@ const eslintConfig = defineConfig([
     "convex/_generated/**",
     // Node tooling scripts (CommonJS, run directly outside the app build).
     "scripts/**",
+    // Separate Cloudflare Worker package (own deploy, own toolchain/types).
+    "realtime-voice-agent/**",
   ]),
   {
     // App code is built fast and pragmatic; keep these informative, not blocking.

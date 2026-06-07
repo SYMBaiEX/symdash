@@ -1,0 +1,35 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "spacecase-realtime-voice-agent",
+  "main": "src/index.ts",
+  "compatibility_date": "2025-06-01",
+  "compatibility_flags": ["nodejs_compat"],
+
+  // The voice agent runs as a SQLite-backed Durable Object (one per meeting).
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["VoiceAgent"]
+    }
+  ],
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "VOICE_AGENT",
+        "class_name": "VoiceAgent"
+      }
+    ]
+  },
+
+  // Workers AI — used for both STT (Flux) and TTS.
+  "ai": {
+    "binding": "AI"
+  },
+
+  // RealtimeKit account id is not secret; the API token + shared secret are set
+  // with `wrangler secret put` (see README). Fill in your account id here or via
+  // `wrangler secret put RTK_ACCOUNT_ID`.
+  "vars": {
+    "RTK_ACCOUNT_ID": ""
+  }
+}
