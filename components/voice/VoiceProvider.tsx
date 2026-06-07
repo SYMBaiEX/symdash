@@ -4,6 +4,7 @@ import * as React from "react";
 import { useAction, useMutation } from "convex/react";
 import RealtimeKitClient from "@cloudflare/realtimekit";
 import { api } from "@/convex/_generated/api";
+import type { Id } from "@/convex/_generated/dataModel";
 
 /**
  * Global voice/video — one persistent Cloudflare RealtimeKit connection mounted
@@ -164,6 +165,8 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
   const joinVoiceMut = useMutation(api.voiceData.joinVoice);
   const leaveVoiceMut = useMutation(api.voiceData.leaveVoice);
   const heartbeatMut = useMutation(api.voiceData.heartbeatVoice);
+  const summonMut = useMutation(api.voiceAgents.summon);
+  const submitVoiceRequestMut = useMutation(api.voiceAgents.submitVoiceRequest);
 
   const [activeTarget, setActiveTarget] = React.useState<VoiceTarget | null>(
     null,
@@ -211,6 +214,14 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
   const captionTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(
     null,
   );
+  // Wake-word ("hey <agent>") state. `handledUtterances` dedupes final
+  // transcripts; `awaitingRequest` holds a just-summoned session waiting for the
+  // speaker's next utterance to use as the request ("listening" → "thinking").
+  const handledUtterancesRef = React.useRef<Set<string>>(new Set());
+  const awaitingRequestRef = React.useRef<{
+    sessionId: string;
+    expiresAt: number;
+  } | null>(null);
   // Background-blur transformer + its active video middleware (lazy-loaded).
   const blurRef = React.useRef<{
     transformer: { destruct?: () => void };
@@ -335,10 +346,78 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
     [refreshDevices],
   );
 
+  // Wake-word ("hey <agent> …") handler. Fires only for the LOCAL speaker's
+  // FINAL transcripts in a voice channel (room scope) — so exactly one client
+  // summons per utterance, and you summon with your own voice (Siri-style).
+  const handleWakeWord = React.useCallback(
+    async (text: string) => {
+      const target = activeTargetRef.current;
+      if (!target || target.scope !== "room" || !target.companyId) return;
+      const companyId = target.companyId as Id<"companies">;
+
+      const m = text.match(
+        /^\s*(?:hey|hi|yo|okay|ok)[\s,]+([a-z][a-z'’-]*)\b([\s\S]*)$/i,
+      );
+      if (m) {
+        const name = m[1];
+        const rest = (m[2] ?? "").trim().replace(/^[,.!?\s]+/, "");
+        const persistent =
+          /^join\b/i.test(rest) ||
+          /\bjoin\s+(this|the)\s+(channel|call|voice)\b/i.test(rest);
+        const request = persistent ? undefined : rest || undefined;
+        awaitingRequestRef.current = null;
+        try {
+          const res = await summonMut({
+            scope: "room",
+            scopeId: target.id,
+            companyId,
+            name,
+            request,
+            persistent,
+          });
+          if (res?.found && !request && res.sessionId) {
+            awaitingRequestRef.current = {
+              sessionId: res.sessionId,
+              expiresAt: Date.now() + 12_000,
+            };
+          }
+        } catch {
+          /* summon failed — silent */
+        }
+        return;
+      }
+
+      // Not a wake word — if an agent is waiting (was summoned bare), use this
+      // utterance as the request.
+      const pending = awaitingRequestRef.current;
+      if (pending && Date.now() < pending.expiresAt) {
+        awaitingRequestRef.current = null;
+        try {
+          await submitVoiceRequestMut({
+            sessionId: pending.sessionId as Id<"voiceAgentSessions">,
+            request: text,
+          });
+        } catch {
+          /* submit failed — silent */
+        }
+      } else if (pending) {
+        awaitingRequestRef.current = null;
+      }
+    },
+    [summonMut, submitVoiceRequestMut],
+  );
+
   // Live captions: upsert by utterance id, keep the last few lines, and clear
-  // after a quiet gap (no "speech ended" event to rely on).
+  // after a quiet gap (no "speech ended" event to rely on). Also feeds the
+  // wake-word detector for the local speaker's final transcripts.
   const handleTranscript = React.useCallback(
-    (t: { id: string; name: string; transcript: string }) => {
+    (t: {
+      id: string;
+      name: string;
+      transcript: string;
+      customParticipantId?: string;
+      isPartialTranscript?: boolean;
+    }) => {
       if (!t.transcript) return;
       captionsRef.current.set(t.id, {
         name: t.name || "Speaker",
@@ -360,8 +439,22 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
         captionsRef.current.clear();
         setCaptions([]);
       }, 8000);
+
+      // Wake word — only the local speaker's FINAL utterances, once each.
+      const isFinal = t.isPartialTranscript === false;
+      const isLocal =
+        !!t.customParticipantId &&
+        t.customParticipantId === identityRef.current;
+      const said = t.transcript.trim();
+      if (isFinal && isLocal && said && !handledUtterancesRef.current.has(t.id)) {
+        handledUtterancesRef.current.add(t.id);
+        if (handledUtterancesRef.current.size > 80) {
+          handledUtterancesRef.current.clear();
+        }
+        void handleWakeWord(said);
+      }
     },
-    [],
+    [handleWakeWord],
   );
 
   const toggleCaptions = React.useCallback(
@@ -571,6 +664,8 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
     if (captionTimerRef.current) clearTimeout(captionTimerRef.current);
     captionsRef.current.clear();
     setCaptions([]);
+    handledUtterancesRef.current.clear();
+    awaitingRequestRef.current = null;
     if (blurRef.current) {
       blurRef.current.transformer.destruct?.();
       blurRef.current = null;

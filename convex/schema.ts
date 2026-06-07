@@ -1577,6 +1577,37 @@ export default defineSchema({
     createdAt: v.number(),
   }).index("by_scope", ["scope", "scopeId"]),
 
+  /**
+   * A live "voice agent" summon inside a call. Created when someone says
+   * "hey <agent>" in a voice channel (room scope). Drives the server-synced
+   * Siri-style overlay (every client in the call renders the same orb +
+   * request + response). `state` walks listening → thinking → speaking → done;
+   * a finished session is deleted shortly after `done`.
+   */
+  voiceAgentSessions: defineTable({
+    scope: v.union(v.literal("room"), v.literal("dm"), v.literal("group")),
+    scopeId: v.string(),
+    companyId: v.optional(v.id("companies")),
+    agentId: v.id("agents"),
+    agentName: v.string(),
+    agentAvatarUrl: v.optional(v.string()),
+    agentAccentColor: v.optional(v.string()),
+    state: v.union(
+      v.literal("listening"),
+      v.literal("thinking"),
+      v.literal("speaking"),
+      v.literal("done"),
+    ),
+    request: v.optional(v.string()),
+    response: v.optional(v.string()),
+    meetingId: v.optional(v.string()),
+    /** "hey <agent> join this channel" — agent stays in the call. */
+    persistent: v.optional(v.boolean()),
+    startedByUserId: v.id("users"),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  }).index("by_scope", ["scope", "scopeId"]),
+
   // -------------------------------------------------------------------------
   // Server rail layout — PER-USER Discord-style server folders + ordering.
   //

@@ -44,6 +44,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { VoiceChannelChat } from "./VoiceChannelChat";
+import { VoiceAgentOverlay } from "./VoiceAgentOverlay";
 
 /**
  * CallStage — the participant grid + controls for ANY call target (a company
@@ -278,6 +279,10 @@ export function CallStage({
             ))}
           </div>
         </div>
+      )}
+
+      {hereConnected && (
+        <VoiceAgentOverlay scope={target.scope} scopeId={target.id} />
       )}
 
       {canChat && chatOpen && companyId && (

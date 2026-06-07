@@ -624,6 +624,8 @@ export const replyInRoom = internalAction({
     triggerMessageId: v.optional(v.id("roomMessages")),
     /** Only the CEO-fallback path may delegate (prevents handoff loops). */
     allowDelegation: v.boolean(),
+    /** Set when this reply was summoned by voice — drives the Siri overlay. */
+    voiceSessionId: v.optional(v.id("voiceAgentSessions")),
   },
   handler: async (ctx, args) => {
     const bundle = await ctx.runQuery(internal.rooms.loadRoomBundle, {
@@ -797,16 +799,31 @@ export const replyInRoom = internalAction({
         });
       }
 
+      const finalText = result.text?.trim() || "On it.";
       await ctx.runMutation(internal.rooms.finalizeAgentMessage, {
         messageId,
-        content: result.text?.trim() || "On it.",
+        content: finalText,
       });
+      if (args.voiceSessionId) {
+        await ctx.runMutation(internal.voiceAgents.completeSession, {
+          sessionId: args.voiceSessionId,
+          response: finalText,
+        });
+      }
     } catch {
+      const failText =
+        "Sorry, I hit a snag reaching the comms array. Try me again in a sec.";
       await ctx.runMutation(internal.rooms.finalizeAgentMessage, {
         messageId,
-        content:
-          "Sorry, I hit a snag reaching the comms array. Try me again in a sec.",
+        content: failText,
       });
+      if (args.voiceSessionId) {
+        await ctx.runMutation(internal.voiceAgents.completeSession, {
+          sessionId: args.voiceSessionId,
+          response: failText,
+          failed: true,
+        });
+      }
     }
   },
 });

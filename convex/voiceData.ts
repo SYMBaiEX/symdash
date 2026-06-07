@@ -464,6 +464,15 @@ export const webhookMeetingEnded = internalMutation({
       )
       .collect();
     for (const row of rows) await ctx.db.delete(row._id);
+    // Also clear any voice-agent (Siri) sessions for this call — including
+    // idle persistent agents — so they don't linger into the next call.
+    const sessions = await ctx.db
+      .query("voiceAgentSessions")
+      .withIndex("by_scope", (q) =>
+        q.eq("scope", m.scope).eq("scopeId", m.scopeId),
+      )
+      .collect();
+    for (const s of sessions) await ctx.db.delete(s._id);
     return { ok: true, cleared: rows.length };
   },
 });
