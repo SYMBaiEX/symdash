@@ -16,6 +16,8 @@ import {
   ShieldCheck,
   Mail,
   SendHorizonal,
+  UserCheck,
+  Check as CheckIcon,
 } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/convex/_generated/api";
@@ -58,6 +60,15 @@ interface InviteRow {
   lastSentAt: number | null;
   expired: boolean;
   full: boolean;
+}
+
+/** A friend card from `api.friends.listFriends`. */
+interface FriendCard {
+  userId: Id<"users">;
+  name: string;
+  username: string | null;
+  avatarUrl: string | null;
+  lastActiveAt: number | null;
 }
 
 /** Expiry presets (hours). `0` = never. */
@@ -162,8 +173,10 @@ function InviteBody({ companyId }: { companyId: Id<"companies"> }) {
   const invites = useQuery(api.invites.listInvites, { companyId }) as
     | InviteRow[]
     | undefined;
+  const friends = useQuery(api.friends.listFriends) as FriendCard[] | undefined;
   const createInvite = useMutation(api.invites.createInvite);
   const revokeInvite = useMutation(api.invites.revokeInvite);
+  const inviteFriends = useMutation(api.invites.inviteFriends);
   const sendInviteEmail = useAction(api.invites.sendInviteEmail);
 
   const [role, setRole] = React.useState<InviteRole>("member");
@@ -176,8 +189,46 @@ function InviteBody({ companyId }: { companyId: Id<"companies"> }) {
   const [revoking, setRevoking] = React.useState<Id<"companyInvites"> | null>(
     null,
   );
+  const [picked, setPicked] = React.useState<Set<string>>(new Set());
+  const [invitingFriends, setInvitingFriends] = React.useState(false);
 
   const invitesLoading = invites === undefined;
+  const friendsLoading = friends === undefined;
+
+  const toggleFriend = React.useCallback((id: Id<"users">) => {
+    setPicked((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }, []);
+
+  const inviteSelectedFriends = React.useCallback(async () => {
+    if (picked.size === 0 || invitingFriends) return;
+    setInvitingFriends(true);
+    try {
+      const hours = EXPIRY_OPTIONS.find((o) => o.value === expiry)?.hours ?? 0;
+      const res = await inviteFriends({
+        companyId,
+        friendUserIds: [...picked] as Id<"users">[],
+        role,
+        ...(hours > 0 ? { expiresInHours: hours } : {}),
+      });
+      if (res.invited > 0) {
+        toast.success(
+          `Invite sent to ${res.invited} friend${res.invited === 1 ? "" : "s"} — they'll see it in their DMs.`,
+        );
+        setPicked(new Set());
+      } else {
+        toast.info("Those friends are already in this server.");
+      }
+    } catch {
+      toast.error("Couldn't send the friend invites. Try again.");
+    } finally {
+      setInvitingFriends(false);
+    }
+  }, [picked, invitingFriends, expiry, inviteFriends, companyId, role]);
 
   // Surface the most recently created link first; otherwise reuse any existing
   // usable invite so reopening the dialog shows a ready-to-copy link.
@@ -459,6 +510,124 @@ function InviteBody({ companyId }: { companyId: Id<"companies"> }) {
           <p className="mt-1 px-0.5 text-[11px] text-muted-foreground/70">
             Emails a join link using the role + expiry above.
           </p>
+        </div>
+
+        {/* Invite friends --------------------------------------------------- */}
+        <div>
+          <div className="mb-1.5 flex items-center gap-1.5 px-0.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground/80">
+            <UserCheck className="size-3.5" aria-hidden />
+            Invite friends
+            {!friendsLoading && (friends ?? []).length > 0 && (
+              <span className="text-muted-foreground/60">
+                — {(friends ?? []).length}
+              </span>
+            )}
+          </div>
+
+          {friendsLoading ? (
+            <ul className="space-y-1" aria-hidden>
+              {Array.from({ length: 2 }).map((_, i) => (
+                <li key={i} className="flex h-11 items-center gap-3 rounded-xl px-3">
+                  <span className="size-7 animate-pulse rounded-full bg-muted/50" />
+                  <span className="h-3 w-28 animate-pulse rounded bg-muted/40" />
+                </li>
+              ))}
+            </ul>
+          ) : (friends ?? []).length === 0 ? (
+            <p className="rounded-xl border border-dashed border-border/60 px-3 py-4 text-center text-xs text-muted-foreground">
+              No friends yet. Add friends from Messages to invite them directly.
+            </p>
+          ) : (
+            <>
+              <ScrollArea className="max-h-44">
+                <ul className="space-y-1 pr-1">
+                  {(friends ?? []).map((f) => {
+                    const selected = picked.has(f.userId);
+                    return (
+                      <li key={f.userId}>
+                        <button
+                          type="button"
+                          onClick={() => toggleFriend(f.userId)}
+                          aria-pressed={selected}
+                          className={cn(
+                            "flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left transition-colors",
+                            "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                            selected ? "bg-primary/12" : "hover:bg-muted/25",
+                          )}
+                        >
+                          <span
+                            aria-hidden
+                            className="flex size-7 shrink-0 items-center justify-center overflow-hidden rounded-full bg-muted/40 text-xs font-semibold text-foreground"
+                          >
+                            {f.avatarUrl ? (
+                              // eslint-disable-next-line @next/next/no-img-element
+                              <img
+                                src={f.avatarUrl}
+                                alt=""
+                                className="size-full object-cover"
+                              />
+                            ) : (
+                              f.name.charAt(0).toUpperCase()
+                            )}
+                          </span>
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate text-sm font-medium text-foreground">
+                              {f.name}
+                            </span>
+                            {f.username && (
+                              <span className="block truncate text-[11px] text-muted-foreground">
+                                @{f.username}
+                              </span>
+                            )}
+                          </span>
+                          <span
+                            aria-hidden
+                            className={cn(
+                              "flex size-5 shrink-0 items-center justify-center rounded-md border transition-colors",
+                              selected
+                                ? "border-primary bg-primary text-primary-foreground"
+                                : "border-border/70",
+                            )}
+                          >
+                            {selected && <CheckIcon className="size-3.5" />}
+                          </span>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </ScrollArea>
+              <button
+                type="button"
+                onClick={() => void inviteSelectedFriends()}
+                disabled={picked.size === 0 || invitingFriends}
+                className={cn(
+                  "mt-2 flex h-10 w-full items-center justify-center gap-2 rounded-xl text-sm font-medium transition-all",
+                  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  picked.size === 0 || invitingFriends
+                    ? "cursor-not-allowed bg-muted/40 text-muted-foreground/60"
+                    : "bg-primary text-primary-foreground hover:brightness-110",
+                )}
+              >
+                {invitingFriends ? (
+                  <>
+                    <Loader2 className="size-4 animate-spin" />
+                    Sending…
+                  </>
+                ) : (
+                  <>
+                    <SendHorizonal className="size-4" />
+                    {picked.size > 0
+                      ? `Invite ${picked.size} friend${picked.size === 1 ? "" : "s"}`
+                      : "Select friends to invite"}
+                  </>
+                )}
+              </button>
+              <p className="mt-1 px-0.5 text-[11px] text-muted-foreground/70">
+                Sends each friend a private invite in their DMs.
+              </p>
+            </>
+          )}
         </div>
 
         {/* Generate / regenerate -------------------------------------------- */}

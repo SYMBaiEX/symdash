@@ -13,6 +13,7 @@ import {
   now,
 } from "./lib/access";
 import { sendEmail, renderInviteEmail } from "./lib/email";
+import { pairKey } from "./friends";
 
 /** Loose RFC-ish email check — good enough to reject obvious typos client+server. */
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -124,6 +125,132 @@ export const createInvite = mutation({
     });
 
     return { code };
+  },
+});
+
+// ---------------------------------------------------------------------------
+// inviteFriends — invite existing friends straight into the server. Each friend
+// gets a personal single-use invite link delivered AS A DM from the inviter
+// (plus a bell + web-push ping), so it reads exactly like Discord's "you have an
+// invite to X from Y". Non-friends and current members are silently skipped.
+// ---------------------------------------------------------------------------
+
+export const inviteFriends = mutation({
+  args: {
+    companyId: v.id("companies"),
+    friendUserIds: v.array(v.id("users")),
+    role: v.optional(INVITE_ROLE),
+    expiresInHours: v.optional(v.number()),
+  },
+  handler: async (ctx, args) => {
+    const { userId: inviterId, company } = await requireCompany(
+      ctx,
+      args.companyId,
+    );
+    const inviterName = (await displayNameFor(ctx, inviterId)) ?? "A friend";
+    const base = (process.env.SITE_URL || "").replace(/\/$/, "");
+
+    const expiresAt =
+      args.expiresInHours != null && args.expiresInHours > 0
+        ? now() + Math.floor(args.expiresInHours) * 60 * 60 * 1000
+        : undefined;
+
+    // Dedupe + drop self.
+    const targets = [...new Set(args.friendUserIds)].filter(
+      (id) => String(id) !== String(inviterId),
+    );
+
+    let invited = 0;
+    const skipped: Id<"users">[] = [];
+    for (const friendId of targets) {
+      // Must be an accepted friend.
+      const fr = await ctx.db
+        .query("friendships")
+        .withIndex("by_pair", (q) =>
+          q.eq("pairKey", pairKey(inviterId, friendId)),
+        )
+        .unique();
+      if (fr?.status !== "accepted") {
+        skipped.push(friendId);
+        continue;
+      }
+
+      // Already in the server? Nothing to invite.
+      const already = await ctx.db
+        .query("companyMembers")
+        .withIndex("by_company_user", (q) =>
+          q.eq("companyId", company._id).eq("userId", friendId),
+        )
+        .unique();
+      if (already) {
+        skipped.push(friendId);
+        continue;
+      }
+
+      // Mint a personal single-use link for this friend.
+      const code = await mintCode(ctx);
+      await ctx.db.insert("companyInvites", {
+        code,
+        companyId: company._id,
+        workspaceId: company.workspaceId,
+        role: args.role ?? "member",
+        createdByUserId: inviterId,
+        maxUses: 1,
+        uses: 0,
+        expiresAt,
+        createdAt: now(),
+      });
+      const url = base ? `${base}/invite/${code}` : `/invite/${code}`;
+
+      // Find or open the 1:1 DM thread, then post the invite AS the inviter.
+      const key = pairKey(inviterId, friendId);
+      let thread = await ctx.db
+        .query("directThreads")
+        .withIndex("by_pair", (q) => q.eq("pairKey", key))
+        .unique();
+      if (!thread) {
+        const [a, b] = [inviterId, friendId].sort((x, y) =>
+          String(x) < String(y) ? -1 : 1,
+        );
+        const threadId = await ctx.db.insert("directThreads", {
+          pairKey: key,
+          userAId: a,
+          userBId: b,
+          messageCount: 0,
+          createdAt: now(),
+        });
+        thread = await ctx.db.get(threadId);
+      }
+      if (!thread) continue;
+
+      const content = `🎟️ You have an invite to **${company.name}** — [accept the invite →](${url})`;
+      const ts = now();
+      await ctx.db.insert("directMessages", {
+        threadId: thread._id,
+        authorUserId: inviterId,
+        content,
+        createdAt: ts,
+      });
+      await ctx.db.patch(thread._id, {
+        lastMessageAt: ts,
+        lastMessagePreview: `Invite to ${company.name}`,
+        lastMessageByUserId: inviterId,
+        messageCount: thread.messageCount + 1,
+      });
+
+      // Bell + web-push ping for the recipient.
+      await ctx.scheduler.runAfter(0, internal.notifications.create, {
+        userId: friendId,
+        type: "dm",
+        title: inviterName,
+        body: `Invited you to join ${company.name}`,
+        level: "info" as const,
+        link: `/dms?thread=${thread._id}`,
+      });
+      invited++;
+    }
+
+    return { invited, skipped: skipped.length };
   },
 });
 
