@@ -24,6 +24,6 @@
   // RealtimeKit account id is not secret; the API token, shared secret, and
   // Deepgram/ElevenLabs keys are set with `wrangler secret put` (see README).
   "vars": {
-    "RTK_ACCOUNT_ID": ""
+    "RTK_ACCOUNT_ID": "c2fadb05722ca3df6528265a674ca69e"
   }
 }
