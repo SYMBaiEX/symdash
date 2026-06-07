@@ -2,7 +2,9 @@ import { query, mutation } from "./_generated/server";
 import { v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
 import type { QueryCtx, MutationCtx } from "./_generated/server";
+import { internal } from "./_generated/api";
 import { requireViewer, getViewerId, now } from "./lib/access";
+import { userCard } from "./friends";
 
 /**
  * Group DMs (Discord-style multi-person direct messages). Workspace-global,
@@ -156,6 +158,25 @@ export const sendGroupMessage = mutation({
       messageCount: group.messageCount + 1,
     });
     await ctx.db.patch(mem._id, { lastReadAt: ts });
+
+    // Ping every OTHER member (bell + web push).
+    const members = await ctx.db
+      .query("dmGroupMembers")
+      .withIndex("by_group", (q) => q.eq("groupId", args.groupId))
+      .collect();
+    const sender = await userCard(ctx, viewerId);
+    const groupName = group.title || "Group chat";
+    for (const m of members) {
+      if (String(m.userId) === String(viewerId)) continue;
+      await ctx.scheduler.runAfter(0, internal.notifications.create, {
+        userId: m.userId,
+        type: "dm_group",
+        title: groupName,
+        body: `${sender.name}: ${content.slice(0, 120)}`,
+        level: "info" as const,
+        link: `/dms?group=${args.groupId}`,
+      });
+    }
     return { messageId };
   },
 });

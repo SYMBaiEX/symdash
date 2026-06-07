@@ -1,6 +1,7 @@
 import { query, mutation } from "./_generated/server";
 import { v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
+import { internal } from "./_generated/api";
 import { requireViewer, getViewerId, now } from "./lib/access";
 import { pairKey, userCard } from "./friends";
 
@@ -214,6 +215,19 @@ export const sendDirectMessage = mutation({
         userId: viewer,
         lastReadAt: ts,
       });
+
+    // Ping the recipient (bell + web push).
+    const other =
+      String(thread.userAId) === String(viewer) ? thread.userBId : thread.userAId;
+    const sender = await userCard(ctx, viewer);
+    await ctx.scheduler.runAfter(0, internal.notifications.create, {
+      userId: other,
+      type: "dm",
+      title: sender.name,
+      body: content.slice(0, 140),
+      level: "info" as const,
+      link: `/dms?thread=${args.threadId}`,
+    });
 
     return { messageId };
   },

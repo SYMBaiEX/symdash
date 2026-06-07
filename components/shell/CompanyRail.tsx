@@ -174,9 +174,15 @@ export function CompanyRail() {
 
   const layout = useQuery(api.nav.listRailLayout);
   const allDms = useQuery(api.rooms.listAllDms, {});
+  const userThreads = useQuery(api.directMessages.listDirectThreads, {});
+  const dmGroups = useQuery(api.dmGroups.listGroups, {});
 
-  // Total unread DMs across every server — drives the rail's DM badge.
-  const dmUnread = (allDms ?? []).reduce((n, d) => n + (d.unread ? 1 : 0), 0);
+  // Total unread across ALL direct conversations — agent DMs, user↔user DMs,
+  // and group DMs — drives the rail's DM badge counter.
+  const dmUnread =
+    (allDms ?? []).reduce((n, d) => n + (d.unread ? 1 : 0), 0) +
+    (userThreads ?? []).reduce((n, t) => n + (t.unread ? 1 : 0), 0) +
+    (dmGroups ?? []).reduce((n, g) => n + (g.unread ? 1 : 0), 0);
 
   async function handleSignOut() {
     await signOut();
