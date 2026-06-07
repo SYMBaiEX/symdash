@@ -7,8 +7,16 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { Toaster } from "@/components/ui/sonner";
 import { SPRING_SETTLE } from "@/lib/motion";
 
+// NOTE: do NOT set `expectAuth: true` here. On Vercel it leaves the Convex
+// client stuck for unauthenticated users (the WebSocket never opens / auth
+// never resolves), which breaks the sign-in handshake — see
+// https://github.com/get-convex/better-auth/issues/301. The canonical
+// Convex Auth Next.js setup uses the plain client; auth state comes from
+// ConvexAuthNextjsServerProvider's serverState + cookies.
 const convex = new ConvexReactClient(process.env.NEXT_PUBLIC_CONVEX_URL!, {
-  expectAuth: true,
+  // TEMP (auth debugging): traces the OAuth verifier handshake in the browser
+  // console. Safe to remove once first-attempt sign-in is confirmed fixed.
+  verbose: true,
 });
 
 export function Providers({ children }: { children: React.ReactNode }) {
