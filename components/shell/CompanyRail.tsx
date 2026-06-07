@@ -90,7 +90,7 @@ export function CompanyRail() {
               "group relative flex size-11 items-center justify-center rounded-2xl outline-none transition-all duration-200",
               "focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background",
               homeActive
-                ? "bg-primary/20 text-primary ring-2 ring-primary/55 shadow-[0_0_12px_2px_rgba(var(--primary)/0.25)]"
+                ? "text-primary"
                 : "text-muted-foreground hover:rounded-2xl hover:bg-primary/12 hover:text-primary",
             )}
             aria-label="Home — Command Center"
@@ -116,7 +116,7 @@ export function CompanyRail() {
               "group relative flex size-11 items-center justify-center rounded-2xl outline-none transition-all duration-200",
               "focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background",
               onDms
-                ? "bg-primary/20 text-primary ring-2 ring-primary/55 shadow-[0_0_12px_2px_rgba(var(--primary)/0.25)]"
+                ? "text-primary"
                 : "text-muted-foreground hover:rounded-2xl hover:bg-primary/12 hover:text-primary",
             )}
             aria-label={
@@ -155,7 +155,7 @@ export function CompanyRail() {
               "group relative flex size-11 items-center justify-center rounded-2xl outline-none transition-all duration-200",
               "focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background",
               onDiscover
-                ? "bg-primary/20 text-primary ring-2 ring-primary/55 shadow-[0_0_12px_2px_rgba(var(--primary)/0.25)]"
+                ? "text-primary"
                 : "text-muted-foreground hover:rounded-2xl hover:bg-primary/12 hover:text-primary",
             )}
             aria-label="Discover servers"
@@ -230,7 +230,7 @@ export function CompanyRail() {
                 "relative flex size-9 items-center justify-center rounded-xl outline-none transition-all duration-150",
                 "focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background",
                 onSettings
-                  ? "bg-primary/20 text-primary ring-2 ring-primary/55 shadow-[0_0_10px_2px_rgba(var(--primary)/0.2)]"
+                  ? "text-primary"
                   : "text-muted-foreground hover:bg-primary/10 hover:text-primary",
               )}
             >

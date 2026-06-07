@@ -117,7 +117,7 @@ export function ServerRailItem({
             "flex size-full items-center justify-center overflow-hidden text-[11px] font-bold transition-all duration-200",
             "ring-1 focus-visible:ring-2 focus-visible:ring-ring",
             active
-              ? "rounded-2xl bg-primary/20 text-primary ring-primary/55 shadow-[0_0_12px_2px_rgba(var(--primary)/0.22)]"
+              ? "rounded-2xl bg-muted/60 text-primary ring-border/40"
               : "rounded-[22px] bg-muted/45 text-muted-foreground ring-border/40 group-hover:rounded-2xl group-hover:bg-primary/12 group-hover:text-primary group-hover:ring-primary/40",
           )}
         >

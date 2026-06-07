@@ -149,7 +149,7 @@ export function RailIconButton({
           "focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background",
           dim,
           active
-            ? "neu ring-glow bg-primary/15 text-primary ring-2 ring-primary/55 shadow-[0_0_10px_2px_rgba(var(--primary)/0.2)]"
+            ? "text-primary"
             : variant === "destructive"
               ? "text-muted-foreground hover:text-destructive hover:bg-destructive/10 hover:-translate-y-0.5 active:translate-y-0"
               : "text-muted-foreground hover:text-primary hover:bg-primary/10 hover:-translate-y-0.5 active:translate-y-0",
