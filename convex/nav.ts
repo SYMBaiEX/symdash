@@ -29,17 +29,24 @@ type CompanyLite = {
   archetype: string;
   status: string;
   workspaceId: Id<"workspaces">;
+  /** The server's icon image (uploaded blob or external URL), if set. */
+  iconUrl: string | null;
   /** Any open room in this server has activity past the viewer's last read. */
   unread: boolean;
 };
 
-function lite(c: Doc<"companies">, unread: boolean): CompanyLite {
+function lite(
+  c: Doc<"companies">,
+  unread: boolean,
+  iconUrl: string | null,
+): CompanyLite {
   return {
     _id: c._id,
     name: c.name,
     archetype: c.archetype,
     status: c.status,
     workspaceId: c.workspaceId,
+    iconUrl,
     unread,
   };
 }
@@ -102,6 +109,7 @@ export const listRailLayout = query({
       reads.map((r) => [String(r.roomId), r.lastReadAt]),
     );
     const unreadByCompany = new Map<string, boolean>();
+    const iconByCompany = new Map<string, string | null>();
     for (const c of companies) {
       const rooms = await ctx.db
         .query("chatRooms")
@@ -113,9 +121,17 @@ export const listRailLayout = query({
           (r.lastMessageAt ?? 0) > (lastReadByRoom.get(String(r._id)) ?? 0),
       );
       unreadByCompany.set(String(c._id), unread);
+      const iconUrl = c.avatarStorageId
+        ? await ctx.storage.getUrl(c.avatarStorageId)
+        : (c.iconUrl ?? null);
+      iconByCompany.set(String(c._id), iconUrl);
     }
     const liteOf = (c: Doc<"companies">) =>
-      lite(c, unreadByCompany.get(String(c._id)) ?? false);
+      lite(
+        c,
+        unreadByCompany.get(String(c._id)) ?? false,
+        iconByCompany.get(String(c._id)) ?? null,
+      );
 
     const folders = (
       await ctx.db

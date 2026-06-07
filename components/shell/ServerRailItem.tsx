@@ -38,6 +38,7 @@ export type RailCompany = {
   name: string;
   archetype: string;
   status: string;
+  iconUrl?: string | null;
   unread?: boolean;
 };
 
@@ -103,13 +104,22 @@ export function ServerRailItem({
   const initials = initialsOf(company.name);
   const dim = nested ? "size-9" : "size-12";
 
-  const badge =
-    initials !== "·"
-      ? initials
-      : createElement(iconFor(company.archetype), {
-          className: "size-4",
-          "aria-hidden": true,
-        });
+  const badge = company.iconUrl ? (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img
+      src={company.iconUrl}
+      alt=""
+      className="size-full object-cover"
+      aria-hidden
+    />
+  ) : initials !== "·" ? (
+    initials
+  ) : (
+    createElement(iconFor(company.archetype), {
+      className: "size-4",
+      "aria-hidden": true,
+    })
+  );
 
   // Expanded rail: full-width row with the squircle icon + the server name.
   if (expanded) {
