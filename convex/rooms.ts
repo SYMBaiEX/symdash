@@ -18,6 +18,13 @@ import {
   type AnyCtx,
   type DbCtx,
 } from "./lib/access";
+import { messageAttachments } from "./schema";
+import {
+  reactionView,
+  toggleReaction,
+  resolveAttachments,
+  previewText,
+} from "./lib/messages";
 
 /**
  * Chat rooms — the Discord-style comms layer.
@@ -558,6 +565,21 @@ export const listMessages = query({
       return card;
     };
 
+    // Resolve a message author's display name (agent → user → system) for the
+    // small reply-quote preview, reusing the per-page caches above.
+    const nameForRow = async (row: Doc<"roomMessages">): Promise<string> => {
+      if (row.authorAgentId) {
+        const a = await getAgent(row.authorAgentId);
+        if (a?.name) return a.name;
+      }
+      if (row.authorType === "user" && row.authorUserId) {
+        if (row.authorUserId === viewerId) return "You";
+        return (await getUserCard(row.authorUserId)).name;
+      }
+      return "System";
+    };
+    const rowById = new Map(rows.map((r) => [String(r._id), r]));
+
     return await Promise.all(
       rows.map(async (m) => {
         const agent = m.authorAgentId ? await getAgent(m.authorAgentId) : null;
@@ -571,6 +593,33 @@ export const listMessages = query({
           m.authorType === "user" && m.authorUserId && !isViewer
             ? await getUserCard(m.authorUserId)
             : null;
+        const deleted = m.deletedAt != null;
+
+        let replyTo: {
+          id: Id<"roomMessages">;
+          authorName: string;
+          preview: string;
+          deleted: boolean;
+        } | null = null;
+        if (m.replyToMessageId) {
+          const parent =
+            rowById.get(String(m.replyToMessageId)) ??
+            (await ctx.db.get(m.replyToMessageId));
+          if (parent) {
+            const pDeleted = parent.deletedAt != null;
+            replyTo = {
+              id: parent._id,
+              authorName: await nameForRow(parent),
+              preview: previewText(
+                parent.content,
+                parent.attachments?.length ?? 0,
+                pDeleted,
+              ),
+              deleted: pDeleted,
+            };
+          }
+        }
+
         return {
           id: m._id,
           authorType: m.authorType,
@@ -588,15 +637,22 @@ export const listMessages = query({
           authorRole: agent?.role ?? null,
           authorIsCeo: agent?.isCeo ?? false,
           authorAvatarUrl: userCard?.avatarUrl ?? null,
-          content: m.content,
+          content: deleted ? "" : m.content,
           kind: m.kind,
           pending: m.pending ?? false,
           taskId: m.taskId ?? null,
           /** Ordered reasoning/tool/text parts for the rich agent turn (or null). */
-          parts:
-            ((m.meta as { parts?: unknown[] } | undefined)?.parts as
-              | unknown[]
-              | undefined) ?? null,
+          parts: deleted
+            ? null
+            : (((m.meta as { parts?: unknown[] } | undefined)?.parts as
+                | unknown[]
+                | undefined) ?? null),
+          attachments: deleted ? [] : await resolveAttachments(ctx, m.attachments),
+          reactions: deleted ? [] : reactionView(m.reactions, viewerId),
+          replyTo,
+          editedAt: m.editedAt ?? null,
+          deleted,
+          pinned: m.pinnedAt != null,
           createdAt: m.createdAt,
         };
       }),
@@ -1037,7 +1093,12 @@ export const removeAgentFromRoom = mutation({
  * auto-responder. Schedules the AI responder(s) for the routed agents.
  */
 export const send = mutation({
-  args: { roomId: v.id("chatRooms"), content: v.string() },
+  args: {
+    roomId: v.id("chatRooms"),
+    content: v.string(),
+    attachments: v.optional(messageAttachments),
+    replyToMessageId: v.optional(v.id("roomMessages")),
+  },
   handler: async (ctx, args) => {
     const room = await ctx.db.get(args.roomId);
     if (!room) throw new Error("Room not found");
@@ -1049,7 +1110,17 @@ export const send = mutation({
     }
 
     const content = args.content.trim();
-    if (!content) return { messageId: null };
+    const attachments = args.attachments ?? [];
+    if (!content && attachments.length === 0) return { messageId: null };
+
+    // Only quote a message that lives in this same room.
+    let replyToMessageId: Id<"roomMessages"> | undefined;
+    if (args.replyToMessageId) {
+      const parent = await ctx.db.get(args.replyToMessageId);
+      if (parent && String(parent.roomId) === String(args.roomId)) {
+        replyToMessageId = args.replyToMessageId;
+      }
+    }
 
     const agents = await ctx.db
       .query("agents")
@@ -1085,6 +1156,8 @@ export const send = mutation({
       authorType: "user",
       authorUserId: userId,
       content,
+      ...(attachments.length ? { attachments } : {}),
+      ...(replyToMessageId ? { replyToMessageId } : {}),
       mentions: mentioned,
       routedToAgentIds: routed,
       taskId: room.taskId,
@@ -1092,7 +1165,12 @@ export const send = mutation({
       createdAt: ts,
     });
 
-    await touchRoomImpl(ctx, args.roomId, content, ts);
+    await touchRoomImpl(
+      ctx,
+      args.roomId,
+      previewText(content, attachments.length, false),
+      ts,
+    );
 
     // Mark the room read for the sender (their own message shouldn't be unread).
     const existingRead = await ctx.db
@@ -1125,6 +1203,98 @@ export const send = mutation({
     }
 
     return { messageId };
+  },
+});
+
+// ---------------------------------------------------------------------------
+// Message interactions: react / edit / delete / pin (channel-access gated).
+// ---------------------------------------------------------------------------
+
+/** Load a room message, asserting the viewer can access its channel. */
+async function roomMessageIfAccess(
+  ctx: MutationCtx,
+  messageId: Id<"roomMessages">,
+) {
+  const msg = await ctx.db.get(messageId);
+  if (!msg) return null;
+  const room = await ctx.db.get(msg.roomId);
+  if (!room) return null;
+  const access = await tryCompany(ctx, room.companyId);
+  if (!access) return null;
+  if (!(await viewerCanAccessChannel(ctx, room))) return null;
+  return { msg, room, userId: access.userId };
+}
+
+/** Toggle an emoji reaction. Anyone with channel access may react. */
+export const reactToRoomMessage = mutation({
+  args: { messageId: v.id("roomMessages"), emoji: v.string() },
+  handler: async (ctx, args) => {
+    const found = await roomMessageIfAccess(ctx, args.messageId);
+    if (!found) throw new Error("No access to this message.");
+    if (found.msg.deletedAt != null) return { ok: false };
+    const emoji = args.emoji.slice(0, 16);
+    await ctx.db.patch(args.messageId, {
+      reactions: toggleReaction(found.msg.reactions, emoji, found.userId),
+    });
+    return { ok: true };
+  },
+});
+
+/** Edit your own (human-authored) channel message. */
+export const editRoomMessage = mutation({
+  args: { messageId: v.id("roomMessages"), content: v.string() },
+  handler: async (ctx, args) => {
+    const found = await roomMessageIfAccess(ctx, args.messageId);
+    if (!found) throw new Error("No access to this message.");
+    if (
+      found.msg.authorType !== "user" ||
+      String(found.msg.authorUserId ?? "") !== String(found.userId)
+    ) {
+      throw new Error("You can only edit your own messages.");
+    }
+    if (found.msg.deletedAt != null) return { ok: false };
+    const content = args.content.trim();
+    if (!content && (found.msg.attachments?.length ?? 0) === 0) {
+      throw new Error("Message can't be empty.");
+    }
+    await ctx.db.patch(args.messageId, { content, editedAt: now() });
+    return { ok: true };
+  },
+});
+
+/** Soft-delete your own channel message. */
+export const deleteRoomMessage = mutation({
+  args: { messageId: v.id("roomMessages") },
+  handler: async (ctx, args) => {
+    const found = await roomMessageIfAccess(ctx, args.messageId);
+    if (!found) throw new Error("No access to this message.");
+    if (
+      found.msg.authorType !== "user" ||
+      String(found.msg.authorUserId ?? "") !== String(found.userId)
+    ) {
+      throw new Error("You can only delete your own messages.");
+    }
+    await ctx.db.patch(args.messageId, {
+      deletedAt: now(),
+      content: "",
+      attachments: [],
+      reactions: [],
+    });
+    return { ok: true };
+  },
+});
+
+/** Pin / unpin a channel message for everyone. Anyone with access may pin. */
+export const setRoomMessagePinned = mutation({
+  args: { messageId: v.id("roomMessages"), pinned: v.boolean() },
+  handler: async (ctx, args) => {
+    const found = await roomMessageIfAccess(ctx, args.messageId);
+    if (!found) throw new Error("No access to this message.");
+    await ctx.db.patch(args.messageId, {
+      pinnedAt: args.pinned ? now() : undefined,
+      pinnedByUserId: args.pinned ? found.userId : undefined,
+    });
+    return { ok: true };
   },
 });
 

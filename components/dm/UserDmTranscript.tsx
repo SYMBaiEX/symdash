@@ -72,7 +72,8 @@ function timeLabel(ts: number): string {
 function quickPreview(m: UserMessage): string {
   if (m.deleted) return "deleted message";
   if (m.content.trim()) return m.content.trim();
-  if (m.attachments.length) return m.attachments.length === 1 ? "Attachment" : `${m.attachments.length} attachments`;
+  const n = m.attachments?.length ?? 0;
+  if (n) return n === 1 ? "Attachment" : `${n} attachments`;
   return "";
 }
 
@@ -103,7 +104,16 @@ export function UserDmTranscript({
   const scrollRef = React.useRef<HTMLDivElement | null>(null);
   const taRef = React.useRef<HTMLTextAreaElement | null>(null);
 
-  const messages = (data?.messages ?? []) as UserMessage[];
+  const messages: UserMessage[] = React.useMemo(
+    () =>
+      (data?.messages ?? []).map((m) => ({
+        ...(m as UserMessage),
+        attachments: (m as UserMessage).attachments ?? [],
+        reactions: (m as UserMessage).reactions ?? [],
+        replyTo: (m as UserMessage).replyTo ?? null,
+      })),
+    [data],
+  );
   const thread = data?.thread ?? null;
   const count = messages.length;
   const lastId = count ? messages[count - 1].id : null;

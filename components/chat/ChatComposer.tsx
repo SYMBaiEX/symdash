@@ -3,13 +3,24 @@
 import * as React from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { useMutation } from "convex/react";
-import { Send, AtSign } from "lucide-react";
+import { Send, Reply, X } from "lucide-react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { cn } from "@/lib/utils";
 import { agentHue, type AgentMentionLite } from "./types";
 import { useTypingPing } from "@/hooks/useTyping";
 import { TypingIndicator } from "./TypingIndicator";
+import {
+  useAttachmentUploads,
+  AttachButton,
+  AttachmentTray,
+} from "./AttachmentUploader";
+
+export interface ComposerReplyTarget {
+  id: Id<"roomMessages">;
+  authorName: string;
+  preview: string;
+}
 
 /**
  * The floating composer — a centered glass pill with @mention autocomplete.
@@ -21,19 +32,30 @@ export function ChatComposer({
   agents,
   placeholder = "Message the crew…  @mention to route",
   autoFocus = false,
+  replyTo = null,
+  onClearReply,
 }: {
   roomId: Id<"chatRooms"> | null;
   agents: AgentMentionLite[];
   placeholder?: string;
   autoFocus?: boolean;
+  /** When set, the composer shows a reply banner and quotes this message. */
+  replyTo?: ComposerReplyTarget | null;
+  onClearReply?: () => void;
 }) {
   const send = useMutation(api.rooms.send);
   const typing = useTypingPing("room", roomId ?? "");
+  const uploads = useAttachmentUploads();
   const [value, setValue] = React.useState("");
   const [sending, setSending] = React.useState(false);
   const [mentionQuery, setMentionQuery] = React.useState<string | null>(null);
   const [activeIdx, setActiveIdx] = React.useState(0);
   const taRef = React.useRef<HTMLTextAreaElement | null>(null);
+
+  // Focus the input when a reply target is selected.
+  React.useEffect(() => {
+    if (replyTo) taRef.current?.focus();
+  }, [replyTo]);
 
   // Auto-grow the textarea up to a cap.
   const resize = React.useCallback(() => {
@@ -89,12 +111,22 @@ export function ChatComposer({
 
   const doSend = React.useCallback(async () => {
     const content = value.trim();
-    if (!content || !roomId || sending) return;
+    const attachments = uploads.attachmentsPayload();
+    if ((!content && attachments.length === 0) || !roomId || sending || uploads.uploading)
+      return;
     setSending(true);
     setValue("");
     setMentionQuery(null);
+    const replyToMessageId = replyTo?.id;
     try {
-      await send({ roomId, content });
+      await send({
+        roomId,
+        content,
+        ...(attachments.length ? { attachments } : {}),
+        ...(replyToMessageId ? { replyToMessageId } : {}),
+      });
+      uploads.clear();
+      onClearReply?.();
       typing.clear();
     } catch {
       // Restore the draft so the user doesn't lose it.
@@ -103,7 +135,7 @@ export function ChatComposer({
       setSending(false);
       requestAnimationFrame(() => taRef.current?.focus());
     }
-  }, [value, roomId, sending, send, typing]);
+  }, [value, uploads, roomId, sending, send, typing, replyTo, onClearReply]);
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (mentionQuery !== null && suggestions.length > 0) {
@@ -127,6 +159,11 @@ export function ChatComposer({
         setMentionQuery(null);
         return;
       }
+    }
+    if (e.key === "Escape" && replyTo) {
+      e.preventDefault();
+      onClearReply?.();
+      return;
     }
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
@@ -200,10 +237,37 @@ export function ChatComposer({
         </div>
       )}
 
-      <div className="glass-panel flex items-end gap-2 rounded-2xl p-1.5 pl-3.5 shadow-xl shadow-black/30">
-        <div className="flex h-10 shrink-0 items-center" aria-hidden>
-          <AtSign className="size-4 text-muted-foreground" />
+      {replyTo && (
+        <div className="mb-1.5 flex items-center gap-2 rounded-xl bg-muted/30 px-3 py-1.5 text-xs">
+          <Reply className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+          <span className="min-w-0 flex-1 truncate text-muted-foreground">
+            Replying to <span className="font-medium text-foreground">{replyTo.authorName}</span>
+            {replyTo.preview ? ` · ${replyTo.preview}` : ""}
+          </span>
+          <button
+            type="button"
+            onClick={() => onClearReply?.()}
+            aria-label="Cancel reply"
+            className="flex size-5 items-center justify-center rounded-md text-muted-foreground hover:bg-muted/50 hover:text-foreground"
+          >
+            <X className="size-3.5" />
+          </button>
         </div>
+      )}
+
+      <AttachmentTray items={uploads.items} onRemove={uploads.removeItem} />
+
+      <div
+        className="glass-panel flex items-end gap-2 rounded-2xl p-1.5 pl-1.5 shadow-xl shadow-black/30"
+        onDragOver={(e) => e.preventDefault()}
+        onDrop={(e) => {
+          if (e.dataTransfer.files?.length) {
+            e.preventDefault();
+            void uploads.addFiles(e.dataTransfer.files);
+          }
+        }}
+      >
+        <AttachButton onFiles={uploads.addFiles} disabled={disabled || sending} />
         <label className="sr-only" htmlFor="chat-composer-input">
           Message the crew
         </label>
@@ -221,6 +285,12 @@ export function ChatComposer({
             if (roomId && e.target.value.trim()) typing.ping();
           }}
           onKeyDown={onKeyDown}
+          onPaste={(e) => {
+            if (e.clipboardData.files?.length) {
+              e.preventDefault();
+              void uploads.addFiles(e.clipboardData.files);
+            }
+          }}
           onClick={(e) =>
             updateMentionState(e.currentTarget.value, e.currentTarget.selectionStart ?? 0)
           }
@@ -229,12 +299,12 @@ export function ChatComposer({
         <button
           type="button"
           onClick={() => void doSend()}
-          disabled={disabled || sending || !value.trim()}
+          disabled={disabled || sending || uploads.uploading || (!value.trim() && !uploads.hasReady)}
           aria-label="Send message"
           className={cn(
             "flex size-10 shrink-0 items-center justify-center rounded-xl transition-all",
             "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
-            value.trim() && !disabled
+            (value.trim() || uploads.hasReady) && !disabled
               ? "bg-primary text-primary-foreground hover:brightness-110"
               : "bg-muted/50 text-muted-foreground",
           )}

@@ -58,7 +58,8 @@ type ReplyTarget = { id: Id<"dmGroupMessages">; authorName: string; preview: str
 function quickPreview(m: GroupMessage): string {
   if (m.deleted) return "deleted message";
   if (m.content.trim()) return m.content.trim();
-  if (m.attachments.length) return m.attachments.length === 1 ? "Attachment" : `${m.attachments.length} attachments`;
+  const n = m.attachments?.length ?? 0;
+  if (n) return n === 1 ? "Attachment" : `${n} attachments`;
   return "";
 }
 
@@ -103,7 +104,16 @@ export function GroupDmTranscript({
   const scrollRef = React.useRef<HTMLDivElement | null>(null);
   const taRef = React.useRef<HTMLTextAreaElement | null>(null);
 
-  const messages = (data?.messages ?? []) as GroupMessage[];
+  const messages: GroupMessage[] = React.useMemo(
+    () =>
+      (data?.messages ?? []).map((m) => ({
+        ...(m as GroupMessage),
+        attachments: (m as GroupMessage).attachments ?? [],
+        reactions: (m as GroupMessage).reactions ?? [],
+        replyTo: (m as GroupMessage).replyTo ?? null,
+      })),
+    [data],
+  );
   const group = data?.group ?? null;
   const count = messages.length;
   const lastId = count ? messages[count - 1].id : null;

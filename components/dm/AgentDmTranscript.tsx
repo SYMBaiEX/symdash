@@ -8,6 +8,7 @@ import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { RoomMessage } from "@/components/chat/RoomMessage";
 import { ChatComposer } from "@/components/chat/ChatComposer";
+import { useRoomChat } from "@/components/chat/useRoomChat";
 import { agentHue, type AgentMentionLite, type MessageLite } from "@/components/chat/types";
 import { cn } from "@/lib/utils";
 import { DmCallControls, DmCallPanel } from "@/components/voice/DmCall";
@@ -54,6 +55,7 @@ export function AgentDmTranscript({
     | undefined;
   const crew = useQuery(api.world.agentViews, { companyId }) as CrewView[] | undefined;
   const markRead = useMutation(api.rooms.markRead);
+  const chat = useRoomChat();
 
   const mentionAgents: AgentMentionLite[] = React.useMemo(
     () =>
@@ -178,7 +180,23 @@ export function AgentDmTranscript({
             </p>
           </div>
         ) : (
-          messages!.map((m) => <RoomMessage key={m.id} message={m} />)
+          messages!.map((m) => (
+            <RoomMessage
+              key={m.id}
+              message={m}
+              actions={chat.makeActions(m)}
+              editing={
+                chat.editing?.id === m.id
+                  ? {
+                      value: chat.editing.value,
+                      onChange: (v) => chat.setEditing({ id: m.id, value: v }),
+                      onSave: () => void chat.saveEdit(),
+                      onCancel: () => chat.setEditing(null),
+                    }
+                  : undefined
+              }
+            />
+          ))
         )}
       </div>
 
@@ -187,6 +205,8 @@ export function AgentDmTranscript({
           roomId={roomId}
           agents={mentionAgents}
           placeholder={`Message ${agentName.split(/\s+/)[0]}…  @mention to pull in crew`}
+          replyTo={chat.reply}
+          onClearReply={() => chat.setReply(null)}
         />
       </div>
     </div>

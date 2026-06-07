@@ -2,10 +2,26 @@
 
 import * as React from "react";
 import { motion } from "motion/react";
+import { Pin, Ban } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { agentHue, userHue, type MessageLite, type MessagePart } from "./types";
 import { MessageParts } from "./MessageParts";
 import { Markdown } from "./Markdown";
+import {
+  MessageReactions,
+  MessageHoverActions,
+  MessageReplyPreview,
+  MessageAttachments,
+  type MessageActionHandlers,
+} from "./MessageInteractions";
+
+/** In-place edit affordance handed down for the viewer's own messages. */
+export interface RoomMessageEditState {
+  value: string;
+  onChange: (v: string) => void;
+  onSave: () => void;
+  onCancel: () => void;
+}
 
 /**
  * A single room message row. Alignment is by *ownership*, not author type:
@@ -14,18 +30,21 @@ import { Markdown } from "./Markdown";
  *  - agent:        left-aligned glass bubble, cool glowing avatar + name + role
  *  - system:       centered, muted pill (handoffs, task events)
  *
- * Only the viewer's own messages sit on the right — every other participant
- * (teammates and agents alike) reads on the left and is tagged with who sent it.
- *
- * `ambient` renders a lighter, background-less variant used by the disappearing
- * floating stream over the node map.
+ * When `actions` is supplied, the row gains the message-interaction layer
+ * (reactions, reply, edit/delete, pin, copy) on hover plus reaction chips,
+ * attachments, and a reply quote — shared with the DM transcripts. `ambient`
+ * renders the lighter, background-less floating-stream variant (no actions).
  */
 export const RoomMessage = React.memo(function RoomMessage({
   message,
   ambient = false,
+  actions,
+  editing,
 }: {
   message: MessageLite;
   ambient?: boolean;
+  actions?: MessageActionHandlers;
+  editing?: RoomMessageEditState;
 }) {
   if (message.authorType === "system") {
     return (
@@ -47,6 +66,7 @@ export const RoomMessage = React.memo(function RoomMessage({
   const isOwn = message.authorType === "user" && message.isViewer;
   const isAgent = message.authorType === "agent";
   const isOtherUser = message.authorType === "user" && !message.isViewer;
+  const align = isOwn ? "right" : "left";
 
   // Accent hue: agents glow cool, human teammates glow warm. The viewer's own
   // bubble needs none (no avatar/label on the right).
@@ -71,6 +91,11 @@ export const RoomMessage = React.memo(function RoomMessage({
   const text = textFromParts || message.content;
   // Only agent prose auto-formats as Markdown; humans + ambient stay plain text.
   const renderMarkdown = isAgent && !ambient;
+
+  const reactions = message.reactions ?? [];
+  const attachments = message.attachments ?? [];
+  const showActions = !!actions && !ambient && !message.pending && !message.deleted;
+  const isEditing = !!editing;
 
   return (
     <motion.div
@@ -121,6 +146,18 @@ export const RoomMessage = React.memo(function RoomMessage({
           isOwn ? "max-w-[78%] items-end" : "max-w-[86%] items-start",
         )}
       >
+        {message.pinned && !message.deleted && (
+          <span
+            className={cn(
+              "flex items-center gap-1 px-0.5 text-[10px] font-medium text-amber-400/90",
+              isOwn && "flex-row-reverse",
+            )}
+          >
+            <Pin className="size-2.5" aria-hidden />
+            Pinned
+          </span>
+        )}
+
         {isOwn ? (
           // The viewer's own messages are tagged "Me" (right-aligned) so the
           // sender label is never blank — mirrors how teammates/agents are named.
@@ -143,44 +180,105 @@ export const RoomMessage = React.memo(function RoomMessage({
           </div>
         )}
 
-        {/* Agent response — prose bubble (or typing indicator), shown first so
-            the turn reads response → tools → outcome top to bottom. */}
-        {(text || message.pending || toolParts.length === 0) && (
-          <div
-            className={cn(
-              "rounded-2xl px-3.5 py-2 text-sm leading-relaxed break-words",
-              // Markdown manages its own whitespace; only plain text needs pre-wrap.
-              !renderMarkdown && "whitespace-pre-wrap",
-              ambient
-                ? "bg-background/55 backdrop-blur-md"
-                : isOwn
-                  ? "bg-primary/18 text-foreground"
-                  : "glass-panel",
-              isOwn ? "rounded-tr-sm" : "rounded-tl-sm",
-            )}
-          >
-            {/* Real text once it streams in. Until then, a placeholder ack so the
-                agent "answers" immediately instead of sitting silent behind the
-                dots while tools run — the real reply overwrites it on arrival. */}
-            {text ? (
-              renderMarkdown ? <Markdown>{text}</Markdown> : text
-            ) : message.pending && isAgent ? (
-              <span className="text-foreground/80">On it — working on that</span>
-            ) : null}
-            {message.pending && (
-              <span className="inline-flex items-center gap-1.5 align-middle text-muted-foreground">
-                {"  "}
-                <PendingDots />
-              </span>
+        {message.replyTo && (
+          <MessageReplyPreview reply={message.replyTo} align={align} />
+        )}
+
+        {message.deleted ? (
+          <div className="flex items-center gap-1.5 rounded-2xl bg-muted/20 px-3 py-2 text-xs italic text-muted-foreground">
+            <Ban className="size-3.5" aria-hidden />
+            This message was deleted
+          </div>
+        ) : isEditing ? (
+          <div className="w-full">
+            <textarea
+              autoFocus
+              value={editing.value}
+              onChange={(e) => editing.onChange(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Escape") editing.onCancel();
+                if (e.key === "Enter" && !e.shiftKey) {
+                  e.preventDefault();
+                  editing.onSave();
+                }
+              }}
+              rows={2}
+              className="w-full resize-none rounded-2xl bg-primary/10 px-3 py-2 text-sm text-foreground ring-1 ring-primary/30 focus:outline-none focus:ring-primary/50"
+            />
+            <div className="mt-1 flex items-center gap-2 text-[11px] text-muted-foreground">
+              <button type="button" onClick={editing.onSave} className="font-medium text-primary hover:underline">
+                Save
+              </button>
+              <span aria-hidden>·</span>
+              <button type="button" onClick={editing.onCancel} className="hover:underline">
+                Cancel
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className={cn("group/msg relative flex w-full items-end gap-1", isOwn && "flex-row-reverse")}>
+            <div className={cn("flex min-w-0 flex-col gap-1.5", isOwn ? "items-end" : "items-start")}>
+              {/* Agent response — prose bubble (or typing indicator), shown first so
+                  the turn reads response → tools → outcome top to bottom. */}
+              {(text || message.pending || toolParts.length === 0) && (
+                <div
+                  className={cn(
+                    "rounded-2xl px-3.5 py-2 text-sm leading-relaxed break-words",
+                    !renderMarkdown && "whitespace-pre-wrap",
+                    ambient
+                      ? "bg-background/55 backdrop-blur-md"
+                      : isOwn
+                        ? "bg-primary/18 text-foreground"
+                        : "glass-panel",
+                    isOwn ? "rounded-tr-sm" : "rounded-tl-sm",
+                  )}
+                >
+                  {text ? (
+                    renderMarkdown ? <Markdown>{text}</Markdown> : text
+                  ) : message.pending && isAgent ? (
+                    <span className="text-foreground/80">On it — working on that</span>
+                  ) : null}
+                  {message.editedAt && !message.pending && (
+                    <span className="ml-1 align-baseline text-[10px] text-muted-foreground/60">(edited)</span>
+                  )}
+                  {message.pending && (
+                    <span className="inline-flex items-center gap-1.5 align-middle text-muted-foreground">
+                      {"  "}
+                      <PendingDots />
+                    </span>
+                  )}
+                </div>
+              )}
+
+              {attachments.length > 0 && (
+                <MessageAttachments attachments={attachments} align={align} />
+              )}
+
+              {/* Tool calls + outcome cards (rich agent turns), below the response. */}
+              {!ambient && toolParts.length > 0 && (
+                <div className="w-full">
+                  <MessageParts parts={toolParts} pending={message.pending} />
+                </div>
+              )}
+            </div>
+
+            {showActions && (
+              <div
+                className="pointer-events-none absolute -top-3 opacity-0 transition-opacity group-hover/msg:pointer-events-auto group-hover/msg:opacity-100"
+                style={isOwn ? { left: 0 } : { right: 0 }}
+              >
+                <MessageHoverActions pinned={!!message.pinned} align={align} handlers={actions!} />
+              </div>
             )}
           </div>
         )}
 
-        {/* Tool calls + outcome cards (rich agent turns), below the response. */}
-        {!ambient && toolParts.length > 0 && (
-          <div className="w-full">
-            <MessageParts parts={toolParts} pending={message.pending} />
-          </div>
+        {!message.deleted && reactions.length > 0 && (
+          <MessageReactions
+            reactions={reactions}
+            align={align}
+            onReact={(emoji) => actions?.onReact(emoji)}
+          />
         )}
       </div>
     </motion.div>

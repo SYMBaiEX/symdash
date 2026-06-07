@@ -10,6 +10,7 @@ import { cn } from "@/lib/utils";
 import { RoomMessage } from "./RoomMessage";
 import { ChatComposer } from "./ChatComposer";
 import type { AgentMentionLite, MessageLite } from "./types";
+import { useRoomChat } from "./useRoomChat";
 import { useArtifactViewer } from "@/components/artifacts/ArtifactViewerContext";
 
 /**
@@ -55,6 +56,7 @@ export function RoomMainPane({
   ) as MessageLite[] | undefined;
   const crew = useQuery(api.world.agentViews, { companyId });
   const markRead = useMutation(api.rooms.markRead);
+  const chat = useRoomChat();
 
   const mentionAgents: AgentMentionLite[] = React.useMemo(
     () =>
@@ -190,13 +192,34 @@ export function RoomMainPane({
             </p>
           </div>
         ) : (
-          messages!.map((m) => <RoomMessage key={m.id} message={m} />)
+          messages!.map((m) => (
+            <RoomMessage
+              key={m.id}
+              message={m}
+              actions={chat.makeActions(m)}
+              editing={
+                chat.editing?.id === m.id
+                  ? {
+                      value: chat.editing.value,
+                      onChange: (v) => chat.setEditing({ id: m.id, value: v }),
+                      onSave: () => void chat.saveEdit(),
+                      onCancel: () => chat.setEditing(null),
+                    }
+                  : undefined
+              }
+            />
+          ))
         )}
       </div>
 
       {/* ---- Composer (docked) -------------------------------------------- */}
       <div className="shrink-0 px-3 pb-3 pt-1 sm:px-4 sm:pb-4">
-        <ChatComposer roomId={roomId} agents={mentionAgents} />
+        <ChatComposer
+          roomId={roomId}
+          agents={mentionAgents}
+          replyTo={chat.reply}
+          onClearReply={() => chat.setReply(null)}
+        />
       </div>
     </section>
   );

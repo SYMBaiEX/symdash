@@ -1,4 +1,9 @@
 import type { Id } from "@/convex/_generated/dataModel";
+import type {
+  ChatAttachment,
+  ChatReaction,
+  ChatReplyPreview,
+} from "./MessageInteractions";
 
 /** A room as returned by `api.rooms.listRooms`. */
 export interface RoomLite {
@@ -62,6 +67,14 @@ export interface MessageLite {
   taskId: Id<"tasks"> | null;
   /** Rich agent-turn parts (tool calls + reasoning + text); null for plain msgs. */
   parts?: MessagePart[] | null;
+  /** Message-interaction layer (reactions/media/reply/edit/pin). Optional so
+      callers that don't hydrate them still typecheck. */
+  attachments?: ChatAttachment[];
+  reactions?: ChatReaction[];
+  replyTo?: ChatReplyPreview | null;
+  editedAt?: number | null;
+  deleted?: boolean;
+  pinned?: boolean;
   createdAt: number;
 }
 
