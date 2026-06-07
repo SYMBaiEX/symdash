@@ -1560,6 +1560,13 @@ export default defineSchema({
     scope: v.union(v.literal("room"), v.literal("dm"), v.literal("group")),
     scopeId: v.string(),
     companyId: v.optional(v.id("companies")),
+    /**
+     * The VOICE_MEETING_CONFIG_VERSION this meeting was created under. When the
+     * app's current version is higher, the next join lazily recreates the
+     * meeting with up-to-date `ai_config` (transcription/summarization). Absent
+     * on legacy rows (grandfathered as current on next join).
+     */
+    configVersion: v.optional(v.number()),
   })
     .index("by_meeting", ["meetingId"])
     .index("by_scope", ["scope", "scopeId"]),

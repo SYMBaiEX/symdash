@@ -1,6 +1,7 @@
 import { action, internalAction } from "./_generated/server";
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
+import { VOICE_MEETING_CONFIG_VERSION } from "./voiceData";
 
 /**
  * Voice/video token minting — Cloudflare RealtimeKit.
@@ -73,9 +74,27 @@ export const getToken = action({
       "Content-Type": "application/json",
     };
 
-    // 1) Ensure the target's persistent meeting exists.
+    // 1) Ensure the target's persistent meeting exists AND is on the current
+    //    config version. A bound-but-stale meeting (created under an older
+    //    ai_config) is recreated lazily here so config changes apply without
+    //    recreating channels. Legacy unstamped meetings are grandfathered as
+    //    current (stamped, not recreated) to avoid needless churn.
     let meetingId = resolved.realtimeMeetingId;
-    if (!meetingId) {
+    let stale = false;
+    if (meetingId) {
+      const ver = await ctx.runQuery(internal.voiceData.meetingConfigVersion, {
+        meetingId,
+      });
+      if (ver === null) {
+        await ctx.runMutation(internal.voiceData.stampMeetingVersion, {
+          meetingId,
+          configVersion: VOICE_MEETING_CONFIG_VERSION,
+        });
+      } else if (ver < VOICE_MEETING_CONFIG_VERSION) {
+        stale = true;
+      }
+    }
+    if (!meetingId || stale) {
       // Live captions (transcription) are enabled for ALL calls. Post-call AI
       // summaries are ONLY for human DM / group calls — never voice channels.
       const wantSummary = args.scope === "dm" || args.scope === "group";
@@ -107,6 +126,8 @@ export const getToken = action({
         scope: args.scope,
         scopeId: args.scopeId,
         meetingId: created.id,
+        configVersion: VOICE_MEETING_CONFIG_VERSION,
+        force: stale,
       });
       meetingId = bound.meetingId;
     }

@@ -34,6 +34,19 @@ const scopeValidator = v.union(
 
 type Scope = "room" | "dm" | "group";
 
+/**
+ * Bump this whenever the per-meeting `ai_config` we create in `voice.ts getToken`
+ * changes (transcription language/filters, summarization settings,
+ * transcribe_on_end/summarize_on_end). The next join of any channel/DM/group
+ * whose bound meeting was created under a LOWER version lazily recreates the
+ * meeting with the current config — no manual rebind, no channel recreation.
+ *
+ * Preset/permission changes (e.g. `transcription_enabled`) do NOT need a bump:
+ * presets are re-read on every join, so PATCHing a preset already applies to all
+ * existing meetings. Only baked-in meeting `ai_config` needs versioning.
+ */
+export const VOICE_MEETING_CONFIG_VERSION = 1;
+
 interface ResolvedScope {
   viewerId: Id<"users">;
   companyId?: Id<"companies">;
@@ -158,10 +171,18 @@ export const setMeetingId = internalMutation({
     scope: scopeValidator,
     scopeId: v.string(),
     meetingId: v.string(),
+    /** Version the new meeting was created under (stamped on callMeetings). */
+    configVersion: v.optional(v.number()),
+    /** Overwrite an existing binding (used when recreating a stale meeting). */
+    force: v.optional(v.boolean()),
   },
-  handler: async (ctx, { scope, scopeId, meetingId }) => {
-    let canonical = meetingId;
+  handler: async (ctx, { scope, scopeId, meetingId, configVersion, force }) => {
+    const cv = configVersion ?? 0;
+
+    // Resolve the scope row + a setter for its bound meeting id.
     let companyId: Id<"companies"> | undefined;
+    let currentBound: string | null = null;
+    let patchBound: (newId: string) => Promise<void>;
 
     if (scope === "room") {
       const id = ctx.db.normalizeId("chatRooms", scopeId);
@@ -169,22 +190,52 @@ export const setMeetingId = internalMutation({
       const room = await ctx.db.get(id);
       if (!room) throw new Error("Room not found");
       companyId = room.companyId;
-      if (room.realtimeMeetingId) canonical = room.realtimeMeetingId;
-      else await ctx.db.patch(id, { realtimeMeetingId: meetingId });
+      currentBound = room.realtimeMeetingId ?? null;
+      patchBound = (newId) => ctx.db.patch(id, { realtimeMeetingId: newId });
     } else if (scope === "dm") {
       const id = ctx.db.normalizeId("directThreads", scopeId);
       if (!id) throw new Error("Thread not found");
       const t = await ctx.db.get(id);
       if (!t) throw new Error("Thread not found");
-      if (t.realtimeMeetingId) canonical = t.realtimeMeetingId;
-      else await ctx.db.patch(id, { realtimeMeetingId: meetingId });
+      currentBound = t.realtimeMeetingId ?? null;
+      patchBound = (newId) => ctx.db.patch(id, { realtimeMeetingId: newId });
     } else {
       const id = ctx.db.normalizeId("dmGroups", scopeId);
       if (!id) throw new Error("Group not found");
       const g = await ctx.db.get(id);
       if (!g) throw new Error("Group not found");
-      if (g.realtimeMeetingId) canonical = g.realtimeMeetingId;
-      else await ctx.db.patch(id, { realtimeMeetingId: meetingId });
+      currentBound = g.realtimeMeetingId ?? null;
+      patchBound = (newId) => ctx.db.patch(id, { realtimeMeetingId: newId });
+    }
+
+    let canonical: string;
+    if (currentBound) {
+      if (force) {
+        // Did a concurrent joiner already rebind to an up-to-date meeting?
+        const curRow = await ctx.db
+          .query("callMeetings")
+          .withIndex("by_meeting", (q) => q.eq("meetingId", currentBound!))
+          .first();
+        if ((curRow?.configVersion ?? 0) >= cv) {
+          canonical = currentBound; // keep the concurrent winner
+        } else {
+          // Rebind to the freshly-created meeting; drop stale mappings.
+          await patchBound(meetingId);
+          canonical = meetingId;
+          const olds = await ctx.db
+            .query("callMeetings")
+            .withIndex("by_scope", (q) =>
+              q.eq("scope", scope).eq("scopeId", scopeId),
+            )
+            .collect();
+          for (const o of olds) await ctx.db.delete(o._id);
+        }
+      } else {
+        canonical = currentBound; // idempotent (first-create race winner)
+      }
+    } else {
+      await patchBound(meetingId);
+      canonical = meetingId;
     }
 
     const existing = await ctx.db
@@ -197,9 +248,43 @@ export const setMeetingId = internalMutation({
         scope,
         scopeId,
         companyId,
+        configVersion: cv,
       });
+    } else if ((existing.configVersion ?? 0) < cv) {
+      await ctx.db.patch(existing._id, { configVersion: cv });
     }
     return { meetingId: canonical };
+  },
+});
+
+/** The config version a bound meeting was created under (null if unstamped). */
+export const meetingConfigVersion = internalQuery({
+  args: { meetingId: v.string() },
+  handler: async (ctx, args) => {
+    const m = await ctx.db
+      .query("callMeetings")
+      .withIndex("by_meeting", (q) => q.eq("meetingId", args.meetingId))
+      .first();
+    return m ? (m.configVersion ?? null) : null;
+  },
+});
+
+/**
+ * Stamp a (legacy/unstamped) meeting with a config version so a FUTURE bump can
+ * detect it as stale. Grandfathers existing meetings as current without churn:
+ * we don't recreate them now, just record that they're at the current version.
+ */
+export const stampMeetingVersion = internalMutation({
+  args: { meetingId: v.string(), configVersion: v.number() },
+  handler: async (ctx, args) => {
+    const m = await ctx.db
+      .query("callMeetings")
+      .withIndex("by_meeting", (q) => q.eq("meetingId", args.meetingId))
+      .first();
+    if (m && (m.configVersion ?? 0) < args.configVersion) {
+      await ctx.db.patch(m._id, { configVersion: args.configVersion });
+    }
+    return { ok: true };
   },
 });
 
