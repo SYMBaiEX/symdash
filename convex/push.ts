@@ -30,9 +30,11 @@ export const subscribe = mutation({
     auth: v.string(),
     expirationTime: v.optional(v.number()),
     userAgent: v.optional(v.string()),
+    deviceType: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     const userId = await requireViewer(ctx);
+    const ts = now();
 
     const existing = await ctx.db
       .query("pushSubscriptions")
@@ -46,6 +48,8 @@ export const subscribe = mutation({
         auth: args.auth,
         expirationTime: args.expirationTime,
         userAgent: args.userAgent,
+        deviceType: args.deviceType,
+        updatedAt: ts,
       });
       return existing._id;
     }
@@ -57,7 +61,9 @@ export const subscribe = mutation({
       auth: args.auth,
       expirationTime: args.expirationTime,
       userAgent: args.userAgent,
-      createdAt: now(),
+      deviceType: args.deviceType,
+      createdAt: ts,
+      updatedAt: ts,
     });
   },
 });
@@ -90,6 +96,7 @@ export const listMine = query({
       _id: s._id,
       endpoint: s.endpoint,
       userAgent: s.userAgent,
+      deviceType: s.deviceType,
       createdAt: s.createdAt,
     }));
   },

@@ -6,7 +6,7 @@
  *
  * Bump CACHE_VERSION on any caching-logic change to retire old caches.
  */
-const CACHE_VERSION = "v1";
+const CACHE_VERSION = "v2";
 const PRECACHE = `spacecase-precache-${CACHE_VERSION}`;
 const RUNTIME = `spacecase-runtime-${CACHE_VERSION}`;
 const OFFLINE_URL = "/offline.html";
@@ -24,6 +24,7 @@ const PRECACHE_URLS = [
   "/icon.svg",
   "/icon-192.png",
   "/icon-512.png",
+  "/badge-96.png",
   "/manifest.webmanifest",
 ];
 
@@ -163,7 +164,8 @@ self.addEventListener("push", (event) => {
   const options = {
     body: payload.body || "",
     icon: payload.icon || "/icon-192.png",
-    badge: payload.badge || "/icon-192.png",
+    // Monochrome/transparent badge for the Android status bar.
+    badge: payload.badge || "/badge-96.png",
     tag: payload.tag,
     renotify: Boolean(payload.tag),
     vibrate: [80, 40, 80],

@@ -38,6 +38,28 @@ export function isIOS(): boolean {
   return (iOSDevice || iPadOS) && !("MSStream" in window);
 }
 
+/** Coarse platform label stored alongside each push subscription. */
+export type DeviceType =
+  | "ios"
+  | "android"
+  | "macos"
+  | "windows"
+  | "linux"
+  | "desktop";
+
+/** Best-effort platform detection for labelling a subscription's device. */
+export function detectDeviceType(): DeviceType {
+  if (typeof navigator === "undefined") return "desktop";
+  if (isIOS()) return "ios";
+  const ua = navigator.userAgent;
+  if (/Android/i.test(ua)) return "android";
+  const platform = navigator.platform || "";
+  if (/Mac/i.test(platform) || /Mac OS X/i.test(ua)) return "macos";
+  if (/Win/i.test(platform) || /Windows/i.test(ua)) return "windows";
+  if (/Linux/i.test(platform) || /Linux/i.test(ua)) return "linux";
+  return "desktop";
+}
+
 /** Whether this browser can register a service worker + receive push. */
 export function pushSupported(): boolean {
   return (

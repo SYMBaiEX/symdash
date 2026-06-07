@@ -825,7 +825,10 @@ export default defineSchema({
     auth: v.string(),
     expirationTime: v.optional(v.number()),
     userAgent: v.optional(v.string()),
+    /** Coarse platform: "ios" | "android" | "macos" | "windows" | "linux" | "desktop". */
+    deviceType: v.optional(v.string()),
     createdAt: v.number(),
+    updatedAt: v.optional(v.number()),
   })
     .index("by_user", ["userId"])
     .index("by_endpoint", ["endpoint"]),

@@ -11,6 +11,7 @@ import { useMutation } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import {
   VAPID_PUBLIC_KEY,
+  detectDeviceType,
   pushSupported,
   urlBase64ToUint8Array,
 } from "@/lib/pwa";
@@ -72,6 +73,7 @@ export function usePushSubscription() {
         auth: json.keys.auth,
         expirationTime: sub.expirationTime ?? undefined,
         userAgent: navigator.userAgent,
+        deviceType: detectDeviceType(),
       });
       setSubscribed(true);
       return { ok: true as const };
