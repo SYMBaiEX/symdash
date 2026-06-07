@@ -3,15 +3,19 @@
 import * as React from "react";
 import { motion } from "motion/react";
 import { cn } from "@/lib/utils";
-import { agentHue, type MessageLite, type MessagePart } from "./types";
+import { agentHue, userHue, type MessageLite, type MessagePart } from "./types";
 import { MessageParts } from "./MessageParts";
 import { Markdown } from "./Markdown";
 
 /**
- * A single room message row. Three author kinds:
- *  - user:   right-aligned, primary-tinted bubble ("You")
- *  - agent:  left-aligned, glass bubble with a glowing initial avatar
- *  - system: centered, muted pill (handoffs, task events)
+ * A single room message row. Alignment is by *ownership*, not author type:
+ *  - you:          right-aligned, primary-tinted bubble, no avatar/label
+ *  - other people: left-aligned glass bubble, tagged with a warm avatar + name
+ *  - agent:        left-aligned glass bubble, cool glowing avatar + name + role
+ *  - system:       centered, muted pill (handoffs, task events)
+ *
+ * Only the viewer's own messages sit on the right — every other participant
+ * (teammates and agents alike) reads on the left and is tagged with who sent it.
  *
  * `ambient` renders a lighter, background-less variant used by the disappearing
  * floating stream over the node map.
@@ -39,8 +43,18 @@ export const RoomMessage = React.memo(function RoomMessage({
     );
   }
 
-  const isUser = message.authorType === "user";
-  const hue = message.authorAgentId ? agentHue(String(message.authorAgentId)) : undefined;
+  // Alignment is by ownership: only the viewer's own messages sit on the right.
+  const isOwn = message.authorType === "user" && message.isViewer;
+  const isAgent = message.authorType === "agent";
+  const isOtherUser = message.authorType === "user" && !message.isViewer;
+
+  // Accent hue: agents glow cool, human teammates glow warm. The viewer's own
+  // bubble needs none (no avatar/label on the right).
+  const accent = isAgent
+    ? agentHue(String(message.authorAgentId))
+    : isOtherUser
+      ? userHue(String(message.authorUserId ?? message.id))
+      : undefined;
 
   // Rich agent turns carry ordered parts: tool/reasoning render as cards above
   // the prose; text parts collapse into the chat bubble (plain messages have no
@@ -55,43 +69,61 @@ export const RoomMessage = React.memo(function RoomMessage({
         .join("\n\n")
     : "";
   const text = textFromParts || message.content;
-  // Agent prose auto-formats as Markdown; user + ambient stay plain text.
-  const renderMarkdown = !isUser && !ambient;
+  // Only agent prose auto-formats as Markdown; humans + ambient stay plain text.
+  const renderMarkdown = isAgent && !ambient;
 
   return (
     <motion.div
       initial={{ opacity: 0, y: 6 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.22, ease: "easeOut" }}
-      className={cn("flex w-full gap-2.5", isUser ? "flex-row-reverse" : "flex-row")}
+      className={cn("flex w-full gap-2.5", isOwn ? "flex-row-reverse" : "flex-row")}
     >
-      {/* Avatar (agents only) */}
-      {!isUser && (
-        <div
-          aria-hidden
-          className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold"
-          style={{
-            background: hue
-              ? `color-mix(in oklch, ${hue} 24%, transparent)`
-              : "var(--muted)",
-            color: hue,
-            boxShadow: hue ? `0 0 12px color-mix(in oklch, ${hue} 40%, transparent)` : undefined,
-            border: hue ? `1px solid color-mix(in oklch, ${hue} 45%, transparent)` : undefined,
-          }}
-        >
-          {message.authorName.charAt(0).toUpperCase()}
-        </div>
-      )}
+      {/* Avatar — everyone except the viewer (teammates use their photo if set). */}
+      {!isOwn &&
+        (isOtherUser && message.authorAvatarUrl ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={message.authorAvatarUrl}
+            alt=""
+            aria-hidden
+            className="mt-0.5 size-7 shrink-0 rounded-full object-cover"
+            style={{
+              border: accent
+                ? `1px solid color-mix(in oklch, ${accent} 45%, transparent)`
+                : undefined,
+            }}
+          />
+        ) : (
+          <div
+            aria-hidden
+            className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold"
+            style={{
+              background: accent
+                ? `color-mix(in oklch, ${accent} 24%, transparent)`
+                : "var(--muted)",
+              color: accent,
+              boxShadow: accent
+                ? `0 0 12px color-mix(in oklch, ${accent} 40%, transparent)`
+                : undefined,
+              border: accent
+                ? `1px solid color-mix(in oklch, ${accent} 45%, transparent)`
+                : undefined,
+            }}
+          >
+            {message.authorName.charAt(0).toUpperCase()}
+          </div>
+        ))}
 
       <div
         className={cn(
           "flex flex-col gap-1.5",
-          isUser ? "max-w-[78%] items-end" : "max-w-[86%] items-start",
+          isOwn ? "max-w-[78%] items-end" : "max-w-[86%] items-start",
         )}
       >
-        {!isUser && (
+        {!isOwn && (
           <div className="flex items-center gap-1.5 px-0.5">
-            <span className="text-xs font-medium text-foreground/90" style={{ color: hue }}>
+            <span className="text-xs font-medium text-foreground/90" style={{ color: accent }}>
               {message.authorName}
             </span>
             {message.authorIsCeo && (
@@ -115,10 +147,10 @@ export const RoomMessage = React.memo(function RoomMessage({
               !renderMarkdown && "whitespace-pre-wrap",
               ambient
                 ? "bg-background/55 backdrop-blur-md"
-                : isUser
+                : isOwn
                   ? "bg-primary/18 text-foreground"
                   : "glass-panel",
-              isUser ? "rounded-tr-sm" : "rounded-tl-sm",
+              isOwn ? "rounded-tr-sm" : "rounded-tl-sm",
             )}
           >
             {/* Real text once it streams in. Until then, a placeholder ack so the
@@ -126,7 +158,7 @@ export const RoomMessage = React.memo(function RoomMessage({
                 dots while tools run — the real reply overwrites it on arrival. */}
             {text ? (
               renderMarkdown ? <Markdown>{text}</Markdown> : text
-            ) : message.pending && !isUser ? (
+            ) : message.pending && isAgent ? (
               <span className="text-foreground/80">On it — working on that</span>
             ) : null}
             {message.pending && (

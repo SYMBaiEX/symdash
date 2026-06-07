@@ -47,9 +47,15 @@ export interface MessageLite {
   id: Id<"roomMessages">;
   authorType: "user" | "agent" | "system";
   authorAgentId: Id<"agents"> | null;
+  /** The human author's id (null for agents/system). */
+  authorUserId: Id<"users"> | null;
+  /** True only for the requesting viewer's own messages — drives right-alignment. */
+  isViewer: boolean;
   authorName: string;
   authorRole: string | null;
   authorIsCeo: boolean;
+  /** Avatar for human teammates (null for agents/system + the viewer). */
+  authorAvatarUrl: string | null;
   content: string;
   kind: "text" | "event" | "artifact" | "handoff";
   pending: boolean;
@@ -77,4 +83,16 @@ export function agentHue(seed: string): string {
   // Bias toward the cool ice-blue / cyan / violet end to match Starlight.
   const hue = 190 + (h % 110); // 190–300
   return `oklch(0.72 0.13 ${hue})`;
+}
+
+/**
+ * Deterministic accent hue for a human teammate, derived from their user id.
+ * Biased to the warm amber/gold end so other people read as visually distinct
+ * from the cool-hued agents sharing the same transcript.
+ */
+export function userHue(seed: string): string {
+  let h = 0;
+  for (let i = 0; i < seed.length; i++) h = (h * 31 + seed.charCodeAt(i)) % 360;
+  const hue = 20 + (h % 70); // 20–90: amber / orange / gold
+  return `oklch(0.74 0.12 ${hue})`;
 }

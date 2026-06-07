@@ -523,6 +523,8 @@ export const listMessages = query({
       .take(limit);
     rows.reverse();
 
+    const viewerId = access.userId;
+
     // Resolve agent author names (small set; cache by id).
     const agentCache = new Map<string, Doc<"agents"> | null>();
     const getAgent = async (id: Id<"agents">) => {
@@ -531,16 +533,61 @@ export const listMessages = query({
       return agentCache.get(key) ?? null;
     };
 
+    // Resolve human author display name + avatar (profile → user → fallback),
+    // cached so a chatty member is only looked up once per page. Other people's
+    // messages need a real name so the UI can tag them and sit them on the left.
+    const userCache = new Map<string, { name: string; avatarUrl: string | null }>();
+    const getUserCard = async (id: Id<"users">) => {
+      const key = String(id);
+      const cached = userCache.get(key);
+      if (cached) return cached;
+      const profile = await ctx.db
+        .query("profiles")
+        .withIndex("by_user", (q) => q.eq("userId", id))
+        .unique();
+      const user = await ctx.db.get(id);
+      const card = {
+        name:
+          profile?.displayName ||
+          (user as { name?: string; email?: string } | null)?.name ||
+          (user as { name?: string; email?: string } | null)?.email ||
+          "User",
+        avatarUrl: profile?.avatarUrl ?? null,
+      };
+      userCache.set(key, card);
+      return card;
+    };
+
     return await Promise.all(
       rows.map(async (m) => {
         const agent = m.authorAgentId ? await getAgent(m.authorAgentId) : null;
+        const isViewer =
+          m.authorType === "user" &&
+          !!m.authorUserId &&
+          m.authorUserId === viewerId;
+        // The viewer's own messages stay "You"; everyone else's resolve to their
+        // real name + avatar so they can be tagged like an agent on the left.
+        const userCard =
+          m.authorType === "user" && m.authorUserId && !isViewer
+            ? await getUserCard(m.authorUserId)
+            : null;
         return {
           id: m._id,
           authorType: m.authorType,
           authorAgentId: m.authorAgentId ?? null,
-          authorName: agent?.name ?? (m.authorType === "user" ? "You" : "System"),
+          authorUserId: m.authorUserId ?? null,
+          /** True only for the requesting viewer's own messages (right-aligned). */
+          isViewer,
+          authorName:
+            agent?.name ??
+            (m.authorType === "user"
+              ? isViewer
+                ? "You"
+                : (userCard?.name ?? "User")
+              : "System"),
           authorRole: agent?.role ?? null,
           authorIsCeo: agent?.isCeo ?? false,
+          authorAvatarUrl: userCard?.avatarUrl ?? null,
           content: m.content,
           kind: m.kind,
           pending: m.pending ?? false,
