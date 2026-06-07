@@ -78,9 +78,13 @@ const GLOBAL_OVERFLOW = GLOBAL_DESTINATIONS.filter(
   (d) => !(d.key in GLOBAL_TAB_LABELS),
 );
 
-// 56px tall bar + safe-area inset (DESIGN_BIBLE §5.2 / §5.4).
+// 56px tall content row + a trimmed home-indicator reserve. Reserving the FULL
+// env(safe-area-inset-bottom) pinned the icons to the top of the bar and left a
+// large empty void below (looked "broken" in the installed iOS PWA). ~55% of the
+// inset still clears the home indicator while keeping the content visually
+// anchored to the bottom. Floor at 0 so non-PWA / Android is unaffected.
 const SAFE_AREA_STYLE: React.CSSProperties = {
-  paddingBottom: "env(safe-area-inset-bottom)",
+  paddingBottom: "max(calc(env(safe-area-inset-bottom) * 0.55), 0px)",
 };
 
 // ---------------------------------------------------------------------------
@@ -187,7 +191,7 @@ export function MobileTabBar() {
         aria-label="Primary"
         style={SAFE_AREA_STYLE}
         className={cn(
-          "brushed fixed inset-x-0 bottom-0 z-[var(--z-chrome)] flex h-[calc(3.5rem+env(safe-area-inset-bottom))] items-stretch gap-0.5 border-t border-border/50 px-1.5 pt-1 md:hidden",
+          "brushed fixed inset-x-0 bottom-0 z-[var(--z-chrome)] flex h-[calc(3.5rem+env(safe-area-inset-bottom))] items-stretch gap-0.5 border-t border-border/50 px-1.5 md:hidden",
           "shadow-[0_-2px_22px_-6px_rgba(0,0,0,0.6)]",
           // Defer to the nav drawer overlay when it's open.
           navDrawerOpen && "pointer-events-none opacity-0",
