@@ -137,12 +137,34 @@ export const summon = mutation({
     name: v.string(),
     request: v.optional(v.string()),
     persistent: v.optional(v.boolean()),
+    /** Transcript utterance id — dedups concurrent summons across clients. */
+    utteranceId: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     const viewer = await getViewerId(ctx);
     if (!viewer) return { found: false as const };
     const access = await tryCompany(ctx, args.companyId);
     if (!access) return { found: false as const };
+
+    // Cross-client dedup: if this exact utterance already summoned, return it.
+    const current = await ctx.db
+      .query("voiceAgentSessions")
+      .withIndex("by_scope", (q) =>
+        q.eq("scope", args.scope).eq("scopeId", args.scopeId),
+      )
+      .collect();
+    if (args.utteranceId) {
+      const dup = current.find((s) => s.utteranceId === args.utteranceId);
+      if (dup) {
+        return {
+          found: true as const,
+          sessionId: dup._id,
+          agentId: dup.agentId,
+          agentName: dup.agentName,
+          state: dup.state,
+        };
+      }
+    }
 
     const agent = await findAgent(ctx, args.companyId, args.name);
     if (!agent) return { found: false as const };
@@ -159,13 +181,7 @@ export const summon = mutation({
     }
 
     // One orb at a time per call — clear any prior session for this target.
-    const prior = await ctx.db
-      .query("voiceAgentSessions")
-      .withIndex("by_scope", (q) =>
-        q.eq("scope", args.scope).eq("scopeId", args.scopeId),
-      )
-      .collect();
-    for (const s of prior) await ctx.db.delete(s._id);
+    for (const s of current) await ctx.db.delete(s._id);
 
     const sessionId = await ctx.db.insert("voiceAgentSessions", {
       scope: args.scope,
@@ -179,6 +195,7 @@ export const summon = mutation({
       request,
       persistent,
       meetingId,
+      utteranceId: args.utteranceId,
       startedByUserId: viewer,
       createdAt: ts,
       updatedAt: ts,

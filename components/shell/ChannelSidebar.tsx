@@ -359,8 +359,10 @@ export function ChannelSidebar({
   };
 
   // Entering a voice channel: connect to it (persistent) + show its stage.
+  // companyId MUST be on the target — the "hey <agent>" wake word needs it to
+  // find the server's agents.
   const enterVoice = (id: Id<"chatRooms">, name: string) => {
-    void voice.joinCall({ scope: "room", id }, name);
+    void voice.joinCall({ scope: "room", id, companyId }, name);
     onSelectRoom(id);
   };
 

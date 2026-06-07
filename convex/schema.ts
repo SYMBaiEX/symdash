@@ -1610,6 +1610,8 @@ export default defineSchema({
     meetingId: v.optional(v.string()),
     /** "hey <agent> join this channel" — agent stays in the call. */
     persistent: v.optional(v.boolean()),
+    /** Transcript utterance id that triggered this summon — cross-client dedup. */
+    utteranceId: v.optional(v.string()),
     startedByUserId: v.id("users"),
     createdAt: v.number(),
     updatedAt: v.number(),

@@ -346,11 +346,13 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
     [refreshDevices],
   );
 
-  // Wake-word ("hey <agent> …") handler. Fires only for the LOCAL speaker's
-  // FINAL transcripts in a voice channel (room scope) — so exactly one client
-  // summons per utterance, and you summon with your own voice (Siri-style).
+  // Wake-word ("hey <agent> …") handler. Runs in voice channels (room scope).
+  // We DON'T try to identify the local speaker (the transcript's
+  // customParticipantId isn't reliably populated) — instead every client may
+  // fire and the server dedups by `utteranceId`, so a given utterance summons
+  // exactly once no matter how many people are in the call.
   const handleWakeWord = React.useCallback(
-    async (text: string) => {
+    async (text: string, utteranceId: string) => {
       const target = activeTargetRef.current;
       if (!target || target.scope !== "room" || !target.companyId) return;
       const companyId = target.companyId as Id<"companies">;
@@ -374,6 +376,7 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
             name,
             request,
             persistent,
+            utteranceId,
           });
           if (res?.found && !request && res.sessionId) {
             awaitingRequestRef.current = {
@@ -416,9 +419,24 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
       name: string;
       transcript: string;
       customParticipantId?: string;
+      userId?: string;
       isPartialTranscript?: boolean;
     }) => {
       if (!t.transcript) return;
+      // Opt-in diagnostic: run `localStorage.voiceDebug = "1"` in the console to
+      // see exactly what transcript events arrive (id / speaker / final flag).
+      if (
+        typeof window !== "undefined" &&
+        window.localStorage?.getItem("voiceDebug") === "1"
+      ) {
+        console.debug("[voice] transcript", {
+          id: t.id,
+          cpid: t.customParticipantId,
+          userId: t.userId,
+          partial: t.isPartialTranscript,
+          text: t.transcript,
+        });
+      }
       captionsRef.current.set(t.id, {
         name: t.name || "Speaker",
         text: t.transcript,
@@ -440,18 +458,18 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
         setCaptions([]);
       }, 8000);
 
-      // Wake word — only the local speaker's FINAL utterances, once each.
-      const isFinal = t.isPartialTranscript === false;
-      const isLocal =
-        !!t.customParticipantId &&
-        t.customParticipantId === identityRef.current;
+      // Wake word — act on FINAL utterances (treat a MISSING flag as final;
+      // some SDK builds only set isPartialTranscript on partials), once per
+      // utterance id. Server-side dedup (by utterance id) makes it safe that
+      // every participant's client may fire.
+      const isPartial = t.isPartialTranscript === true;
       const said = t.transcript.trim();
-      if (isFinal && isLocal && said && !handledUtterancesRef.current.has(t.id)) {
+      if (!isPartial && said && !handledUtterancesRef.current.has(t.id)) {
         handledUtterancesRef.current.add(t.id);
-        if (handledUtterancesRef.current.size > 80) {
+        if (handledUtterancesRef.current.size > 120) {
           handledUtterancesRef.current.clear();
         }
-        void handleWakeWord(said);
+        void handleWakeWord(said, t.id);
       }
     },
     [handleWakeWord],
