@@ -3,16 +3,75 @@ import {
   mutation,
   internalMutation,
   internalQuery,
+  type MutationCtx,
 } from "./_generated/server";
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
-import type { Doc } from "./_generated/dataModel";
+import type { Doc, Id } from "./_generated/dataModel";
 import {
   requireCompany,
   tryCompany,
   now,
 } from "./lib/access";
 import { stationForTaskType } from "@/lib/catalog";
+
+// ---------------------------------------------------------------------------
+// Shared task-routing helpers
+// ---------------------------------------------------------------------------
+
+const priorityValidator = v.union(
+  v.literal("low"),
+  v.literal("normal"),
+  v.literal("high"),
+  v.literal("urgent"),
+);
+const riskValidator = v.union(
+  v.literal("low"),
+  v.literal("medium"),
+  v.literal("high"),
+);
+
+/** Send an agent to the station that matches a task and claim the task on it. */
+async function routeAgentToTask(
+  ctx: MutationCtx,
+  companyId: Id<"companies">,
+  agentId: Id<"agents">,
+  taskId: Id<"tasks">,
+  stationType: string,
+  ts: number,
+) {
+  const agent = await ctx.db.get(agentId);
+  const station = await ctx.db
+    .query("stations")
+    .withIndex("by_company_type", (q) =>
+      q.eq("companyId", companyId).eq("type", stationType),
+    )
+    .first();
+  await ctx.db.patch(agentId, {
+    currentState: "routing",
+    targetStationId: station?._id ?? agent?.deskStationId,
+    currentTaskId: taskId,
+    updatedAt: ts,
+  });
+}
+
+/** If an agent is actively holding this task, set it idle and free the desk. */
+async function releaseAgentIfHolding(
+  ctx: MutationCtx,
+  agentId: Id<"agents">,
+  taskId: Id<"tasks">,
+  ts: number,
+) {
+  const agent = await ctx.db.get(agentId);
+  if (agent && agent.currentTaskId === taskId) {
+    await ctx.db.patch(agentId, {
+      currentState: "idle",
+      currentTaskId: undefined,
+      targetStationId: undefined,
+      updatedAt: ts,
+    });
+  }
+}
 
 // ---------------------------------------------------------------------------
 // mutation create
@@ -284,7 +343,21 @@ export const getWithSteps = query({
       ? await ctx.db.get(task.assignedAgentId)
       : null;
 
-    return { task, steps, toolCalls, artifacts, agent };
+    // Surface the pending approval (if the task is gated) so the inspector can
+    // approve / reject inline without bouncing to the approvals inbox.
+    const pendingApproval =
+      task.status === "waiting_approval"
+        ? ((
+            await ctx.db
+              .query("approvals")
+              .withIndex("by_company_status", (q) =>
+                q.eq("companyId", task.companyId).eq("status", "pending"),
+              )
+              .collect()
+          ).find((a) => a.taskId === args.taskId) ?? null)
+        : null;
+
+    return { task, steps, toolCalls, artifacts, agent, pendingApproval };
   },
 });
 
@@ -747,6 +820,293 @@ export const agentGetTask = internalQuery({
 });
 
 // ---------------------------------------------------------------------------
+// Agent task-management tools (in-chat) — edit / cancel / start / retry /
+// reassign and the approval queue. All are company-scoped and return a
+// model-readable { error } string instead of throwing on a bad id.
+// ---------------------------------------------------------------------------
+
+/** Edit an existing task's title, goal, priority or risk. */
+export const agentUpdateTask = internalMutation({
+  args: {
+    companyId: v.id("companies"),
+    taskId: v.id("tasks"),
+    title: v.optional(v.string()),
+    goal: v.optional(v.string()),
+    priority: v.optional(priorityValidator),
+    riskLevel: v.optional(riskValidator),
+  },
+  handler: async (ctx, args) => {
+    const t = await ctx.db.get(args.taskId);
+    if (!t || t.companyId !== args.companyId) return { error: "Task not found." };
+    const patch: Record<string, unknown> = { updatedAt: now() };
+    if (args.title !== undefined) patch.title = args.title;
+    if (args.goal !== undefined) patch.goal = args.goal;
+    if (args.priority !== undefined) patch.priority = args.priority;
+    if (args.riskLevel !== undefined) patch.riskLevel = args.riskLevel;
+    await ctx.db.patch(args.taskId, patch);
+    return {
+      taskId: String(args.taskId),
+      title: args.title ?? t.title,
+      status: t.status,
+      priority: args.priority ?? t.priority,
+    };
+  },
+});
+
+/** Stop a task — cancel it and free the assigned agent. The screenshot fix. */
+export const agentCancelTask = internalMutation({
+  args: {
+    companyId: v.id("companies"),
+    taskId: v.id("tasks"),
+    reason: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const t = await ctx.db.get(args.taskId);
+    if (!t || t.companyId !== args.companyId) return { error: "Task not found." };
+    if (
+      t.status === "completed" ||
+      t.status === "cancelled" ||
+      t.status === "failed"
+    ) {
+      return { error: `Task is already ${t.status}; nothing to stop.` };
+    }
+    const ts = now();
+    await ctx.db.patch(args.taskId, {
+      status: "cancelled",
+      blockedReason: args.reason ?? undefined,
+      updatedAt: ts,
+    });
+    if (t.assignedAgentId) {
+      await releaseAgentIfHolding(ctx, t.assignedAgentId, args.taskId, ts);
+    }
+    return { taskId: String(args.taskId), status: "cancelled", title: t.title };
+  },
+});
+
+/** Queue a draft/queued task so it actually runs now. */
+export const agentStartTask = internalMutation({
+  args: { companyId: v.id("companies"), taskId: v.id("tasks") },
+  handler: async (ctx, args) => {
+    const t = await ctx.db.get(args.taskId);
+    if (!t || t.companyId !== args.companyId) return { error: "Task not found." };
+    if (t.status === "waiting_approval") {
+      return { error: "Task is waiting for approval — approve it first." };
+    }
+    if (t.status !== "draft" && t.status !== "queued") {
+      return { error: `Cannot start a task in status: ${t.status}.` };
+    }
+    const ts = now();
+    await ctx.db.patch(args.taskId, { status: "queued", updatedAt: ts });
+    if (t.assignedAgentId) {
+      await routeAgentToTask(
+        ctx,
+        args.companyId,
+        t.assignedAgentId,
+        args.taskId,
+        t.stationType,
+        ts,
+      );
+    }
+    await ctx.scheduler.runAfter(0, internal.taskWorkflow.startTaskWorkflow, {
+      taskId: args.taskId,
+    });
+    return { taskId: String(args.taskId), status: "queued", title: t.title };
+  },
+});
+
+/** Retry a finished/cancelled task as a fresh, queued child task. */
+export const agentRetryTask = internalMutation({
+  args: { companyId: v.id("companies"), taskId: v.id("tasks") },
+  handler: async (ctx, args) => {
+    const t = await ctx.db.get(args.taskId);
+    if (!t || t.companyId !== args.companyId) return { error: "Task not found." };
+    const ts = now();
+    const newTaskId = await ctx.db.insert("tasks", {
+      companyId: t.companyId,
+      assignedAgentId: t.assignedAgentId,
+      createdBy: "ceo_agent",
+      title: t.title,
+      goal: t.goal,
+      taskType: t.taskType,
+      status: "queued",
+      stationType: t.stationType,
+      priority: t.priority,
+      requiredTools: t.requiredTools,
+      riskLevel: t.riskLevel,
+      approvalRequired: false,
+      inputData: t.inputData,
+      outputArtifactIds: [],
+      parentTaskId: t._id,
+      createdAt: ts,
+      updatedAt: ts,
+    });
+    if (t.assignedAgentId) {
+      await routeAgentToTask(
+        ctx,
+        t.companyId,
+        t.assignedAgentId,
+        newTaskId,
+        t.stationType,
+        ts,
+      );
+    }
+    await ctx.scheduler.runAfter(0, internal.taskWorkflow.startTaskWorkflow, {
+      taskId: newTaskId,
+    });
+    return { taskId: String(newTaskId), status: "queued", title: t.title };
+  },
+});
+
+/** Hand a task to a different agent (frees the old owner, routes the new one). */
+export const agentReassignTask = internalMutation({
+  args: {
+    companyId: v.id("companies"),
+    taskId: v.id("tasks"),
+    assignedAgentId: v.id("agents"),
+  },
+  handler: async (ctx, args) => {
+    const t = await ctx.db.get(args.taskId);
+    if (!t || t.companyId !== args.companyId) return { error: "Task not found." };
+    const agent = await ctx.db.get(args.assignedAgentId);
+    if (!agent || agent.companyId !== args.companyId) {
+      return { error: "Agent not found in this company." };
+    }
+    const ts = now();
+    if (t.assignedAgentId && t.assignedAgentId !== args.assignedAgentId) {
+      await releaseAgentIfHolding(ctx, t.assignedAgentId, args.taskId, ts);
+    }
+    await ctx.db.patch(args.taskId, {
+      assignedAgentId: args.assignedAgentId,
+      updatedAt: ts,
+    });
+    // If it's live work, route the new owner so they pick it up.
+    if (t.status === "queued" || t.status === "running") {
+      await routeAgentToTask(
+        ctx,
+        args.companyId,
+        args.assignedAgentId,
+        args.taskId,
+        t.stationType,
+        ts,
+      );
+    }
+    return {
+      taskId: String(args.taskId),
+      assignedTo: agent.name,
+      status: t.status,
+    };
+  },
+});
+
+/** Compact view of the approval queue for the agent tool loop. */
+export const agentListApprovals = internalQuery({
+  args: { companyId: v.id("companies"), status: v.optional(v.string()) },
+  handler: async (ctx, args) => {
+    const status = (args.status ?? "pending") as
+      | "pending"
+      | "approved"
+      | "rejected"
+      | "expired";
+    const rows = await ctx.db
+      .query("approvals")
+      .withIndex("by_company_status", (q) =>
+        q.eq("companyId", args.companyId).eq("status", status),
+      )
+      .order("desc")
+      .collect();
+    return rows.slice(0, 25).map((a) => ({
+      id: String(a._id),
+      title: a.title,
+      description: a.description,
+      type: a.type,
+      riskLevel: a.riskLevel,
+      status: a.status,
+      taskId: a.taskId ? String(a.taskId) : null,
+      requestedBy: a.requestedBy,
+    }));
+  },
+});
+
+/** Approve or reject a pending approval (agent acts as orchestrator). */
+export const agentDecideApproval = internalMutation({
+  args: {
+    companyId: v.id("companies"),
+    decidedByAgentId: v.id("agents"),
+    approvalId: v.id("approvals"),
+    decision: v.union(v.literal("approved"), v.literal("rejected")),
+    note: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const approval = await ctx.db.get(args.approvalId);
+    if (!approval || approval.companyId !== args.companyId) {
+      return { error: "Approval not found." };
+    }
+    if (approval.status !== "pending") {
+      return { error: `Approval is already ${approval.status}.` };
+    }
+    const decider = await ctx.db.get(args.decidedByAgentId);
+    const actor = decider?.name ?? "Agent";
+    const ts = now();
+    const note = args.note ? `${args.note} — decided by ${actor}` : `Decided by ${actor}`;
+
+    await ctx.db.patch(args.approvalId, {
+      status: args.decision,
+      decisionNote: note,
+      decidedAt: ts,
+    });
+
+    if (approval.taskId) {
+      const task = await ctx.db.get(approval.taskId);
+      if (task) {
+        if (args.decision === "approved") {
+          if (task.assignedAgentId) {
+            await routeAgentToTask(
+              ctx,
+              approval.companyId,
+              task.assignedAgentId,
+              approval.taskId,
+              task.stationType,
+              ts,
+            );
+          }
+          await ctx.db.patch(approval.taskId, { status: "queued", updatedAt: ts });
+          await ctx.scheduler.runAfter(
+            0,
+            internal.taskWorkflow.startTaskWorkflow,
+            { taskId: approval.taskId },
+          );
+        } else {
+          await ctx.db.patch(approval.taskId, {
+            status: "cancelled",
+            updatedAt: ts,
+          });
+        }
+      }
+    }
+
+    await ctx.db.insert("notifications", {
+      companyId: approval.companyId,
+      type: `approval_${args.decision}`,
+      title:
+        args.decision === "approved"
+          ? `Approved: ${approval.title}`
+          : `Rejected: ${approval.title}`,
+      body: note,
+      level: args.decision === "approved" ? "success" : "warning",
+      read: false,
+      data: { approvalId: args.approvalId, decision: args.decision, by: actor },
+      createdAt: ts,
+    });
+
+    return {
+      approvalId: String(args.approvalId),
+      decision: args.decision,
+      title: approval.title,
+    };
+  },
+});
+
+// ---------------------------------------------------------------------------
 // internalMutation attachArtifact
 // ---------------------------------------------------------------------------
 
@@ -902,5 +1262,74 @@ export const retry = mutation({
     });
 
     return { taskId: newTaskId };
+  },
+});
+
+// ---------------------------------------------------------------------------
+// mutation update — edit title / goal / priority / risk from the inspector
+// ---------------------------------------------------------------------------
+
+export const update = mutation({
+  args: {
+    taskId: v.id("tasks"),
+    title: v.optional(v.string()),
+    goal: v.optional(v.string()),
+    priority: v.optional(priorityValidator),
+    riskLevel: v.optional(riskValidator),
+  },
+  handler: async (ctx, args) => {
+    const task = await ctx.db.get(args.taskId);
+    if (!task) throw new Error("Task not found");
+    await requireCompany(ctx, task.companyId);
+
+    const patch: Record<string, unknown> = { updatedAt: now() };
+    if (args.title !== undefined) patch.title = args.title;
+    if (args.goal !== undefined) patch.goal = args.goal;
+    if (args.priority !== undefined) patch.priority = args.priority;
+    if (args.riskLevel !== undefined) patch.riskLevel = args.riskLevel;
+
+    await ctx.db.patch(args.taskId, patch);
+    return { taskId: args.taskId };
+  },
+});
+
+// ---------------------------------------------------------------------------
+// mutation reassign — change the owner; re-route if the task is live
+// ---------------------------------------------------------------------------
+
+export const reassign = mutation({
+  args: {
+    taskId: v.id("tasks"),
+    assignedAgentId: v.id("agents"),
+  },
+  handler: async (ctx, args) => {
+    const task = await ctx.db.get(args.taskId);
+    if (!task) throw new Error("Task not found");
+    await requireCompany(ctx, task.companyId);
+
+    const agent = await ctx.db.get(args.assignedAgentId);
+    if (!agent || agent.companyId !== task.companyId) {
+      throw new Error("Agent is not part of this company");
+    }
+
+    const ts = now();
+    if (task.assignedAgentId && task.assignedAgentId !== args.assignedAgentId) {
+      await releaseAgentIfHolding(ctx, task.assignedAgentId, args.taskId, ts);
+    }
+    await ctx.db.patch(args.taskId, {
+      assignedAgentId: args.assignedAgentId,
+      updatedAt: ts,
+    });
+    if (task.status === "queued" || task.status === "running") {
+      await routeAgentToTask(
+        ctx,
+        task.companyId,
+        args.assignedAgentId,
+        args.taskId,
+        task.stationType,
+        ts,
+      );
+    }
+    return { taskId: args.taskId };
   },
 });

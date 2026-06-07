@@ -34,6 +34,13 @@ import { useLiveFlash } from "@/hooks/use-live-flash";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
   Tooltip,
   TooltipContent,
   TooltipProvider,
@@ -77,6 +84,9 @@ import {
   Code2,
   ExternalLink,
   ListChecks,
+  Play,
+  Users,
+  Ban,
 } from "lucide-react";
 
 // ---------------------------------------------------------------------------
@@ -669,11 +679,29 @@ function CostKpi({
 // Main component
 // ---------------------------------------------------------------------------
 
+type TaskAction =
+  | "cancel"
+  | "retry"
+  | "start"
+  | "approve"
+  | "reject"
+  | "reassign"
+  | "priority";
+
 export function TaskDetail({ taskId }: { taskId: Id<"tasks"> }) {
   const data = useQuery(api.tasks.getWithSteps, { taskId });
   const cancelTask = useMutation(api.tasks.cancel);
   const retryTask = useMutation(api.tasks.retry);
-  const [actionPending, setActionPending] = useState<"cancel" | "retry" | null>(null);
+  const startTask = useMutation(api.tasks.start);
+  const updateTask = useMutation(api.tasks.update);
+  const reassignTask = useMutation(api.tasks.reassign);
+  const decideApproval = useMutation(api.approvals.decide);
+  const companyId = data?.task.companyId;
+  const agents = useQuery(
+    api.agents.listByCompany,
+    companyId ? { companyId } : "skip",
+  );
+  const [actionPending, setActionPending] = useState<TaskAction | null>(null);
   const isMobile = useIsMobile();
 
   // Announce status transitions to AT users (§6 live regions).
@@ -719,6 +747,67 @@ export function TaskDetail({ taskId }: { taskId: Id<"tasks"> }) {
     }
   }
 
+  async function handleStart() {
+    if (actionPending) return;
+    setActionPending("start");
+    try {
+      await startTask({ taskId });
+      toast.success("Task queued to run");
+    } catch (err) {
+      const message = err instanceof Error ? err.message : undefined;
+      toast.error(message ?? "Failed to start task");
+    } finally {
+      setActionPending(null);
+    }
+  }
+
+  async function handleDecide(approvalId: Id<"approvals">, approve: boolean) {
+    if (actionPending) return;
+    setActionPending(approve ? "approve" : "reject");
+    try {
+      await decideApproval({
+        approvalId,
+        decision: approve ? "approved" : "rejected",
+      });
+      toast.success(approve ? "Approved — task queued" : "Rejected — task cancelled");
+    } catch (err) {
+      const message = err instanceof Error ? err.message : undefined;
+      toast.error(message ?? "Failed to record decision");
+    } finally {
+      setActionPending(null);
+    }
+  }
+
+  async function handleReassign(assignedAgentId: Id<"agents">) {
+    if (actionPending) return;
+    setActionPending("reassign");
+    try {
+      await reassignTask({ taskId, assignedAgentId });
+      toast.success("Task reassigned");
+    } catch (err) {
+      const message = err instanceof Error ? err.message : undefined;
+      toast.error(message ?? "Failed to reassign task");
+    } finally {
+      setActionPending(null);
+    }
+  }
+
+  async function handlePriority(
+    priority: "low" | "normal" | "high" | "urgent",
+  ) {
+    if (actionPending) return;
+    setActionPending("priority");
+    try {
+      await updateTask({ taskId, priority });
+      toast.success(`Priority set to ${priority}`);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : undefined;
+      toast.error(message ?? "Failed to update priority");
+    } finally {
+      setActionPending(null);
+    }
+  }
+
   // Loading (skeleton, no layout shift).
   if (data === undefined) {
     return <TaskDetailSkeleton />;
@@ -737,7 +826,7 @@ export function TaskDetail({ taskId }: { taskId: Id<"tasks"> }) {
     );
   }
 
-  const { task, steps, toolCalls, artifacts, agent } = data;
+  const { task, steps, toolCalls, artifacts, agent, pendingApproval } = data;
 
   const qualityPct = task.qualityScore != null ? Math.round(task.qualityScore * 100) : null;
   const rewardPct = task.rewardScore != null ? Math.round(task.rewardScore * 100) : null;
@@ -751,6 +840,13 @@ export function TaskDetail({ taskId }: { taskId: Id<"tasks"> }) {
     task.status === "running" ||
     task.status === "blocked";
   const canRetry = task.status === "failed" || task.status === "cancelled";
+  const canStart = task.status === "draft";
+  const isTerminal =
+    task.status === "completed" ||
+    task.status === "failed" ||
+    task.status === "cancelled";
+  const canManage = !isTerminal;
+  const agentOptions = Array.isArray(agents) ? agents : [];
 
   const hasScores = qualityPct != null || rewardPct != null;
   const showProgress =
@@ -994,6 +1090,123 @@ export function TaskDetail({ taskId }: { taskId: Id<"tasks"> }) {
           ) : null}
 
           {/* ---------------------------------------------------------------- */}
+          {/* Approval gate — approve / reject inline                          */}
+          {/* ---------------------------------------------------------------- */}
+          {task.status === "waiting_approval" && pendingApproval ? (
+            <motion.section
+              variants={fadeRise}
+              className="neu flex flex-col gap-3 rounded-2xl border border-[var(--color-status-warning)]/25 bg-[var(--color-status-warning)]/[0.06] p-4"
+            >
+              <div className="flex items-start gap-2.5">
+                <AlertTriangle
+                  aria-hidden
+                  className="mt-0.5 size-4 shrink-0 text-[var(--color-status-warning)]"
+                />
+                <div className="flex flex-col gap-0.5">
+                  <span className="hud-meta text-[var(--color-status-warning)]">
+                    Awaiting your approval
+                  </span>
+                  <p className="text-xs leading-relaxed text-foreground/80">
+                    {pendingApproval.description ||
+                      "This task is gated and won't run until approved."}
+                  </p>
+                </div>
+              </div>
+              <div
+                className={cn(
+                  "flex items-center gap-2",
+                  isMobile && "[&>button]:flex-1",
+                )}
+              >
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={actionPending !== null}
+                  onClick={() => handleDecide(pendingApproval._id, true)}
+                  className="min-h-11 gap-1.5"
+                >
+                  {actionPending === "approve" ? (
+                    <Loader2 aria-hidden className="size-3.5 animate-spin" />
+                  ) : (
+                    <CheckCircle2 aria-hidden className="size-3.5" />
+                  )}
+                  Approve &amp; run
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={actionPending !== null}
+                  onClick={() => handleDecide(pendingApproval._id, false)}
+                  className="min-h-11 gap-1.5 border-destructive/40 text-destructive hover:bg-destructive/10"
+                >
+                  {actionPending === "reject" ? (
+                    <Loader2 aria-hidden className="size-3.5 animate-spin" />
+                  ) : (
+                    <Ban aria-hidden className="size-3.5" />
+                  )}
+                  Reject
+                </Button>
+              </div>
+            </motion.section>
+          ) : null}
+
+          {/* ---------------------------------------------------------------- */}
+          {/* Manage — owner + priority                                        */}
+          {/* ---------------------------------------------------------------- */}
+          {canManage ? (
+            <motion.section
+              variants={fadeRise}
+              className="neu grid grid-cols-1 gap-3 rounded-2xl border border-white/[0.06] p-4 @sm/task:grid-cols-2"
+            >
+              <div className="flex flex-col gap-1.5">
+                <span className="hud-meta flex items-center gap-1 text-muted-foreground">
+                  <Users aria-hidden className="size-3" /> Owner
+                </span>
+                <Select
+                  value={task.assignedAgentId ?? undefined}
+                  onValueChange={(val) => handleReassign(val as Id<"agents">)}
+                  disabled={actionPending !== null || agentOptions.length === 0}
+                >
+                  <SelectTrigger className="h-9 rounded-xl border-white/10 bg-white/[0.03] text-xs">
+                    <SelectValue placeholder="Unassigned" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {agentOptions.map((a) => (
+                      <SelectItem key={a._id} value={a._id} className="text-xs">
+                        {a.name} · {a.role}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <span className="hud-meta flex items-center gap-1 text-muted-foreground">
+                  <Zap aria-hidden className="size-3" /> Priority
+                </span>
+                <Select
+                  value={task.priority}
+                  onValueChange={(val) =>
+                    handlePriority(val as "low" | "normal" | "high" | "urgent")
+                  }
+                  disabled={actionPending !== null}
+                >
+                  <SelectTrigger className="h-9 rounded-xl border-white/10 bg-white/[0.03] text-xs capitalize">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {(["low", "normal", "high", "urgent"] as const).map((p) => (
+                      <SelectItem key={p} value={p} className="text-xs capitalize">
+                        {p}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </motion.section>
+          ) : null}
+
+          {/* ---------------------------------------------------------------- */}
           {/* Timestamps + revenue                                             */}
           {/* ---------------------------------------------------------------- */}
           <motion.section
@@ -1054,6 +1267,22 @@ export function TaskDetail({ taskId }: { taskId: Id<"tasks"> }) {
                 isMobile && "w-full justify-stretch [&>button]:flex-1",
               )}
             >
+              {canStart ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={actionPending !== null}
+                  onClick={handleStart}
+                  className="min-h-11 gap-1.5"
+                >
+                  {actionPending === "start" ? (
+                    <Loader2 aria-hidden className="size-3.5 animate-spin" />
+                  ) : (
+                    <Play aria-hidden className="size-3.5" />
+                  )}
+                  Start
+                </Button>
+              ) : null}
               {canRetry ? (
                 <Button
                   type="button"

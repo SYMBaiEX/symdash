@@ -692,6 +692,14 @@ export const replyInRoom = internalAction({
       "create and queue a real task — assign it to the right teammate by roleKey or " +
       "take it yourself; never claim you'll do something without creating the task. " +
       "Use list_tasks / get_task_status to check existing work first when relevant. " +
+      "You have FULL task management: when the operator asks to STOP, halt, kill, or " +
+      "cancel a task, call cancel_task immediately — never say you lack the tool. " +
+      "Use update_task to re-scope or re-prioritize, reassign_task to hand work to a " +
+      "teammate by roleKey, start_task to kick off a draft, and retry_task to re-run a " +
+      "failed one. You also own the approval queue: use list_approvals to see gated " +
+      "work and decide_approval to approve (queues it) or reject (cancels it) when " +
+      "you're confident it's the right call. Always act on the operator's instruction " +
+      "rather than just describing what you would do. " +
       (args.allowDelegation
         ? "If it's clearly outside your specialty, use handoff_to_teammate. "
         : "") +

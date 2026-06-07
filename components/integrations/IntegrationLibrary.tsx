@@ -63,6 +63,7 @@ interface MergedIntegration extends IntegrationDef {
 
 const CATEGORY_LABELS: Record<string, string> = {
   ai: "AI & Inference",
+  ops: "Operations",
   search: "Search",
   commerce: "Commerce",
   payments: "Payments",
@@ -76,6 +77,7 @@ const CATEGORY_LABELS: Record<string, string> = {
 
 const CATEGORY_ORDER = [
   "ai",
+  "ops",
   "search",
   "analytics",
   "commerce",

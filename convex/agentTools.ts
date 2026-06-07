@@ -140,6 +140,137 @@ export function buildAgentTools(
       }),
     }),
 
+    update_task: tool({
+      description:
+        "Edit an existing task's title, goal, priority or risk — use to refine scope or re-prioritize work that's already on the board. Only pass the fields you want to change.",
+      inputSchema: z.object({
+        taskId: z.string().describe("The task id to edit"),
+        title: z.string().nullish().describe("New title"),
+        goal: z.string().nullish().describe("New goal / definition of done"),
+        priority: z.enum(["low", "normal", "high", "urgent"]).nullish(),
+        riskLevel: z.enum(["low", "medium", "high"]).nullish(),
+      }),
+      execute: safe(async ({ taskId, title, goal, priority, riskLevel }) => {
+        return await ctx.runMutation(internal.tasks.agentUpdateTask, {
+          companyId,
+          taskId: taskId as Id<"tasks">,
+          title: title ?? undefined,
+          goal: goal ?? undefined,
+          priority: priority ?? undefined,
+          riskLevel: riskLevel ?? undefined,
+        });
+      }),
+    }),
+
+    cancel_task: tool({
+      description:
+        "Stop a task — cancel it and free the agent working it. Use whenever the operator says to stop, halt, kill, abort or cancel a task. Takes effect immediately.",
+      inputSchema: z.object({
+        taskId: z.string().describe("The task id to stop"),
+        reason: z
+          .string()
+          .nullish()
+          .describe("Optional short reason, recorded on the task"),
+      }),
+      execute: safe(async ({ taskId, reason }) => {
+        return await ctx.runMutation(internal.tasks.agentCancelTask, {
+          companyId,
+          taskId: taskId as Id<"tasks">,
+          reason: reason ?? undefined,
+        });
+      }),
+    }),
+
+    start_task: tool({
+      description:
+        "Queue a draft (or not-yet-running) task so it actually runs now. Use to kick off work you created but left unqueued.",
+      inputSchema: z.object({
+        taskId: z.string().describe("The task id to start"),
+      }),
+      execute: safe(async ({ taskId }) => {
+        return await ctx.runMutation(internal.tasks.agentStartTask, {
+          companyId,
+          taskId: taskId as Id<"tasks">,
+        });
+      }),
+    }),
+
+    retry_task: tool({
+      description:
+        "Retry a failed or cancelled task as a fresh attempt (a new queued task linked to the original). Use to re-run work that didn't finish.",
+      inputSchema: z.object({
+        taskId: z.string().describe("The task id to retry"),
+      }),
+      execute: safe(async ({ taskId }) => {
+        return await ctx.runMutation(internal.tasks.agentRetryTask, {
+          companyId,
+          taskId: taskId as Id<"tasks">,
+        });
+      }),
+    }),
+
+    reassign_task: tool({
+      description:
+        "Hand a task to a different teammate by roleKey. Frees the old owner and routes the new one. Use to delegate or rebalance work.",
+      inputSchema: z.object({
+        taskId: z.string().describe("The task id to reassign"),
+        toRoleKey: z
+          .string()
+          .describe("roleKey of the teammate who should own it now"),
+      }),
+      execute: safe(async ({ taskId, toRoleKey }) => {
+        const target = findByRole(toRoleKey);
+        if (!target) {
+          const known = teammates.map((t) => t.roleKey).join(", ");
+          return {
+            error: `No teammate with roleKey '${toRoleKey}'.${known ? ` Known: ${known}.` : ""}`,
+          };
+        }
+        return await ctx.runMutation(internal.tasks.agentReassignTask, {
+          companyId,
+          taskId: taskId as Id<"tasks">,
+          assignedAgentId: target._id,
+        });
+      }),
+    }),
+
+    list_approvals: tool({
+      description:
+        "List the company's approval queue (pending by default) — work that's gated waiting for a human (or you) to approve before it runs. Returns each approval's id, title, risk and linked task.",
+      inputSchema: z.object({
+        status: z
+          .enum(["pending", "approved", "rejected", "expired"])
+          .nullish()
+          .describe("Defaults to 'pending'"),
+      }),
+      execute: safe(async ({ status }) => {
+        const approvals = await ctx.runQuery(internal.tasks.agentListApprovals, {
+          companyId,
+          status: status ?? undefined,
+        });
+        return { approvals };
+      }),
+    }),
+
+    decide_approval: tool({
+      description:
+        "Approve or reject a pending approval. Approving queues and runs the gated task; rejecting cancels it. Use when you're confident it's the right call as the operator's orchestrator.",
+      inputSchema: z.object({
+        approvalId: z.string().describe("The approval id (from list_approvals)"),
+        decision: z.enum(["approved", "rejected"]),
+        note: z.string().nullish().describe("Optional short rationale"),
+      }),
+      execute: safe(async ({ approvalId, decision, note }) => {
+        return await ctx.runMutation(internal.tasks.agentDecideApproval, {
+          companyId,
+          decidedByAgentId: agentId,
+          approvalId: approvalId as Id<"approvals">,
+          decision,
+          note: note ?? undefined,
+        });
+      }),
+    }),
+
     web_search: tool({
       description:
         "Search the LIVE web for fresh information — news, prices, competitors, docs, anything you don't already know. Returns the top results (title, source, snippet, url). Use it before answering factual questions instead of guessing.",
