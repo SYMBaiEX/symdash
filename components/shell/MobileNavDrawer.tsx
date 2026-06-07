@@ -237,7 +237,8 @@ export function MobileNavDrawer() {
           </DrawerDescription>
         </DrawerHeader>
 
-        <div className="flex h-full min-h-0">
+        {/* Pad past the iOS status bar (standalone PWA black-translucent bar). */}
+        <div className="flex h-full min-h-0 pt-[env(safe-area-inset-top)]">
           <MobileServerRail
             activeCompanyId={companyId ?? null}
             onNavigate={close}

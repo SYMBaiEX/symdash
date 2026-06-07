@@ -63,6 +63,9 @@ function SheetContent({
         className={cn(
           // Base — glass panel with hud-sheen, full positioning context
           "glass-panel hud-sheen fixed z-50 flex flex-col gap-4 text-sm text-popover-foreground outline-none",
+          // iOS safe-area insets (standalone PWA): keep sheet content clear of
+          // the status bar / home indicator. Resolve to 0 on desktop/non-PWA.
+          "pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]",
           // Side positioning + glowing inner edge on the attached side + chunky exposed corner radius
           "data-[side=right]:inset-y-0 data-[side=right]:right-0 data-[side=right]:h-full data-[side=right]:w-3/4 data-[side=right]:sm:max-w-sm data-[side=right]:rounded-l-3xl data-[side=right]:border-r-0 data-[side=right]:border-l data-[side=right]:border-l-white/12",
           "data-[side=left]:inset-y-0 data-[side=left]:left-0 data-[side=left]:h-full data-[side=left]:w-3/4 data-[side=left]:sm:max-w-sm data-[side=left]:rounded-r-3xl data-[side=left]:border-l-0 data-[side=left]:border-r data-[side=left]:border-r-white/12",
@@ -87,7 +90,7 @@ function SheetContent({
         {showCloseButton && (
           <SheetPrimitive.Close
             data-slot="sheet-close"
-            className="tactile absolute top-3.5 right-3.5 flex size-9 items-center justify-center rounded-full text-muted-foreground outline-none ring-1 ring-white/10 transition-colors hover:bg-white/10 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+            className="tactile absolute top-[calc(0.875rem+env(safe-area-inset-top))] right-3.5 flex size-9 items-center justify-center rounded-full text-muted-foreground outline-none ring-1 ring-white/10 transition-colors hover:bg-white/10 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
           >
             <XIcon className="size-4" />
             <span className="sr-only">Close</span>

@@ -76,7 +76,10 @@ export function TopBar() {
       role="banner"
       aria-label="App bar"
       className={cn(
-        "brushed relative z-[var(--z-chrome)] flex h-14 shrink-0 items-center gap-2 border-b border-border/50 px-2 backdrop-blur-sm",
+        // h-14 content row + the iOS status-bar inset on top (standalone PWA:
+        // black-translucent status bar overlays the web view, so the bar must
+        // pad past env(safe-area-inset-top) or it collides with the clock).
+        "brushed relative z-[var(--z-chrome)] flex h-[calc(3.5rem+env(safe-area-inset-top))] shrink-0 items-center gap-2 border-b border-border/50 px-2 pt-[env(safe-area-inset-top)] backdrop-blur-sm",
         "shadow-[0_2px_18px_-6px_rgba(0,0,0,0.5)] md:hidden",
       )}
     >

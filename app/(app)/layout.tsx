@@ -35,7 +35,7 @@ function AuthSkeleton() {
       {/* Main area skeleton */}
       <div className="flex flex-1 flex-col min-w-0">
         {/* Mobile top app-bar skeleton (hidden ≥md, matching TopBar) */}
-        <div className="flex h-14 shrink-0 items-center gap-2 border-b border-border/40 brushed px-3 md:hidden">
+        <div className="flex h-[calc(3.5rem+env(safe-area-inset-top))] shrink-0 items-center gap-2 border-b border-border/40 brushed px-3 pt-[env(safe-area-inset-top)] md:hidden">
           <Skeleton className="h-9 w-9 rounded-xl" />
           <Skeleton className="h-4 w-32" />
         </div>
