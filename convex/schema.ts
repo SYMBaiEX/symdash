@@ -121,6 +121,8 @@ export default defineSchema({
     bannedAt: v.optional(v.number()),
     /** Lightweight presence — updated by a client heartbeat; online if recent. */
     lastActiveAt: v.optional(v.number()),
+    /** True for internal system bots (e.g. "Jenni") — not a real human account. */
+    isBot: v.optional(v.boolean()),
   })
     .index("by_user", ["userId"])
     .index("by_username", ["username"]),

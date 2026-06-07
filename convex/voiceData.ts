@@ -7,6 +7,7 @@ import {
 import { v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
 import type { QueryCtx, MutationCtx } from "./_generated/server";
+import { internal } from "./_generated/api";
 import { tryCompany, getViewerId, hasCompanyRole, now } from "./lib/access";
 
 /**
@@ -486,6 +487,13 @@ export const recordCallSummary = internalMutation({
       title: args.title,
       summary: args.summary,
       createdAt: now(),
+    });
+    // Jenni (internal bot) DMs the summary to each participant.
+    await ctx.scheduler.runAfter(0, internal.jenni.deliverCallSummary, {
+      scope: m.scope,
+      scopeId: m.scopeId,
+      title: args.title,
+      summary: args.summary,
     });
     return { ok: true };
   },

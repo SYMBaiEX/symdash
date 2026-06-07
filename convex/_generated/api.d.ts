@@ -30,6 +30,7 @@ import type * as friends from "../friends.js";
 import type * as http from "../http.js";
 import type * as integrations from "../integrations.js";
 import type * as invites from "../invites.js";
+import type * as jenni from "../jenni.js";
 import type * as ledger from "../ledger.js";
 import type * as lib_access from "../lib/access.js";
 import type * as lib_agentContext from "../lib/agentContext.js";
@@ -91,6 +92,7 @@ declare const fullApi: ApiFromModules<{
   http: typeof http;
   integrations: typeof integrations;
   invites: typeof invites;
+  jenni: typeof jenni;
   ledger: typeof ledger;
   "lib/access": typeof lib_access;
   "lib/agentContext": typeof lib_agentContext;
