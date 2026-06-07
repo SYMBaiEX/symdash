@@ -8,8 +8,11 @@ import {
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
+import { generateText, stepCountIs } from "ai";
 import { internal } from "./_generated/api";
 import { getViewerId, tryCompany, now, isReservedAgentName } from "./lib/access";
+import { chatModel } from "./lib/ai";
+import { voiceReplyTools } from "./lib/voiceReplyTools";
 import { JENNI_SLUG, JENNI_CONFIG_DEFAULTS } from "./jenni";
 
 /**
@@ -95,7 +98,7 @@ async function dispatchReply(
   if (!room) return;
 
   const ts = now();
-  const messageId = await ctx.db.insert("roomMessages", {
+  await ctx.db.insert("roomMessages", {
     roomId,
     companyId: room.companyId,
     authorType: "user",
@@ -115,13 +118,13 @@ async function dispatchReply(
   });
 
   if (args.agentId) {
-    // Company agent → existing room AI pipeline (chat reply + overlay + voice).
-    await ctx.scheduler.runAfter(150, internal.ai.replyInRoom, {
+    // Company agent → LEAN voice reply (fast single-shot, not the 6-step tool
+    // loop). Posts to chat + overlay + speaks. Full task work is via @mention.
+    await ctx.scheduler.runAfter(120, internal.voiceAgents.runVoiceReply, {
+      sessionId: args.sessionId,
       roomId,
       agentId: args.agentId,
-      triggerMessageId: messageId,
-      allowDelegation: false,
-      voiceSessionId: args.sessionId,
+      request: args.request,
     });
   } else if (args.systemSlug === JENNI_SLUG) {
     // Jenni (global system agent) → her own brain; replies in chat, speaks via
@@ -483,5 +486,94 @@ export const endSession = internalMutation({
     }
     await ctx.db.delete(args.sessionId);
     return { ok: true };
+  },
+});
+
+/**
+ * LEAN voice reply for a summoned COMPANY agent: a single concise generateText
+ * (weather tool only), posted to the channel chat as the agent, driving the
+ * overlay + Worker TTS. Fast path — avoids the full 6-step task tool loop so
+ * "hey <agent>" feels snappy. Real task work is still via @mention in chat.
+ */
+export const runVoiceReply = internalAction({
+  args: {
+    sessionId: v.id("voiceAgentSessions"),
+    roomId: v.id("chatRooms"),
+    agentId: v.id("agents"),
+    request: v.string(),
+  },
+  handler: async (ctx, args) => {
+    const bundle = await ctx.runQuery(internal.rooms.loadRoomBundle, {
+      roomId: args.roomId,
+      agentId: args.agentId,
+    });
+    const { agent, company, recent } = bundle;
+
+    let answer = "On it.";
+    if (agent) {
+      const messages: Array<{ role: "user" | "assistant"; content: string }> = (
+        recent ?? []
+      )
+        .filter((m) => m.content?.trim())
+        .slice(-12)
+        .map((m) => {
+          if (
+            m.authorType === "agent" &&
+            String(m.authorAgentId) === String(agent._id)
+          ) {
+            return { role: "assistant" as const, content: m.content };
+          }
+          const who =
+            m.authorType === "agent"
+              ? "Teammate"
+              : m.authorType === "system"
+                ? "System"
+                : "Operator";
+          return { role: "user" as const, content: `${who}: ${m.content}` };
+        });
+      if (
+        messages.length === 0 ||
+        messages[messages.length - 1].role !== "user"
+      ) {
+        messages.push({ role: "user", content: args.request });
+      }
+
+      const system =
+        `You are ${agent.name}, the ${agent.role} at ${company?.name ?? "the company"}. ` +
+        (agent.personality ? `Personality: ${agent.personality}. ` : "") +
+        "You're answering ALOUD in a live voice call — keep it concise and " +
+        "conversational (2–4 sentences). Use the weather tool if asked about " +
+        "weather. If the operator wants real work done (a task, a build, an " +
+        "analysis), briefly acknowledge and tell them to @mention you in chat " +
+        "so you can run the full tools.";
+
+      try {
+        const result = await generateText({
+          model: chatModel(agent.model ?? undefined),
+          system,
+          messages,
+          tools: voiceReplyTools,
+          stopWhen: stepCountIs(2),
+        });
+        answer = result.text?.trim() || answer;
+      } catch {
+        answer = "Sorry, I hit a snag reaching the comms array. Try me again in a sec.";
+      }
+    }
+
+    await ctx.runMutation(internal.rooms.postAgentMessage, {
+      roomId: args.roomId,
+      authorType: "agent",
+      authorAgentId: args.agentId,
+      content: answer,
+    });
+    await ctx.runMutation(internal.voiceAgents.completeSession, {
+      sessionId: args.sessionId,
+      response: answer,
+    });
+    await ctx.scheduler.runAfter(0, internal.voiceAgents.speakViaWorker, {
+      sessionId: args.sessionId,
+      text: answer,
+    });
   },
 });

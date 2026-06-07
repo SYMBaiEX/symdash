@@ -40,6 +40,7 @@ import type * as lib_email from "../lib/email.js";
 import type * as lib_integrationAuth from "../lib/integrationAuth.js";
 import type * as lib_planFallback from "../lib/planFallback.js";
 import type * as lib_scoring from "../lib/scoring.js";
+import type * as lib_voiceReplyTools from "../lib/voiceReplyTools.js";
 import type * as lib_weatherTool from "../lib/weatherTool.js";
 import type * as lib_wfExpressions from "../lib/wfExpressions.js";
 import type * as lib_wfHttp from "../lib/wfHttp.js";
@@ -105,6 +106,7 @@ declare const fullApi: ApiFromModules<{
   "lib/integrationAuth": typeof lib_integrationAuth;
   "lib/planFallback": typeof lib_planFallback;
   "lib/scoring": typeof lib_scoring;
+  "lib/voiceReplyTools": typeof lib_voiceReplyTools;
   "lib/weatherTool": typeof lib_weatherTool;
   "lib/wfExpressions": typeof lib_wfExpressions;
   "lib/wfHttp": typeof lib_wfHttp;
