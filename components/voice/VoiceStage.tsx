@@ -179,14 +179,16 @@ export function CallStage({
 
       <div
         className={cn(
-          "flex min-h-0 flex-1 flex-col items-center justify-center gap-6 overflow-y-auto",
-          embedded ? "p-4" : "p-6",
+          "flex min-h-0 flex-1 flex-col gap-4",
+          embedded ? "p-3 sm:p-4" : "p-4 sm:p-6",
         )}
       >
         {voice.configured === false ? (
-          <NotConfigured />
+          <div className="flex flex-1 items-center justify-center">
+            <NotConfigured />
+          </div>
         ) : tiles.length === 0 ? (
-          <div className="flex flex-col items-center gap-2 text-center text-sm text-muted-foreground">
+          <div className="flex flex-1 flex-col items-center justify-center gap-2 text-center text-sm text-muted-foreground">
             <Headphones className="size-7 text-muted-foreground/50" aria-hidden />
             <p>{embedded ? "No one's in the call." : "No one's here yet."}</p>
             {!embedded && (
@@ -195,57 +197,41 @@ export function CallStage({
               </p>
             )}
           </div>
+        ) : sharer ? (
+          <ScreenShareStage
+            sharer={sharer}
+            screenTrack={screenTrack}
+            tiles={tiles}
+            embedded={embedded}
+          />
         ) : (
-          <div className="flex w-full max-w-5xl flex-col items-center gap-6">
-            {sharer && (
-              <div className="w-full">
-                <div className="relative aspect-video w-full overflow-hidden rounded-2xl border border-emerald-500/30 bg-black shadow-lg shadow-emerald-500/10">
-                  {screenTrack ? (
-                    <MediaSurface track={screenTrack} className="size-full object-contain" />
-                  ) : (
-                    <div className="flex size-full flex-col items-center justify-center gap-2 text-sm text-muted-foreground">
-                      <ScreenShare className="size-7 text-emerald-400/70" aria-hidden />
-                      <p>{sharer.name} is sharing their screen</p>
-                      <p className="text-xs text-muted-foreground/70">Join to watch</p>
-                    </div>
-                  )}
-                  <span className="absolute bottom-2 left-2 flex items-center gap-1.5 rounded-md bg-black/60 px-2 py-1 text-[11px] font-medium text-white">
-                    <ScreenShare className="size-3.5" /> {sharer.name}
-                  </span>
-                </div>
-              </div>
-            )}
-
-            <div className="flex flex-wrap items-stretch justify-center gap-4">
-              {tiles.map((t) => (
-                <Tile key={t.key} tile={t} />
-              ))}
-            </div>
-          </div>
+          <VideoGrid tiles={tiles} embedded={embedded} />
         )}
 
         {!hereConnected && voice.configured !== false && (
-          <button
-            type="button"
-            disabled={hereConnecting}
-            onClick={() => void voice.joinCall(target, title)}
-            onPointerEnter={() => voice.prewarm(target)}
-            className={cn(
-              "flex h-11 items-center gap-2.5 rounded-2xl px-6 text-sm font-semibold transition-all",
-              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
-              "bg-emerald-500/90 text-white shadow-lg shadow-emerald-500/20 hover:bg-emerald-500 disabled:opacity-60",
-            )}
-          >
-            {hereConnecting ? (
-              <>
-                <Loader2 className="size-5 animate-spin" /> Connecting…
-              </>
-            ) : (
-              <>
-                <Headphones className="size-5" /> {tiles.length ? "Join call" : "Join voice"}
-              </>
-            )}
-          </button>
+          <div className="flex shrink-0 justify-center">
+            <button
+              type="button"
+              disabled={hereConnecting}
+              onClick={() => void voice.joinCall(target, title)}
+              onPointerEnter={() => voice.prewarm(target)}
+              className={cn(
+                "flex h-11 items-center gap-2.5 rounded-2xl px-6 text-sm font-semibold transition-all",
+                "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
+                "bg-emerald-500/90 text-white shadow-lg shadow-emerald-500/20 hover:bg-emerald-500 disabled:opacity-60",
+              )}
+            >
+              {hereConnecting ? (
+                <>
+                  <Loader2 className="size-5 animate-spin" /> Connecting…
+                </>
+              ) : (
+                <>
+                  <Headphones className="size-5" /> {tiles.length ? "Join call" : "Join voice"}
+                </>
+              )}
+            </button>
+          </div>
         )}
       </div>
 
@@ -410,23 +396,59 @@ function DeviceGroup({
   );
 }
 
-function MediaSurface({ track, className }: { track: MediaStreamTrack; className?: string }) {
+function MediaSurface({
+  track,
+  className,
+  onAspect,
+}: {
+  track: MediaStreamTrack;
+  className?: string;
+  /** Reports the track's natural aspect ratio (w/h) once metadata loads. */
+  onAspect?: (aspect: number) => void;
+}) {
   const ref = React.useRef<HTMLVideoElement | null>(null);
   React.useEffect(() => {
     const el = ref.current;
     if (!el) return;
     el.srcObject = new MediaStream([track]);
     void el.play?.().catch(() => {});
-    return () => {
-      if (el) el.srcObject = null;
+    const report = () => {
+      if (el.videoWidth && el.videoHeight) onAspect?.(el.videoWidth / el.videoHeight);
     };
-  }, [track]);
+    report();
+    el.addEventListener("loadedmetadata", report);
+    el.addEventListener("resize", report);
+    return () => {
+      el.removeEventListener("loadedmetadata", report);
+      el.removeEventListener("resize", report);
+      el.srcObject = null;
+    };
+  }, [track, onAspect]);
   return <video ref={ref} autoPlay playsInline muted className={className} />;
 }
 
-function Tile({ tile }: { tile: StageTile }) {
+function Tile({
+  tile,
+  width,
+  height,
+  onAspect,
+}: {
+  tile: StageTile;
+  /** Explicit pixel size from the layout engine; falls back to fixed size. */
+  width?: number;
+  height?: number;
+  onAspect?: (key: string, aspect: number) => void;
+}) {
   const { name, speaking, muted, videoTrack, weak } = tile;
   const hue = agentHue(name);
+  const sized = Boolean(width && height);
+  const style: React.CSSProperties | undefined = sized ? { width, height } : undefined;
+
+  // Stable so MediaSurface's effect doesn't re-attach the stream every render.
+  const handleAspect = React.useCallback(
+    (ar: number) => onAspect?.(tile.key, ar),
+    [onAspect, tile.key],
+  );
 
   if (videoTrack) {
     return (
@@ -437,31 +459,53 @@ function Tile({ tile }: { tile: StageTile }) {
             : { boxShadow: "0 0 0 1px color-mix(in oklch, var(--border) 80%, transparent)" }
         }
         transition={{ duration: 0.15 }}
-        className="relative aspect-video w-56 overflow-hidden rounded-xl bg-black"
+        className={cn(
+          "relative overflow-hidden rounded-xl bg-black",
+          !sized && "aspect-video w-56",
+        )}
+        style={style}
       >
-        <MediaSurface track={videoTrack} className="size-full object-cover" />
-        <span className="absolute bottom-1.5 left-1.5 flex items-center gap-1 rounded-md bg-black/60 px-1.5 py-0.5 text-[11px] font-medium text-white">
-          {muted && <MicOff className="size-3" aria-label="muted" />}
+        <MediaSurface
+          track={videoTrack}
+          className="size-full object-cover"
+          onAspect={onAspect ? handleAspect : undefined}
+        />
+        <span className="absolute bottom-1.5 left-1.5 flex max-w-[calc(100%-0.75rem)] items-center gap-1 rounded-md bg-black/60 px-1.5 py-0.5 text-[11px] font-medium text-white">
+          {muted && <MicOff className="size-3 shrink-0" aria-label="muted" />}
           {weak && (
-            <WifiOff className="size-3 text-amber-400" aria-label="weak connection" />
+            <WifiOff className="size-3 shrink-0 text-amber-400" aria-label="weak connection" />
           )}
-          <span className="max-w-[10rem] truncate">{name}</span>
+          <span className="truncate">{name}</span>
         </span>
       </motion.div>
     );
   }
 
+  // No camera → avatar centered in a card cell that fills the allotted space.
+  const avatarSize = height ? clamp(Math.round(height * 0.42), 36, 128) : 80;
   return (
-    <div className="flex w-28 flex-col items-center justify-center gap-2">
-      <motion.div
-        animate={
-          speaking
-            ? { boxShadow: `0 0 0 3px ${hue}, 0 0 22px color-mix(in oklch, ${hue} 60%, transparent)` }
-            : { boxShadow: "0 0 0 1px color-mix(in oklch, var(--border) 80%, transparent)" }
-        }
-        transition={{ duration: 0.15 }}
-        className="relative flex size-20 items-center justify-center rounded-full text-2xl font-semibold"
-        style={{ background: `color-mix(in oklch, ${hue} 22%, var(--background))`, color: hue }}
+    <motion.div
+      animate={
+        speaking
+          ? { boxShadow: `0 0 0 3px ${hue}, 0 0 22px color-mix(in oklch, ${hue} 45%, transparent)` }
+          : { boxShadow: "0 0 0 1px color-mix(in oklch, var(--border) 80%, transparent)" }
+      }
+      transition={{ duration: 0.15 }}
+      className={cn(
+        "relative flex flex-col items-center justify-center gap-2 overflow-hidden rounded-xl bg-card/40",
+        !sized && "h-32 w-28",
+      )}
+      style={style}
+    >
+      <div
+        className="relative flex items-center justify-center rounded-full font-semibold leading-none"
+        style={{
+          width: avatarSize,
+          height: avatarSize,
+          fontSize: Math.round(avatarSize * 0.4),
+          background: `color-mix(in oklch, ${hue} 22%, var(--background))`,
+          color: hue,
+        }}
       >
         {name.charAt(0).toUpperCase()}
         {muted && (
@@ -474,8 +518,161 @@ function Tile({ tile }: { tile: StageTile }) {
             <WifiOff className="size-3" aria-label="weak connection" />
           </span>
         )}
-      </motion.div>
-      <span className="max-w-full truncate text-xs font-medium text-foreground">{name}</span>
+      </div>
+      <span className="max-w-[90%] truncate px-1 text-xs font-medium text-foreground">
+        {name}
+      </span>
+    </motion.div>
+  );
+}
+
+/** Measure an element's content box via ResizeObserver. */
+function useElementSize<T extends HTMLElement>() {
+  const ref = React.useRef<T | null>(null);
+  const [size, setSize] = React.useState({ width: 0, height: 0 });
+  React.useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const ro = new ResizeObserver((entries) => {
+      const cr = entries[0]?.contentRect;
+      if (cr) setSize({ width: cr.width, height: cr.height });
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  return [ref, size] as const;
+}
+
+const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n));
+
+function median(nums: number[]): number {
+  const s = [...nums].sort((a, b) => a - b);
+  const m = Math.floor(s.length / 2);
+  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+}
+
+/**
+ * Pick the tile size that fills the available area best — the same approach
+ * Zoom/Meet/Discord use for gallery view. For each candidate column count we
+ * derive the row count, fit a tile of `aspect` (w/h) into the per-cell box, and
+ * keep whichever column count yields the largest tile.
+ */
+function bestGrid(
+  width: number,
+  height: number,
+  count: number,
+  aspect: number,
+  gap: number,
+) {
+  let best = { cols: 1, rows: count, tileW: 0, tileH: 0 };
+  for (let cols = 1; cols <= count; cols++) {
+    const rows = Math.ceil(count / cols);
+    const cellW = (width - gap * (cols - 1)) / cols;
+    const cellH = (height - gap * (rows - 1)) / rows;
+    if (cellW <= 0 || cellH <= 0) continue;
+    let w = cellW;
+    let h = w / aspect;
+    if (h > cellH) {
+      h = cellH;
+      w = h * aspect;
+    }
+    if (w > best.tileW) best = { cols, rows, tileW: w, tileH: h };
+  }
+  return best;
+}
+
+/**
+ * Adaptive camera gallery. Tiles grow to fill the stage and shrink as people
+ * join, and the cell aspect ratio follows the cameras actually in the call
+ * (landscape laptops vs. portrait phones), defaulting to 16:9.
+ */
+function VideoGrid({ tiles, embedded }: { tiles: StageTile[]; embedded?: boolean }) {
+  const [ref, size] = useElementSize<HTMLDivElement>();
+  const [aspects, setAspects] = React.useState<Record<string, number>>({});
+  const reportAspect = React.useCallback((key: string, ar: number) => {
+    setAspects((prev) =>
+      Math.abs((prev[key] ?? 0) - ar) < 0.01 ? prev : { ...prev, [key]: ar },
+    );
+  }, []);
+
+  const measured = tiles
+    .map((t) => (t.videoTrack ? aspects[t.key] : undefined))
+    .filter((v): v is number => typeof v === "number" && v > 0);
+  const aspect = measured.length ? clamp(median(measured), 0.55, 2.4) : 16 / 9;
+
+  const gap = embedded ? 8 : 12;
+  const layout =
+    size.width > 0 && size.height > 0
+      ? bestGrid(size.width, size.height, tiles.length, aspect, gap)
+      : null;
+  const tileW = layout ? Math.floor(layout.tileW) : 0;
+  const tileH = layout ? Math.floor(layout.tileH) : 0;
+  const rowWidth = layout ? layout.cols * tileW + (layout.cols - 1) * gap : 0;
+
+  return (
+    <div ref={ref} className="flex min-h-0 w-full flex-1 items-center justify-center">
+      {layout && (
+        <div
+          className="flex flex-wrap content-center justify-center"
+          style={{ gap, width: rowWidth, maxWidth: "100%" }}
+        >
+          {tiles.map((t) => (
+            <Tile
+              key={t.key}
+              tile={t}
+              width={tileW}
+              height={tileH}
+              onAspect={reportAspect}
+            />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Screen-share spotlight: the shared surface fills the stage at its true aspect
+ * ratio (never cropped), with participant cameras in a filmstrip below.
+ */
+function ScreenShareStage({
+  sharer,
+  screenTrack,
+  tiles,
+  embedded,
+}: {
+  sharer: StageTile;
+  screenTrack: MediaStreamTrack | null;
+  tiles: StageTile[];
+  embedded?: boolean;
+}) {
+  const stripH = embedded ? 72 : 104;
+  return (
+    <div className="flex min-h-0 w-full flex-1 flex-col gap-3">
+      <div className="relative min-h-0 flex-1 overflow-hidden rounded-2xl border border-emerald-500/30 bg-black shadow-lg shadow-emerald-500/10">
+        {screenTrack ? (
+          <MediaSurface track={screenTrack} className="size-full object-contain" />
+        ) : (
+          <div className="flex size-full flex-col items-center justify-center gap-2 text-sm text-muted-foreground">
+            <ScreenShare className="size-7 text-emerald-400/70" aria-hidden />
+            <p>{sharer.name} is sharing their screen</p>
+            <p className="text-xs text-muted-foreground/70">Join to watch</p>
+          </div>
+        )}
+        <span className="absolute bottom-2 left-2 flex items-center gap-1.5 rounded-md bg-black/60 px-2 py-1 text-[11px] font-medium text-white">
+          <ScreenShare className="size-3.5" /> {sharer.name}
+        </span>
+      </div>
+
+      {tiles.length > 0 && (
+        <div className="flex shrink-0 justify-center gap-2 overflow-x-auto pb-1">
+          {tiles.map((t) => (
+            <div key={t.key} className="shrink-0">
+              <Tile tile={t} width={Math.round((stripH * 16) / 9)} height={stripH} />
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
