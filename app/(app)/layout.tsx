@@ -138,7 +138,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
                 office canvas / scroll areas fill the remaining height and are
                 never hidden behind the fixed MobileTabBar.
               */}
-              <div className="flex flex-1 min-h-0 overflow-hidden pb-[calc(3.5rem+env(safe-area-inset-bottom))] md:pb-0">
+              <div className="flex flex-1 min-h-0 overflow-hidden pb-[calc(2.75rem+env(safe-area-inset-bottom))] md:pb-0">
                 {/* Page content — each page is responsible for its own panel /
                     sidebar. `min-h-0` + `min-w-0` let this flex child shrink
                     below its content so pages own their scroll instead of

@@ -78,14 +78,11 @@ const GLOBAL_OVERFLOW = GLOBAL_DESTINATIONS.filter(
   (d) => !(d.key in GLOBAL_TAB_LABELS),
 );
 
-// The bar height includes the FULL safe-area inset (so its background fills to
-// the screen edge), but the button row is BOTTOM-aligned (items-end) and lifted
-// only by a small home-indicator clearance — otherwise the tall bar centers the
-// icons in the middle and leaves a big empty void below them in the installed
-// iOS PWA. 0.2 × inset keeps the row just clear of the home indicator; floors to
-// 0 on non-PWA / Android (where the inset is 0 and the row simply fills the bar).
+// 56px content row + the iOS home-indicator safe area as bottom padding — the
+// documented standard for a fixed bottom nav (web.dev display-cutout / Apple).
+// Resolves to 0 on non-PWA / Android.
 const SAFE_AREA_STYLE: React.CSSProperties = {
-  paddingBottom: "max(calc(env(safe-area-inset-bottom) * 0.2), 0px)",
+  paddingBottom: "env(safe-area-inset-bottom)",
 };
 
 // ---------------------------------------------------------------------------
@@ -113,7 +110,7 @@ function TabButton({
       aria-current={active ? "page" : undefined}
       aria-label={label}
       className={cn(
-        "relative flex h-14 flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1 transition-colors duration-150 select-none",
+        "relative flex min-h-[44px] flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1 transition-colors duration-150 select-none",
         active ? "text-primary" : "text-muted-foreground hover:text-foreground active:text-foreground",
       )}
     >
@@ -192,7 +189,7 @@ export function MobileTabBar() {
         aria-label="Primary"
         style={SAFE_AREA_STYLE}
         className={cn(
-          "brushed fixed inset-x-0 bottom-0 z-[var(--z-chrome)] flex h-[calc(3.5rem+env(safe-area-inset-bottom))] items-end gap-0.5 border-t border-border/50 px-1.5 md:hidden",
+          "brushed fixed inset-x-0 bottom-0 z-[var(--z-chrome)] flex h-[calc(2.75rem+env(safe-area-inset-bottom))] items-stretch gap-0.5 border-t border-border/50 px-1.5 md:hidden",
           "shadow-[0_-2px_22px_-6px_rgba(0,0,0,0.6)]",
           // Defer to the nav drawer overlay when it's open.
           navDrawerOpen && "pointer-events-none opacity-0",
@@ -229,7 +226,7 @@ export function MobileTabBar() {
                   aria-current={active ? "page" : undefined}
                   aria-label={item.label}
                   className={cn(
-                    "relative flex h-14 flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1 transition-colors",
+                    "relative flex min-h-[44px] flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1 transition-colors",
                     "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                     active ? "text-primary" : "text-muted-foreground hover:text-foreground",
                   )}
