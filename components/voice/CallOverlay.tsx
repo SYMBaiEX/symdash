@@ -52,49 +52,79 @@ const VIEWS: Record<
 };
 
 const GAP = 6;
-const STORAGE_KEY = "spacecase-call-overlay-y";
+const STORAGE_KEY = "spacecase-call-overlay-pos";
 
 const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n));
 
+type Pos = { x: number; y: number };
+
 // ---------------------------------------------------------------------------
-// Vertical edge-drag — keeps the dock pinned to the right edge, movable on Y.
+// Free drag — the dock floats anywhere in the viewport (x + y). A drag starts
+// only from NON-interactive areas (not buttons / links / video / inputs), so
+// clicking a control or a participant tile still works; drag from empty space
+// or the grip. Position persists across navigation + reloads.
 // ---------------------------------------------------------------------------
 
-function useEdgeDrag() {
+function useFreeDrag() {
   const ref = React.useRef<HTMLDivElement | null>(null);
-  const [y, setY] = React.useState<number | null>(null);
+  const [pos, setPos] = React.useState<Pos | null>(null);
   const [dragging, setDragging] = React.useState(false);
-  const drag = React.useRef<{ offset: number; startY: number } | null>(null);
+  const drag = React.useRef<{ offX: number; offY: number; sx: number; sy: number } | null>(null);
   const movedRef = React.useRef(false);
 
-  const reclamp = React.useCallback(() => {
-    setY((prev) => {
-      if (prev == null || typeof window === "undefined") return prev;
-      const h = ref.current?.offsetHeight ?? 0;
-      return clamp(prev, 12, Math.max(12, window.innerHeight - h - 12));
-    });
+  const clampPos = React.useCallback((p: Pos): Pos => {
+    if (typeof window === "undefined") return p;
+    const w = ref.current?.offsetWidth ?? 0;
+    const h = ref.current?.offsetHeight ?? 0;
+    return {
+      x: clamp(p.x, 8, Math.max(8, window.innerWidth - w - 8)),
+      y: clamp(p.y, 8, Math.max(8, window.innerHeight - h - 8)),
+    };
   }, []);
 
-  // Restore the saved Y (or default to the upper third) once mounted.
+  // Restore saved position (or default to the upper-right) once mounted.
   React.useEffect(() => {
     if (typeof window === "undefined") return;
-    const saved = Number(window.localStorage.getItem(STORAGE_KEY));
-    const h = ref.current?.offsetHeight ?? 220;
-    const fallback = Math.round(window.innerHeight * 0.22);
-    const start = Number.isFinite(saved) && saved > 0 ? saved : fallback;
-    setY(clamp(start, 12, Math.max(12, window.innerHeight - h - 12)));
-  }, []);
+    let start: Pos | null = null;
+    try {
+      const raw = window.localStorage.getItem(STORAGE_KEY);
+      if (raw) {
+        const p = JSON.parse(raw) as Partial<Pos>;
+        if (typeof p?.x === "number" && typeof p?.y === "number") {
+          start = { x: p.x, y: p.y };
+        }
+      }
+    } catch {
+      /* ignore bad json */
+    }
+    const w = ref.current?.offsetWidth ?? 264;
+    if (!start) {
+      start = { x: window.innerWidth - w - 12, y: Math.round(window.innerHeight * 0.22) };
+    }
+    setPos(clampPos(start));
+  }, [clampPos]);
 
   React.useEffect(() => {
-    window.addEventListener("resize", reclamp);
-    return () => window.removeEventListener("resize", reclamp);
-  }, [reclamp]);
+    const onResize = () => setPos((p) => (p ? clampPos(p) : p));
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, [clampPos]);
 
   const onPointerDown = (e: React.PointerEvent) => {
     if (e.pointerType === "mouse" && e.button !== 0) return;
+    const t = e.target as HTMLElement;
+    // Don't hijack clicks on controls / video / inputs.
+    if (t.closest("button, a, video, input, select, textarea, [data-no-drag]")) {
+      return;
+    }
     const rect = ref.current?.getBoundingClientRect();
     if (!rect) return;
-    drag.current = { offset: e.clientY - rect.top, startY: e.clientY };
+    drag.current = {
+      offX: e.clientX - rect.left,
+      offY: e.clientY - rect.top,
+      sx: e.clientX,
+      sy: e.clientY,
+    };
     movedRef.current = false;
     setDragging(true);
     (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
@@ -102,10 +132,13 @@ function useEdgeDrag() {
 
   const onPointerMove = (e: React.PointerEvent) => {
     if (!drag.current) return;
-    if (Math.abs(e.clientY - drag.current.startY) > 4) movedRef.current = true;
-    const h = ref.current?.offsetHeight ?? 0;
-    const next = clamp(e.clientY - drag.current.offset, 12, Math.max(12, window.innerHeight - h - 12));
-    setY(next);
+    if (
+      Math.abs(e.clientX - drag.current.sx) > 4 ||
+      Math.abs(e.clientY - drag.current.sy) > 4
+    ) {
+      movedRef.current = true;
+    }
+    setPos(clampPos({ x: e.clientX - drag.current.offX, y: e.clientY - drag.current.offY }));
   };
 
   const onPointerUp = (e: React.PointerEvent) => {
@@ -113,17 +146,22 @@ function useEdgeDrag() {
     drag.current = null;
     setDragging(false);
     (e.currentTarget as HTMLElement).releasePointerCapture?.(e.pointerId);
-    setY((cur) => {
-      if (cur != null && typeof window !== "undefined") {
-        window.localStorage.setItem(STORAGE_KEY, String(cur));
+    setPos((cur) => {
+      if (cur && typeof window !== "undefined") {
+        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(cur));
       }
       return cur;
     });
   };
 
+  // Position style; before hydration / first measure, pin upper-right.
+  const style: React.CSSProperties = pos
+    ? { left: pos.x, top: pos.y }
+    : { right: 12, top: 96 };
+
   return {
     ref,
-    y,
+    style,
     dragging,
     movedRef,
     handlers: { onPointerDown, onPointerMove, onPointerUp },
@@ -153,6 +191,7 @@ function OverlayTile({ p, w, h }: { p: VoiceParticipant; w: number; h: number })
   const hue = agentHue(p.name);
   return (
     <div
+      data-no-drag
       className="relative overflow-hidden rounded-lg bg-black"
       style={{
         width: w,
@@ -191,7 +230,7 @@ export function CallOverlay() {
   const router = useRouter();
   const [view, setView] = React.useState<ViewMode>("speaker");
   const [collapsed, setCollapsed] = React.useState(false);
-  const { ref, y, dragging, movedRef, handlers } = useEdgeDrag();
+  const { ref, style: dragStyle, dragging, movedRef, handlers } = useFreeDrag();
 
   const connected = voice.connected && Boolean(voice.activeTarget);
 
@@ -241,9 +280,9 @@ export function CallOverlay() {
     return (
       <div
         ref={ref}
-        style={{ top: y ?? 96 }}
+        style={dragStyle}
         className={cn(
-          "fixed right-3 z-[45] touch-none select-none",
+          "fixed z-[45] touch-none select-none",
           dragging ? "cursor-grabbing" : "cursor-grab",
         )}
         {...handlers}
@@ -258,9 +297,18 @@ export function CallOverlay() {
           if (e.key === "Enter" || e.key === " ") setCollapsed(false);
         }}
       >
-        <div className="flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-background/90 py-1.5 pl-2 pr-2.5 shadow-lg shadow-black/30 backdrop-blur">
-          <ChevronLeft className="size-4 text-emerald-400" aria-hidden />
-          <Video className="size-4 text-emerald-400" aria-hidden />
+        {/* Glowy-green, depth-y restore pill. */}
+        <div
+          className="flex items-center gap-1.5 rounded-full border border-emerald-400/40 py-1.5 pl-2 pr-2.5 backdrop-blur"
+          style={{
+            background:
+              "linear-gradient(145deg, color-mix(in oklch, var(--background) 78%, #10b981 12%), color-mix(in oklch, var(--background) 90%, #059669 6%))",
+            boxShadow:
+              "0 0 16px rgba(16,185,129,0.5), 0 6px 14px rgba(0,0,0,0.45), inset 0 1px 0 rgba(255,255,255,0.18), inset 0 -1px 2px rgba(0,0,0,0.35)",
+          }}
+        >
+          <ChevronLeft className="size-4 text-emerald-300 drop-shadow-[0_0_4px_rgba(16,185,129,0.7)]" aria-hidden />
+          <Video className="size-4 text-emerald-300 drop-shadow-[0_0_4px_rgba(16,185,129,0.7)]" aria-hidden />
           <span className="text-xs font-semibold tabular-nums text-foreground">
             {voice.participants.length}
           </span>
@@ -273,15 +321,20 @@ export function CallOverlay() {
   return (
     <div
       ref={ref}
-      style={{ top: y ?? 96 }}
-      className="fixed right-3 z-[45] flex flex-col gap-2 rounded-2xl border border-border/60 bg-background/90 p-2 shadow-xl shadow-black/40 backdrop-blur-md"
+      style={dragStyle}
+      className={cn(
+        "fixed z-[45] flex flex-col gap-2 rounded-2xl border border-border/60 bg-background/90 p-2 shadow-xl shadow-black/40 backdrop-blur-md touch-none",
+        dragging ? "cursor-grabbing" : "",
+      )}
+      {...handlers}
     >
-      {/* Header: drag handle + view switcher + collapse */}
+      {/* Header: drag affordance + view switcher + collapse. The whole dock is
+          draggable (from any empty area) via the container handlers above; this
+          grip is just the visual cue. */}
       <div className="flex items-center gap-1">
         <span
-          {...handlers}
           className={cn(
-            "flex items-center gap-1 rounded-md py-1 pl-0.5 pr-1 text-muted-foreground touch-none select-none",
+            "flex items-center gap-1 rounded-md py-1 pl-0.5 pr-1 text-muted-foreground select-none",
             dragging ? "cursor-grabbing" : "cursor-grab",
           )}
           aria-label="Drag to reposition"

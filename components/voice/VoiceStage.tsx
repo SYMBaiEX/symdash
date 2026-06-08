@@ -23,6 +23,7 @@ import {
   Aperture,
   FileText,
   ChevronDown,
+  ChevronLeft,
   MessageSquare,
   X,
 } from "lucide-react";
@@ -318,6 +319,25 @@ export function CallStage({
         </aside>
       )}
       </div>
+
+      {/* Restore pill — when the channel chat is collapsed, a glowy edge tab
+          slides it back open (the "go back" for the chat popout). */}
+      {canChat && companyId && hereConnected && !chatOpen && (
+        <button
+          type="button"
+          onClick={() => setChatOpen(true)}
+          aria-label="Open channel chat"
+          title="Open channel chat"
+          className="absolute right-0 top-1/2 z-20 flex -translate-y-1/2 items-center gap-1 rounded-l-xl border border-r-0 border-emerald-400/40 bg-card/90 py-2.5 pl-2.5 pr-1.5 text-emerald-300 backdrop-blur transition-colors hover:text-emerald-200"
+          style={{
+            boxShadow:
+              "0 0 14px rgba(16,185,129,0.35), -3px 0 10px rgba(0,0,0,0.45), inset 0 1px 0 rgba(255,255,255,0.12)",
+          }}
+        >
+          <ChevronLeft className="size-3.5" aria-hidden />
+          <MessageSquare className="size-4" aria-hidden />
+        </button>
+      )}
 
       {/* Live captions overlay — pinned to the TOP of the call (clears the
           channel header in full-pane; sits just inside the frame when embedded). */}
