@@ -10,8 +10,6 @@ import * as Lucide from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useUIStore } from "@/lib/store";
 
-import { toast } from "sonner";
-
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -194,6 +192,7 @@ export function CompanyRail() {
   const onServer = pathname.startsWith("/company/");
   const onDms = pathname === "/dms" || pathname.startsWith("/dms/");
   const onDiscover = pathname === "/discover" || pathname.startsWith("/discover/");
+  const onCalendar = pathname === "/calendar" || pathname.startsWith("/calendar/");
   const onSettings = pathname === "/settings" || pathname.startsWith("/settings/");
   // Home is active whenever you're in the global-tools area (not in a server,
   // not on the dedicated DM / Discover / Settings surfaces).
@@ -275,13 +274,13 @@ export function CompanyRail() {
           badgeCount={dmUnread}
         />
 
-        {/* ── Calendar (pending buildout) ──────────────────────────── */}
+        {/* ── Calendar ─────────────────────────────────────────────── */}
         <RailItem
           expanded={expanded}
-          active={false}
-          onClick={() => toast("Calendar is coming soon.")}
-          label={expanded ? "Calendar · Soon" : "Calendar (soon)"}
-          ariaLabel="Calendar — coming soon"
+          active={onCalendar}
+          href="/calendar"
+          label="Calendar"
+          ariaLabel="Calendar"
           icon={<Lucide.Calendar className="size-5" />}
         />
 

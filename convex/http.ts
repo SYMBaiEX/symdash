@@ -128,4 +128,59 @@ http.route({
   handler: realtimekitWebhook,
 });
 
+/**
+ * Calendar OAuth callback (Microsoft / Google). The provider redirects here with
+ * `code` + `state`; we look up the single-use state (→ user + provider + return
+ * origin), exchange the code, store the connection, and bounce back to the app's
+ * /calendar page. One redirect URI regardless of frontend origin.
+ */
+const calendarOAuthCallback = httpAction(async (ctx, request) => {
+  const url = new URL(request.url);
+  const code = url.searchParams.get("code");
+  const state = url.searchParams.get("state");
+  const oauthError = url.searchParams.get("error");
+
+  if (!state) {
+    return new Response("Calendar connection failed: missing state.", {
+      status: 400,
+    });
+  }
+  const decoded = await ctx.runMutation(internal.calendar.consumeState, { state });
+  if (!decoded) {
+    return new Response("Calendar connection expired — please try again.", {
+      status: 400,
+    });
+  }
+  const back = decoded.returnOrigin.replace(/\/$/, "");
+
+  if (oauthError || !code) {
+    return Response.redirect(
+      `${back}/calendar?calendar_error=${encodeURIComponent(oauthError ?? "nocode")}`,
+      302,
+    );
+  }
+
+  let ok = false;
+  try {
+    const res = await ctx.runAction(internal.calendar.completeOAuth, {
+      provider: decoded.provider,
+      code,
+      userId: decoded.userId,
+    });
+    ok = res.ok;
+  } catch {
+    ok = false;
+  }
+  return Response.redirect(
+    `${back}/calendar?${ok ? `connected=${decoded.provider}` : "calendar_error=exchange"}`,
+    302,
+  );
+});
+
+http.route({
+  path: "/calendar/callback",
+  method: "GET",
+  handler: calendarOAuthCallback,
+});
+
 export default http;

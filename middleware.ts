@@ -12,6 +12,7 @@ const isProtectedRoute = createRouteMatcher([
   "/settings(.*)",
   "/admin(.*)",
   "/analytics(.*)",
+  "/calendar(.*)",
 ]);
 
 export default convexAuthNextjsMiddleware(

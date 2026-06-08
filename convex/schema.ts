@@ -1684,6 +1684,64 @@ export default defineSchema({
     updatedAt: v.number(),
   }).index("by_scope", ["scope", "scopeId"]),
 
+  // -------------------------------------------------------------------------
+  // Calendar — PER-USER external calendar connections (Outlook via Microsoft
+  // Graph, Google Calendar) + synced events. OAuth runs through Convex's `.site`
+  // domain so there's a single redirect URI regardless of frontend origin.
+  // -------------------------------------------------------------------------
+
+  /** A user's connected external calendar (one row per provider). */
+  calendarConnections: defineTable({
+    userId: v.id("users"),
+    provider: v.union(v.literal("microsoft"), v.literal("google")),
+    status: v.union(
+      v.literal("connected"),
+      v.literal("expired"),
+      v.literal("error"),
+    ),
+    accountEmail: v.optional(v.string()),
+    accessToken: v.string(),
+    refreshToken: v.optional(v.string()),
+    scope: v.optional(v.string()),
+    /** Epoch ms when the access token expires. */
+    expiresAt: v.number(),
+    lastSyncAt: v.optional(v.number()),
+    lastError: v.optional(v.string()),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_user", ["userId"])
+    .index("by_user_provider", ["userId", "provider"]),
+
+  /** Events synced from a connected calendar (idempotent by externalId). */
+  calendarEvents: defineTable({
+    userId: v.id("users"),
+    connectionId: v.id("calendarConnections"),
+    provider: v.union(v.literal("microsoft"), v.literal("google")),
+    externalId: v.string(),
+    title: v.string(),
+    description: v.optional(v.string()),
+    location: v.optional(v.string()),
+    startTime: v.number(),
+    endTime: v.number(),
+    isAllDay: v.boolean(),
+    url: v.optional(v.string()),
+    syncedAt: v.number(),
+  })
+    .index("by_user", ["userId"])
+    .index("by_user_start", ["userId", "startTime"])
+    .index("by_connection", ["connectionId"])
+    .index("by_connection_external", ["connectionId", "externalId"]),
+
+  /** Short-lived OAuth state (CSRF + carries the user + return origin). */
+  calendarOAuthStates: defineTable({
+    state: v.string(),
+    userId: v.id("users"),
+    provider: v.union(v.literal("microsoft"), v.literal("google")),
+    returnOrigin: v.string(),
+    createdAt: v.number(),
+  }).index("by_state", ["state"]),
+
   /**
    * Global "system agents" — app-level assistants (e.g. Jenni) that aren't tied
    * to one company. Config is editable only by the seed admin via the admin
