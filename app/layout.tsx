@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono, Space_Grotesk } from "next/font/google";
-import { ConvexAuthNextjsServerProvider } from "@convex-dev/auth/nextjs/server";
+import { AuthKitProvider } from "@workos-inc/authkit-nextjs/components";
+import { withAuth } from "@workos-inc/authkit-nextjs";
 import { Providers } from "@/components/providers";
 import "./globals.css";
 
@@ -45,20 +46,25 @@ export const viewport: Viewport = {
   ],
 };
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
+  // Fetch auth state server-side for optimized hydration
+  const auth = await withAuth();
+  // Strip accessToken before passing to client (security)
+  const { accessToken, ...initialAuth } = auth;
+
   return (
-    <ConvexAuthNextjsServerProvider>
-      <html
-        lang="en"
-        className={`dark ${geistSans.variable} ${geistMono.variable} ${spaceGrotesk.variable} h-full antialiased`}
-        suppressHydrationWarning
-      >
-        <body className="bg-background text-foreground min-h-full">
+    <html
+      lang="en"
+      className={`dark ${geistSans.variable} ${geistMono.variable} ${spaceGrotesk.variable} h-full antialiased`}
+      suppressHydrationWarning
+    >
+      <body className="bg-background text-foreground min-h-full">
+        <AuthKitProvider initialAuth={initialAuth}>
           <Providers>{children}</Providers>
-        </body>
-      </html>
-    </ConvexAuthNextjsServerProvider>
+        </AuthKitProvider>
+      </body>
+    </html>
   );
 }

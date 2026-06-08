@@ -1,9 +1,10 @@
 "use client";
 
+import { useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useQuery } from "convex/react";
-import { useAuthActions } from "@convex-dev/auth/react";
+import { signOut } from "@/lib/auth/actions";
 import { Settings, LogOut } from "lucide-react";
 
 import { api } from "@/convex/_generated/api";
@@ -29,7 +30,7 @@ import {
 export function UserArea({ className }: { className?: string }) {
   const viewer = useQuery(api.users.viewer);
   const router = useRouter();
-  const { signOut } = useAuthActions();
+  const [isPending, startTransition] = useTransition();
   const { activeTarget, activeRoomName, connected, connecting } = useVoice();
 
   const displayName =
@@ -43,9 +44,11 @@ export function UserArea({ className }: { className?: string }) {
 
   const inVoice = Boolean(activeTarget) && (connected || connecting);
 
-  async function handleSignOut() {
-    await signOut();
-    router.replace("/");
+  function handleSignOut() {
+    startTransition(async () => {
+      await signOut();
+      router.replace("/");
+    });
   }
 
   return (

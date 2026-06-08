@@ -1,7 +1,6 @@
 "use client";
 
-import { ConvexAuthNextjsProvider } from "@convex-dev/auth/nextjs";
-import { ConvexReactClient } from "convex/react";
+import { ConvexProvider, ConvexReactClient } from "convex/react";
 import { MotionConfig } from "motion/react";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { Toaster } from "@/components/ui/sonner";
@@ -9,21 +8,12 @@ import { ServiceWorkerRegistrar } from "@/components/pwa/ServiceWorkerRegistrar"
 import { InstallPrompt } from "@/components/pwa/InstallPrompt";
 import { SPRING_SETTLE } from "@/lib/motion";
 
-// NOTE: do NOT set `expectAuth: true` here. On Vercel it leaves the Convex
-// client stuck for unauthenticated users (the WebSocket never opens / auth
-// never resolves), which breaks the sign-in handshake — see
-// https://github.com/get-convex/better-auth/issues/301. The canonical
-// Convex Auth Next.js setup uses the plain client; auth state comes from
-// ConvexAuthNextjsServerProvider's serverState + cookies.
-const convex = new ConvexReactClient(process.env.NEXT_PUBLIC_CONVEX_URL!, {
-  // TEMP (auth debugging): traces the OAuth verifier handshake in the browser
-  // console. Safe to remove once first-attempt sign-in is confirmed fixed.
-  verbose: true,
-});
+// Convex client for data operations (auth handled by WorkOS AuthKit)
+const convex = new ConvexReactClient(process.env.NEXT_PUBLIC_CONVEX_URL!);
 
 export function Providers({ children }: { children: React.ReactNode }) {
   return (
-    <ConvexAuthNextjsProvider client={convex}>
+    <ConvexProvider client={convex}>
       <MotionConfig reducedMotion="user" transition={SPRING_SETTLE}>
         {/* Skip link — first focusable (WCAG 2.4.1). */}
         <a
@@ -45,6 +35,6 @@ export function Providers({ children }: { children: React.ReactNode }) {
         <ServiceWorkerRegistrar />
         <InstallPrompt />
       </MotionConfig>
-    </ConvexAuthNextjsProvider>
+    </ConvexProvider>
   );
 }

@@ -31,6 +31,7 @@
     "@hookform/resolvers": "^5.4.0",
     "@opennextjs/cloudflare": "^1.19.11",
     "@tanstack/react-table": "^8.21.3",
+    "@workos-inc/authkit-nextjs": "^4.1.1",
     "@xyflow/react": "^12.11.0",
     "ai": "^6.0.197",
     "class-variance-authority": "^0.7.1",

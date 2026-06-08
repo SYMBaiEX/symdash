@@ -3,13 +3,13 @@
 /**
  * AccountSection — the viewer's sign-in identity + the session danger zone.
  * Reads api.users.viewer for the email + admin flag; the only mutation is the
- * auth sign-out (useAuthActions), which on success replaces to "/".
+ * auth sign-out (WorkOS signOut server action), which on success replaces to "/".
  */
 
-import { useState } from "react";
+import { useTransition } from "react";
 import { useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
-import { useAuthActions } from "@convex-dev/auth/react";
+import { signOut } from "@/lib/auth/actions";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import * as Lucide from "lucide-react";
@@ -26,19 +26,18 @@ import {
 
 export function AccountSection() {
   const viewer = useQuery(api.users.viewer);
-  const { signOut } = useAuthActions();
   const router = useRouter();
-  const [signing, setSigning] = useState(false);
+  const [isPending, startTransition] = useTransition();
 
-  async function handleSignOut() {
-    setSigning(true);
-    try {
-      await signOut();
-      router.replace("/");
-    } catch {
-      setSigning(false);
-      toast.error("Sign out failed");
-    }
+  function handleSignOut() {
+    startTransition(async () => {
+      try {
+        await signOut();
+        router.replace("/");
+      } catch {
+        toast.error("Sign out failed");
+      }
+    });
   }
 
   return (
@@ -110,17 +109,17 @@ export function AccountSection() {
               variant="outline"
               size="sm"
               onClick={handleSignOut}
-              disabled={signing}
-              aria-busy={signing}
+              disabled={isPending}
+              aria-busy={isPending}
               aria-label="Sign out of Space Case"
               className="h-11 shrink-0 gap-2 rounded-xl border-destructive/30 px-4 text-destructive hover:border-destructive/50 hover:bg-destructive/10 hover:text-destructive sm:h-9"
             >
-              {signing ? (
+              {isPending ? (
                 <Lucide.Loader2 className="size-4 animate-spin" aria-hidden />
               ) : (
                 <Lucide.LogOut className="size-4" aria-hidden />
               )}
-              {signing ? "Signing out…" : "Sign out"}
+              {isPending ? "Signing out…" : "Sign out"}
             </Button>
           </div>
         </SettingsCardBody>
