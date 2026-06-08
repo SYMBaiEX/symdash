@@ -6,7 +6,6 @@ import { useAuth } from "@workos-inc/authkit-nextjs/components";
 import { motion } from "motion/react";
 import { Loader2, Rocket } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { startSignIn, startSignUp } from "@/lib/auth/actions";
 
 /** Only honor same-origin path redirects (defends against open-redirect). */
 function safeRedirect(raw: string | null): string {
@@ -30,10 +29,11 @@ export function AuthForm({ defaultMode = "signin" }: { defaultMode?: AuthMode } 
   }, [user, loading, redirectTo, router]);
 
   const isSignUp = defaultMode === "signup";
-  // Sign-in MUST go through a server action (a top-level navigation) so WorkOS
-  // sets the PKCE verifier cookie before redirecting to the hosted page —
-  // otherwise the callback fails with "Auth cookie missing". See lib/auth/actions.
-  const action = isSignUp ? startSignUp : startSignIn;
+  // Sign-in MUST be a plain top-level navigation (a real <a href>, NOT a client
+  // fetch / Next <Link>) to the GET route handler, so WorkOS sets the PKCE
+  // verifier cookie before redirecting to the hosted page — otherwise the
+  // callback fails with "Auth cookie missing". See app/auth/sign-in/route.ts.
+  const authHref = `${isSignUp ? "/auth/sign-up" : "/auth/sign-in"}?returnTo=${encodeURIComponent(redirectTo)}`;
 
   return (
     <div className="relative min-h-screen w-full bg-starfield flex items-center justify-center px-4 py-12 overflow-hidden">
@@ -71,21 +71,23 @@ export function AuthForm({ defaultMode = "signin" }: { defaultMode?: AuthMode } 
               <Loader2 className="w-6 h-6 animate-spin text-primary" />
             </div>
           ) : (
-            <form action={action} className="space-y-4">
-              <input type="hidden" name="returnTo" value={redirectTo} />
-              {/* Primary action — WorkOS hosted page handles sign-in/sign-up. */}
+            <div className="space-y-4">
+              {/* Primary action — WorkOS hosted page handles sign-in/sign-up.
+                  Plain <a> (full navigation) so the PKCE cookie gets set. */}
               <Button
-                type="submit"
+                asChild
                 className="w-full font-semibold tracking-wide rounded-xl tactile ring-glow"
               >
-                <Rocket className="w-4 h-4 mr-2" />
-                {isSignUp ? "Get started" : "Sign in"}
+                <a href={authHref}>
+                  <Rocket className="w-4 h-4 mr-2" />
+                  {isSignUp ? "Get started" : "Sign in"}
+                </a>
               </Button>
 
               <p className="mt-4 text-center text-[11px] text-muted-foreground/60">
                 Secure authentication powered by WorkOS
               </p>
-            </form>
+            </div>
           )}
         </div>
 
