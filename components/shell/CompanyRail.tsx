@@ -10,6 +10,8 @@ import * as Lucide from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useUIStore } from "@/lib/store";
 
+import { toast } from "sonner";
+
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -248,15 +250,19 @@ export function CompanyRail() {
           </RailTooltip>
         )}
 
-        {/* ── Home / Command Center ───────────────────────────────── */}
-        <RailItem
-          expanded={expanded}
-          active={homeActive}
-          href="/command-center"
-          label="Home"
-          ariaLabel="Home — Command Center"
-          icon={<Lucide.Rocket className="size-5" />}
-        />
+        {/* ── Notifications ────────────────────────────────────────── */}
+        {expanded ? (
+          <div className="flex items-center gap-2 px-1.5">
+            <NotificationsButton />
+            <span className="flex-1 truncate text-sm font-medium text-muted-foreground">
+              Notifications
+            </span>
+          </div>
+        ) : (
+          <div className="flex justify-center">
+            <NotificationsButton />
+          </div>
+        )}
 
         {/* ── Direct Messages ──────────────────────────────────────── */}
         <RailItem
@@ -269,6 +275,26 @@ export function CompanyRail() {
           badgeCount={dmUnread}
         />
 
+        {/* ── Calendar (pending buildout) ──────────────────────────── */}
+        <RailItem
+          expanded={expanded}
+          active={false}
+          onClick={() => toast("Calendar is coming soon.")}
+          label={expanded ? "Calendar · Soon" : "Calendar (soon)"}
+          ariaLabel="Calendar — coming soon"
+          icon={<Lucide.Calendar className="size-5" />}
+        />
+
+        {/* ── Server Hub (the home dashboard) ──────────────────────── */}
+        <RailItem
+          expanded={expanded}
+          active={homeActive}
+          href="/command-center"
+          label="Server Hub"
+          ariaLabel="Server Hub"
+          icon={<Lucide.LayoutGrid className="size-5" />}
+        />
+
         {/* ── Discover (public server directory) ───────────────────── */}
         <RailItem
           expanded={expanded}
@@ -277,16 +303,6 @@ export function CompanyRail() {
           label="Discover"
           ariaLabel="Discover servers"
           icon={<Lucide.Compass className="size-5" />}
-        />
-
-        {/* ── Command palette ──────────────────────────────────────── */}
-        <RailItem
-          expanded={expanded}
-          active={false}
-          onClick={() => setCommandOpen(true)}
-          label={expanded ? "Search" : "Search (⌘K)"}
-          ariaLabel="Open command palette"
-          icon={<Lucide.Search className="size-5" />}
         />
 
         <Separator
@@ -345,11 +361,22 @@ export function CompanyRail() {
           )}
         </div>
 
-        {/* ── Bottom: settings + notifications + sign out ──────────── */}
+        {/* ── Bottom: search → settings → sign out ─────────────────── */}
         <Separator
           className={cn("my-0.5 bg-border opacity-20", expanded ? "w-full" : "mx-auto w-8")}
         />
         <div className={cn("mt-0.5 flex flex-col gap-1", expanded ? "items-stretch" : "items-center")}>
+          {/* Search (command palette) */}
+          <RailItem
+            expanded={expanded}
+            active={false}
+            onClick={() => setCommandOpen(true)}
+            label={expanded ? "Search" : "Search (⌘K)"}
+            ariaLabel="Open command palette"
+            icon={<Lucide.Search className="size-5" />}
+          />
+
+          {/* Settings */}
           <RailItem
             expanded={expanded}
             active={onSettings}
@@ -358,12 +385,21 @@ export function CompanyRail() {
             icon={<Lucide.Settings className="size-5" />}
           />
 
+          {/* Sign out */}
           {expanded ? (
-            <div className="flex items-center gap-1 px-1.5 pt-0.5">
-              <NotificationsButton />
-              <span className="flex-1 truncate text-sm font-medium text-muted-foreground">
-                Notifications
+            <button
+              type="button"
+              aria-label="Sign out"
+              onClick={handleSignOut}
+              className="group flex h-11 w-full items-center gap-3 rounded-xl px-2.5 text-muted-foreground transition-all duration-150 hover:bg-destructive/10 hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <span className="flex size-9 shrink-0 items-center justify-center">
+                <Lucide.LogOut className="size-5" />
               </span>
+              <span className="flex-1 truncate text-left text-sm font-medium">Sign out</span>
+            </button>
+          ) : (
+            <RailTooltip label="Sign out">
               <Button
                 variant="ghost"
                 size="icon"
@@ -373,22 +409,7 @@ export function CompanyRail() {
               >
                 <Lucide.LogOut className="size-4" />
               </Button>
-            </div>
-          ) : (
-            <>
-              <NotificationsButton />
-              <RailTooltip label="Sign out">
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  aria-label="Sign out"
-                  onClick={handleSignOut}
-                  className="size-9 rounded-xl text-muted-foreground transition-all duration-150 hover:bg-destructive/10 hover:text-destructive focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  <Lucide.LogOut className="size-4" />
-                </Button>
-              </RailTooltip>
-            </>
+            </RailTooltip>
           )}
         </div>
       </nav>
