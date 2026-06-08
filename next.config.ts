@@ -50,11 +50,3 @@ const nextConfig: NextConfig = {
 };
 
 export default nextConfig;
-
-// OpenNext Cloudflare dev shim — makes CF bindings available under `next dev`.
-// MUST only run in local dev: during `next build` (Vercel / CF build, where
-// NODE_ENV==="production") it spawns workerd and crashes the build with
-// `unhandledRejection Error: write EPIPE`. Guard it to development only.
-if (process.env.NODE_ENV === "development") {
-  void import("@opennextjs/cloudflare").then((m) => m.initOpenNextCloudflareForDev());
-}

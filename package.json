@@ -11,11 +11,7 @@
     "start": "next start",
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
-    "seed": "convex run seed:run",
-    "preview": "opennextjs-cloudflare build && opennextjs-cloudflare preview",
-    "deploy": "opennextjs-cloudflare build && opennextjs-cloudflare deploy",
-    "upload": "opennextjs-cloudflare build && opennextjs-cloudflare upload",
-    "cf-typegen": "wrangler types --env-interface CloudflareEnv cloudflare-env.d.ts"
+    "seed": "convex run seed:run"
   },
   "dependencies": {
     "@ai-sdk/gateway": "^3.0.125",
@@ -29,7 +25,6 @@
     "@dnd-kit/sortable": "^10.0.0",
     "@dnd-kit/utilities": "^3.2.2",
     "@hookform/resolvers": "^5.4.0",
-    "@opennextjs/cloudflare": "^1.19.11",
     "@tanstack/react-table": "^8.21.3",
     "@workos-inc/authkit-nextjs": "^4.1.1",
     "@xyflow/react": "^12.11.0",
@@ -79,7 +74,6 @@
     "eslint-plugin-react-hooks": "7.1.1",
     "npm-run-all2": "^9.0.1",
     "tailwindcss": "^4",
-    "typescript": "^5",
-    "wrangler": "^4.98.0"
+    "typescript": "^5"
   }
 }
