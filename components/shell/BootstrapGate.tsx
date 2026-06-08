@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { useQuery, useMutation } from "convex/react";
+import { useQuery, useMutation, useAction } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import { motion } from "motion/react";
 import * as Lucide from "lucide-react";
@@ -63,17 +63,29 @@ function SpaceCaseLoader() {
 
 export function BootstrapGate({ children }: { children: React.ReactNode }) {
   const bootstrapped = useRef(false);
+  const ensureWorkosUser = useAction(api.authWorkos.ensureWorkosUser);
   const bootstrap = useMutation(api.users.bootstrap);
   const viewer = useQuery(api.users.viewer);
 
-  // Run bootstrap exactly once per mount.
+  // Run once per mount: first link the WorkOS identity to a users row (no-op for
+  // legacy Convex Auth / already-linked), THEN bootstrap (needs the link so
+  // requireViewer resolves). viewer query is the source of truth either way.
   useEffect(() => {
     if (bootstrapped.current) return;
     bootstrapped.current = true;
-    bootstrap({}).catch(() => {
-      // Idempotent — viewer query is the source of truth.
-    });
-  }, [bootstrap]);
+    void (async () => {
+      try {
+        await ensureWorkosUser({});
+      } catch {
+        // Best-effort; bootstrap + viewer still gate access.
+      }
+      try {
+        await bootstrap({});
+      } catch {
+        // Idempotent — viewer query is the source of truth.
+      }
+    })();
+  }, [ensureWorkosUser, bootstrap]);
 
   // viewer === undefined → loading; null → brief post-bootstrap gap.
   if (viewer === undefined || viewer === null) return <SpaceCaseLoader />;

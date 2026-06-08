@@ -131,6 +131,22 @@ export default defineSchema({
   ...authTables,
 
   // -------------------------------------------------------------------------
+  // WorkOS AuthKit identity mapping
+  // -------------------------------------------------------------------------
+  // Maps a WorkOS user id (the access-token `sub`) to our existing `users`
+  // row. Created at first WorkOS login (linked by email to a legacy account,
+  // or a fresh users row). Keeps every existing Id<"users"> reference intact —
+  // the migration is purely additive and reversible.
+  authIdentities: defineTable({
+    workosId: v.string(),
+    userId: v.id("users"),
+    email: v.optional(v.string()),
+    linkedAt: v.number(),
+  })
+    .index("by_workos", ["workosId"])
+    .index("by_user", ["userId"]),
+
+  // -------------------------------------------------------------------------
   // Identity / workspace
   // -------------------------------------------------------------------------
   profiles: defineTable({

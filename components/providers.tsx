@@ -1,6 +1,8 @@
 "use client";
 
-import { ConvexProvider, ConvexReactClient } from "convex/react";
+import * as React from "react";
+import { ConvexProviderWithAuth, ConvexReactClient } from "convex/react";
+import { useAccessToken, useAuth } from "@workos-inc/authkit-nextjs/components";
 import { MotionConfig } from "motion/react";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { Toaster } from "@/components/ui/sonner";
@@ -8,12 +10,44 @@ import { ServiceWorkerRegistrar } from "@/components/pwa/ServiceWorkerRegistrar"
 import { InstallPrompt } from "@/components/pwa/InstallPrompt";
 import { SPRING_SETTLE } from "@/lib/motion";
 
-// Convex client for data operations (auth handled by WorkOS AuthKit)
+// Convex client. Auth tokens come from WorkOS AuthKit (see useWorkosConvexAuth).
 const convex = new ConvexReactClient(process.env.NEXT_PUBLIC_CONVEX_URL!);
+
+/**
+ * Bridge WorkOS AuthKit → Convex's auth contract. ConvexProviderWithAuth calls
+ * this as a hook; it must live under <AuthKitProvider> (mounted in app/layout).
+ * Convex sends the returned access token to the deployment, which validates it
+ * against the WorkOS customJwt provider in convex/auth.config.ts.
+ */
+function useWorkosConvexAuth() {
+  const { user, loading: authLoading } = useAuth();
+  const { getAccessToken, refresh } = useAccessToken();
+
+  const fetchAccessToken = React.useCallback(
+    async ({ forceRefreshToken }: { forceRefreshToken: boolean }) => {
+      try {
+        const token = forceRefreshToken ? await refresh() : await getAccessToken();
+        return token ?? null;
+      } catch {
+        return null;
+      }
+    },
+    [getAccessToken, refresh],
+  );
+
+  return React.useMemo(
+    () => ({
+      isLoading: authLoading,
+      isAuthenticated: !!user,
+      fetchAccessToken,
+    }),
+    [authLoading, user, fetchAccessToken],
+  );
+}
 
 export function Providers({ children }: { children: React.ReactNode }) {
   return (
-    <ConvexProvider client={convex}>
+    <ConvexProviderWithAuth client={convex} useAuth={useWorkosConvexAuth}>
       <MotionConfig reducedMotion="user" transition={SPRING_SETTLE}>
         {/* Skip link — first focusable (WCAG 2.4.1). */}
         <a
@@ -35,6 +69,6 @@ export function Providers({ children }: { children: React.ReactNode }) {
         <ServiceWorkerRegistrar />
         <InstallPrompt />
       </MotionConfig>
-    </ConvexProvider>
+    </ConvexProviderWithAuth>
   );
 }
