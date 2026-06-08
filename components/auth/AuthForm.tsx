@@ -1,10 +1,12 @@
 "use client";
 
+import { useEffect } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useAuth } from "@workos-inc/authkit-nextjs/components";
 import { motion } from "motion/react";
 import { Loader2, Rocket } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { startSignIn, startSignUp } from "@/lib/auth/actions";
 
 /** Only honor same-origin path redirects (defends against open-redirect). */
 function safeRedirect(raw: string | null): string {
@@ -19,21 +21,19 @@ export function AuthForm({ defaultMode = "signin" }: { defaultMode?: AuthMode } 
   const router = useRouter();
   const searchParams = useSearchParams();
   const redirectTo = safeRedirect(searchParams.get("redirectTo"));
-  const { user, loading, refreshAuth } = useAuth();
+  const { user, loading } = useAuth();
 
-  // If already authenticated, redirect to destination
-  if (user && !loading) {
-    router.replace(redirectTo);
-    return null;
-  }
-
-  async function handleAuth() {
-    // refreshAuth with ensureSignedIn redirects to WorkOS hosted auth page
-    // WorkOS handles sign-in vs sign-up on the hosted page
-    await refreshAuth({ ensureSignedIn: true });
-  }
+  // Already authenticated → bounce to the destination (in an effect, never
+  // during render — setState-in-render throws in React).
+  useEffect(() => {
+    if (user && !loading) router.replace(redirectTo);
+  }, [user, loading, redirectTo, router]);
 
   const isSignUp = defaultMode === "signup";
+  // Sign-in MUST go through a server action (a top-level navigation) so WorkOS
+  // sets the PKCE verifier cookie before redirecting to the hosted page —
+  // otherwise the callback fails with "Auth cookie missing". See lib/auth/actions.
+  const action = isSignUp ? startSignUp : startSignIn;
 
   return (
     <div className="relative min-h-screen w-full bg-starfield flex items-center justify-center px-4 py-12 overflow-hidden">
@@ -71,12 +71,12 @@ export function AuthForm({ defaultMode = "signin" }: { defaultMode?: AuthMode } 
               <Loader2 className="w-6 h-6 animate-spin text-primary" />
             </div>
           ) : (
-            <div className="space-y-4">
-              {/* Primary action — single button, WorkOS handles sign-in/sign-up */}
+            <form action={action} className="space-y-4">
+              <input type="hidden" name="returnTo" value={redirectTo} />
+              {/* Primary action — WorkOS hosted page handles sign-in/sign-up. */}
               <Button
-                type="button"
+                type="submit"
                 className="w-full font-semibold tracking-wide rounded-xl tactile ring-glow"
-                onClick={handleAuth}
               >
                 <Rocket className="w-4 h-4 mr-2" />
                 {isSignUp ? "Get started" : "Sign in"}
@@ -85,7 +85,7 @@ export function AuthForm({ defaultMode = "signin" }: { defaultMode?: AuthMode } 
               <p className="mt-4 text-center text-[11px] text-muted-foreground/60">
                 Secure authentication powered by WorkOS
               </p>
-            </div>
+            </form>
           )}
         </div>
 
