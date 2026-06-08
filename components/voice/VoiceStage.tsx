@@ -206,7 +206,9 @@ export function CallStage({
       <div className="flex min-h-0 flex-1 flex-col sm:flex-row">
       <div
         className={cn(
-          "flex min-h-0 flex-1 flex-col gap-4",
+          // min-w-0 is essential: without it this flex item won't shrink in the
+          // sm:flex-row layout and shoves the chat panel off-screen.
+          "flex min-h-0 min-w-0 flex-1 flex-col gap-4",
           embedded ? "p-3 sm:p-4" : "p-4 sm:p-6",
         )}
       >
@@ -269,29 +271,50 @@ export function CallStage({
         )}
       </div>
 
-      {/* Channel chat shares the screen space (participants reflow) rather than
-          overlaying the call. Side column on desktop; stacked below on mobile. */}
-      {canChat && chatOpen && companyId && (
-        <aside className="flex h-72 min-h-0 flex-col border-t border-border/60 bg-card/40 sm:h-auto sm:w-96 sm:shrink-0 sm:border-l sm:border-t-0">
-          <div className="flex shrink-0 items-center justify-between border-b border-border/60 px-3 py-2.5">
-            <span className="flex items-center gap-2 text-sm font-semibold text-foreground">
-              <MessageSquare className="size-4 text-emerald-400" aria-hidden />
-              Channel chat
-            </span>
-            <button
-              type="button"
-              onClick={() => setChatOpen(false)}
-              aria-label="Close chat"
-              title="Close chat"
-              className="flex size-7 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              <X className="size-4" />
-            </button>
+      {/* Channel chat shares the screen space — it slides in and the participants
+          reflow to fit (the grid re-measures via ResizeObserver) rather than the
+          chat overlaying the call. Side column on desktop (width collapses),
+          bottom sheet on mobile (height collapses). A plain CSS transition drives
+          the open/close — robust across the breakpoint, no stale inline styles —
+          while the inner content keeps its full open size and is clipped by the
+          panel's overflow, so it reveals cleanly instead of squishing. */}
+      {canChat && companyId && (
+        <aside
+          aria-hidden={!chatOpen}
+          className={cn(
+            // min-w-0/min-h-0 override the flex item's auto minimum so it can
+            // actually collapse to 0 past the inner content's fixed size.
+            "min-h-0 min-w-0 shrink-0 overflow-hidden border-border/60 bg-card/40 transition-[width,height,opacity] duration-300 ease-out max-sm:border-t sm:self-stretch sm:border-l",
+            chatOpen
+              ? "opacity-100 max-sm:h-72 sm:w-96"
+              : "pointer-events-none opacity-0 max-sm:h-0 sm:w-0",
+          )}
+        >
+          <div className="flex h-72 min-h-0 w-full flex-col sm:h-full sm:w-96">
+            {chatOpen && (
+              <>
+                <div className="flex shrink-0 items-center justify-between border-b border-border/60 px-3 py-2.5">
+                  <span className="flex items-center gap-2 text-sm font-semibold text-foreground">
+                    <MessageSquare className="size-4 text-emerald-400" aria-hidden />
+                    Channel chat
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setChatOpen(false)}
+                    aria-label="Close chat"
+                    title="Close chat"
+                    className="flex size-7 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <X className="size-4" />
+                  </button>
+                </div>
+                <VoiceChannelChat
+                  roomId={target.id as Id<"chatRooms">}
+                  companyId={companyId}
+                />
+              </>
+            )}
           </div>
-          <VoiceChannelChat
-            roomId={target.id as Id<"chatRooms">}
-            companyId={companyId}
-          />
         </aside>
       )}
       </div>
