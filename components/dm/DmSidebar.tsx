@@ -216,6 +216,8 @@ export function DmSidebar({
                     online={isOnline(c.thread.lastActiveAt, now)}
                     subtitle={c.thread.lastMessagePreview ?? "Direct message"}
                     unread={c.thread.unread}
+                    time={c.sort}
+                    now={now}
                     onClick={() => onSelectUser(c.thread)}
                   />
                 ) : c.kind === "agent" ? (
@@ -230,6 +232,8 @@ export function DmSidebar({
                     badge={c.row.companyName}
                     subtitle={c.row.lastMessagePreview ?? c.row.agentRole ?? "Agent"}
                     unread={c.row.unread}
+                    time={c.sort}
+                    now={now}
                     onClick={() => onSelectAgent(c.row)}
                   />
                 ) : (
@@ -245,6 +249,8 @@ export function DmSidebar({
                       `${c.group.memberCount} member${c.group.memberCount === 1 ? "" : "s"}`
                     }
                     unread={c.group.unread}
+                    time={c.sort}
+                    now={now}
                     onClick={() => onSelectGroup(c.group)}
                   />
                 ),
@@ -255,6 +261,17 @@ export function DmSidebar({
       </ScrollArea>
     </div>
   );
+}
+
+/** Compact relative timestamp for DM rows (e.g. "now", "5m", "3h", "2d", "Mar 4"). */
+function relTime(ms: number | null | undefined, now: number): string {
+  if (!ms) return "";
+  const diff = now - ms;
+  if (diff < 45_000) return "now";
+  if (diff < 3_600_000) return `${Math.round(diff / 60_000)}m`;
+  if (diff < 86_400_000) return `${Math.round(diff / 3_600_000)}h`;
+  if (diff < 7 * 86_400_000) return `${Math.round(diff / 86_400_000)}d`;
+  return new Date(ms).toLocaleDateString(undefined, { month: "short", day: "numeric" });
 }
 
 function ConvoRow({
@@ -268,6 +285,8 @@ function ConvoRow({
   badge,
   subtitle,
   unread,
+  time,
+  now,
   icon,
   onClick,
 }: {
@@ -281,6 +300,8 @@ function ConvoRow({
   badge?: string | null;
   subtitle: string;
   unread: boolean;
+  time?: number | null;
+  now: number;
   icon?: React.ReactNode;
   onClick: () => void;
 }) {
@@ -330,7 +351,7 @@ function ConvoRow({
           <span className="flex items-center gap-1.5">
             <span
               className={cn(
-                "truncate text-sm",
+                "min-w-0 flex-1 truncate text-sm",
                 active
                   ? "font-semibold text-foreground"
                   : unread
@@ -341,6 +362,16 @@ function ConvoRow({
               {name}
             </span>
             {ceo && <Lucide.Crown className="size-3 shrink-0 text-primary" aria-label="CEO" />}
+            {time ? (
+              <span
+                className={cn(
+                  "shrink-0 text-[10px] tabular-nums",
+                  unread ? "font-semibold text-primary" : "text-muted-foreground/70",
+                )}
+              >
+                {relTime(time, now)}
+              </span>
+            ) : null}
           </span>
           <span className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
             {badge && (
@@ -349,16 +380,23 @@ function ConvoRow({
                 <span className="truncate">{badge}</span>
               </span>
             )}
-            <span className="truncate">{subtitle}</span>
+            <span
+              className={cn(
+                "min-w-0 flex-1 truncate",
+                unread && "font-medium text-foreground/80",
+              )}
+            >
+              {subtitle}
+            </span>
+            {unread && (
+              <span
+                aria-label="Unread"
+                className="size-2 shrink-0 rounded-full bg-primary"
+                style={{ boxShadow: "0 0 8px var(--glow)" }}
+              />
+            )}
           </span>
         </span>
-        {unread && (
-          <span
-            aria-label="Unread"
-            className="size-2.5 shrink-0 rounded-full bg-primary"
-            style={{ boxShadow: "0 0 8px var(--glow)" }}
-          />
-        )}
       </button>
     </li>
   );
