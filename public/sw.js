@@ -6,7 +6,7 @@
  *
  * Bump CACHE_VERSION on any caching-logic change to retire old caches.
  */
-const CACHE_VERSION = "v3";
+const CACHE_VERSION = "v4";
 const PRECACHE = `spacecase-precache-${CACHE_VERSION}`;
 const RUNTIME = `spacecase-runtime-${CACHE_VERSION}`;
 const OFFLINE_URL = "/offline.html";

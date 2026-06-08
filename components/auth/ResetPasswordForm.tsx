@@ -6,7 +6,8 @@ import { useSearchParams } from "next/navigation";
 import { motion } from "motion/react";
 import { Loader2, KeyRound } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { submitPasswordReset, AUTH_INITIAL } from "@/lib/auth/actions";
+import { submitPasswordReset } from "@/lib/auth/actions";
+import { AUTH_INITIAL } from "@/lib/auth/state";
 
 const inputCls =
   "w-full rounded-xl border border-white/10 bg-white/[0.04] px-3.5 py-2.5 text-sm text-foreground placeholder:text-muted-foreground/50 transition-colors focus-visible:border-primary/50 focus-visible:bg-white/[0.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30";

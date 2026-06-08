@@ -12,8 +12,8 @@ import {
   passwordSignUp,
   verifyEmail,
   requestPasswordReset,
-  AUTH_INITIAL,
 } from "@/lib/auth/actions";
+import { AUTH_INITIAL } from "@/lib/auth/state";
 
 function safeRedirect(raw: string | null): string {
   if (raw && raw.startsWith("/") && !raw.startsWith("//")) return raw;

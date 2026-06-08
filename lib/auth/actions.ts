@@ -7,6 +7,7 @@ import {
 } from "@workos-inc/authkit-nextjs";
 import { redirect } from "next/navigation";
 import { headers } from "next/headers";
+import type { AuthState } from "./state";
 
 const CLIENT_ID = process.env.WORKOS_CLIENT_ID!;
 
@@ -24,15 +25,8 @@ type AuthenticationResponse = Awaited<
  * forbids embedding — via the /auth/sign-in route handler.)
  */
 
-/** useActionState shape shared by every auth form. */
-export type AuthState = {
-  error?: string;
-  notice?: string;
-  /** Set when the email needs verifying before sign-in completes. */
-  verify?: { pendingAuthenticationToken: string; email: string };
-};
-
-export const AUTH_INITIAL: AuthState = {};
+// AuthState + AUTH_INITIAL live in ./state.ts — a "use server" file may only
+// export async functions, so they cannot be declared here.
 
 /** Same-origin base URL for saveSession cookie options (server-action safe). */
 async function originUrl(): Promise<string> {
