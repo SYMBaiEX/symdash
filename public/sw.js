@@ -6,7 +6,7 @@
  *
  * Bump CACHE_VERSION on any caching-logic change to retire old caches.
  */
-const CACHE_VERSION = "v2";
+const CACHE_VERSION = "v3";
 const PRECACHE = `spacecase-precache-${CACHE_VERSION}`;
 const RUNTIME = `spacecase-runtime-${CACHE_VERSION}`;
 const OFFLINE_URL = "/offline.html";
@@ -81,6 +81,12 @@ function shouldBypass(request, url) {
   if (request.headers.get("accept")?.includes("text/event-stream")) return true;
   // Range requests (audio/video scrubbing) must hit the network directly.
   if (request.headers.has("range")) return true;
+  // WorkOS AuthKit OAuth routes (/auth/sign-in, /auth/sign-up, /auth/callback)
+  // MUST be handled natively by the browser: they rely on 3xx redirects that
+  // carry Set-Cookie (the PKCE verifier). If the SW intercepts the navigation,
+  // its fetch() follows the redirect internally and the Set-Cookie is dropped —
+  // the callback then fails with "Auth cookie missing".
+  if (url.pathname.startsWith("/auth/")) return true;
   // Next.js data/server-action & API traffic — always live.
   if (url.pathname.startsWith("/api/")) return true;
   if (url.pathname.startsWith("/_next/data/")) return true;
