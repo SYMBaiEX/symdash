@@ -6,7 +6,7 @@
  *
  * Bump CACHE_VERSION on any caching-logic change to retire old caches.
  */
-const CACHE_VERSION = "v4";
+const CACHE_VERSION = "v5";
 const PRECACHE = `spacecase-precache-${CACHE_VERSION}`;
 const RUNTIME = `spacecase-runtime-${CACHE_VERSION}`;
 const OFFLINE_URL = "/offline.html";
@@ -43,10 +43,16 @@ const BYPASS_HOST_SUFFIXES = [
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
-    caches
-      .open(PRECACHE)
-      .then((cache) => cache.addAll(PRECACHE_URLS))
-      .then(() => self.skipWaiting()),
+    (async () => {
+      const cache = await caches.open(PRECACHE);
+      // Resilient precache: cache.addAll() is ATOMIC — a single 404 rejects the
+      // whole install, which silently blocks EVERY future SW update. Add each
+      // URL independently so one missing asset can never wedge the worker.
+      await Promise.allSettled(PRECACHE_URLS.map((u) => cache.add(u)));
+      // Activate this version immediately instead of waiting for all tabs to
+      // close (paired with clients.claim() below → seamless auto-update).
+      await self.skipWaiting();
+    })(),
   );
 });
 
@@ -87,6 +93,9 @@ function shouldBypass(request, url) {
   // its fetch() follows the redirect internally and the Set-Cookie is dropped —
   // the callback then fails with "Auth cookie missing".
   if (url.pathname.startsWith("/auth/")) return true;
+  // Never let the worker cache/serve its own script or the manifest — those
+  // must always be fetched fresh so update checks see new versions.
+  if (url.pathname === "/sw.js" || url.pathname === "/manifest.webmanifest") return true;
   // Next.js data/server-action & API traffic — always live.
   if (url.pathname.startsWith("/api/")) return true;
   if (url.pathname.startsWith("/_next/data/")) return true;

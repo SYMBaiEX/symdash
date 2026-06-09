@@ -1,20 +1,31 @@
 "use client";
 
 /**
- * Registers the service worker and surfaces an "update available" toast when a
- * new version is waiting. The worker is dev-aware (see public/sw.js): on
- * localhost it serves push but never intercepts fetches, so it's safe to
- * register in every environment — that also lets push be tested in dev.
+ * Registers the service worker and keeps it AUTO-UPDATING, so users never have
+ * to manually unregister / clear cache after a deploy. Three pieces work
+ * together:
+ *  1. The worker (public/sw.js) calls skipWaiting() on install + clients.claim()
+ *     on activate → a new version takes control immediately.
+ *  2. Here we poll registration.update() — on mount, on tab focus / visibility,
+ *     and on an interval — because nothing else forces the browser to CHECK for
+ *     a new worker while a tab (or installed PWA) stays open. This was the gap:
+ *     skipWaiting only helps once the new worker is actually discovered.
+ *  3. On `controllerchange` (the new worker taking over) we reload once so the
+ *     page picks up the new app code. Guarded against reload loops + first
+ *     install.
+ *
+ * The worker is dev-aware (localhost never intercepts fetches).
  */
 
 import { useEffect } from "react";
-import { toast } from "sonner";
+
+const UPDATE_INTERVAL_MS = 60_000;
 
 export function ServiceWorkerRegistrar() {
   useEffect(() => {
     if (typeof window === "undefined" || !("serviceWorker" in navigator)) return;
 
-    // If a controller already exists, a later activation means a real UPDATE
+    // A controller already existing means a later activation is a real UPDATE
     // (not the first install) — only then do we auto-reload.
     const hadController = Boolean(navigator.serviceWorker.controller);
     let reloading = false;
@@ -23,58 +34,39 @@ export function ServiceWorkerRegistrar() {
       reloading = true;
       window.location.reload();
     };
-    navigator.serviceWorker.addEventListener(
-      "controllerchange",
-      onControllerChange,
-    );
+    navigator.serviceWorker.addEventListener("controllerchange", onControllerChange);
 
-    const promptUpdate = (worker: ServiceWorker) => {
-      toast("A new version of Space Case is ready", {
-        description: "Reload to get the latest features and fixes.",
-        duration: Infinity,
-        action: {
-          label: "Reload",
-          onClick: () => worker.postMessage("SKIP_WAITING"),
-        },
-      });
+    let registration: ServiceWorkerRegistration | null = null;
+    let interval: ReturnType<typeof setInterval> | null = null;
+
+    // Ask the browser to re-fetch /sw.js and pick up any new version.
+    const check = () => {
+      registration?.update().catch(() => {});
+    };
+    const onVisible = () => {
+      if (document.visibilityState === "visible") check();
     };
 
-    const register = async () => {
+    (async () => {
       try {
-        const reg = await navigator.serviceWorker.register("/sw.js", {
+        registration = await navigator.serviceWorker.register("/sw.js", {
           scope: "/",
           updateViaCache: "none",
         });
-
-        // A worker is already waiting (updated in a previous visit).
-        if (reg.waiting && navigator.serviceWorker.controller) {
-          promptUpdate(reg.waiting);
-        }
-
-        reg.addEventListener("updatefound", () => {
-          const installing = reg.installing;
-          if (!installing) return;
-          installing.addEventListener("statechange", () => {
-            if (
-              installing.state === "installed" &&
-              navigator.serviceWorker.controller
-            ) {
-              promptUpdate(installing);
-            }
-          });
-        });
+        check(); // check immediately on load
+        interval = setInterval(check, UPDATE_INTERVAL_MS);
+        document.addEventListener("visibilitychange", onVisible);
+        window.addEventListener("focus", check);
       } catch (err) {
         console.error("[pwa] service worker registration failed", err);
       }
-    };
-
-    register();
+    })();
 
     return () => {
-      navigator.serviceWorker.removeEventListener(
-        "controllerchange",
-        onControllerChange,
-      );
+      navigator.serviceWorker.removeEventListener("controllerchange", onControllerChange);
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", check);
+      if (interval) clearInterval(interval);
     };
   }, []);
 

@@ -33,6 +33,11 @@ const nextConfig: NextConfig = {
             key: "Cache-Control",
             value: "no-cache, no-store, must-revalidate",
           },
+          // Stop Vercel's edge CDN from caching the worker script too (browser
+          // Cache-Control alone left it x-vercel-cache: HIT with a stale age),
+          // so update checks always see the freshest /sw.js.
+          { key: "CDN-Cache-Control", value: "no-store" },
+          { key: "Vercel-CDN-Cache-Control", value: "no-store" },
           { key: "Service-Worker-Allowed", value: "/" },
         ],
       },
