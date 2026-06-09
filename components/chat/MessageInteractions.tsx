@@ -14,10 +14,14 @@ import {
   CornerUpLeft,
   Download,
   FileText,
+  FileAudio,
+  Maximize2,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { EmojiPicker } from "./EmojiPicker";
+import { openMediaViewer, downloadMediaItem } from "@/components/common/MediaViewer";
+import type { MediaItem } from "@/lib/stores/mediaViewerStore";
 
 // ---------------------------------------------------------------------------
 // Shared render types (mirror the convex/lib/messages view shapes).
@@ -79,8 +83,23 @@ export function MessageReplyPreview({
 }
 
 // ---------------------------------------------------------------------------
-// Attachments — image grid + file chips.
+// Attachments — image grid, inline video/audio players, and file chips. All
+// of them open in the global in-app MediaViewer lightbox (no new tabs); the
+// viewer galleries across every attachment on the message.
 // ---------------------------------------------------------------------------
+
+/** Fit intrinsic dimensions into a max box so the bubble reserves the final
+ * footprint before the media loads — no layout shift, no scroll jump. */
+function fitBox(
+  w: number | null,
+  h: number | null,
+  maxW: number,
+  maxH: number,
+): { width: number; height: number } | null {
+  if (!w || !h) return null;
+  const scale = Math.min(maxW / w, maxH / h, 1);
+  return { width: Math.round(w * scale), height: Math.round(h * scale) };
+}
 
 export function MessageAttachments({
   attachments,
@@ -89,48 +108,119 @@ export function MessageAttachments({
   attachments: ChatAttachment[];
   align?: "left" | "right";
 }) {
+  // One gallery per message: prev/next in the viewer walks every attachment.
+  const viewable = attachments.filter((a): a is ChatAttachment & { url: string } => !!a.url);
+  const gallery: MediaItem[] = viewable.map((a) => ({
+    url: a.url,
+    name: a.name,
+    mime: a.mime,
+    size: a.size,
+    width: a.width,
+    height: a.height,
+  }));
+  const openAt = (a: ChatAttachment) => {
+    const i = viewable.findIndex((v) => v.url === a.url);
+    if (i >= 0) openMediaViewer(gallery, i);
+  };
+
   if (attachments.length === 0) return null;
-  const images = attachments.filter((a) => a.mime.startsWith("image/") && a.url);
-  const files = attachments.filter((a) => !a.mime.startsWith("image/") || !a.url);
+  const images = viewable.filter((a) => a.mime.startsWith("image/"));
+  const videos = viewable.filter((a) => a.mime.startsWith("video/"));
+  const audios = viewable.filter((a) => a.mime.startsWith("audio/"));
+  const handled = new Set<ChatAttachment>([...images, ...videos, ...audios]);
+  const files = attachments.filter((a) => !handled.has(a));
 
   return (
-    <div className={cn("flex flex-col gap-1.5", align === "right" && "items-end")}>
+    <div className={cn("flex max-w-full flex-col gap-1.5", align === "right" && "items-end")}>
       {images.length > 0 && (
         <div
           className={cn(
-            "grid max-w-[20rem] gap-1.5",
-            images.length === 1 ? "grid-cols-1" : "grid-cols-2",
+            "grid max-w-full gap-1.5",
+            images.length === 1 ? "grid-cols-1" : "w-80 grid-cols-2",
           )}
         >
-          {images.map((a, i) => (
-            <a
-              key={i}
-              href={a.url ?? "#"}
-              target="_blank"
-              rel="noreferrer"
-              className="group relative block overflow-hidden rounded-xl ring-1 ring-border/50"
-            >
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={a.url ?? ""}
-                alt={a.name}
-                className={cn(
-                  "h-full w-full object-cover transition-transform group-hover:scale-[1.02]",
-                  images.length === 1 ? "max-h-72" : "aspect-square",
-                )}
-              />
-            </a>
-          ))}
+          {images.map((a, i) => {
+            const box = images.length === 1 ? fitBox(a.width, a.height, 320, 288) : null;
+            return (
+              <button
+                key={i}
+                type="button"
+                onClick={() => openAt(a)}
+                aria-label={`View ${a.name}`}
+                className="group relative block max-w-full cursor-zoom-in overflow-hidden rounded-xl ring-1 ring-border/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                style={box ?? undefined}
+              >
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={a.url}
+                  alt={a.name}
+                  width={a.width ?? undefined}
+                  height={a.height ?? undefined}
+                  loading="lazy"
+                  className={cn(
+                    "h-full w-full object-cover transition-transform group-hover:scale-[1.02]",
+                    images.length === 1 ? (box ? "" : "max-h-72 w-auto") : "aspect-square",
+                  )}
+                />
+              </button>
+            );
+          })}
         </div>
       )}
-      {files.map((a, i) => (
-        <a
+
+      {videos.map((a, i) => {
+        const box = fitBox(a.width, a.height, 384, 288);
+        return (
+          <div
+            key={i}
+            className="relative max-w-full overflow-hidden rounded-xl ring-1 ring-border/50"
+            style={box ?? undefined}
+          >
+            <video
+              src={a.url}
+              controls
+              playsInline
+              preload="metadata"
+              className={cn("max-w-full rounded-xl", box ? "h-full w-full" : "max-h-72")}
+            />
+            <button
+              type="button"
+              onClick={() => openAt(a)}
+              aria-label={`Expand ${a.name}`}
+              title="Expand"
+              className="absolute right-2 top-2 flex size-7 items-center justify-center rounded-lg bg-black/55 text-white/90 ring-1 ring-white/15 backdrop-blur transition-colors hover:bg-black/75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <Maximize2 className="size-3.5" />
+            </button>
+          </div>
+        );
+      })}
+
+      {audios.map((a, i) => (
+        <div
           key={i}
-          href={a.url ?? "#"}
-          target="_blank"
-          rel="noreferrer"
-          download={a.name}
-          className="glass-inset flex max-w-[18rem] items-center gap-2.5 rounded-xl px-3 py-2 transition-colors hover:bg-muted/40"
+          className="glass-inset flex w-80 max-w-full flex-col gap-1.5 rounded-xl px-3 py-2"
+        >
+          <div className="flex items-center gap-2">
+            <FileAudio className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+            <span className="min-w-0 flex-1 truncate text-xs font-medium text-foreground">
+              {a.name}
+            </span>
+            <span className="shrink-0 text-[10px] text-muted-foreground">
+              {formatBytes(a.size)}
+            </span>
+          </div>
+          <audio src={a.url} controls preload="metadata" className="h-9 w-full" />
+        </div>
+      ))}
+
+      {files.map((a, i) => (
+        <button
+          key={i}
+          type="button"
+          onClick={() => (a.url ? openAt(a) : undefined)}
+          disabled={!a.url}
+          className="glass-inset flex w-full max-w-[18rem] items-center gap-2.5 rounded-xl px-3 py-2 text-left transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
         >
           <FileText className="size-5 shrink-0 text-muted-foreground" aria-hidden />
           <span className="min-w-0 flex-1">
@@ -141,8 +231,26 @@ export function MessageAttachments({
               {formatBytes(a.size)}
             </span>
           </span>
-          <Download className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-        </a>
+          <span
+            role="button"
+            tabIndex={0}
+            aria-label={`Download ${a.name}`}
+            onClick={(e) => {
+              e.stopPropagation();
+              if (a.url) void downloadMediaItem({ url: a.url, name: a.name, mime: a.mime });
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                e.stopPropagation();
+                if (a.url) void downloadMediaItem({ url: a.url, name: a.name, mime: a.mime });
+              }
+            }}
+            className="flex size-7 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
+          >
+            <Download className="size-4" aria-hidden />
+          </span>
+        </button>
       ))}
     </div>
   );

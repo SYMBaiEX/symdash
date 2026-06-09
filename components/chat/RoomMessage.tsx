@@ -219,8 +219,11 @@ export const RoomMessage = React.memo(function RoomMessage({
           <div className={cn("group/msg relative flex w-full items-end gap-1", isOwn && "flex-row-reverse")}>
             <div className={cn("flex min-w-0 flex-col gap-1.5", isOwn ? "items-end" : "items-start")}>
               {/* Agent response — prose bubble (or typing indicator), shown first so
-                  the turn reads response → tools → outcome top to bottom. */}
-              {(text || message.pending || toolParts.length === 0) && (
+                  the turn reads response → tools → outcome top to bottom. Attachment-
+                  only messages skip the bubble (no empty pill above the media). */}
+              {(text ||
+                message.pending ||
+                (toolParts.length === 0 && attachments.length === 0)) && (
                 <div
                   className={cn(
                     "rounded-2xl px-3.5 py-2 text-sm leading-relaxed break-words",
@@ -250,7 +253,8 @@ export const RoomMessage = React.memo(function RoomMessage({
                 </div>
               )}
 
-              {attachments.length > 0 && (
+              {/* Full media grids don't belong on the ambient HUD stream. */}
+              {!ambient && attachments.length > 0 && (
                 <MessageAttachments attachments={attachments} align={align} />
               )}
 

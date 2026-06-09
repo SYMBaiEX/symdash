@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { useMutation } from "convex/react";
+import { toast } from "sonner";
 import { Paperclip, X, Loader2, FileText, AlertCircle } from "lucide-react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
@@ -11,8 +12,8 @@ import { cn } from "@/lib/utils";
  * Client-side media uploads for the chat composers (DMs, groups, channels).
  *
  * `useAttachmentUploads()` manages a tray of pending files: each is POSTed to a
- * one-shot Convex storage URL, its `storageId` captured, and image dimensions
- * sniffed for nicer rendering. `attachmentsPayload()` returns the metadata to
+ * one-shot Convex storage URL, its `storageId` captured, and image/video
+ * dimensions sniffed so bubbles can reserve the media footprint up front. `attachmentsPayload()` returns the metadata to
  * hand to a send mutation. Pairs with <AttachButton> (paperclip + hidden input,
  * also handles paste/drop) and <AttachmentTray> (preview strip).
  */
@@ -41,20 +42,42 @@ export interface AttachmentMeta {
   height?: number;
 }
 
-function imageSize(file: File): Promise<{ width: number; height: number } | null> {
+function mediaSize(file: File): Promise<{ width: number; height: number } | null> {
   return new Promise((resolve) => {
-    if (!file.type.startsWith("image/")) return resolve(null);
-    const url = URL.createObjectURL(file);
-    const img = new Image();
-    img.onload = () => {
-      resolve({ width: img.naturalWidth, height: img.naturalHeight });
-      URL.revokeObjectURL(url);
-    };
-    img.onerror = () => {
-      resolve(null);
-      URL.revokeObjectURL(url);
-    };
-    img.src = url;
+    if (file.type.startsWith("image/")) {
+      const url = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => {
+        resolve({ width: img.naturalWidth, height: img.naturalHeight });
+        URL.revokeObjectURL(url);
+      };
+      img.onerror = () => {
+        resolve(null);
+        URL.revokeObjectURL(url);
+      };
+      img.src = url;
+      return;
+    }
+    if (file.type.startsWith("video/")) {
+      const url = URL.createObjectURL(file);
+      const video = document.createElement("video");
+      video.preload = "metadata";
+      video.onloadedmetadata = () => {
+        resolve(
+          video.videoWidth > 0
+            ? { width: video.videoWidth, height: video.videoHeight }
+            : null,
+        );
+        URL.revokeObjectURL(url);
+      };
+      video.onerror = () => {
+        resolve(null);
+        URL.revokeObjectURL(url);
+      };
+      video.src = url;
+      return;
+    }
+    resolve(null);
   });
 }
 
@@ -70,12 +93,19 @@ export function useAttachmentUploads() {
   const addFiles = React.useCallback(
     async (files: FileList | File[]) => {
       const list = Array.from(files);
+      // Track admitted files locally — the setItems updater can't tell the
+      // loop to stop, and uploading past the cap would orphan storage blobs.
+      let admitted = items.length;
       for (const file of list) {
-        setItems((prev) => {
-          if (prev.length >= MAX_FILES) return prev;
-          return prev;
-        });
-        if (file.size > MAX_BYTES) continue;
+        if (admitted >= MAX_FILES) {
+          toast.error(`Up to ${MAX_FILES} files per message.`);
+          break;
+        }
+        if (file.size > MAX_BYTES) {
+          toast.error(`${file.name} is over the 25 MB limit.`);
+          continue;
+        }
+        admitted += 1;
 
         const id =
           typeof crypto !== "undefined" && "randomUUID" in crypto
@@ -85,24 +115,20 @@ export function useAttachmentUploads() {
         const previewUrl = isImage ? URL.createObjectURL(file) : undefined;
         if (previewUrl) previewUrls.current.add(previewUrl);
 
-        setItems((prev) =>
-          prev.length >= MAX_FILES
-            ? prev
-            : [
-                ...prev,
-                {
-                  id,
-                  name: file.name,
-                  mime: file.type || "application/octet-stream",
-                  size: file.size,
-                  status: "uploading",
-                  previewUrl,
-                },
-              ],
-        );
+        setItems((prev) => [
+          ...prev,
+          {
+            id,
+            name: file.name,
+            mime: file.type || "application/octet-stream",
+            size: file.size,
+            status: "uploading",
+            previewUrl,
+          },
+        ]);
 
         try {
-          const dims = await imageSize(file);
+          const dims = await mediaSize(file);
           const url = await generateUploadUrl();
           const res = await fetch(url, {
             method: "POST",
@@ -123,7 +149,7 @@ export function useAttachmentUploads() {
         }
       }
     },
-    [generateUploadUrl, update],
+    [generateUploadUrl, update, items.length],
   );
 
   const removeItem = React.useCallback((id: string) => {

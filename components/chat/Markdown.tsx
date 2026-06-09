@@ -5,6 +5,7 @@ import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 
 import { cn } from "@/lib/utils";
+import { openMediaViewer } from "@/components/common/MediaViewer";
 
 // ---------------------------------------------------------------------------
 // Markdown — a safe, Starlight-themed Markdown renderer for agent chat text.
@@ -38,6 +39,30 @@ const components: Components = {
       {children}
     </a>
   ),
+  img: ({ src, alt }) => {
+    const url = typeof src === "string" ? src : "";
+    if (!url) return null;
+    // Constrained, bubble-styled, and opened in the in-app lightbox — agent
+    // markdown images otherwise render as raw unbounded <img> in a new tab.
+    return (
+      <button
+        type="button"
+        onClick={() =>
+          openMediaViewer([{ url, name: alt || "image", mime: "image/*" }])
+        }
+        aria-label={`View ${alt || "image"}`}
+        className="my-1.5 block max-w-full cursor-zoom-in overflow-hidden rounded-xl ring-1 ring-border/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src={url}
+          alt={alt ?? ""}
+          loading="lazy"
+          className="max-h-80 w-auto max-w-full object-contain"
+        />
+      </button>
+    );
+  },
   h1: ({ children, ...props }) => (
     <h1
       {...props}

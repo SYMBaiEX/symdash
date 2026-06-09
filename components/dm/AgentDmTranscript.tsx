@@ -12,6 +12,7 @@ import { useRoomChat } from "@/components/chat/useRoomChat";
 import { agentHue, type AgentMentionLite, type MessageLite } from "@/components/chat/types";
 import { cn } from "@/lib/utils";
 import { DmCallControls, DmCallPanel } from "@/components/voice/DmCall";
+import { useStickyScroll } from "@/hooks/use-sticky-scroll";
 
 interface CrewView {
   id: Id<"agents">;
@@ -68,14 +69,9 @@ export function AgentDmTranscript({
     [crew],
   );
 
-  const scrollRef = React.useRef<HTMLDivElement | null>(null);
   const count = messages?.length ?? 0;
   const lastId = count ? messages![count - 1].id : null;
-
-  React.useEffect(() => {
-    const el = scrollRef.current;
-    if (el) el.scrollTop = el.scrollHeight;
-  }, [count]);
+  const { scrollRef, contentRef } = useStickyScroll(count, roomId);
 
   React.useEffect(() => {
     void markRead({ roomId });
@@ -144,7 +140,8 @@ export function AgentDmTranscript({
       {/* Live call (hidden until someone starts/joins) */}
       <DmCallPanel target={{ scope: "room", id: roomId }} title={agentName} />
 
-      <div ref={scrollRef} className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-4">
+      <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
+        <div ref={contentRef} className="flex min-h-full flex-col gap-3">
         {loading ? (
           <div className="space-y-3">
             {Array.from({ length: 4 }).map((_, i) => (
@@ -160,7 +157,7 @@ export function AgentDmTranscript({
             ))}
           </div>
         ) : count === 0 ? (
-          <div className="flex h-full flex-col items-center justify-center gap-2 text-center">
+          <div className="flex flex-1 flex-col items-center justify-center gap-2 text-center">
             <span
               aria-hidden
               className="flex size-12 items-center justify-center rounded-2xl"
@@ -198,6 +195,7 @@ export function AgentDmTranscript({
             />
           ))
         )}
+        </div>
       </div>
 
       <div className="shrink-0 border-t border-border/60 px-4 py-3">

@@ -8,6 +8,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { Toaster } from "@/components/ui/sonner";
 import { ServiceWorkerRegistrar } from "@/components/pwa/ServiceWorkerRegistrar";
 import { InstallPrompt } from "@/components/pwa/InstallPrompt";
+import { MediaViewer } from "@/components/common/MediaViewer";
 import { SPRING_SETTLE } from "@/lib/motion";
 
 // Convex client. Auth tokens come from WorkOS AuthKit (see useWorkosConvexAuth).
@@ -64,6 +65,9 @@ export function Providers({ children }: { children: React.ReactNode }) {
         <div id="sc-alert" role="alert" aria-live="assertive" aria-atomic="true" className="sr-only" />
 
         <Toaster position="bottom-right" theme="dark" />
+
+        {/* Global media lightbox — opened via useMediaViewerStore. */}
+        <MediaViewer />
 
         {/* PWA: service-worker lifecycle + add-to-home-screen prompt. */}
         <ServiceWorkerRegistrar />

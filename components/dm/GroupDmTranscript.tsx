@@ -13,6 +13,7 @@ import { agentHue } from "@/components/chat/types";
 import { useNowTick } from "@/lib/presence";
 import { DmCallControls, DmCallPanel } from "@/components/voice/DmCall";
 import { useTypingPing } from "@/hooks/useTyping";
+import { useStickyScroll } from "@/hooks/use-sticky-scroll";
 import { TypingIndicator } from "@/components/chat/TypingIndicator";
 import {
   MessageReactions,
@@ -101,7 +102,6 @@ export function GroupDmTranscript({
   const [sending, setSending] = React.useState(false);
   const [replyTarget, setReplyTarget] = React.useState<ReplyTarget | null>(null);
   const [editing, setEditing] = React.useState<{ id: Id<"dmGroupMessages">; value: string } | null>(null);
-  const scrollRef = React.useRef<HTMLDivElement | null>(null);
   const taRef = React.useRef<HTMLTextAreaElement | null>(null);
 
   const messages: GroupMessage[] = React.useMemo(
@@ -118,10 +118,7 @@ export function GroupDmTranscript({
   const count = messages.length;
   const lastId = count ? messages[count - 1].id : null;
 
-  React.useEffect(() => {
-    const el = scrollRef.current;
-    if (el) el.scrollTop = el.scrollHeight;
-  }, [count]);
+  const { scrollRef, contentRef } = useStickyScroll(count, groupId);
 
   React.useEffect(() => {
     void markRead({ groupId });
@@ -291,7 +288,8 @@ export function GroupDmTranscript({
       <DmCallPanel target={{ scope: "group", id: groupId }} title={title} />
 
       {/* Messages */}
-      <div ref={scrollRef} className="min-h-0 flex-1 space-y-1 overflow-y-auto px-4 py-4">
+      <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
+        <div ref={contentRef} className="flex min-h-full flex-col gap-1">
         {loading ? (
           <div className="space-y-3">
             {Array.from({ length: 5 }).map((_, i) => (
@@ -302,7 +300,7 @@ export function GroupDmTranscript({
             ))}
           </div>
         ) : count === 0 ? (
-          <div className="flex h-full flex-col items-center justify-center gap-2 text-center">
+          <div className="flex flex-1 flex-col items-center justify-center gap-2 text-center">
             <span
               aria-hidden
               className="flex size-12 items-center justify-center rounded-2xl"
@@ -478,6 +476,7 @@ export function GroupDmTranscript({
             );
           })
         )}
+        </div>
       </div>
 
       {/* Composer */}

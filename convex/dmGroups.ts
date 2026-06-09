@@ -281,6 +281,10 @@ export const deleteGroupMessage = mutation({
     if (String(found.msg.authorUserId) !== String(viewerId)) {
       throw new Error("You can only delete your own messages.");
     }
+    // Free the storage blobs too — clearing the rows alone leaks them forever.
+    for (const a of found.msg.attachments ?? []) {
+      await ctx.storage.delete(a.storageId).catch(() => {});
+    }
     await ctx.db.patch(args.messageId, {
       deletedAt: now(),
       content: "",

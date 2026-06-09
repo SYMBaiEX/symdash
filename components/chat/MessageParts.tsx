@@ -174,7 +174,7 @@ function ToolGroup({
         // Collapsed, the header hugs its short label so it reads as a compact
         // pill; expanded, it grows to a comfortable width for the call list.
         "glass-inset w-fit max-w-full overflow-hidden rounded-xl",
-        open && "min-w-[min(22rem,80vw)]",
+        open && "min-w-[min(22rem,100%)]",
       )}
     >
       <button
@@ -357,7 +357,7 @@ function ToolPart({
           ? !last && "border-b border-border/40"
           : cn(
               "glass-inset w-fit max-w-full overflow-hidden rounded-xl",
-              open && "min-w-[min(22rem,80vw)]",
+              open && "min-w-[min(22rem,100%)]",
             ),
       )}
     >

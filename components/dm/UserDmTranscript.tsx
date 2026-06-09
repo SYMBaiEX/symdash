@@ -13,6 +13,7 @@ import { agentHue } from "@/components/chat/types";
 import { isOnline, useNowTick } from "@/lib/presence";
 import { DmCallControls, DmCallPanel } from "@/components/voice/DmCall";
 import { useTypingPing } from "@/hooks/useTyping";
+import { useStickyScroll } from "@/hooks/use-sticky-scroll";
 import { TypingIndicator } from "@/components/chat/TypingIndicator";
 import {
   MessageReactions,
@@ -101,7 +102,6 @@ export function UserDmTranscript({
   const [sending, setSending] = React.useState(false);
   const [replyTarget, setReplyTarget] = React.useState<ReplyTarget | null>(null);
   const [editing, setEditing] = React.useState<{ id: Id<"directMessages">; value: string } | null>(null);
-  const scrollRef = React.useRef<HTMLDivElement | null>(null);
   const taRef = React.useRef<HTMLTextAreaElement | null>(null);
 
   const messages: UserMessage[] = React.useMemo(
@@ -118,11 +118,8 @@ export function UserDmTranscript({
   const count = messages.length;
   const lastId = count ? messages[count - 1].id : null;
 
-  // Auto-scroll to newest.
-  React.useEffect(() => {
-    const el = scrollRef.current;
-    if (el) el.scrollTop = el.scrollHeight;
-  }, [count]);
+  // Auto-scroll to newest (sticky: only while the reader is near the bottom).
+  const { scrollRef, contentRef } = useStickyScroll(count, threadId);
 
   // Mark read on open + on each new message.
   React.useEffect(() => {
@@ -290,7 +287,8 @@ export function UserDmTranscript({
       <DmCallPanel target={{ scope: "dm", id: threadId }} title={name} />
 
       {/* Messages */}
-      <div ref={scrollRef} className="min-h-0 flex-1 space-y-1 overflow-y-auto px-4 py-4">
+      <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
+        <div ref={contentRef} className="flex min-h-full flex-col gap-1">
         {loading ? (
           <div className="space-y-3">
             {Array.from({ length: 5 }).map((_, i) => (
@@ -301,7 +299,7 @@ export function UserDmTranscript({
             ))}
           </div>
         ) : count === 0 ? (
-          <div className="flex h-full flex-col items-center justify-center gap-2 text-center">
+          <div className="flex flex-1 flex-col items-center justify-center gap-2 text-center">
             <span
               aria-hidden
               className="flex size-12 items-center justify-center rounded-2xl"
@@ -367,7 +365,7 @@ export function UserDmTranscript({
                       )}
                     </span>
                   ) : null}
-                  <div className={cn("flex min-w-0 flex-col gap-1", m.mine ? "ml-auto items-end" : "items-start")}>
+                  <div className={cn("flex min-w-0 flex-1 flex-col gap-1", m.mine ? "ml-auto items-end" : "items-start")}>
                     {m.pinned && !m.deleted && (
                       <span className={cn("flex items-center gap-1 px-1 text-[10px] font-medium text-amber-400/90", m.mine && "flex-row-reverse")}>
                         <Lucide.Pin className="size-2.5" aria-hidden />
@@ -479,6 +477,7 @@ export function UserDmTranscript({
             );
           })
         )}
+        </div>
       </div>
 
       {/* Composer */}

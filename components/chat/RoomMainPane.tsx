@@ -12,6 +12,7 @@ import { ChatComposer } from "./ChatComposer";
 import type { AgentMentionLite, MessageLite } from "./types";
 import { useRoomChat } from "./useRoomChat";
 import { useArtifactViewer } from "@/components/artifacts/ArtifactViewerContext";
+import { useStickyScroll } from "@/hooks/use-sticky-scroll";
 
 /**
  * RoomMainPane — the primary chat surface (Discord main-channel view).
@@ -72,15 +73,10 @@ export function RoomMainPane({
   const memberCount = room?.agents.length ?? 0;
 
   // ---- Auto-scroll + markRead on mount and on every new message ----------
-  const scrollRef = React.useRef<HTMLDivElement | null>(null);
   const count = messages?.length ?? 0;
   const lastMsgId =
     messages && messages.length ? messages[messages.length - 1].id : null;
-
-  React.useEffect(() => {
-    const el = scrollRef.current;
-    if (el) el.scrollTop = el.scrollHeight;
-  }, [count, roomId]);
+  const { scrollRef, contentRef } = useStickyScroll(count, roomId);
 
   React.useEffect(() => {
     if (roomId) void markRead({ roomId }).catch(() => {});
@@ -176,15 +172,16 @@ export function RoomMainPane({
       {/* ---- Transcript ---------------------------------------------------- */}
       <div
         ref={scrollRef}
-        className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-4 sm:px-5"
+        className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-5"
         role="log"
         aria-live="polite"
         aria-label="Message transcript"
       >
+        <div ref={contentRef} className="flex min-h-full flex-col gap-3">
         {loadingMessages ? (
           <TranscriptSkeleton reduceMotion={!!reduceMotion} />
         ) : count === 0 ? (
-          <div className="flex h-full flex-col items-center justify-center gap-2 py-12 text-center text-sm text-muted-foreground">
+          <div className="flex flex-1 flex-col items-center justify-center gap-2 py-12 text-center text-sm text-muted-foreground">
             <MessagesSquare className="size-6 text-muted-foreground/50" aria-hidden />
             <p>No messages yet.</p>
             <p className="text-xs text-muted-foreground/70">
@@ -210,6 +207,7 @@ export function RoomMainPane({
             />
           ))
         )}
+        </div>
       </div>
 
       {/* ---- Composer (docked) -------------------------------------------- */}

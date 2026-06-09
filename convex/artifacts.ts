@@ -76,10 +76,16 @@ export const get = query({
 
 export const fileUrl = query({
   args: {
-    storageId: v.id("_storage"),
+    artifactId: v.id("artifacts"),
   },
   handler: async (ctx, args) => {
-    return await ctx.storage.getUrl(args.storageId);
+    // Gate on the owning artifact's company — a bare storageId resolver would
+    // mint download URLs for ANY blob in the deployment to any caller.
+    const artifact = await ctx.db.get(args.artifactId);
+    if (!artifact || artifact.deletedAt || !artifact.storageId) return null;
+    const access = await tryCompany(ctx, artifact.companyId);
+    if (!access) return null;
+    return await ctx.storage.getUrl(artifact.storageId);
   },
 });
 

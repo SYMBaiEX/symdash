@@ -348,7 +348,7 @@ function ArtifactDetail({
     | undefined;
   const fileUrl = useQuery(
     api.artifacts.fileUrl,
-    artifact?.storageId ? { storageId: artifact.storageId } : "skip",
+    artifact?.storageId ? { artifactId } : "skip",
   ) as string | null | undefined;
   const deleteArtifact = useMutation(api.artifacts.deleteArtifact);
 
