@@ -34,7 +34,7 @@ import { WorkflowToolbar } from "./WorkflowToolbar";
 import { NodePalette } from "./NodePalette";
 import { NodeConfigPanel, type AuthNodeRef } from "./NodeConfigPanel";
 import { deserialize, serialize } from "./lib/serialize";
-import { makeNode, nextNodeId } from "./lib/nodeCatalog";
+import { makeNode, nextNodeId, NODE_SPECS } from "./lib/nodeCatalog";
 import { useUndoRedo } from "./lib/useUndoRedo";
 import { validateGraph } from "./lib/validation";
 import type { WorkflowTemplate } from "./lib/templates";
@@ -241,20 +241,66 @@ function BuilderInner({ workflowId, onBack }: WorkflowBuilderProps) {
 
   const onPaletteAdd = React.useCallback(
     (type: WorkflowNodeType) => {
-      // Click-to-add: drop near the current viewport center.
-      let position = { x: 0, y: 0 };
-      try {
-        position = screenToFlowPosition({
-          x: window.innerWidth / 2,
-          y: window.innerHeight / 2,
+      // Click-to-add: append to the chain (n8n-style). The new node connects
+      // FROM the selected node when it has a free default source handle, else
+      // from the unique dangling leaf — so clicking palette items builds a
+      // pipeline without hand-wiring. Drag-drop stays free-form.
+      const newSpec = NODE_SPECS[type];
+      const fromNode = (() => {
+        if (!newSpec.hasTarget) return null;
+        const candidates = nodesRef.current.filter((n) => {
+          const spec = NODE_SPECS[n.data.nodeType];
+          // Branching nodes (condition/agent_decision) wire by hand — their
+          // labeled handles carry meaning a default edge would muddy.
+          if (!spec.hasSource || spec.sourceHandles || spec.dynamicBranches) {
+            return false;
+          }
+          return !edgesRef.current.some((e) => e.source === n.id);
         });
-      } catch {
-        // screenToFlowPosition can throw before init — fall back to origin.
+        const selected = candidates.find((n) => n.id === selectedId);
+        if (selected) return selected;
+        return candidates.length === 1 ? candidates[0] : null;
+      })();
+
+      // Place beside the source node when chaining, else viewport center.
+      let position = { x: 0, y: 0 };
+      if (fromNode) {
+        position = { x: fromNode.position.x + 300, y: fromNode.position.y };
+      } else {
+        try {
+          position = screenToFlowPosition({
+            x: window.innerWidth / 2,
+            y: window.innerHeight / 2,
+          });
+        } catch {
+          // screenToFlowPosition can throw before init — fall back to origin.
+        }
       }
-      onAddNode(makeNode(type, position));
+
+      const node = makeNode(type, position);
+      setNodes((ns) => {
+        const nextNodes = ns.concat(node);
+        const nextEdges = fromNode
+          ? addEdge(
+              {
+                source: fromNode.id,
+                target: node.id,
+                sourceHandle: null,
+                targetHandle: null,
+                type: "glow",
+                animated: true,
+              },
+              edgesRef.current,
+            )
+          : edgesRef.current;
+        if (fromNode) setEdges(nextEdges);
+        history.commit(nextNodes, nextEdges);
+        return nextNodes;
+      });
+      markDirty();
       setMobilePanel(null);
     },
-    [screenToFlowPosition, onAddNode],
+    [screenToFlowPosition, setNodes, setEdges, markDirty, history, selectedId],
   );
 
   // ── Node data patch (immutable replace — required by RF) ──

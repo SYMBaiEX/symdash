@@ -39,6 +39,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { slideInRight } from "@/lib/motion";
 
 import { NODE_SPECS, type ConfigField } from "./lib/nodeCatalog";
+import { executableActionsFor } from "@/lib/workflowActions";
 import type { AppNode, BaseNodeData, NodeBranch } from "./lib/types";
 import { evalCondition, type Comparator } from "./lib/conditionEval";
 
@@ -460,12 +461,125 @@ function FieldRenderer({
         />
       );
 
+    case "tool-picker":
+      return (
+        <ToolPicker
+          label={field.label}
+          value={typeof value === "string" ? value : ""}
+          data={data}
+          disabled={disabled}
+          onPatch={onPatch}
+        />
+      );
+
     default:
       return null;
   }
 }
 
 // ── Specialized editors ───────────────────────────────────────────────────────
+
+/**
+ * Action-node tool select — options come from the chosen integration's
+ * EXECUTABLE tools (lib/workflowActions.ts, mirrored by the engine's dispatch
+ * bus), so the builder can only configure calls that actually run. Picking a
+ * tool prefills the args editor when it's empty; the selected tool's
+ * description, params, and risk render underneath. Unknown legacy
+ * integration/tool pairs fall back to a plain text input so old graphs stay
+ * editable (the engine fails those steps loudly at run time).
+ */
+function ToolPicker({
+  label,
+  value,
+  data,
+  disabled,
+  onPatch,
+}: {
+  label: string;
+  value: string;
+  data: Record<string, unknown>;
+  disabled: boolean;
+  onPatch: (partial: Partial<BaseNodeData>) => void;
+}) {
+  const integrationKey =
+    typeof data.integrationKey === "string" ? data.integrationKey.trim() : "";
+  const tools = executableActionsFor(integrationKey);
+  const selected = tools.find((t) => t.toolName === value);
+
+  if (!integrationKey || tools.length === 0) {
+    return (
+      <Field
+        label={label}
+        hint={
+          integrationKey
+            ? `${integrationKey} has no executable workflow tools yet — this step will fail at run time.`
+            : "Pick an integration first."
+        }
+      >
+        <Input
+          value={value}
+          disabled={disabled || !integrationKey}
+          placeholder="tool name"
+          onChange={(e) => onPatch({ toolName: e.target.value } as Partial<BaseNodeData>)}
+        />
+      </Field>
+    );
+  }
+
+  return (
+    <Field label={label}>
+      <Select
+        value={selected ? value : undefined}
+        disabled={disabled}
+        onValueChange={(toolName) => {
+          const meta = tools.find((t) => t.toolName === toolName);
+          const args = typeof data.args === "string" ? data.args.trim() : "";
+          // Prefill the args editor only when it's empty — never clobber
+          // hand-written arguments on a tool switch.
+          onPatch({
+            toolName,
+            ...(meta && !args ? { args: meta.argsExample } : {}),
+          } as Partial<BaseNodeData>);
+        }}
+      >
+        <SelectTrigger className="w-full">
+          <SelectValue placeholder={value ? `${value} (not executable)` : "Select a tool…"} />
+        </SelectTrigger>
+        <SelectContent>
+          {tools.map((t) => (
+            <SelectItem key={t.toolName} value={t.toolName}>
+              {t.toolName}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+      {selected ? (
+        <div className="space-y-1 rounded-lg bg-muted/20 px-2.5 py-2">
+          <div className="flex items-center gap-1.5">
+            <span
+              className={cn(
+                "rounded-sm px-1 py-0.5 text-[9px] font-semibold uppercase tracking-wider",
+                selected.risk === "high"
+                  ? "bg-destructive/15 text-destructive"
+                  : selected.risk === "medium"
+                    ? "bg-amber-500/15 text-amber-400"
+                    : "bg-emerald-500/15 text-emerald-400",
+              )}
+            >
+              {selected.risk} risk
+            </span>
+            <span className="text-[10.5px] text-muted-foreground/80">
+              {selected.description}
+            </span>
+          </div>
+          <p className="font-mono text-[10px] leading-snug text-muted-foreground/70">
+            {selected.argsHint}
+          </p>
+        </div>
+      ) : null}
+    </Field>
+  );
+}
 
 /** Live true/false for a condition node against an editable sample payload. */
 function ConditionPreview({ data }: { data: Record<string, unknown> }) {

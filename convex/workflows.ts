@@ -24,11 +24,13 @@ import {
   resolveExpression,
   compare,
   asComparator,
+  interpolate,
   type StepOutputs,
 } from "./lib/wfExpressions";
 import { runTransform } from "./lib/wfTransform";
 import { asMethod, parseHeaders, sendHttpRequest } from "./lib/wfHttp";
 import { cronMatches, getWallClockParts } from "./lib/wfCron";
+import { getActionExecutor, executorToolNames } from "./lib/wfActions";
 
 /**
  * Agent-Ops: Workflows — the visual (n8n/Zapier-style) automation builder.
@@ -2321,10 +2323,11 @@ export const runWorkflow = internalAction({
 
           case "api_request":
           case "action": {
-            // ── TinyFish web search — the first REAL external integration. ──
+            // ── TinyFish web search — legacy api_request special case. ──
             // Auth is the platform-shared TINYFISH_API_KEY (env); search is free
             // + read-only, so no per-company credential or approval is needed.
-            if (integrationKey === "tinyfish") {
+            // `action` nodes route through the dispatch bus below instead.
+            if (node.type === "api_request" && integrationKey === "tinyfish") {
               const apiKey = await resolveApiKey(
                 ctx,
                 workflow.companyId,
@@ -2383,32 +2386,92 @@ export const runWorkflow = internalAction({
               break;
             }
 
-            // ── `action` node — calls an integration TOOL by name (not raw    ──
-            // HTTP). There is no generic tool-dispatch bus in this engine yet,
-            // so we resolve/validate its credential (configured vs missing) and
-            // log the intended tool call, then passthrough. This keeps the node
-            // a transparent wiring seam for the integration-tool runtime.
+            // ── `action` node — the integration TOOL-DISPATCH BUS. Resolves ──
+            // the named executor (convex/lib/wfActions.ts), interpolates the
+            // node's args JSON against the payload + steps map, resolves the
+            // credential, and makes the REAL external call. Anything the bus
+            // can't run fails the step honestly — a green step always means an
+            // actual API call happened (this used to be a logged passthrough).
             if (node.type === "action") {
               const toolName =
-                typeof nodeData?.toolName === "string"
-                  ? nodeData.toolName
-                  : (toolKey ?? null);
-              let credentialState: "configured" | "missing" | "none" = "none";
-              if (integrationKey) {
-                const key = await resolveApiKey(
-                  ctx,
-                  workflow.companyId,
-                  integrationKey,
-                  envNameFor(integrationKey),
-                );
-                credentialState = key ? "configured" : "missing";
+                typeof nodeData?.toolName === "string" && nodeData.toolName.trim()
+                  ? nodeData.toolName.trim()
+                  : // Legacy graphs stored "key.tool" in toolKey.
+                    (toolKey?.split(".").pop() ?? "");
+              if (!integrationKey || !toolName) {
+                stepStatus = "failed";
+                stepError = "action node has no integration/tool configured.";
+                log("error", stepError);
+                break;
               }
-              log("info", "action node (integration tool) — logged, passthrough.", {
-                integrationKey: integrationKey ?? null,
-                toolName,
-                credential: credentialState,
-              });
-              stepOutput = payload;
+
+              const executor = getActionExecutor(integrationKey, toolName);
+              if (!executor) {
+                const available = executorToolNames(integrationKey);
+                stepStatus = "failed";
+                stepError =
+                  `No executor for ${integrationKey}.${toolName}.` +
+                  (available.length
+                    ? ` This engine can run: ${available.join(", ")}.`
+                    : ` The ${integrationKey} integration has no executable workflow tools yet.`);
+                log("error", stepError, { integrationKey, toolName });
+                break;
+              }
+
+              // Args: a JSON string template ({{path}} / {{steps.<id>.…}}
+              // interpolations resolve before parsing) or a plain object.
+              let callArgs: Record<string, unknown> = {};
+              const rawArgs = nodeData?.args;
+              if (typeof rawArgs === "string" && rawArgs.trim()) {
+                const resolved = interpolate(rawArgs, payload, stepsOutputs);
+                try {
+                  const parsed = JSON.parse(resolved) as unknown;
+                  if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+                    callArgs = parsed as Record<string, unknown>;
+                  } else {
+                    throw new Error("args must be a JSON object");
+                  }
+                } catch (err) {
+                  stepStatus = "failed";
+                  stepError = `action args are not valid JSON after interpolation: ${
+                    err instanceof Error ? err.message : String(err)
+                  }`;
+                  log("error", stepError, { resolved: resolved.slice(0, 400) });
+                  break;
+                }
+              } else if (rawArgs && typeof rawArgs === "object" && !Array.isArray(rawArgs)) {
+                callArgs = rawArgs as Record<string, unknown>;
+              }
+
+              const apiKey = await resolveApiKey(
+                ctx,
+                workflow.companyId,
+                integrationKey,
+                envNameFor(integrationKey),
+              );
+              if (!apiKey) {
+                stepStatus = "failed";
+                stepError =
+                  `${integrationKey} is not configured — add an API key in the ` +
+                  "credential vault (Integrations → Manage).";
+                log("error", stepError, { integrationKey, toolName });
+                break;
+              }
+
+              try {
+                const result = await executor({ apiKey, args: callArgs, payload });
+                stepOutput = result;
+                payload = stepOutput;
+                log("info", `${integrationKey}.${toolName} executed.`, {
+                  args: Object.keys(callArgs),
+                });
+              } catch (err) {
+                stepStatus = "failed";
+                stepError = err instanceof Error ? err.message : String(err);
+                log("error", `${integrationKey}.${toolName} failed`, {
+                  error: stepError,
+                });
+              }
               break;
             }
 

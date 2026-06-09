@@ -14,6 +14,7 @@ import {
   FileDown,
 } from "lucide-react";
 import type { AppNode, BaseNodeData, WorkflowNodeType } from "./types";
+import { executableIntegrations } from "@/lib/workflowActions";
 
 /**
  * PURE DATA layer for the workflow builder — taxonomy, default node data, the
@@ -58,7 +59,10 @@ export type ConfigField =
   | (ConfigFieldBase & { kind: "condition-preview" })
   | (ConfigFieldBase & { kind: "transform-preview" })
   | (ConfigFieldBase & { kind: "auth-status" })
-  | (ConfigFieldBase & { kind: "credential-picker" });
+  | (ConfigFieldBase & { kind: "credential-picker" })
+  // Action node: tool select driven by the chosen integration's EXECUTABLE
+  // tools (lib/workflowActions.ts); picking a tool prefills the args editor.
+  | (ConfigFieldBase & { kind: "tool-picker" });
 
 export interface NodeSpec {
   type: WorkflowNodeType;
@@ -163,24 +167,28 @@ export const NODE_SPECS: Record<WorkflowNodeType, NodeSpec> = {
       {
         key: "integrationKey",
         label: "Integration",
-        kind: "text",
-        placeholder: "e.g. spotify",
+        kind: "select",
+        // Only integrations the dispatch bus can actually execute — a saved
+        // legacy key outside this list renders via the picker's fallback.
+        options: executableIntegrations().map((i) => ({
+          value: i.key,
+          label: i.name,
+        })),
         required: true,
       },
       {
         key: "toolName",
         label: "Tool",
-        kind: "text",
-        placeholder: "e.g. set_playback",
+        kind: "tool-picker",
         required: true,
       },
       {
         key: "args",
         label: "Arguments (JSON)",
         kind: "textarea",
-        placeholder: '{ "uri": "{{input.uri}}" }',
+        placeholder: '{ "query": "{{input.query}}" }',
         mono: true,
-        hint: "Tool argument map. {{path}} interpolations resolve from the payload.",
+        hint: "Tool argument map. {{path}} and {{steps.<nodeId>.output.<path>}} interpolations resolve before the call.",
       },
     ],
   },
