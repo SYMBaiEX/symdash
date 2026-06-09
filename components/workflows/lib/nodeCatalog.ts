@@ -332,10 +332,10 @@ export const NODE_SPECS: Record<WorkflowNodeType, NodeSpec> = {
         key: "language",
         label: "Language",
         kind: "select",
-        options: [
-          { value: "jsonata", label: "JSONata" },
-          { value: "js", label: "JavaScript" },
-        ],
+        // JavaScript was removed: the engine cannot eval JS in the Convex
+        // isolate (old graphs saved with language:"js" now FAIL the step
+        // loudly instead of silently passing through).
+        options: [{ value: "jsonata", label: "JSONata" }],
       },
       {
         key: "code",

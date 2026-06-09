@@ -1,4 +1,4 @@
-import { interpolate } from "./wfExpressions";
+import { interpolate, type StepOutputs } from "./wfExpressions";
 
 /**
  * Pure, isolate-safe HTTP helpers for the workflow executor
@@ -63,14 +63,21 @@ export type HttpRequestResult = {
 
 /**
  * Build + send an HTTP request for an api_request node.
- *   • `url` and `body` are interpolated with {{path}} values from the payload.
+ *   • `url` and `body` are interpolated with {{path}} values from the payload
+ *     (and, when `steps` is provided, {{steps.<nodeId>.output.<path>}} values
+ *     from prior step outputs).
+ *   • `query`, when present, is appended to the URL as search params (string
+ *     values are interpolated; objects/arrays are JSON-stringified) — this is
+ *     how a node like the seeded Spotify search carries
+ *     `query: { type: "track", q: "{{input.query}}", limit: 1 }`.
  *   • For non-GET methods a JSON `body` is sent (Content-Type defaults to
  *     application/json unless overridden in `headers`).
  *   • `bearerToken`, when present, is injected as Authorization: Bearer <token>
  *     (unless the caller's custom headers already set Authorization).
  * Records { status, ok, body, url, method }; the JSON/text body keeps the
  * response serializable. Network errors throw (the caller marks the step
- * failed with the message).
+ * failed with the message) — as does an invalid URL when query params must
+ * be appended.
  */
 export async function sendHttpRequest(opts: {
   method: HttpMethod;
@@ -79,8 +86,29 @@ export async function sendHttpRequest(opts: {
   headers?: Record<string, string>;
   bearerToken?: string;
   payload: unknown;
+  /** Prior node outputs for {{steps.<nodeId>.output.<path>}} interpolation. */
+  steps?: StepOutputs;
+  /** Optional search-param map appended to the URL after interpolation. */
+  query?: Record<string, unknown>;
 }): Promise<HttpRequestResult> {
-  const url = interpolate(opts.url, opts.payload);
+  let url = interpolate(opts.url, opts.payload, opts.steps);
+
+  // Append node-configured query params. `new URL` throws on a malformed URL —
+  // intentionally surfaced as a failed step rather than silently dropping them.
+  if (opts.query && Object.keys(opts.query).length > 0) {
+    const u = new URL(url);
+    for (const [key, raw] of Object.entries(opts.query)) {
+      if (raw === undefined || raw === null) continue;
+      const value =
+        typeof raw === "string"
+          ? interpolate(raw, opts.payload, opts.steps)
+          : typeof raw === "number" || typeof raw === "boolean"
+            ? String(raw)
+            : JSON.stringify(raw);
+      u.searchParams.set(key, value);
+    }
+    url = u.toString();
+  }
 
   const headers: Record<string, string> = { ...(opts.headers ?? {}) };
   const hasAuthHeader = Object.keys(headers).some(
@@ -94,7 +122,7 @@ export async function sendHttpRequest(opts: {
 
   // Attach a JSON body for body-bearing methods when one is configured.
   if (opts.method !== "GET" && typeof opts.body === "string" && opts.body.trim()) {
-    init.body = interpolate(opts.body, opts.payload);
+    init.body = interpolate(opts.body, opts.payload, opts.steps);
     const hasContentType = Object.keys(headers).some(
       (h) => h.toLowerCase() === "content-type",
     );

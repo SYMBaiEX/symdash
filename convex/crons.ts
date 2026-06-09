@@ -15,4 +15,30 @@ crons.interval(
   {},
 );
 
+/**
+ * Schedule-trigger delivery for the workflow engine. Every minute, scan
+ * published workflows whose entry node is an enabled `schedule` trigger,
+ * match each node's 5-field cron expression against the current wall clock in
+ * its timezone, and dispatch runWorkflow for the matches (double-fires within
+ * the same minute are deduped in recordScheduleFire).
+ */
+crons.interval(
+  "dispatch scheduled workflows",
+  { minutes: 1 },
+  internal.workflows.dispatchScheduledWorkflows,
+  {},
+);
+
+/**
+ * Stale-run reaper. A workflowRun orphans in "running" when its interpreter
+ * action dies mid-flight (deploy, crash); anything stuck longer than 30
+ * minutes is marked "timed_out" so run lists and dashboards stay honest.
+ */
+crons.interval(
+  "reap stale workflow runs",
+  { minutes: 10 },
+  internal.workflows.reapStaleRuns,
+  {},
+);
+
 export default crons;

@@ -719,6 +719,15 @@ export const replyInRoom = internalAction({
       taskId: task?._id,
     });
 
+    // Per-agent tool governance: the Agent Builder writes agents.toolsAllowed
+    // and agentToolPermissions rows; buildAgentTools filters its toolset by
+    // them (allow-list + explicit deny). An empty toolsAllowed means "default
+    // everything". requiresApproval / maxCallsPerRun / spendCapCents are NOT
+    // yet enforced — see agentTools.applyToolGovernance.
+    const governance = await ctx.runQuery(internal.agentTools.getToolGovernance, {
+      agentId: agent._id,
+    });
+
     const tools = buildAgentTools(ctx, {
       companyId: company._id,
       agentId: agent._id,
@@ -726,6 +735,8 @@ export const replyInRoom = internalAction({
       agentName: agent.name,
       teammates,
       allowDelegation: args.allowDelegation,
+      toolsAllowed: governance.toolsAllowed,
+      toolPermissions: governance.permissions,
     });
 
     try {

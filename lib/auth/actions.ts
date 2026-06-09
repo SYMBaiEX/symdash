@@ -5,7 +5,7 @@ import {
   saveSession,
   signOut as workosSignOut,
 } from "@workos-inc/authkit-nextjs";
-import { redirect } from "next/navigation";
+import { redirect, unstable_rethrow } from "next/navigation";
 import { headers } from "next/headers";
 import type { AuthState } from "./state";
 
@@ -110,6 +110,9 @@ export async function passwordSignIn(
     });
     return await completeAndRedirect(res);
   } catch (e) {
+    // redirect() signals success by THROWING — it must pass through, or the
+    // user authenticates but the form shows "NEXT_REDIRECT" as an error.
+    unstable_rethrow(e);
     const info = parseAuthError(e);
     if (info.code === "email_verification_required" && info.pendingAuthenticationToken) {
       return { verify: { pendingAuthenticationToken: info.pendingAuthenticationToken, email } };
@@ -149,6 +152,7 @@ export async function passwordSignUp(
     });
     return await completeAndRedirect(res);
   } catch (e) {
+    unstable_rethrow(e);
     const info = parseAuthError(e);
     if (info.code === "email_verification_required" && info.pendingAuthenticationToken) {
       return { verify: { pendingAuthenticationToken: info.pendingAuthenticationToken, email } };
@@ -178,6 +182,7 @@ export async function verifyEmail(
     });
     return await completeAndRedirect(res);
   } catch (e) {
+    unstable_rethrow(e);
     const info = parseAuthError(e);
     return {
       error: info.message || "That code didn't work — check it and try again.",

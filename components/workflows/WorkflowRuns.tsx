@@ -163,12 +163,16 @@ export function WorkflowRuns({ companyId }: WorkflowRunsProps) {
                       />
                     </span>
                     <div className="min-w-0">
-                      <p className="truncate text-sm font-medium capitalize text-foreground">
-                        {run.triggeredBy} trigger
+                      {/* Workflow name (joined by listRuns); trigger source
+                          demotes to the meta line. */}
+                      <p className="truncate text-sm font-medium text-foreground">
+                        {run.workflowName ?? "Untitled workflow"}
                       </p>
                       <p className="flex items-center gap-1 truncate text-[11px] text-muted-foreground">
                         <Clock className="size-3 shrink-0" aria-hidden />
                         {relativeTime(run.startedAt ?? run.createdAt)}
+                        <span aria-hidden>·</span>
+                        <span className="capitalize">{run.triggeredBy} trigger</span>
                       </p>
                     </div>
                   </div>

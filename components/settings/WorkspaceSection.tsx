@@ -1,21 +1,28 @@
 "use client";
 
 /**
- * WorkspaceSection — the viewer's active workspace context + the deeper
- * destinations that used to live in the global nav (Analytics, Integrations,
- * Agent Builder, Admin). Admin is gated on viewer.isAdmin.
+ * WorkspaceSection — the viewer's workspace picker + the deeper destinations
+ * that used to live in the global nav (Analytics, Integrations, Agent Builder,
+ * Admin). Admin is gated on viewer.isAdmin.
  *
  * Reads api.users.viewer (for activeWorkspaceId + isAdmin) and
- * api.workspaces.list. Both reads are resilient; no mutations here.
+ * api.workspaces.list; switching writes api.users.setActiveWorkspace and then
+ * router.refresh()es so server-rendered chrome picks up the new context (the
+ * reactive Convex queries flip on their own).
  */
 
+import * as React from "react";
 import Link from "next/link";
-import { useQuery } from "convex/react";
+import { useRouter } from "next/navigation";
+import { useQuery, useMutation } from "convex/react";
 import { api } from "@/convex/_generated/api";
+import type { Id } from "@/convex/_generated/dataModel";
 import * as Lucide from "lucide-react";
 import type { LucideIcon } from "lucide-react";
+import { toast } from "sonner";
 
 import { cn } from "@/lib/utils";
+import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   SettingsCard,
@@ -28,9 +35,33 @@ import {
 export function WorkspaceSection() {
   const viewer = useQuery(api.users.viewer);
   const workspaces = useQuery(api.workspaces.list);
+  const setActiveWorkspace = useMutation(api.users.setActiveWorkspace);
+  const router = useRouter();
+
+  const [switchingId, setSwitchingId] =
+    React.useState<Id<"workspaces"> | null>(null);
 
   const activeId = viewer?.activeWorkspaceId;
-  const active = workspaces?.find((w) => w != null && w._id === activeId) ?? null;
+  const list = (workspaces ?? []).filter(
+    (w): w is NonNullable<typeof w> => w != null,
+  );
+
+  const handleSwitch = async (workspaceId: Id<"workspaces">, name: string) => {
+    if (switchingId || workspaceId === activeId) return;
+    setSwitchingId(workspaceId);
+    try {
+      await setActiveWorkspace({ workspaceId });
+      toast.success("Workspace switched", {
+        description: `${name} is now your active workspace.`,
+      });
+      // Reactive queries flip on their own; refresh re-syncs any server chrome.
+      router.refresh();
+    } catch {
+      toast.error("Couldn't switch workspace");
+    } finally {
+      setSwitchingId(null);
+    }
+  };
 
   return (
     <>
@@ -38,37 +69,68 @@ export function WorkspaceSection() {
         <SettingsCardHead
           icon={Lucide.Building2}
           title="Workspace"
-          description="Your active workspace context"
+          description="Your workspaces — pick the active one"
         />
         <SettingsCardBody>
           {workspaces === undefined ? (
             <div className="space-y-2" role="status" aria-busy="true">
-              <span className="sr-only">Loading workspace…</span>
+              <span className="sr-only">Loading workspaces…</span>
               <Skeleton className="h-4 w-48 rounded" />
               <Skeleton className="h-14 w-full rounded-xl" />
             </div>
-          ) : !active ? (
+          ) : list.length === 0 ? (
             <p className="text-sm text-muted-foreground">
               No workspace selected.
             </p>
           ) : (
-            <SettingsRow
-              icon={Lucide.Rocket}
-              tone="primary"
-              title={active.name}
-              blurb={
-                <span className="font-mono text-[11px]">{active._id}</span>
-              }
-              trailing={<SettingsPill tone="success">Active</SettingsPill>}
-            />
+            <ul className="space-y-2">
+              {list.map((w) => {
+                const isActive = w._id === activeId;
+                const isSwitching = switchingId === w._id;
+                return (
+                  <li key={String(w._id)}>
+                    <SettingsRow
+                      icon={isActive ? Lucide.Rocket : Lucide.Building2}
+                      tone={isActive ? "primary" : "muted"}
+                      title={w.name}
+                      blurb={
+                        <span className="font-mono text-[11px]">
+                          {w.role} · {w._id}
+                        </span>
+                      }
+                      trailing={
+                        isActive ? (
+                          <SettingsPill tone="success">Active</SettingsPill>
+                        ) : (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => void handleSwitch(w._id, w.name)}
+                            disabled={switchingId !== null}
+                            aria-busy={isSwitching}
+                            className="h-8 rounded-lg"
+                          >
+                            {isSwitching ? (
+                              <Lucide.Loader2
+                                className="size-3.5 animate-spin"
+                                aria-hidden
+                              />
+                            ) : (
+                              <Lucide.ArrowLeftRight
+                                className="size-3.5"
+                                aria-hidden
+                              />
+                            )}
+                            Switch
+                          </Button>
+                        )
+                      }
+                    />
+                  </li>
+                );
+              })}
+            </ul>
           )}
-
-          {workspaces && workspaces.length > 1 ? (
-            <p className="mt-3 text-xs text-muted-foreground">
-              You have {workspaces.length} workspaces. Multi-workspace switching
-              coming soon.
-            </p>
-          ) : null}
         </SettingsCardBody>
       </SettingsCard>
 

@@ -11,6 +11,7 @@ import { CommandMenu } from "@/components/shell/CommandMenu";
 import { TopBar } from "@/components/shell/TopBar";
 import { MobileNavDrawer, EdgeSwipeOpener } from "@/components/shell/MobileNavDrawer";
 import { MobileTabBar } from "@/components/shell/MobileTabBar";
+import { AnnouncementBanner } from "@/components/shell/AnnouncementBanner";
 import { ApprovalsInbox } from "@/components/approvals/ApprovalsInbox";
 import { AgentChat } from "@/components/agents/AgentChat";
 import { CreateCompanyDialog } from "@/components/shell/CreateCompanyDialog";
@@ -140,6 +141,11 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
                 railExpanded ? "md:pl-60" : "md:pl-14 lg:pl-16",
               )}
             >
+              {/* Global admin announcement — slim dismissible glass strip.
+                  Sits above the mobile TopBar so it tops the column at every
+                  breakpoint; hides itself when no announcement is set. */}
+              <AnnouncementBanner />
+
               {/* Mobile-only top app-bar (hidden ≥md; tablet+ uses the rail) */}
               <TopBar />
 

@@ -18,6 +18,15 @@ import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { ErrorState } from "@/components/common/states";
 
 import { WorkflowCanvas } from "./WorkflowCanvas";
@@ -59,6 +68,52 @@ export function WorkflowBuilder({ workflowId, onBack }: WorkflowBuilderProps) {
   );
 }
 
+/**
+ * Derive an example input JSON string from a version's (JSON-schema-shaped)
+ * inputSchema: explicit `example`/`default` wins per property, else a
+ * type-appropriate empty value. No schema → "{}" so the test-run dialog always
+ * opens with something editable.
+ */
+function exampleInputFromSchema(schema: unknown): string {
+  const properties =
+    schema && typeof schema === "object"
+      ? (schema as Record<string, unknown>).properties
+      : undefined;
+  if (!properties || typeof properties !== "object") return "{}";
+
+  const example: Record<string, unknown> = {};
+  for (const [key, def] of Object.entries(
+    properties as Record<string, unknown>,
+  )) {
+    const d = (def && typeof def === "object" ? def : {}) as Record<
+      string,
+      unknown
+    >;
+    if (d.example !== undefined) example[key] = d.example;
+    else if (d.default !== undefined) example[key] = d.default;
+    else {
+      switch (d.type) {
+        case "number":
+        case "integer":
+          example[key] = 0;
+          break;
+        case "boolean":
+          example[key] = false;
+          break;
+        case "array":
+          example[key] = [];
+          break;
+        case "object":
+          example[key] = {};
+          break;
+        default:
+          example[key] = "";
+      }
+    }
+  }
+  return JSON.stringify(example, null, 2);
+}
+
 function BuilderInner({ workflowId, onBack }: WorkflowBuilderProps) {
   const data = useQuery(api.workflows.getWorkflow, { workflowId });
 
@@ -75,6 +130,12 @@ function BuilderInner({ workflowId, onBack }: WorkflowBuilderProps) {
   const [activeRunId, setActiveRunId] = React.useState<Id<"workflowRuns"> | null>(
     null,
   );
+  // Test-run input dialog (JSON textarea, prefilled from the inputSchema).
+  const [testDialogOpen, setTestDialogOpen] = React.useState(false);
+  const [testInput, setTestInput] = React.useState("{}");
+  const [testInputError, setTestInputError] = React.useState<string | null>(null);
+  // Pause toggle in-flight state (active ⇄ paused).
+  const [togglingStatus, setTogglingStatus] = React.useState(false);
 
   const { getViewport, screenToFlowPosition } = useReactFlow<AppNode, AppEdge>();
   const history = useUndoRedo();
@@ -82,6 +143,7 @@ function BuilderInner({ workflowId, onBack }: WorkflowBuilderProps) {
   const saveDraft = useMutation(api.workflows.saveDraft);
   const publishWorkflow = useMutation(api.workflows.publishWorkflow);
   const renameWorkflow = useMutation(api.workflows.renameWorkflow);
+  const setWorkflowStatus = useMutation(api.workflows.setWorkflowStatus);
   const testRun = useAction(api.workflows.testRun);
 
   // Live run telemetry → drives per-node status overlays (P1 #6).
@@ -395,33 +457,120 @@ function BuilderInner({ workflowId, onBack }: WorkflowBuilderProps) {
     }
   }, [nodes, edges, getViewport, saveDraft, publishWorkflow, workflowId, validation]);
 
-  const doTestRun = React.useCallback(async () => {
-    setTesting(true);
-    // Detach from the prior run BEFORE clearing overlays so its stale step
-    // telemetry can't re-paint the canvas in the gap before the new run id lands.
-    setActiveRunId(null);
-    clearNodeStatus();
-    try {
-      // Flush first so the run uses what's on screen.
-      const payload = serialize(nodes, edges, getViewport());
-      await saveDraft({ workflowId, ...payload });
-      setDirty(false);
-      const result = await testRun({ workflowId });
-      // Subscribe the canvas to this run for live per-node status overlays.
-      if (result.runId) setActiveRunId(result.runId);
-      if (result.ok) {
-        toast.success("Test run completed", {
-          description: result.runId ? `Run ${result.runId}` : undefined,
-        });
-      } else {
-        toast.error("Test run failed", { description: result.error ?? undefined });
+  /**
+   * Open the test-run dialog with the JSON textarea prefilled from the live
+   * version's inputSchema (example/default per property, else "{}").
+   */
+  const openTestDialog = React.useCallback(() => {
+    const ver = data?.draftVersion ?? data?.currentVersion;
+    setTestInput(exampleInputFromSchema(ver?.inputSchema));
+    setTestInputError(null);
+    setTestDialogOpen(true);
+  }, [data]);
+
+  /**
+   * Dispatch the test run. testRun is now ASYNC: it returns the runId as soon
+   * as the run row exists and the interpreter is scheduled — the canvas
+   * subscribes to getRun(runId) for live per-node overlays, and the terminal
+   * toast fires from the run-status effect below.
+   */
+  const doTestRun = React.useCallback(
+    async (input: unknown) => {
+      setTesting(true);
+      // Detach from the prior run BEFORE clearing overlays so its stale step
+      // telemetry can't re-paint the canvas in the gap before the new run id lands.
+      setActiveRunId(null);
+      clearNodeStatus();
+      try {
+        // Flush first so the run uses what's on screen.
+        const payload = serialize(nodes, edges, getViewport());
+        await saveDraft({ workflowId, ...payload });
+        setDirty(false);
+        const result = await testRun({ workflowId, input });
+        // Subscribe the canvas to this run for live per-node status overlays.
+        if (result.runId) setActiveRunId(result.runId);
+        if (result.ok) {
+          toast.success("Test run started", {
+            description: "Watch the canvas for live step progress.",
+          });
+        } else {
+          toast.error("Test run failed to start", {
+            description: result.error ?? undefined,
+          });
+        }
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : "Test run failed");
+      } finally {
+        setTesting(false);
       }
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Test run failed");
-    } finally {
-      setTesting(false);
+    },
+    [nodes, edges, getViewport, saveDraft, testRun, workflowId, clearNodeStatus],
+  );
+
+  /** Parse the dialog's JSON and kick the run (inline error on bad JSON). */
+  const submitTestRun = React.useCallback(() => {
+    let parsed: unknown = undefined;
+    const trimmed = testInput.trim();
+    if (trimmed) {
+      try {
+        parsed = JSON.parse(trimmed);
+      } catch (err) {
+        setTestInputError(
+          err instanceof Error ? err.message : "Input must be valid JSON.",
+        );
+        return;
+      }
     }
-  }, [nodes, edges, getViewport, saveDraft, testRun, workflowId, clearNodeStatus]);
+    setTestDialogOpen(false);
+    void doTestRun(parsed);
+  }, [testInput, doTestRun]);
+
+  // Toast the test run's TERMINAL status (the dispatch toast only says
+  // "started" now that execution is async).
+  const lastToastedRun = React.useRef<string | null>(null);
+  React.useEffect(() => {
+    if (!activeRunId || !runData?.run) return;
+    const status = runData.run.status;
+    if (status === "running" || status === "queued") return;
+    const key = `${activeRunId}:${status}`;
+    if (lastToastedRun.current === key) return;
+    lastToastedRun.current = key;
+    if (status === "succeeded") {
+      toast.success("Test run succeeded");
+    } else if (status === "failed") {
+      toast.error("Test run failed", {
+        description: runData.run.error ?? undefined,
+      });
+    } else if (status === "cancelled") {
+      toast.warning("Test run cancelled", {
+        description: runData.run.error ?? undefined,
+      });
+    } else if (status === "timed_out") {
+      toast.error("Test run timed out");
+    }
+  }, [activeRunId, runData]);
+
+  /** Pause toggle: flip a PUBLISHED workflow between active and paused. */
+  const doToggleStatus = React.useCallback(async () => {
+    if (!data) return;
+    const next = data.workflow.status === "paused" ? "active" : "paused";
+    setTogglingStatus(true);
+    try {
+      await setWorkflowStatus({ workflowId, status: next });
+      toast.success(next === "paused" ? "Workflow paused" : "Workflow resumed", {
+        description:
+          next === "paused"
+            ? "Schedule and webhook triggers stop firing while paused."
+            : "Triggers are live again.",
+      });
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Failed to update workflow status",
+      );
+    } finally {
+      setTogglingStatus(false);
+    }
+  }, [data, setWorkflowStatus, workflowId]);
 
   // ⌘/Ctrl+S → save · ⌘/Ctrl+Z → undo · ⌘/Ctrl+Shift+Z (or ⌘Y) → redo.
   React.useEffect(() => {
@@ -515,7 +664,9 @@ function BuilderInner({ workflowId, onBack }: WorkflowBuilderProps) {
         onBack={onBack}
         onSave={doSave}
         onPublish={doPublish}
-        onTestRun={doTestRun}
+        onTestRun={openTestDialog}
+        onToggleStatus={doToggleStatus}
+        togglingStatus={togglingStatus}
       />
 
       {/* Mobile control bar (palette/config toggles + test run). */}
@@ -540,7 +691,7 @@ function BuilderInner({ workflowId, onBack }: WorkflowBuilderProps) {
           type="button"
           variant="outline"
           size="sm"
-          onClick={doTestRun}
+          onClick={openTestDialog}
           disabled={testing}
           className="sm:hidden"
         >
@@ -617,6 +768,7 @@ function BuilderInner({ workflowId, onBack }: WorkflowBuilderProps) {
             onDuplicate={onDuplicateNode}
             companyId={companyId}
             authNodes={authNodes}
+            workflowId={workflowId}
           />
         </aside>
 
@@ -658,6 +810,7 @@ function BuilderInner({ workflowId, onBack }: WorkflowBuilderProps) {
                     onClose={() => setMobilePanel(null)}
                     companyId={companyId}
                     authNodes={authNodes}
+                    workflowId={workflowId}
                   />
                 )}
               </motion.div>
@@ -665,6 +818,55 @@ function BuilderInner({ workflowId, onBack }: WorkflowBuilderProps) {
           ) : null}
         </AnimatePresence>
       </div>
+
+      {/* Test-run input dialog (#11): JSON payload, prefilled from the
+          version's inputSchema, passed as testRun's `input` arg. */}
+      <Dialog open={testDialogOpen} onOpenChange={setTestDialogOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Test run</DialogTitle>
+            <DialogDescription>
+              JSON input for the trigger — it seeds the running payload
+              (referenced as {"{{input.…}}"} in node config).
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-1.5">
+            <Textarea
+              value={testInput}
+              onChange={(e) => {
+                setTestInput(e.target.value);
+                if (testInputError) setTestInputError(null);
+              }}
+              rows={8}
+              className="font-mono text-xs"
+              aria-label="Test run input JSON"
+              aria-invalid={!!testInputError}
+            />
+            {testInputError ? (
+              <p className="text-[11px] text-destructive" role="alert">
+                {testInputError}
+              </p>
+            ) : null}
+          </div>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setTestDialogOpen(false)}
+            >
+              Cancel
+            </Button>
+            <Button type="button" onClick={submitTestRun} disabled={testing}>
+              {testing ? (
+                <Loader2 className="size-3.5 animate-spin" aria-hidden />
+              ) : (
+                <Play className="size-3.5" aria-hidden />
+              )}
+              Run
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

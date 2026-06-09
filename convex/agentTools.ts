@@ -1,10 +1,13 @@
 import { tool, type ToolSet } from "ai";
 import { z } from "zod";
+import { v } from "convex/values";
 import { internal } from "./_generated/api";
+import { internalQuery } from "./_generated/server";
 import { weatherTool } from "./lib/weatherTool";
 import type { ActionCtx } from "./_generated/server";
 import type { Id } from "./_generated/dataModel";
 import { resolveApiKey } from "./lib/integrationAuth";
+import { INTEGRATIONS, ROLE_TEMPLATES } from "@/lib/catalog";
 
 /**
  * Agent chat tools — the real, in-chat capabilities an agent can call while
@@ -28,6 +31,148 @@ export type Teammate = {
   isCeo: boolean;
 };
 
+// ---------------------------------------------------------------------------
+// Per-agent tool governance (agents.toolsAllowed + agentToolPermissions)
+// ---------------------------------------------------------------------------
+
+/** An agentToolPermissions row, as the governance filter consumes it. */
+export type AgentToolPermission = {
+  toolKey: string;
+  integrationKey?: string | null;
+  effect: "allow" | "deny";
+};
+
+/**
+ * Built-in task tools the catalog marks "Built in; always on" (the
+ * task_manager core integration). These survive the toolsAllowed allow-list —
+ * the Agent Builder seeds toolsAllowed from role defaultTools that never
+ * include the full task set, yet every agent's system prompt promises full
+ * task management. Only an explicit "deny" permission row removes them.
+ */
+const CORE_TASK_TOOL_NAMES = new Set([
+  "create_task",
+  "list_tasks",
+  "get_task_status",
+  "update_task",
+  "cancel_task",
+  "start_task",
+  "retry_task",
+  "reassign_task",
+  "list_approvals",
+  "decide_approval",
+]);
+
+/**
+ * Tool names the Agent Builder can put into agents.toolsAllowed: role template
+ * defaultTools ∪ all catalog toolDefinitions names (mirrors the builder's
+ * toolOptions). The allow-list filter ONLY operates on these names — tools the
+ * builder doesn't manage (create_artifact appears in defaultTools but
+ * get_weather / handoff_to_teammate are internal plumbing) stay available so
+ * an unrelated toolsAllowed selection never strips runtime-only capabilities.
+ */
+const BUILDER_MANAGED_TOOL_NAMES: Set<string> = (() => {
+  const names = new Set<string>();
+  for (const def of INTEGRATIONS) {
+    for (const t of def.toolDefinitions) names.add(t.name);
+  }
+  for (const tpl of ROLE_TEMPLATES) {
+    for (const t of tpl.defaultTools) names.add(t);
+  }
+  return names;
+})();
+
+/** Expand an integration key (e.g. "tinyfish") to its catalog tool names. */
+function toolNamesForIntegrationKey(key: string): string[] {
+  const def = INTEGRATIONS.find((i) => i.key === key);
+  return (def?.toolDefinitions ?? []).map((t) => t.name);
+}
+
+/**
+ * Enforce per-agent tool governance on a built ToolSet (minimum viable
+ * enforcement — mutates `tools` in place):
+ *
+ * 1. Allow-list — when agents.toolsAllowed is non-empty, builder-managed tool
+ *    names not in the list are removed. Entries may be tool names
+ *    ("web_search") or integration keys ("tinyfish" — expanded to its tools).
+ *    An empty/undefined list means "default everything". Core task tools
+ *    always survive this pass (see CORE_TASK_TOOL_NAMES).
+ * 2. Deny rows — agentToolPermissions rows with effect "deny" remove the named
+ *    tool (toolKey may be a tool name or an integration key; integration keys
+ *    expand to their tool names). Explicit deny wins over everything,
+ *    including core task tools.
+ *
+ * NOT yet enforced (rows are read + returned by getToolGovernance so a future
+ * pass can wire them up): requiresApproval (per-call human gate),
+ * maxCallsPerRun (call budget within one loop), spendCapCents (per-tool spend
+ * cap). "allow" rows are also not consulted here — integration-level grants
+ * gate the external-integration executors, not this internal chat toolset.
+ */
+function applyToolGovernance(
+  tools: ToolSet,
+  toolsAllowed: string[] | undefined,
+  toolPermissions: AgentToolPermission[] | undefined,
+): void {
+  // Pass 1 — allow-list from agents.toolsAllowed.
+  const allowed = (toolsAllowed ?? []).filter(Boolean);
+  if (allowed.length > 0) {
+    const allowSet = new Set(allowed);
+    for (const entry of allowed) {
+      for (const name of toolNamesForIntegrationKey(entry)) allowSet.add(name);
+    }
+    for (const name of Object.keys(tools)) {
+      if (!BUILDER_MANAGED_TOOL_NAMES.has(name)) continue; // not governable
+      if (CORE_TASK_TOOL_NAMES.has(name)) continue; // built-in, always on
+      if (!allowSet.has(name)) delete tools[name];
+    }
+  }
+
+  // Pass 2 — explicit deny rows (deny wins over everything).
+  const denied = new Set<string>();
+  for (const perm of toolPermissions ?? []) {
+    if (perm.effect !== "deny") continue;
+    denied.add(perm.toolKey);
+    for (const name of toolNamesForIntegrationKey(
+      perm.integrationKey ?? perm.toolKey,
+    )) {
+      denied.add(name);
+    }
+  }
+  if (denied.size > 0) {
+    for (const name of Object.keys(tools)) {
+      if (denied.has(name)) delete tools[name];
+    }
+  }
+}
+
+/**
+ * Load an agent's tool governance for the runtime: the agents.toolsAllowed
+ * allow-list plus every agentToolPermissions row. The runtime (ai.ts
+ * replyInRoom) feeds this into buildAgentTools. requiresApproval /
+ * maxCallsPerRun / spendCapCents are returned but NOT yet enforced — kept
+ * readable here for that future work.
+ */
+export const getToolGovernance = internalQuery({
+  args: { agentId: v.id("agents") },
+  handler: async (ctx, args) => {
+    const agent = await ctx.db.get(args.agentId);
+    const rows = await ctx.db
+      .query("agentToolPermissions")
+      .withIndex("by_agent", (q) => q.eq("agentId", args.agentId))
+      .collect();
+    return {
+      toolsAllowed: agent?.toolsAllowed ?? [],
+      permissions: rows.map((r) => ({
+        toolKey: r.toolKey,
+        integrationKey: r.integrationKey ?? null,
+        effect: r.effect,
+        requiresApproval: r.requiresApproval ?? null,
+        maxCallsPerRun: r.maxCallsPerRun ?? null,
+        spendCapCents: r.spendCapCents ?? null,
+      })),
+    };
+  },
+});
+
 export function buildAgentTools(
   ctx: ActionCtx,
   opts: {
@@ -38,6 +183,13 @@ export function buildAgentTools(
     teammates: Teammate[];
     /** Only the first responder may hand off (prevents handoff loops). */
     allowDelegation: boolean;
+    /**
+     * Per-agent governance (see applyToolGovernance). Optional so existing
+     * callers that don't load it (e.g. voiceAgents) keep the full default
+     * toolset; omitted/empty toolsAllowed means "default everything".
+     */
+    toolsAllowed?: string[];
+    toolPermissions?: AgentToolPermission[];
   },
 ): ToolSet {
   const { companyId, agentId, roomId, agentName, teammates, allowDelegation } =
@@ -382,6 +534,41 @@ export function buildAgentTools(
       }),
     }),
 
+    list_workflows: tool({
+      description:
+        "List the published automation workflows YOU are allowed to trigger (granted in the Agent Builder). Returns each workflow's id, name, and description. Call this before trigger_workflow.",
+      inputSchema: z.object({}),
+      execute: safe(async () => {
+        const workflows = await ctx.runQuery(
+          internal.workflows.listAgentTriggerableWorkflows,
+          { agentId },
+        );
+        return { count: workflows.length, workflows };
+      }),
+    }),
+
+    trigger_workflow: tool({
+      description:
+        "Start one of the company's published automation workflows (use list_workflows first to see your options). The run executes in the background; results land in the workflow's run history. Returns the runId.",
+      inputSchema: z.object({
+        workflowId: z.string().describe("The workflow id from list_workflows"),
+        input: z
+          .record(z.string(), z.unknown())
+          .nullish()
+          .describe("Optional JSON input object handed to the workflow's trigger"),
+      }),
+      execute: safe(async ({ workflowId, input }) => {
+        const res = await ctx.runMutation(internal.workflows.dispatchAgentRun, {
+          workflowId: workflowId as Id<"workflows">,
+          agentId,
+          roomId,
+          input: input ?? undefined,
+        });
+        if (!res.ok) return { error: res.error ?? "Couldn't start the workflow." };
+        return { ok: true, runId: res.runId, status: "started" };
+      }),
+    }),
+
     get_weather: weatherTool,
   };
 
@@ -419,6 +606,10 @@ export function buildAgentTools(
       }),
     });
   }
+
+  // Enforce the Agent Builder's per-agent permissions (allow-list + deny rows)
+  // before handing the toolset to the model.
+  applyToolGovernance(tools, opts.toolsAllowed, opts.toolPermissions);
 
   return tools;
 }

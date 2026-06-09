@@ -50,11 +50,28 @@ import {
 // ---------------------------------------------------------------------------
 
 type IntegrationMode = "sandbox" | "prod";
-type ConnectionStatus = "not_connected" | "sandbox" | "connected";
+/**
+ * Display status derived from the companyIntegrations row:
+ *   connected        — DB status "connected" + mode "prod" (live)
+ *   sandbox          — DB status "connected" + mode "sandbox" (simulated)
+ *   pending_approval — DB status "sandbox" (a prod request awaits approval)
+ *   error            — DB status "error" (lastErrorMessage explains why)
+ *   not_connected    — no row / DB status "not_connected"
+ */
+type ConnectionStatus =
+  | "not_connected"
+  | "sandbox"
+  | "pending_approval"
+  | "connected"
+  | "error";
 
 interface MergedIntegration extends IntegrationDef {
   status: ConnectionStatus;
   mode?: IntegrationMode;
+  /** Why the connection errored (e.g. a rejected prod request). */
+  lastErrorMessage?: string | null;
+  /** True when an undecided prod-approval row exists for this integration. */
+  pendingApproval?: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -100,12 +117,16 @@ const AUTH_METHOD_LABELS: Record<string, string> = {
 const STATUS_KIND: Record<ConnectionStatus, StatusKind> = {
   connected: "active", // verdigris circle + check — live in production
   sandbox: "working", // starlight circle + spinner — simulated
+  pending_approval: "warning", // amber triangle — prod request awaits a human
+  error: "error", // coral octagon — see lastErrorMessage
   not_connected: "idle", // muted square + minus — not connected
 };
 
 const STATUS_LABEL: Record<ConnectionStatus, string> = {
   connected: "Live",
   sandbox: "Sandbox",
+  pending_approval: "Sandbox / awaiting approval",
+  error: "Error",
   not_connected: "Not connected",
 };
 
@@ -438,13 +459,20 @@ function ConnectDialog({ integration, companyId, onClose }: ConnectDialogProps) 
   const [mode, setMode] = useState<IntegrationMode>("sandbox");
   const [busy, setBusy] = useState(false);
   const groupId = useId();
+  const modeGroupId = useId();
 
   const connect = useMutation(api.integrations.connect);
   const disconnect = useMutation(api.integrations.disconnect);
+  const switchMode = useMutation(api.integrations.setMode);
 
   const isConnected = integration.status !== "not_connected";
   const prodLocked = integration.approvalPolicy === "never";
   const isApiKey = integration.authMethod === "api_key";
+  // A prod request is in flight — block duplicate submissions until decided.
+  const awaitingApproval =
+    integration.status === "pending_approval" ||
+    Boolean(integration.pendingApproval);
+  const currentMode: IntegrationMode = integration.mode ?? "sandbox";
 
   async function handleConnect() {
     setBusy(true);
@@ -487,6 +515,32 @@ function ConnectDialog({ integration, companyId, onClose }: ConnectDialogProps) 
     }
   }
 
+  /** Sandbox ↔ production switch for an existing connection (setMode). */
+  async function handleModeSwitch(next: IntegrationMode) {
+    if (busy || next === currentMode) return;
+    setBusy(true);
+    try {
+      await switchMode({ companyId, key: integration.key, mode: next });
+      const needsApproval = next === "prod" && !prodLocked;
+      const msg = needsApproval
+        ? `${integration.name} production access submitted for approval.`
+        : `${integration.name} switched to ${next === "prod" ? "production" : "sandbox"} mode.`;
+      toast.success(msg, {
+        description: needsApproval
+          ? "The connection stays sandboxed until a human operator approves."
+          : undefined,
+      });
+      announce(msg);
+      onClose();
+    } catch (err) {
+      const detail = err instanceof Error ? err.message : undefined;
+      toast.error("Mode switch failed", { description: detail });
+      announce(`Mode switch failed for ${integration.name}.`, "assertive");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="max-w-md">
@@ -512,6 +566,143 @@ function ConnectDialog({ integration, companyId, onClose }: ConnectDialogProps) 
             />
           </div>
         </div>
+
+        {/* Connection error — surface lastErrorMessage (e.g. a rejected prod request). */}
+        {integration.status === "error" && integration.lastErrorMessage && (
+          <div className="flex gap-2 rounded-xl border border-destructive/25 bg-destructive/[0.08] px-3 py-2.5">
+            <Lucide.TriangleAlert
+              aria-hidden
+              className="mt-0.5 size-4 shrink-0 text-destructive"
+            />
+            <p className="text-xs leading-relaxed text-destructive/90">
+              {integration.lastErrorMessage}
+            </p>
+          </div>
+        )}
+
+        {/* Mode switch — sandbox ↔ production for an existing connection. */}
+        {isConnected && (
+          <div className="space-y-2">
+            <p id={modeGroupId} className="hud-meta pl-0.5 text-muted-foreground">
+              Mode
+            </p>
+            <div
+              role="radiogroup"
+              aria-labelledby={modeGroupId}
+              className="grid grid-cols-2 gap-2"
+            >
+              {/* Sandbox */}
+              <motion.button
+                type="button"
+                role="radio"
+                aria-checked={currentMode === "sandbox"}
+                whileTap={TAP}
+                disabled={busy}
+                onClick={() => void handleModeSwitch("sandbox")}
+                className={cn(
+                  "tactile flex min-h-[44px] flex-col gap-1 rounded-xl border p-3 text-left",
+                  "[transition:background-color_var(--dur-fast)_var(--ease-enter),border-color_var(--dur-fast)_var(--ease-enter)]",
+                  busy && "opacity-60",
+                  currentMode === "sandbox"
+                    ? "border-primary/55 bg-primary/10 ring-1 ring-primary/30 ring-glow"
+                    : "border-white/[0.08] bg-white/[0.03] hover:border-primary/30 hover:bg-primary/5",
+                )}
+              >
+                <span className="flex items-center gap-1.5">
+                  <Lucide.FlaskConical
+                    aria-hidden
+                    className={cn(
+                      "size-3.5",
+                      currentMode === "sandbox"
+                        ? "text-primary"
+                        : "text-muted-foreground",
+                    )}
+                  />
+                  <span
+                    className={cn(
+                      "text-xs font-semibold",
+                      currentMode === "sandbox" ? "text-primary" : "text-foreground",
+                    )}
+                  >
+                    Sandbox
+                  </span>
+                </span>
+                <span className="text-[11px] leading-tight text-muted-foreground">
+                  Simulated — no real external calls.
+                </span>
+              </motion.button>
+
+              {/* Production */}
+              <motion.button
+                type="button"
+                role="radio"
+                aria-checked={currentMode === "prod"}
+                whileTap={prodLocked || awaitingApproval ? undefined : TAP}
+                disabled={busy || prodLocked || awaitingApproval}
+                onClick={() => void handleModeSwitch("prod")}
+                className={cn(
+                  "tactile flex min-h-[44px] flex-col gap-1 rounded-xl border p-3 text-left",
+                  "[transition:background-color_var(--dur-fast)_var(--ease-enter),border-color_var(--dur-fast)_var(--ease-enter)]",
+                  (busy || prodLocked || awaitingApproval) &&
+                    "cursor-not-allowed opacity-50",
+                  currentMode === "prod"
+                    ? "border-accent/55 bg-accent/10 ring-1 ring-accent/30"
+                    : "border-white/[0.08] bg-white/[0.03] hover:border-accent/30 hover:bg-accent/5",
+                )}
+              >
+                <span className="flex items-center gap-1.5">
+                  <Lucide.Zap
+                    aria-hidden
+                    className={cn(
+                      "size-3.5",
+                      currentMode === "prod" ? "text-accent" : "text-muted-foreground",
+                    )}
+                  />
+                  <span
+                    className={cn(
+                      "text-xs font-semibold",
+                      currentMode === "prod" ? "text-accent" : "text-foreground",
+                    )}
+                  >
+                    Production
+                  </span>
+                  {awaitingApproval ? (
+                    <span className="ml-auto inline-flex h-4 items-center rounded-[4px] border border-[var(--color-status-warning)]/35 bg-[var(--color-status-warning)]/12 px-1 text-[9px] font-semibold tracking-[0.06em] text-[var(--color-status-warning)] uppercase">
+                      Pending
+                    </span>
+                  ) : (
+                    !prodLocked &&
+                    currentMode !== "prod" && (
+                      <span className="ml-auto inline-flex h-4 items-center rounded-[4px] border border-primary/30 bg-primary/12 px-1 text-[9px] font-semibold tracking-[0.06em] text-primary uppercase">
+                        Approval
+                      </span>
+                    )
+                  )}
+                </span>
+                <span className="text-[11px] leading-tight text-muted-foreground">
+                  {prodLocked
+                    ? "Built-in — sandbox only."
+                    : "Real credentials. Needs operator approval."}
+                </span>
+              </motion.button>
+            </div>
+
+            {/* Pending-approval banner — explains why prod is disabled. */}
+            {awaitingApproval && (
+              <div className="flex gap-2 rounded-xl border border-[var(--color-status-warning)]/25 bg-[var(--color-status-warning)]/[0.08] px-3 py-2.5">
+                <Lucide.Hourglass
+                  aria-hidden
+                  className="mt-0.5 size-4 shrink-0 text-[var(--color-status-warning)]"
+                />
+                <p className="text-xs leading-relaxed text-[var(--color-status-warning)]/90">
+                  A production request is awaiting operator approval. The
+                  connection stays sandboxed until it&apos;s decided — you can&apos;t
+                  submit another request in the meantime.
+                </p>
+              </div>
+            )}
+          </div>
+        )}
 
         {/* API-key vault — store/select/manage encrypted keys (no env vars). */}
         {isApiKey && (
@@ -699,13 +890,22 @@ function ConnectDialog({ integration, companyId, onClose }: ConnectDialogProps) 
                   Disconnect
                 </Button>
               ) : (
-                <Button type="button" onClick={handleConnect} disabled={busy}>
+                <Button
+                  type="button"
+                  onClick={handleConnect}
+                  // Block duplicate prod requests while one is undecided.
+                  disabled={busy || (mode === "prod" && awaitingApproval)}
+                >
                   {busy ? (
                     <Lucide.Loader2 aria-hidden className="size-3.5 animate-spin" />
                   ) : (
                     <Lucide.Plug aria-hidden className="size-3.5" />
                   )}
-                  {mode === "prod" ? "Submit for approval" : "Connect sandbox"}
+                  {mode === "prod"
+                    ? awaitingApproval
+                      ? "Approval pending"
+                      : "Submit for approval"
+                    : "Connect sandbox"}
                 </Button>
               )}
             </>
@@ -740,7 +940,13 @@ function IntegrationCard({ integration, companyId, onConnect }: IntegrationCardP
           "[transition:transform_var(--dur-normal)_var(--ease-enter),border-color_var(--dur-normal)_var(--ease-enter)]",
           "motion-safe:hover:-translate-y-0.5 hover:border-primary/30",
           // Left luminance rail signals connection state (color + position, never color-alone).
-          isConnected && "border-l-2 border-l-[var(--color-status-running)]/60",
+          (integration.status === "connected" ||
+            integration.status === "sandbox") &&
+            "border-l-2 border-l-[var(--color-status-running)]/60",
+          integration.status === "pending_approval" &&
+            "border-l-2 border-l-[var(--color-status-warning)]/60",
+          integration.status === "error" &&
+            "border-l-2 border-l-destructive/60",
           isCore && !isConnected && "border-l-2 border-l-primary/50",
         )}
       >
@@ -780,11 +986,29 @@ function IntegrationCard({ integration, companyId, onConnect }: IntegrationCardP
           </div>
 
           <div className="shrink-0">
-            <StatusBadge
-              size="sm"
-              status={STATUS_KIND[integration.status]}
-              label={STATUS_LABEL[integration.status]}
-            />
+            {/* Error badges carry the failure reason as a tooltip. */}
+            {integration.status === "error" && integration.lastErrorMessage ? (
+              <Tooltip delayDuration={200}>
+                <TooltipTrigger asChild>
+                  <span tabIndex={0}>
+                    <StatusBadge
+                      size="sm"
+                      status={STATUS_KIND[integration.status]}
+                      label={STATUS_LABEL[integration.status]}
+                    />
+                  </span>
+                </TooltipTrigger>
+                <TooltipContent side="top" className="max-w-[220px] text-xs">
+                  {integration.lastErrorMessage}
+                </TooltipContent>
+              </Tooltip>
+            ) : (
+              <StatusBadge
+                size="sm"
+                status={STATUS_KIND[integration.status]}
+                label={STATUS_LABEL[integration.status]}
+              />
+            )}
           </div>
         </div>
 
@@ -792,6 +1016,17 @@ function IntegrationCard({ integration, companyId, onConnect }: IntegrationCardP
           <p className="line-clamp-2 text-xs leading-relaxed text-muted-foreground">
             {integration.description}
           </p>
+
+          {/* Failure subtitle — visible (not tooltip-only) per WCAG. */}
+          {integration.status === "error" && integration.lastErrorMessage && (
+            <p className="flex items-start gap-1.5 text-[11px] leading-snug text-destructive">
+              <Lucide.TriangleAlert
+                aria-hidden
+                className="mt-px size-3 shrink-0"
+              />
+              <span className="line-clamp-2">{integration.lastErrorMessage}</span>
+            </p>
+          )}
 
           {/* Scopes */}
           {integration.scopes.length > 0 && (
@@ -987,7 +1222,26 @@ export function IntegrationLibrary({ companyId }: { companyId?: Id<"companies"> 
     companyId ? { companyId } : "skip",
   );
 
-  // Merge catalog with live data.
+  // Undecided approvals — used to flag integrations with a prod request in
+  // flight so the dialog can disable duplicate submissions.
+  const pendingApprovals = useQuery(
+    api.approvals.listPending,
+    companyId ? { companyId } : "skip",
+  );
+  const pendingIntegrationKeys = useMemo(() => {
+    const keys = new Set<string>();
+    for (const a of Array.isArray(pendingApprovals) ? pendingApprovals : []) {
+      if (a.type !== "integration") continue;
+      const key = (a.payload as { integrationKey?: string } | undefined)
+        ?.integrationKey;
+      if (key) keys.add(key);
+    }
+    return keys;
+  }, [pendingApprovals]);
+
+  // Merge catalog with live data. DB status "sandbox" means a prod request is
+  // parked awaiting approval (connect/setMode write it that way); "connected"
+  // splits into live vs sandbox by mode; "error" carries lastErrorMessage.
   const mergedIntegrations = useMemo<MergedIntegration[]>(() => {
     return INTEGRATIONS.map((def) => {
       if (!instances) {
@@ -1000,10 +1254,20 @@ export function IntegrationLibrary({ companyId }: { companyId?: Id<"companies"> 
           ? live.mode === "prod"
             ? "connected"
             : "sandbox"
-          : "not_connected";
-      return { ...def, status, mode: live.mode as IntegrationMode | undefined };
+          : live.status === "sandbox"
+            ? "pending_approval"
+            : live.status === "error"
+              ? "error"
+              : "not_connected";
+      return {
+        ...def,
+        status,
+        mode: live.mode as IntegrationMode | undefined,
+        lastErrorMessage: live.instance?.lastErrorMessage ?? null,
+        pendingApproval: pendingIntegrationKeys.has(def.key),
+      };
     });
-  }, [instances]);
+  }, [instances, pendingIntegrationKeys]);
 
   // Filter by search.
   const filtered = useMemo(() => {

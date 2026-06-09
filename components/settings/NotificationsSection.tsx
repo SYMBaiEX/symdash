@@ -3,16 +3,18 @@
 /**
  * NotificationsSection — alert preferences + real Web Push (PWA) controls.
  *
- * The per-type preference toggles remain presentational previews (no backend
- * yet), but "Push notifications" is fully wired: it subscribes the browser via
- * usePushSubscription, persists the subscription in Convex, and can fire a test
- * push to the viewer's own devices.
+ * "Push notifications" subscribes the browser via usePushSubscription, persists
+ * the subscription in Convex, and can fire a test push to the viewer's own
+ * devices. The three per-type toggles are backed by profiles.notificationPrefs
+ * (users.setNotificationPrefs): turning one off stops PUSH delivery for that
+ * category — in-app notifications still arrive in the bell. Missing prefs
+ * default to all-on.
  */
 
 import { useState } from "react";
 import * as Lucide from "lucide-react";
 import type { LucideIcon } from "lucide-react";
-import { useAction, useQuery } from "convex/react";
+import { useAction, useMutation, useQuery } from "convex/react";
 import { toast } from "sonner";
 
 import { api } from "@/convex/_generated/api";
@@ -29,8 +31,11 @@ import {
   ComingSoon,
 } from "./primitives";
 
+/** The three push-filterable buckets — keys mirror profiles.notificationPrefs. */
+type PrefKey = "approvals" | "mentions" | "tasks";
+
 interface NotifPref {
-  id: string;
+  id: PrefKey;
   icon: LucideIcon;
   title: string;
   blurb: string;
@@ -184,6 +189,59 @@ function PushCard() {
   );
 }
 
+/**
+ * The three per-type push toggles, backed by profiles.notificationPrefs via
+ * users.setNotificationPrefs. Always writes the full object (merging the one
+ * flipped key into the current values) so the stored shape stays complete.
+ */
+function PrefToggles() {
+  const viewer = useQuery(api.users.viewer);
+  const setPrefs = useMutation(api.users.setNotificationPrefs);
+  const [pendingKey, setPendingKey] = useState<PrefKey | null>(null);
+
+  const loading = viewer === undefined;
+  const prefs = viewer?.profile?.notificationPrefs ?? null;
+  const valueOf = (key: PrefKey) => prefs?.[key] ?? true; // missing = on
+
+  const onToggle = async (key: PrefKey, next: boolean) => {
+    setPendingKey(key);
+    try {
+      await setPrefs({
+        approvals: valueOf("approvals"),
+        mentions: valueOf("mentions"),
+        tasks: valueOf("tasks"),
+        [key]: next,
+      });
+    } catch {
+      toast.error("Couldn't save your notification preferences");
+    } finally {
+      setPendingKey(null);
+    }
+  };
+
+  return (
+    <ul className="space-y-2">
+      {PREFS.map((pref) => (
+        <li key={pref.id}>
+          <SettingsRow
+            icon={pref.icon}
+            title={pref.title}
+            blurb={pref.blurb}
+            trailing={
+              <Switch
+                checked={loading ? true : valueOf(pref.id)}
+                disabled={loading || pendingKey !== null}
+                onCheckedChange={(next) => void onToggle(pref.id, next)}
+                aria-label={pref.title}
+              />
+            }
+          />
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 export function NotificationsSection() {
   return (
     <SettingsCard>
@@ -195,29 +253,12 @@ export function NotificationsSection() {
       <SettingsCardBody className="space-y-3">
         <PushCard />
 
-        <ul className="space-y-2">
-          {PREFS.map((pref) => (
-            <li key={pref.id}>
-              <SettingsRow
-                icon={pref.icon}
-                title={pref.title}
-                blurb={pref.blurb}
-                trailing={
-                  <Switch
-                    defaultChecked
-                    disabled
-                    aria-label={`${pref.title} (coming soon)`}
-                  />
-                }
-              />
-            </li>
-          ))}
-        </ul>
+        <PrefToggles />
 
         <ComingSoon
           icon={Lucide.Mail}
           title="Email digests"
-          blurb="Per-company email digests and granular per-type controls are on the way. The toggles above are previews."
+          blurb="Per-company email digests are on the way. The toggles above control push delivery today — in-app alerts always land in your bell."
         />
       </SettingsCardBody>
     </SettingsCard>

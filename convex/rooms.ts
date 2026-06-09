@@ -910,6 +910,23 @@ export const reorderRooms = mutation({
   },
 });
 
+/**
+ * Rename a channel. Company-gated (mirrors archiveRoom's checks): any member
+ * of the room's company may rename. An empty/whitespace name is a no-op so a
+ * channel can never end up nameless.
+ */
+export const renameRoom = mutation({
+  args: { roomId: v.id("chatRooms"), name: v.string() },
+  handler: async (ctx, args) => {
+    const room = await ctx.db.get(args.roomId);
+    if (!room) return;
+    await requireCompany(ctx, room.companyId);
+    const name = args.name.trim();
+    if (!name || name === room.name) return;
+    await ctx.db.patch(args.roomId, { name, updatedAt: now() });
+  },
+});
+
 /** Archive (soft-hide) a room. */
 export const archiveRoom = mutation({
   args: { roomId: v.id("chatRooms") },

@@ -186,6 +186,35 @@ export const updateProfile = mutation({
 });
 
 // ---------------------------------------------------------------------------
+// setNotificationPrefs — per-type web-push opt-outs (Settings → Notifications).
+// Always writes the full object so a partial/legacy shape never persists; the
+// viewer query surfaces it via `profile.notificationPrefs` (missing = all on).
+// Only push delivery honors these — in-app notification rows always insert
+// (see convex/notifications.ts).
+// ---------------------------------------------------------------------------
+
+export const setNotificationPrefs = mutation({
+  args: {
+    approvals: v.boolean(),
+    mentions: v.boolean(),
+    tasks: v.boolean(),
+  },
+  handler: async (ctx, args) => {
+    const userId = await requireViewer(ctx);
+    const profile = await getProfile(ctx, userId);
+    if (!profile) throw new Error("Profile not found — run bootstrap first");
+
+    await ctx.db.patch(profile._id, {
+      notificationPrefs: {
+        approvals: args.approvals,
+        mentions: args.mentions,
+        tasks: args.tasks,
+      },
+    });
+  },
+});
+
+// ---------------------------------------------------------------------------
 // completeOnboarding
 // ---------------------------------------------------------------------------
 

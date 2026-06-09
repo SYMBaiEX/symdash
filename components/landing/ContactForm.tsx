@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { motion } from "motion/react";
-import { Send, CheckCircle2, RotateCcw } from "lucide-react";
+import { Send, MailOpen, RotateCcw, Copy, Check } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -10,9 +10,12 @@ import { Textarea } from "@/components/ui/textarea";
 
 // ---------------------------------------------------------------------------
 // ContactForm — a minimal, self-contained contact form. There is NO backend
-// (no Convex function): submit flips to a local success state. The fields are
-// also composed into a mailto: link so a real send is one click away. Honors
-// the Starlight glass-inset field idioms and shows a clear success state.
+// (no Convex function): submit composes the fields into a mailto: link and
+// hands off to the user's mail client. Because that handoff can silently fail
+// (no mail client configured, mailto blocked), the post-submit state never
+// claims the message was SENT — it explains the handoff and shows the address
+// itself, copyable, so the message is never lost. Honors the Starlight
+// glass-inset field idioms.
 // ---------------------------------------------------------------------------
 
 const CONTACT_EMAIL = "hello@spacecase.app";
@@ -21,12 +24,14 @@ export function ContactForm() {
   const [name, setName] = React.useState("");
   const [email, setEmail] = React.useState("");
   const [message, setMessage] = React.useState("");
-  const [sent, setSent] = React.useState(false);
+  const [handedOff, setHandedOff] = React.useState(false);
+  const [copied, setCopied] = React.useState(false);
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     // No backend wired here — we open the user's mail client with the message
-    // pre-filled, then show an inline success state. Fully client-side.
+    // pre-filled. We deliberately do NOT claim the message was sent: if no mail
+    // client picks up the mailto, nothing went anywhere.
     const subject = encodeURIComponent(
       name ? `Space Case — message from ${name}` : "Space Case — hello",
     );
@@ -36,17 +41,30 @@ export function ContactForm() {
     if (typeof window !== "undefined") {
       window.location.href = `mailto:${CONTACT_EMAIL}?subject=${subject}&body=${body}`;
     }
-    setSent(true);
+    setHandedOff(true);
   }
 
   function reset() {
-    setSent(false);
+    setHandedOff(false);
+    setCopied(false);
     setName("");
     setEmail("");
     setMessage("");
   }
 
-  if (sent) {
+  function copyAddress() {
+    void navigator.clipboard
+      .writeText(CONTACT_EMAIL)
+      .then(() => {
+        setCopied(true);
+        window.setTimeout(() => setCopied(false), 2000);
+      })
+      .catch(() => {
+        // Clipboard unavailable — the address is still visible + selectable.
+      });
+  }
+
+  if (handedOff) {
     return (
       <motion.div
         initial={{ opacity: 0, scale: 0.96 }}
@@ -57,21 +75,38 @@ export function ContactForm() {
         className="glass-panel specular relative isolate flex flex-col items-center overflow-hidden rounded-2xl px-6 py-9 text-center"
       >
         <span className="relative z-10 mb-4 inline-flex size-12 items-center justify-center rounded-2xl bg-primary/15 ring-1 ring-primary/30 ring-glow">
-          <CheckCircle2 className="size-6 text-primary" aria-hidden />
+          <MailOpen className="size-6 text-primary" aria-hidden />
         </span>
         <h2 className="relative z-10 mb-1.5 font-heading text-lg font-semibold text-glow">
-          Message away.
+          Over to your email app.
         </h2>
-        <p className="relative z-10 mb-6 max-w-xs text-sm leading-relaxed text-muted-foreground">
-          Your mail client should be opening. If not, reach us anytime at{" "}
+        <p className="relative z-10 mb-4 max-w-xs text-sm leading-relaxed text-muted-foreground">
+          Your email app should have opened with the message pre-filled — hit
+          send there to reach us. If nothing opened, write to us directly:
+        </p>
+
+        {/* The address itself, shown + copyable, so the message is never lost. */}
+        <div className="glass-inset relative z-10 mb-6 flex items-center gap-2 rounded-xl py-1.5 pl-3.5 pr-1.5">
           <a
             href={`mailto:${CONTACT_EMAIL}`}
-            className="font-medium text-primary underline-offset-4 hover:underline"
+            className="font-mono text-sm font-medium text-primary underline-offset-4 hover:underline"
           >
             {CONTACT_EMAIL}
           </a>
-          .
-        </p>
+          <button
+            type="button"
+            onClick={copyAddress}
+            aria-label={copied ? "Address copied" : "Copy email address"}
+            className="flex size-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            {copied ? (
+              <Check className="size-4 text-emerald-400" aria-hidden />
+            ) : (
+              <Copy className="size-4" aria-hidden />
+            )}
+          </button>
+        </div>
+
         <Button
           type="button"
           variant="outline"
@@ -79,7 +114,7 @@ export function ContactForm() {
           className="relative z-10 gap-2 rounded-xl font-semibold tactile"
         >
           <RotateCcw className="size-4" />
-          Send another
+          Write another
         </Button>
       </motion.div>
     );

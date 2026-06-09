@@ -86,6 +86,8 @@ const TOOL_META: Record<string, { icon: LucideIcon; label: string }> = {
   handoff_to_teammate: { icon: ArrowRightLeft, label: "Hand off" },
   web_search: { icon: Globe, label: "Web search" },
   create_artifact: { icon: Sparkles, label: "Create artifact" },
+  list_workflows: { icon: ListTodo, label: "List workflows" },
+  trigger_workflow: { icon: Activity, label: "Run workflow" },
 };
 
 const ARTIFACT_KIND_LABEL: Record<string, string> = {

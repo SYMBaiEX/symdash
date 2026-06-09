@@ -45,6 +45,7 @@ import type * as lib_scoring from "../lib/scoring.js";
 import type * as lib_voiceReplyTools from "../lib/voiceReplyTools.js";
 import type * as lib_weatherTool from "../lib/weatherTool.js";
 import type * as lib_webSearchTool from "../lib/webSearchTool.js";
+import type * as lib_wfCron from "../lib/wfCron.js";
 import type * as lib_wfExpressions from "../lib/wfExpressions.js";
 import type * as lib_wfHttp from "../lib/wfHttp.js";
 import type * as lib_wfTransform from "../lib/wfTransform.js";
@@ -115,6 +116,7 @@ declare const fullApi: ApiFromModules<{
   "lib/voiceReplyTools": typeof lib_voiceReplyTools;
   "lib/weatherTool": typeof lib_weatherTool;
   "lib/webSearchTool": typeof lib_webSearchTool;
+  "lib/wfCron": typeof lib_wfCron;
   "lib/wfExpressions": typeof lib_wfExpressions;
   "lib/wfHttp": typeof lib_wfHttp;
   "lib/wfTransform": typeof lib_wfTransform;

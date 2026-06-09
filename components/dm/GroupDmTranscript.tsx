@@ -10,7 +10,7 @@ import type { Id } from "@/convex/_generated/dataModel";
 import { cn } from "@/lib/utils";
 import { Markdown } from "@/components/chat/Markdown";
 import { agentHue } from "@/components/chat/types";
-import { useNowTick } from "@/lib/presence";
+import { isOnline, useNowTick } from "@/lib/presence";
 import { DmCallControls, DmCallPanel } from "@/components/voice/DmCall";
 import { useTypingPing } from "@/hooks/useTyping";
 import { useStickyScroll } from "@/hooks/use-sticky-scroll";
@@ -29,6 +29,19 @@ import {
   AttachButton,
   AttachmentTray,
 } from "@/components/chat/AttachmentUploader";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 
 /**
  * GroupDmTranscript — a multi-person (Discord-style) group DM transcript +
@@ -102,6 +115,9 @@ export function GroupDmTranscript({
   const [sending, setSending] = React.useState(false);
   const [replyTarget, setReplyTarget] = React.useState<ReplyTarget | null>(null);
   const [editing, setEditing] = React.useState<{ id: Id<"dmGroupMessages">; value: string } | null>(null);
+  // Group management dialogs (header ⋯ menu): rename + add friends.
+  const [renameOpen, setRenameOpen] = React.useState(false);
+  const [addPeopleOpen, setAddPeopleOpen] = React.useState(false);
   const taRef = React.useRef<HTMLTextAreaElement | null>(null);
 
   const messages: GroupMessage[] = React.useMemo(
@@ -273,6 +289,29 @@ export function GroupDmTranscript({
           </p>
         </div>
         <DmCallControls target={{ scope: "group", id: groupId }} title={title} />
+        {/* Group management — rename + add friends (any member, Discord-style). */}
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <button
+              type="button"
+              aria-label="Group options"
+              title="Group options"
+              className="tactile flex size-9 items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <Lucide.MoreVertical className="size-4" />
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="min-w-[10rem]">
+            <DropdownMenuItem onSelect={() => setRenameOpen(true)}>
+              <Lucide.Pencil className="size-4" />
+              Rename group
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => setAddPeopleOpen(true)}>
+              <Lucide.UserPlus className="size-4" />
+              Add people
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
         <button
           type="button"
           onClick={() => void handleLeave()}
@@ -283,6 +322,20 @@ export function GroupDmTranscript({
           <Lucide.LogOut className="size-4" />
         </button>
       </header>
+
+      {/* Group management dialogs — keyed remounts so state resets per open. */}
+      <RenameGroupDialog
+        groupId={groupId}
+        currentTitle={group?.title ?? ""}
+        open={renameOpen}
+        onOpenChange={setRenameOpen}
+      />
+      <AddPeopleDialog
+        groupId={groupId}
+        memberUserIds={(group?.members ?? []).map((m) => String(m.userId))}
+        open={addPeopleOpen}
+        onOpenChange={setAddPeopleOpen}
+      />
 
       {/* Live call (hidden until someone starts/joins) */}
       <DmCallPanel target={{ scope: "group", id: groupId }} title={title} />
@@ -550,6 +603,370 @@ export function GroupDmTranscript({
         </div>
       </div>
     </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// RenameGroupDialog — a small inline dialog wired to api.dmGroups.renameGroup.
+// Any member may rename (Discord behavior; the mutation enforces membership).
+// Clearing the name falls back to the member-name title server-side.
+// ---------------------------------------------------------------------------
+
+function RenameGroupDialog({
+  groupId,
+  currentTitle,
+  open,
+  onOpenChange,
+}: {
+  groupId: Id<"dmGroups">;
+  currentTitle: string;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      {/* Keyed remount on open → the draft re-seeds from the live title. */}
+      {open && (
+        <RenameGroupBody
+          key={`${groupId}:${currentTitle}`}
+          groupId={groupId}
+          currentTitle={currentTitle}
+          onOpenChange={onOpenChange}
+        />
+      )}
+    </Dialog>
+  );
+}
+
+function RenameGroupBody({
+  groupId,
+  currentTitle,
+  onOpenChange,
+}: {
+  groupId: Id<"dmGroups">;
+  currentTitle: string;
+  onOpenChange: (open: boolean) => void;
+}) {
+  const rename = useMutation(api.dmGroups.renameGroup);
+  const [value, setValue] = React.useState(currentTitle);
+  const [saving, setSaving] = React.useState(false);
+
+  const save = async () => {
+    if (saving) return;
+    setSaving(true);
+    try {
+      await rename({ groupId, title: value });
+      toast.success(value.trim() ? "Group renamed" : "Group name cleared");
+      onOpenChange(false);
+    } catch {
+      toast.error("Couldn't rename the group.");
+      setSaving(false);
+    }
+  };
+
+  return (
+    <DialogContent className="glass-panel gap-0 p-0 sm:max-w-sm" showCloseButton>
+      <DialogHeader className="border-b border-border/60 px-5 pb-4 pt-5 text-left">
+        <DialogTitle className="flex items-center gap-2 font-heading text-base">
+          <span className="flex size-7 items-center justify-center rounded-xl bg-primary/15 ring-1 ring-primary/25">
+            <Lucide.Pencil className="size-3.5 text-primary" />
+          </span>
+          Rename group
+        </DialogTitle>
+        <DialogDescription className="text-xs text-muted-foreground">
+          Everyone in the group sees the new name. Leave it empty to fall back
+          to member names.
+        </DialogDescription>
+      </DialogHeader>
+
+      <div className="px-5 py-4">
+        <input
+          autoFocus
+          value={value}
+          maxLength={80}
+          onChange={(e) => setValue(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              void save();
+            }
+          }}
+          placeholder="Group name"
+          aria-label="Group name"
+          className="glass-inset w-full rounded-xl border border-white/[0.08] px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground/50 focus:border-primary/45 focus:outline-none focus:ring-1 focus:ring-primary/45"
+        />
+      </div>
+
+      <div className="flex items-center justify-end gap-3 border-t border-border/60 px-5 py-3.5">
+        <button
+          type="button"
+          onClick={() => onOpenChange(false)}
+          className="rounded-xl px-3 py-2 text-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          Cancel
+        </button>
+        <button
+          type="button"
+          onClick={() => void save()}
+          disabled={saving || value.trim() === currentTitle.trim()}
+          className={cn(
+            "flex h-10 min-w-[96px] items-center justify-center gap-2 rounded-xl px-4 text-sm font-medium transition-all",
+            "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+            !saving && value.trim() !== currentTitle.trim()
+              ? "bg-primary text-primary-foreground hover:brightness-110"
+              : "cursor-not-allowed bg-muted/50 text-muted-foreground",
+          )}
+        >
+          {saving ? (
+            <Lucide.Loader2 className="size-4 animate-spin" aria-hidden />
+          ) : (
+            "Save"
+          )}
+        </button>
+      </div>
+    </DialogContent>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// AddPeopleDialog — multi-select the viewer's friends who aren't in the group
+// yet, wired to api.dmGroups.addGroupMember (one call per pick — mirrors how
+// createGroup builds its member list from friends). Backend re-validates
+// friendship + the member cap.
+// ---------------------------------------------------------------------------
+
+/** Row shape from `api.friends.listFriends`. */
+type FriendCard = {
+  userId: Id<"users">;
+  name: string;
+  username: string | null;
+  avatarUrl: string | null;
+  lastActiveAt: number | null;
+};
+
+function AddPeopleDialog({
+  groupId,
+  memberUserIds,
+  open,
+  onOpenChange,
+}: {
+  groupId: Id<"dmGroups">;
+  memberUserIds: string[];
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      {/* Keyed remount on open → selection starts empty each time. */}
+      {open && (
+        <AddPeopleBody
+          key={String(groupId)}
+          groupId={groupId}
+          memberUserIds={memberUserIds}
+          onOpenChange={onOpenChange}
+        />
+      )}
+    </Dialog>
+  );
+}
+
+function AddPeopleBody({
+  groupId,
+  memberUserIds,
+  onOpenChange,
+}: {
+  groupId: Id<"dmGroups">;
+  memberUserIds: string[];
+  onOpenChange: (open: boolean) => void;
+}) {
+  const friends = useQuery(api.friends.listFriends, {}) as
+    | FriendCard[]
+    | undefined;
+  const addMember = useMutation(api.dmGroups.addGroupMember);
+  const now = useNowTick();
+
+  const [selected, setSelected] = React.useState<Set<string>>(new Set());
+  const [submitting, setSubmitting] = React.useState(false);
+
+  // Friends who aren't already members.
+  const addable = React.useMemo(() => {
+    const members = new Set(memberUserIds);
+    return (friends ?? []).filter((f) => !members.has(String(f.userId)));
+  }, [friends, memberUserIds]);
+
+  const toggle = (id: string) =>
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+
+  const confirm = async () => {
+    if (selected.size === 0 || submitting) return;
+    setSubmitting(true);
+    try {
+      // Sequential so the membership cap is enforced deterministically.
+      for (const id of [...selected]) {
+        await addMember({ groupId, userId: id as Id<"users"> });
+      }
+      toast.success(
+        selected.size === 1
+          ? "Added 1 person"
+          : `Added ${selected.size} people`,
+      );
+      onOpenChange(false);
+    } catch (e) {
+      toast.error(
+        e instanceof Error ? e.message : "Couldn't add those friends.",
+      );
+      setSubmitting(false);
+    }
+  };
+
+  const loading = friends === undefined;
+  const empty = !loading && addable.length === 0;
+
+  return (
+    <DialogContent className="glass-panel gap-0 p-0 sm:max-w-md" showCloseButton>
+      <DialogHeader className="border-b border-border/60 px-5 pb-4 pt-5 text-left">
+        <DialogTitle className="flex items-center gap-2 font-heading text-base">
+          <span className="flex size-7 items-center justify-center rounded-xl bg-primary/15 ring-1 ring-primary/25">
+            <Lucide.UserPlus className="size-3.5 text-primary" />
+          </span>
+          Add people
+        </DialogTitle>
+        <DialogDescription className="text-xs text-muted-foreground">
+          Pick friends to bring into this group. They&apos;ll see new messages
+          from the moment they join.
+        </DialogDescription>
+      </DialogHeader>
+
+      <div className="max-h-[min(48vh,360px)] overflow-y-auto px-3 py-3">
+        {loading ? (
+          <ul className="space-y-1">
+            {Array.from({ length: 4 }).map((_, i) => (
+              <li key={i} className="flex items-center gap-3 rounded-xl px-2.5 py-2.5">
+                <span className="size-8 shrink-0 animate-pulse rounded-full bg-muted/50" />
+                <span className="h-3 w-1/2 animate-pulse rounded bg-muted/50" />
+              </li>
+            ))}
+          </ul>
+        ) : empty ? (
+          <div className="flex flex-col items-center gap-2.5 px-4 py-10 text-center">
+            <Lucide.Users className="size-6 text-muted-foreground/50" aria-hidden />
+            <p className="text-sm text-muted-foreground">
+              {(friends ?? []).length === 0
+                ? "Add friends first — you can only invite your friends."
+                : "All of your friends are already in this group."}
+            </p>
+          </div>
+        ) : (
+          <ul className="space-y-0.5">
+            {addable.map((f) => {
+              const fhue = agentHue(String(f.userId));
+              const on = selected.has(String(f.userId));
+              return (
+                <li key={String(f.userId)}>
+                  <button
+                    type="button"
+                    role="checkbox"
+                    aria-checked={on}
+                    onClick={() => toggle(String(f.userId))}
+                    className={cn(
+                      "tactile flex min-h-11 w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left transition-colors",
+                      "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                      on ? "bg-primary/15" : "hover:bg-muted/40",
+                    )}
+                  >
+                    <span className="relative shrink-0">
+                      <span
+                        aria-hidden
+                        className="flex size-8 items-center justify-center overflow-hidden rounded-full text-sm font-semibold"
+                        style={{
+                          background: f.avatarUrl
+                            ? undefined
+                            : `color-mix(in oklch, ${fhue} 22%, transparent)`,
+                          color: fhue,
+                          border: `1px solid color-mix(in oklch, ${fhue} 45%, transparent)`,
+                        }}
+                      >
+                        {f.avatarUrl ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img src={f.avatarUrl} alt="" className="size-full object-cover" />
+                        ) : (
+                          f.name.charAt(0).toUpperCase()
+                        )}
+                      </span>
+                      <span
+                        aria-hidden
+                        className={cn(
+                          "absolute -bottom-0.5 -right-0.5 size-2.5 rounded-full ring-2 ring-background",
+                          isOnline(f.lastActiveAt, now)
+                            ? "bg-emerald-400"
+                            : "bg-muted-foreground/50",
+                        )}
+                      />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-sm font-medium text-foreground">
+                        {f.name}
+                      </span>
+                      {f.username && (
+                        <span className="block truncate text-xs text-muted-foreground">
+                          @{f.username}
+                        </span>
+                      )}
+                    </span>
+                    <span
+                      aria-hidden
+                      className={cn(
+                        "flex size-5 shrink-0 items-center justify-center rounded-md border transition-colors",
+                        on
+                          ? "border-primary bg-primary text-primary-foreground"
+                          : "border-border/70 text-transparent",
+                      )}
+                    >
+                      <Lucide.Check className="size-3.5" />
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
+
+      <div className="flex items-center justify-between gap-3 border-t border-border/60 px-5 py-3.5">
+        <button
+          type="button"
+          onClick={() => onOpenChange(false)}
+          className="rounded-xl px-3 py-2 text-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          Cancel
+        </button>
+        <button
+          type="button"
+          onClick={() => void confirm()}
+          disabled={selected.size === 0 || submitting}
+          className={cn(
+            "flex h-10 min-w-[110px] items-center justify-center gap-2 rounded-xl px-4 text-sm font-medium transition-all",
+            "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+            selected.size > 0 && !submitting
+              ? "bg-primary text-primary-foreground hover:brightness-110"
+              : "cursor-not-allowed bg-muted/50 text-muted-foreground",
+          )}
+        >
+          {submitting ? (
+            <Lucide.Loader2 className="size-4 animate-spin" aria-hidden />
+          ) : selected.size > 0 ? (
+            `Add ${selected.size}`
+          ) : (
+            "Add people"
+          )}
+        </button>
+      </div>
+    </DialogContent>
   );
 }
 

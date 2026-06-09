@@ -10,7 +10,6 @@ import {
   Trash2,
   Pin,
   PinOff,
-  Forward,
   CornerUpLeft,
   Download,
   FileText,
@@ -309,7 +308,6 @@ export interface MessageActionHandlers {
   onReply: () => void;
   onCopy: () => void;
   onPin: () => void;
-  onForward?: () => void;
   /** Present only for the viewer's own messages. */
   onEdit?: () => void;
   onDelete?: () => void;
@@ -371,16 +369,6 @@ export function MessageHoverActions({
               setMoreOpen(false);
             }}
           />
-          {handlers.onForward && (
-            <MenuItem
-              icon={Forward}
-              label="Forward"
-              onClick={() => {
-                handlers.onForward?.();
-                setMoreOpen(false);
-              }}
-            />
-          )}
           <MenuItem
             icon={Copy}
             label="Copy text"

@@ -5,11 +5,17 @@ import {
   internalQuery,
   internalMutation,
 } from "./_generated/server";
+import type { MutationCtx } from "./_generated/server";
 import { v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
 import { requireCompany, tryCompany, now } from "./lib/access";
 import { encryptSecret } from "./lib/crypto";
+import {
+  resolveProviderMeta,
+  hasApprovedIntegrationGrant,
+  hasPendingIntegrationApproval,
+} from "./integrations";
 
 /**
  * Credential vault — encrypted API keys stored in Convex, per company + per
@@ -20,10 +26,115 @@ import { encryptSecret } from "./lib/crypto";
  * NEVER returned to the client — only the label + last-4 are listed. The active
  * credential per integration is `companyIntegrations.credentialRef`. Executors
  * resolve it via `getActiveCredentialCipher` + decrypt (lib/integrationAuth).
+ *
+ * Activating a credential follows the SAME approval ceremony as
+ * integrations.connect: if the provider's approvalPolicy gates production and
+ * no prior approved grant exists, the connection parks in sandbox and a
+ * type-"integration" approval is raised — storing a key never silently grants
+ * prod access.
  */
 
 const credMeta = (cred: { meta?: unknown }) =>
   (cred.meta ?? {}) as { label?: string; last4?: string };
+
+/**
+ * Link a credential to the (company, integrationKey) connection row, honoring
+ * the catalog approval policy. Without a prior approved grant on a gated
+ * provider this parks the connection in sandbox and raises an approval (deduped
+ * against an already-pending request); the credentialRef is set either way so
+ * the key activates the moment the approval lands.
+ */
+async function activateCredentialOnConnection(
+  ctx: MutationCtx,
+  args: {
+    companyId: Id<"companies">;
+    integrationKey: string;
+    credentialId: Id<"integrationCredentials">;
+  },
+): Promise<void> {
+  const ts = now();
+  const meta = await resolveProviderMeta(
+    ctx,
+    args.companyId,
+    args.integrationKey,
+  );
+  // Unknown keys default to "production_only" — fail closed, never open.
+  const approvalPolicy = meta?.approvalPolicy ?? "production_only";
+  const needsApproval =
+    approvalPolicy !== "never" &&
+    !(await hasApprovedIntegrationGrant(
+      ctx,
+      args.companyId,
+      args.integrationKey,
+    ));
+
+  const status = needsApproval ? "sandbox" : "connected";
+  const mode = needsApproval ? "sandbox" : "prod";
+
+  const conn = await ctx.db
+    .query("companyIntegrations")
+    .withIndex("by_company_key", (q) =>
+      q
+        .eq("companyId", args.companyId)
+        .eq("integrationKey", args.integrationKey),
+    )
+    .unique();
+
+  let instanceId: Id<"companyIntegrations">;
+  if (conn) {
+    await ctx.db.patch(conn._id, {
+      credentialRef: args.credentialId,
+      status,
+      mode,
+      updatedAt: ts,
+    });
+    instanceId = conn._id;
+  } else {
+    instanceId = await ctx.db.insert("companyIntegrations", {
+      companyId: args.companyId,
+      integrationKey: args.integrationKey,
+      status,
+      mode,
+      connectedScopes: meta?.scopes ?? [],
+      credentialRef: args.credentialId,
+      createdAt: ts,
+      updatedAt: ts,
+    });
+  }
+
+  if (
+    needsApproval &&
+    !(await hasPendingIntegrationApproval(
+      ctx,
+      args.companyId,
+      args.integrationKey,
+    ))
+  ) {
+    const name = meta?.name ?? args.integrationKey;
+    await ctx.db.insert("approvals", {
+      companyId: args.companyId,
+      type: "integration",
+      title: `Connect ${name} in production`,
+      description: `A credential was added for ${name}${meta ? ` (${meta.provider})` : ""}. Approve to activate production access; until then the connection stays sandboxed.`,
+      payload: { integrationKey: args.integrationKey, instanceId },
+      riskLevel: "high",
+      status: "pending",
+      requestedBy: "system",
+      requestedAt: ts,
+    });
+
+    await ctx.db.insert("notifications", {
+      companyId: args.companyId,
+      type: "approval_required",
+      title: `Production approval needed: ${name}`,
+      body: `Activating a ${name} credential in production requires your approval.`,
+      level: "approval",
+      read: false,
+      data: { integrationKey: args.integrationKey },
+      createdAt: ts,
+    });
+  }
+}
 
 // ---------------------------------------------------------------------------
 // saveCredential (public action) — encrypt + store + make active.
@@ -71,7 +182,12 @@ export const checkAccess = internalQuery({
   },
 });
 
-/** Insert the encrypted credential + set it active (connected). */
+/**
+ * Insert the encrypted credential + activate it on the connection row. The
+ * connection only goes live in prod when the catalog approval policy allows it
+ * (or a prior approved grant exists) — otherwise it parks in sandbox with a
+ * pending type-"integration" approval.
+ */
 export const storeCredential = internalMutation({
   args: {
     companyId: v.id("companies"),
@@ -93,33 +209,11 @@ export const storeCredential = internalMutation({
       meta: { label: args.label, last4: args.last4 },
     });
 
-    const conn = await ctx.db
-      .query("companyIntegrations")
-      .withIndex("by_company_key", (q) =>
-        q
-          .eq("companyId", args.companyId)
-          .eq("integrationKey", args.integrationKey),
-      )
-      .unique();
-    if (conn) {
-      await ctx.db.patch(conn._id, {
-        credentialRef: credentialId,
-        status: "connected",
-        mode: "prod",
-        updatedAt: ts,
-      });
-    } else {
-      await ctx.db.insert("companyIntegrations", {
-        companyId: args.companyId,
-        integrationKey: args.integrationKey,
-        status: "connected",
-        mode: "prod",
-        connectedScopes: [],
-        credentialRef: credentialId,
-        createdAt: ts,
-        updatedAt: ts,
-      });
-    }
+    await activateCredentialOnConnection(ctx, {
+      companyId: args.companyId,
+      integrationKey: args.integrationKey,
+      credentialId,
+    });
     return credentialId;
   },
 });
@@ -184,34 +278,13 @@ export const setActiveCredential = mutation({
     if (!cred || cred.companyId !== args.companyId) {
       throw new Error("Credential not found.");
     }
-    const conn = await ctx.db
-      .query("companyIntegrations")
-      .withIndex("by_company_key", (q) =>
-        q
-          .eq("companyId", args.companyId)
-          .eq("integrationKey", args.integrationKey),
-      )
-      .unique();
-    const ts = now();
-    if (conn) {
-      await ctx.db.patch(conn._id, {
-        credentialRef: args.credentialId,
-        status: "connected",
-        mode: "prod",
-        updatedAt: ts,
-      });
-    } else {
-      await ctx.db.insert("companyIntegrations", {
-        companyId: args.companyId,
-        integrationKey: args.integrationKey,
-        status: "connected",
-        mode: "prod",
-        connectedScopes: [],
-        credentialRef: args.credentialId,
-        createdAt: ts,
-        updatedAt: ts,
-      });
-    }
+    // Same approval ceremony as storeCredential / integrations.connect —
+    // switching the active key must not silently grant production access.
+    await activateCredentialOnConnection(ctx, {
+      companyId: args.companyId,
+      integrationKey: args.integrationKey,
+      credentialId: args.credentialId,
+    });
     return { ok: true };
   },
 });

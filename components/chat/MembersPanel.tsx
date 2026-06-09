@@ -1,8 +1,9 @@
 "use client";
 
 import * as React from "react";
-import { useQuery } from "convex/react";
-import { Crown, ListFilter, UserPlus, Users } from "lucide-react";
+import { useQuery, useMutation } from "convex/react";
+import { Crown, ListFilter, UserPlus, Users, X } from "lucide-react";
+import { toast } from "sonner";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { cn } from "@/lib/utils";
@@ -136,6 +137,25 @@ export function MembersPanel({
 
   const now = useNowTick();
   const [addOpen, setAddOpen] = React.useState(false);
+
+  // Remove an agent from the room (mirrors addAgentToRoom's gating: any member
+  // of the room's company — the same audience that sees the "Add agent" button).
+  const removeAgent = useMutation(api.rooms.removeAgentFromRoom);
+  const handleRemoveAgent = React.useCallback(
+    (agent: RoomAgent) => {
+      if (!roomId) return;
+      if (
+        typeof window !== "undefined" &&
+        !window.confirm(`Remove ${agent.name} from this room?`)
+      ) {
+        return;
+      }
+      void removeAgent({ roomId, agentId: agent.id })
+        .then(() => toast.success(`${agent.name} removed from the room`))
+        .catch(() => toast.error("Couldn't remove that agent."));
+    },
+    [roomId, removeAgent],
+  );
 
   // Filter UI state.
   const [filterOpen, setFilterOpen] = React.useState(false);
@@ -410,7 +430,11 @@ export function MembersPanel({
                       color={null}
                     >
                       {activeAgents.map((a) => (
-                        <AgentRow key={a.id} agent={a} />
+                        <AgentRow
+                          key={a.id}
+                          agent={a}
+                          onRemove={roomId ? handleRemoveAgent : undefined}
+                        />
                       ))}
                     </MemberGroup>
                   )}
@@ -421,7 +445,11 @@ export function MembersPanel({
                       color={null}
                     >
                       {idleAgents.map((a) => (
-                        <AgentRow key={a.id} agent={a} />
+                        <AgentRow
+                          key={a.id}
+                          agent={a}
+                          onRemove={roomId ? handleRemoveAgent : undefined}
+                        />
                       ))}
                     </MemberGroup>
                   )}
@@ -626,13 +654,20 @@ function PersonRow({
   );
 }
 
-function AgentRow({ agent }: { agent: RoomAgent }) {
+function AgentRow({
+  agent,
+  onRemove,
+}: {
+  agent: RoomAgent;
+  /** When supplied (room context), a hover "×" removes the agent from the room. */
+  onRemove?: (agent: RoomAgent) => void;
+}) {
   const hue = hueFor(agent);
   const active = isActive(agent.state);
 
   return (
     <li>
-      <div className="flex min-h-10 items-center gap-2.5 rounded-xl px-2 py-1.5 transition-colors hover:bg-muted/40">
+      <div className="group/agent flex min-h-10 items-center gap-2.5 rounded-xl px-2 py-1.5 transition-colors hover:bg-muted/40">
         <span className="relative shrink-0">
           <Avatar name={agent.name} avatarUrl={agent.avatarUrl} hue={hue} />
           <StatusDot online={active} />
@@ -654,6 +689,18 @@ function AgentRow({ agent }: { agent: RoomAgent }) {
             {agent.role}
           </span>
         </span>
+
+        {onRemove && (
+          <button
+            type="button"
+            onClick={() => onRemove(agent)}
+            aria-label={`Remove ${agent.name} from this room`}
+            title="Remove from room"
+            className="flex size-6 shrink-0 items-center justify-center rounded-lg text-muted-foreground/60 opacity-0 transition-opacity hover:bg-destructive/12 hover:text-destructive focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring group-hover/agent:opacity-100"
+          >
+            <X className="size-3.5" aria-hidden />
+          </button>
+        )}
 
         <span className="sr-only">{stateLabel(agent.state)}</span>
       </div>

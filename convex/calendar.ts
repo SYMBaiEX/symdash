@@ -10,6 +10,7 @@ import { v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
 import { getViewerId, requireViewer, now } from "./lib/access";
+import { encryptSecret, decryptSecret } from "./lib/crypto";
 
 /**
  * Per-user calendar integration — Outlook (Microsoft Graph) + Google Calendar.
@@ -21,10 +22,49 @@ import { getViewerId, requireViewer, now } from "./lib/access";
  * provider redirects to the `/calendar/callback` httpAction (convex/http.ts) →
  * we exchange the code, store the connection, kick a sync, and redirect back.
  *
+ * TOKEN SECURITY: calendarConnections.accessToken / refreshToken are stored
+ * AES-256-GCM encrypted (lib/crypto + CREDENTIAL_KEY env) — the same vault
+ * scheme as integration credentials. Encryption/decryption happens in the
+ * ACTION layer (crypto.subtle needs the action runtime; mutations only ever
+ * see ciphertext). Legacy rows written before encryption hold plaintext:
+ * decryptToken falls back to the stored value when decryption fails, and the
+ * next token write (refresh) re-encrypts opportunistically.
+ *
  * Dormant until credentials are set (returns `{ configured:false }`):
  *   GOOGLE_CALENDAR_CLIENT_ID / GOOGLE_CALENDAR_CLIENT_SECRET
  *   MICROSOFT_CALENDAR_CLIENT_ID / MICROSOFT_CALENDAR_CLIENT_SECRET
  */
+
+// ---------------------------------------------------------------------------
+// Token encryption (action-context only — see TOKEN SECURITY note above)
+// ---------------------------------------------------------------------------
+
+/**
+ * Encrypt a token for storage. Falls back to the plaintext when encryption is
+ * unavailable (CREDENTIAL_KEY unset) so calendar OAuth keeps working on
+ * deployments that haven't configured the vault key yet — matching the
+ * pre-encryption behavior rather than hard-failing the whole flow.
+ */
+async function encryptToken(plain: string): Promise<string> {
+  try {
+    return await encryptSecret(plain);
+  } catch {
+    return plain;
+  }
+}
+
+/**
+ * Decrypt a stored token. Legacy rows (and deployments without
+ * CREDENTIAL_KEY) hold plaintext, which fails AES-GCM decryption — in that
+ * case the stored value IS the token, so return it as-is.
+ */
+async function decryptToken(stored: string): Promise<string> {
+  try {
+    return await decryptSecret(stored);
+  } catch {
+    return stored;
+  }
+}
 
 const providerValidator = v.union(v.literal("microsoft"), v.literal("google"));
 type Provider = "microsoft" | "google";
@@ -416,7 +456,11 @@ export const getConnectionInternal = internalQuery({
   handler: async (ctx, args) => await ctx.db.get(args.connectionId),
 });
 
-/** Upsert a connection for (user, provider) after a successful token exchange. */
+/**
+ * Upsert a connection for (user, provider) after a successful token exchange.
+ * `accessToken` / `refreshToken` MUST already be encrypted by the calling
+ * action (completeOAuth) — mutations never see plaintext tokens.
+ */
 export const storeConnection = internalMutation({
   args: {
     userId: v.id("users"),
@@ -464,6 +508,10 @@ export const storeConnection = internalMutation({
   },
 });
 
+/**
+ * Persist refreshed tokens. `accessToken` / `refreshToken` MUST already be
+ * encrypted by the calling action (runSync) — mutations never see plaintext.
+ */
 export const setConnectionTokens = internalMutation({
   args: {
     connectionId: v.id("calendarConnections"),
@@ -556,17 +604,27 @@ export const runSync = internalAction({
     });
     if (!conn) return;
     const provider = conn.provider as Provider;
-    let accessToken = conn.accessToken;
+    // Stored tokens are ciphertext (legacy rows may be plaintext — decryptToken
+    // falls back transparently).
+    let accessToken = await decryptToken(conn.accessToken);
+    const refreshToken = conn.refreshToken
+      ? await decryptToken(conn.refreshToken)
+      : undefined;
 
     // Refresh if expired (or about to).
-    if (now() > conn.expiresAt - 60_000 && conn.refreshToken) {
-      const refreshed = await refreshAccessToken(provider, conn.refreshToken);
+    if (now() > conn.expiresAt - 60_000 && refreshToken) {
+      const refreshed = await refreshAccessToken(provider, refreshToken);
       if (refreshed?.access_token) {
         accessToken = refreshed.access_token;
         await ctx.runMutation(internal.calendar.setConnectionTokens, {
           connectionId: args.connectionId,
-          accessToken: refreshed.access_token,
-          refreshToken: refreshed.refresh_token,
+          accessToken: await encryptToken(refreshed.access_token),
+          // Always write the refresh token back encrypted — when the provider
+          // doesn't rotate it, this opportunistically re-encrypts a legacy
+          // plaintext value.
+          refreshToken: await encryptToken(
+            refreshed.refresh_token ?? refreshToken,
+          ),
           expiresAt: now() + (refreshed.expires_in ?? 3600) * 1000,
         });
       } else {
@@ -605,12 +663,15 @@ export const completeOAuth = internalAction({
     const tokens = await exchangeCode(args.provider, args.code);
     if (!tokens?.access_token) return { ok: false };
     const email = await fetchAccountEmail(args.provider, tokens.access_token);
+    // Encrypt tokens HERE (action context) — the mutation stores ciphertext.
     const connectionId = await ctx.runMutation(internal.calendar.storeConnection, {
       userId: args.userId,
       provider: args.provider,
       accountEmail: email ?? undefined,
-      accessToken: tokens.access_token,
-      refreshToken: tokens.refresh_token,
+      accessToken: await encryptToken(tokens.access_token),
+      refreshToken: tokens.refresh_token
+        ? await encryptToken(tokens.refresh_token)
+        : undefined,
       scope: tokens.scope,
       expiresAt: now() + (tokens.expires_in ?? 3600) * 1000,
     });

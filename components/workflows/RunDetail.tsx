@@ -172,7 +172,7 @@ export function RunDetail({ runId, onBack }: RunDetailProps) {
 
   return (
     <div className="space-y-4">
-      <RunDetailHeader onBack={onBack}>
+      <RunDetailHeader onBack={onBack} title={data.workflowName ?? undefined}>
         <Button
           type="button"
           variant="outline"
@@ -273,9 +273,12 @@ export function RunDetail({ runId, onBack }: RunDetailProps) {
 
 function RunDetailHeader({
   onBack,
+  title,
   children,
 }: {
   onBack: () => void;
+  /** Workflow name (joined by getRun); falls back to the generic label. */
+  title?: string;
   children?: React.ReactNode;
 }) {
   return (
@@ -291,9 +294,12 @@ function RunDetailHeader({
         <ArrowLeft className="size-4" />
       </Button>
       <div className="min-w-0 flex-1">
-        <h2 className="text-sm font-semibold text-foreground">Run detail</h2>
+        <h2 className="truncate text-sm font-semibold text-foreground">
+          {title ?? "Run detail"}
+        </h2>
         <p className="text-[11px] text-muted-foreground">
-          Per-step telemetry, logs, and payloads.
+          {title ? "Run detail — per-step telemetry, logs, and payloads."
+            : "Per-step telemetry, logs, and payloads."}
         </p>
       </div>
       {children}

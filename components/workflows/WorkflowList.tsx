@@ -18,6 +18,7 @@ import {
   MoreVertical,
   Copy,
   Archive,
+  Pause,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -91,6 +92,7 @@ export function WorkflowList({ companyId, onOpen }: WorkflowListProps) {
   const createWorkflow = useMutation(api.workflows.createWorkflow);
   const duplicateWorkflow = useMutation(api.workflows.duplicateWorkflow);
   const archiveWorkflow = useMutation(api.workflows.archiveWorkflow);
+  const setWorkflowStatus = useMutation(api.workflows.setWorkflowStatus);
   const [creating, setCreating] = React.useState(false);
 
   const handleCreate = React.useCallback(async () => {
@@ -138,6 +140,25 @@ export function WorkflowList({ companyId, onOpen }: WorkflowListProps) {
       }
     },
     [archiveWorkflow],
+  );
+
+  // Pause toggle (active ⇄ paused). While paused, schedule/webhook triggers
+  // stop firing and runWorkflow refuses to start; the badge flips live.
+  const handleToggleStatus = React.useCallback(
+    async (workflowId: Id<"workflows">, current: string, name: string) => {
+      const next = current === "paused" ? "active" : "paused";
+      try {
+        await setWorkflowStatus({ workflowId, status: next });
+        toast.success(
+          next === "paused" ? `Paused "${name}"` : `Resumed "${name}"`,
+        );
+      } catch (err) {
+        toast.error(
+          err instanceof Error ? err.message : "Failed to update workflow",
+        );
+      }
+    },
+    [setWorkflowStatus],
   );
 
   return (
@@ -285,6 +306,26 @@ export function WorkflowList({ companyId, onOpen }: WorkflowListProps) {
                       </button>
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="end" className="min-w-[9rem]">
+                      {/* On/off toggle — published workflows only. */}
+                      {wf.status === "active" || wf.status === "paused" ? (
+                        <DropdownMenuItem
+                          onSelect={() =>
+                            void handleToggleStatus(wf._id, wf.status, wf.name)
+                          }
+                        >
+                          {wf.status === "active" ? (
+                            <>
+                              <Pause className="size-4" />
+                              Pause
+                            </>
+                          ) : (
+                            <>
+                              <Play className="size-4" />
+                              Resume
+                            </>
+                          )}
+                        </DropdownMenuItem>
+                      ) : null}
                       <DropdownMenuItem
                         onSelect={() => void handleDuplicate(wf._id)}
                       >

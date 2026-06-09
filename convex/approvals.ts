@@ -9,6 +9,10 @@ import {
   logEvent,
   now,
 } from "./lib/access";
+import {
+  applyIntegrationApprovalDecision,
+  type IntegrationApprovalPayload,
+} from "./integrations";
 
 // ---------------------------------------------------------------------------
 // listPending
@@ -155,6 +159,23 @@ export const decide = mutation({
       decidedAt: ts,
     });
 
+    // Handle downstream integration effects: approving a production
+    // integration request flips its companyIntegrations row to connected/prod
+    // (the same effect as internal.integrations.markConnectedProd); rejecting
+    // records lastErrorMessage so the UI can explain. Previously this branch
+    // was missing and approving an integration did nothing.
+    if (approval.type === "integration") {
+      const payload = (approval.payload ?? {}) as IntegrationApprovalPayload;
+      if (payload.integrationKey) {
+        await applyIntegrationApprovalDecision(ctx, {
+          companyId: approval.companyId,
+          integrationKey: payload.integrationKey,
+          decision: args.decision,
+          note: args.note,
+        });
+      }
+    }
+
     // Handle downstream task effects
     if (approval.taskId) {
       const task = await ctx.db.get(approval.taskId);
@@ -223,6 +244,20 @@ export const decide = mutation({
       name: `approval.${args.decision}`,
       data: { approvalId: args.approvalId, note: args.note },
       severity: "info",
+    });
+
+    // Event trigger delivery: workflows listening for approval.approved /
+    // approval.rejected fire with the decision as input (fire-and-forget).
+    await ctx.scheduler.runAfter(0, internal.workflows.dispatchEventTrigger, {
+      companyId: approval.companyId,
+      event: `approval.${args.decision}`,
+      payload: {
+        approvalId: String(args.approvalId),
+        title: approval.title,
+        type: approval.type,
+        decision: args.decision,
+        note: args.note,
+      },
     });
 
     return { approvalId: args.approvalId, decision: args.decision };

@@ -29,8 +29,10 @@ import {
   ShieldCheck,
   Crown,
   Home,
+  Archive,
   type LucideIcon,
 } from "lucide-react";
+import { toast } from "sonner";
 import { useRouter } from "next/navigation";
 import {
   DndContext,
@@ -83,6 +85,13 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 
 // ---------------------------------------------------------------------------
 // Types — mirror the exact return shapes of the rooms queries we consume.
@@ -1450,6 +1459,25 @@ function ChannelRow({
   const canEditRoles = !!roomId && !!companyId && !!canManage;
   const [addOpen, setAddOpen] = React.useState(false);
   const [rolesOpen, setRolesOpen] = React.useState(false);
+  const [renameOpen, setRenameOpen] = React.useState(false);
+
+  // Channel lifecycle — rename + archive (company-gated server-side, mirrors
+  // the folder rename/delete pattern above). Only wired when roomId is known.
+  const archiveRoomMutation = useMutation(api.rooms.archiveRoom);
+  const confirmArchive = () => {
+    if (!roomId) return;
+    if (
+      typeof window === "undefined" ||
+      window.confirm(
+        `Archive #${name}? It disappears from the channel list (messages are kept).`,
+      )
+    ) {
+      void archiveRoomMutation({ roomId })
+        .then(() => toast.success(`Archived #${name}`))
+        .catch(() => toast.error("Couldn't archive the channel."));
+    }
+  };
+
   return (
     <li
       ref={liRef}
@@ -1553,8 +1581,33 @@ function ChannelRow({
                 ))}
               </DropdownMenuSubContent>
             </DropdownMenuSub>
+            {!!roomId && (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem onSelect={() => setRenameOpen(true)}>
+                  <Pencil className="size-4" />
+                  Rename
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  variant="destructive"
+                  onSelect={confirmArchive}
+                >
+                  <Archive className="size-4" />
+                  Archive
+                </DropdownMenuItem>
+              </>
+            )}
           </DropdownMenuContent>
         </DropdownMenu>
+      )}
+
+      {!!roomId && (
+        <RenameChannelDialog
+          roomId={roomId}
+          currentName={name}
+          open={renameOpen}
+          onOpenChange={setRenameOpen}
+        />
       )}
 
       {canAddAgents && (
@@ -1576,6 +1629,132 @@ function ChannelRow({
         />
       )}
     </li>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// RenameChannelDialog — a small dialog wired to api.rooms.renameRoom (company-
+// gated server-side, mirroring archiveRoom). Keyed remount on open so the
+// draft re-seeds from the live channel name.
+// ---------------------------------------------------------------------------
+
+function RenameChannelDialog({
+  roomId,
+  currentName,
+  open,
+  onOpenChange,
+}: {
+  roomId: Id<"chatRooms">;
+  currentName: string;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      {open && (
+        <RenameChannelBody
+          key={`${String(roomId)}:${currentName}`}
+          roomId={roomId}
+          currentName={currentName}
+          onOpenChange={onOpenChange}
+        />
+      )}
+    </Dialog>
+  );
+}
+
+function RenameChannelBody({
+  roomId,
+  currentName,
+  onOpenChange,
+}: {
+  roomId: Id<"chatRooms">;
+  currentName: string;
+  onOpenChange: (open: boolean) => void;
+}) {
+  const renameRoom = useMutation(api.rooms.renameRoom);
+  const [value, setValue] = React.useState(currentName);
+  const [saving, setSaving] = React.useState(false);
+
+  const trimmed = value.trim();
+  const canSave = !!trimmed && trimmed !== currentName && !saving;
+
+  const save = async () => {
+    if (!canSave) return;
+    setSaving(true);
+    try {
+      await renameRoom({ roomId, name: trimmed });
+      toast.success(`Renamed to #${trimmed}`);
+      onOpenChange(false);
+    } catch {
+      toast.error("Couldn't rename the channel.");
+      setSaving(false);
+    }
+  };
+
+  return (
+    <DialogContent className="glass-panel gap-0 p-0 sm:max-w-sm" showCloseButton>
+      <DialogHeader className="border-b border-border/60 px-5 pb-4 pt-5 text-left">
+        <DialogTitle className="flex items-center gap-2 font-heading text-base">
+          <span className="flex size-7 items-center justify-center rounded-xl bg-primary/15 ring-1 ring-primary/25">
+            <Pencil className="size-3.5 text-primary" />
+          </span>
+          Rename channel
+        </DialogTitle>
+        <DialogDescription className="text-xs text-muted-foreground">
+          Everyone in the server sees the new name.
+        </DialogDescription>
+      </DialogHeader>
+
+      <div className="px-5 py-4">
+        <div className="glass-inset flex h-10 items-center gap-2 rounded-xl px-3 focus-within:ring-1 focus-within:ring-primary/45">
+          <Hash className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+          <input
+            autoFocus
+            value={value}
+            maxLength={80}
+            onChange={(e) => setValue(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                void save();
+              }
+            }}
+            placeholder="channel-name"
+            aria-label="Channel name"
+            className="h-full flex-1 bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground/50"
+          />
+        </div>
+      </div>
+
+      <div className="flex items-center justify-end gap-3 border-t border-border/60 px-5 py-3.5">
+        <button
+          type="button"
+          onClick={() => onOpenChange(false)}
+          className="rounded-xl px-3 py-2 text-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          Cancel
+        </button>
+        <button
+          type="button"
+          onClick={() => void save()}
+          disabled={!canSave}
+          className={cn(
+            "flex h-10 min-w-[96px] items-center justify-center gap-2 rounded-xl px-4 text-sm font-medium transition-all",
+            "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+            canSave
+              ? "bg-primary text-primary-foreground hover:brightness-110"
+              : "cursor-not-allowed bg-muted/50 text-muted-foreground",
+          )}
+        >
+          {saving ? (
+            <Loader2 className="size-4 animate-spin" aria-hidden />
+          ) : (
+            "Rename"
+          )}
+        </button>
+      </div>
+    </DialogContent>
   );
 }
 

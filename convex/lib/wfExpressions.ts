@@ -20,17 +20,48 @@ export type Comparator =
   | "truthy";
 
 /**
- * resolvePath(payload, "a.b.c") — read a dot-path into the running payload.
- * Supports nested objects AND arrays (numeric segments index into arrays, e.g.
- * "results.0.title"). Returns `undefined` when any segment is missing so callers
- * can distinguish "absent" from a literal falsy value.
+ * Cross-step outputs collected during a run: nodeId → that node's recorded
+ * output. When in scope, the path namespace `steps.<nodeId>.output.<path>`
+ * resolves into it (the n8n-style "reach back to any prior step" contract used
+ * by e.g. the seeded Spotify demo's `{{steps.api-search-1.output.body…}}`).
  */
-export function resolvePath(payload: unknown, path: string): unknown {
+export type StepOutputs = Record<string, unknown>;
+
+/**
+ * resolvePath(payload, "a.b.c", steps?) — read a dot-path into the running
+ * payload. Supports nested objects AND arrays (numeric segments index into
+ * arrays, e.g. "results.0.title"). Returns `undefined` when any segment is
+ * missing so callers can distinguish "absent" from a literal falsy value.
+ *
+ * When a `steps` map is provided, paths of the form
+ * `steps.<nodeId>.output.<rest…>` resolve against that map instead of the
+ * payload (the reserved `steps.` namespace wins over a same-named payload key —
+ * intentional, it is the cross-step contract). Anything else under `steps.`
+ * (unknown nodeId, missing `output` segment) resolves to `undefined`.
+ */
+export function resolvePath(
+  payload: unknown,
+  path: string,
+  steps?: StepOutputs,
+): unknown {
   if (!path) return undefined;
-  const segments = path.split(".");
-  let cur: unknown = payload;
-  for (const raw of segments) {
-    const key = raw.trim();
+  const segments = path.split(".").map((s) => s.trim());
+
+  // Cross-step namespace: steps.<nodeId>.output.<rest…>
+  if (steps && segments[0] === "steps") {
+    if (segments.length < 3 || segments[2] !== "output") return undefined;
+    const nodeId = segments[1];
+    if (!nodeId || !(nodeId in steps)) return undefined;
+    return descend(steps[nodeId], segments.slice(3));
+  }
+
+  return descend(payload, segments);
+}
+
+/** Walk pre-split segments into a value (the original resolvePath loop). */
+function descend(root: unknown, segments: string[]): unknown {
+  let cur: unknown = root;
+  for (const key of segments) {
     if (key === "") return undefined;
     if (cur == null) return undefined;
     if (Array.isArray(cur)) {
@@ -61,8 +92,9 @@ export function resolvePath(payload: unknown, path: string): unknown {
 export function resolveExpression(
   payload: unknown,
   expression: string,
+  steps?: StepOutputs,
 ): { value: unknown; resolvedAsPath: boolean } {
-  const resolved = resolvePath(payload, expression);
+  const resolved = resolvePath(payload, expression, steps);
   if (resolved !== undefined) return { value: resolved, resolvedAsPath: true };
   return { value: expression, resolvedAsPath: false };
 }
@@ -183,10 +215,15 @@ export function asComparator(value: unknown): Comparator {
  * from the payload via resolvePath. A path that doesn't resolve becomes "" so
  * urls/bodies don't carry a literal "{{…}}" into the request. Object/array
  * values are JSON-stringified (useful when a body interpolates a sub-object).
+ * Pass the run's `steps` map to also resolve {{steps.<nodeId>.output.<path>}}.
  */
-export function interpolate(template: string, payload: unknown): string {
+export function interpolate(
+  template: string,
+  payload: unknown,
+  steps?: StepOutputs,
+): string {
   return template.replace(/\{\{\s*([^}]+?)\s*\}\}/g, (_match, rawPath: string) => {
-    const value = resolvePath(payload, rawPath.trim());
+    const value = resolvePath(payload, rawPath.trim(), steps);
     if (value === undefined || value === null) return "";
     if (typeof value === "string") return value;
     if (typeof value === "number" || typeof value === "boolean") {

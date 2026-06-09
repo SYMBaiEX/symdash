@@ -2,14 +2,18 @@
 
 /**
  * ProfileSection — the viewer's public identity. Reads api.users.viewer and
- * writes api.users.updateProfile. Two backed fields:
+ * writes api.users.updateProfile + api.friends.setUsername. Three backed fields:
  *   • displayName — free text (trimmed; empty clears to undefined).
+ *   • username    — the unique @handle friends use to add you (FriendsPanel's
+ *                   "add by username" flow). Normalized lowercase, validated
+ *                   client-side against the same 3–20 [a-z0-9_] rule the
+ *                   backend enforces; uniqueness ("taken") errors from
+ *                   friends.setUsername surface inline on the field.
  *   • avatarUrl   — optional remote image (validated http(s); verified to load,
- *                   falling back to the initials glyph). Both are accepted by
- *                   updateProfile and surfaced on viewer.profile.
+ *                   falling back to the initials glyph).
  *
  * Resilient: while the query is loading we show skeletons; mutations throw and
- * are surfaced via toast.
+ * are surfaced via toast (plus the inline username error).
  */
 
 import { useEffect, useMemo, useState } from "react";
@@ -32,6 +36,10 @@ import {
 
 const DISPLAY_NAME_MAX = 60;
 const AVATAR_URL_MAX = 512;
+const USERNAME_MAX = 20;
+
+/** Mirrors the friends.setUsername server rule: 3–20 of [a-z0-9_]. */
+const USERNAME_RE = /^[a-z0-9_]{3,20}$/;
 
 /** http(s) URL that plausibly points at an image (loose; load is verified). */
 function isValidHttpUrl(value: string): boolean {
@@ -78,29 +86,38 @@ function useAvatarStatus(url: string): AvatarStatus {
 export function ProfileSection() {
   const viewer = useQuery(api.users.viewer);
   const updateProfile = useMutation(api.users.updateProfile);
+  const setUsernameMutation = useMutation(api.friends.setUsername);
 
   const [displayName, setDisplayName] = useState("");
+  const [username, setUsername] = useState("");
   const [avatarUrl, setAvatarUrl] = useState("");
   const [saving, setSaving] = useState(false);
   const [dirty, setDirty] = useState(false);
+  /** Server-side username rejection (taken / invalid) surfaced on the field. */
+  const [usernameServerError, setUsernameServerError] = useState<string | undefined>();
 
   // Sync local edit buffers from the authoritative profile values. Keyed only
   // on the primitive values (not the query object, whose identity changes on
   // every push) so an in-progress edit is never clobbered by an unrelated
   // re-push. When the backing value genuinely changes, re-seed and clear dirty.
   const serverDisplayName = viewer?.profile?.displayName ?? "";
+  const serverUsername = viewer?.profile?.username ?? "";
   const serverAvatarUrl = viewer?.profile?.avatarUrl ?? "";
   useEffect(() => {
     if (viewer === undefined) return;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- syncing local edit buffer from an async Convex query value
     setDisplayName(serverDisplayName);
-     
+
+    setUsername(serverUsername);
+
     setAvatarUrl(serverAvatarUrl);
-     
+
     setDirty(false);
+
+    setUsernameServerError(undefined);
     // viewer presence gate is intentionally excluded from re-seeding triggers.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [serverDisplayName, serverAvatarUrl]);
+  }, [serverDisplayName, serverUsername, serverAvatarUrl]);
 
   const avatarStatus = useAvatarStatus(avatarUrl);
   const avatarUrlError = useMemo(
@@ -108,6 +125,21 @@ export function ProfileSection() {
     [avatarUrl],
   );
   const showImage = !!avatarUrl.trim() && avatarStatus === "ok";
+
+  // Username: only validated when it actually changed. Once set, a handle can
+  // be changed but not removed (the backend has no "clear username" path).
+  const usernameChanged = username !== serverUsername;
+  const usernameFormatError = useMemo(() => {
+    if (!usernameChanged) return undefined;
+    if (!username && serverUsername) {
+      return "A username can't be removed — pick a new one instead.";
+    }
+    if (username && !USERNAME_RE.test(username)) {
+      return "3–20 characters: lowercase letters, numbers, underscore.";
+    }
+    return undefined;
+  }, [usernameChanged, username, serverUsername]);
+  const usernameError = usernameFormatError ?? usernameServerError;
 
   const initials = useMemo(
     () =>
@@ -121,16 +153,36 @@ export function ProfileSection() {
     [displayName, viewer?.email],
   );
 
-  const canSave = dirty && !saving && !avatarUrlError;
+  const canSave = dirty && !saving && !avatarUrlError && !usernameFormatError;
 
   async function handleSave() {
     if (!canSave) return;
     setSaving(true);
+    setUsernameServerError(undefined);
     try {
       await updateProfile({
         displayName: displayName.trim() || undefined,
         avatarUrl: avatarUrl.trim() || undefined,
       });
+
+      // Username goes through friends.setUsername (uniqueness + normalization).
+      // Only called when it actually changed so an untouched handle never
+      // round-trips. A rejection ("taken") lands inline on the field.
+      if (usernameChanged && username) {
+        try {
+          await setUsernameMutation({ username });
+        } catch (err) {
+          const message =
+            err instanceof Error ? err.message : "Couldn't set that username.";
+          // Convex prefixes thrown errors; keep just the human-readable tail.
+          const clean = message.split("Uncaught Error:").pop()?.trim() || message;
+          setUsernameServerError(clean);
+          toast.error("Username not saved", { description: clean });
+          announce(`Username not saved. ${clean}`, "assertive");
+          return; // keep the form dirty so the user can fix + retry
+        }
+      }
+
       toast.success("Profile updated", {
         description: "Your identity has been saved.",
       });
@@ -216,6 +268,47 @@ export function ProfileSection() {
                 placeholder="Your display name"
                 className="h-10 rounded-xl"
               />
+            </SettingsField>
+
+            {/* Username — backed by friends.setUsername (unique @handle). */}
+            <SettingsField
+              label="Username"
+              htmlFor="username"
+              hint="Your unique @handle — friends add you by username."
+              error={usernameError}
+              trailing={
+                <span className="font-mono text-[10px] tabular-nums text-muted-foreground/45">
+                  {username.length}/{USERNAME_MAX}
+                </span>
+              }
+            >
+              <div className="relative">
+                <span
+                  aria-hidden
+                  className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-muted-foreground/60"
+                >
+                  @
+                </span>
+                <Input
+                  id="username"
+                  value={username}
+                  maxLength={USERNAME_MAX}
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  aria-invalid={!!usernameError}
+                  onChange={(e) => {
+                    // Normalize as the backend would: lowercase, no stray chars.
+                    setUsername(
+                      e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, ""),
+                    );
+                    setUsernameServerError(undefined);
+                    setDirty(true);
+                  }}
+                  placeholder="your_handle"
+                  className="h-10 rounded-xl pl-8"
+                />
+              </div>
             </SettingsField>
 
             {/* Avatar URL — backed by updateProfile.avatarUrl. */}

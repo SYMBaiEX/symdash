@@ -1,7 +1,55 @@
-import { query, mutation, internalMutation } from "./_generated/server";
+import {
+  query,
+  mutation,
+  internalMutation,
+  type MutationCtx,
+} from "./_generated/server";
 import { v } from "convex/values";
+import type { Id } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
 import { requireViewer, now } from "./lib/access";
+
+// ---------------------------------------------------------------------------
+// Push preference filtering
+//
+// Users can opt out of web push per category (profiles.notificationPrefs,
+// written by users.setNotificationPrefs). Only PUSH delivery is filtered here —
+// the in-app notification row always inserts so nothing is silently lost.
+// A notification `type` maps onto one of the three preference buckets; types
+// outside every bucket (e.g. system/billing) always push.
+// ---------------------------------------------------------------------------
+
+type PrefBucket = "approvals" | "mentions" | "tasks";
+
+/** Map a notification type string onto its preference bucket (null = always). */
+function prefBucketFor(type: string): PrefBucket | null {
+  // approval_required / approval_requested / approval_approved / …
+  if (type.startsWith("approval")) return "approvals";
+  // Personal pings: DMs, group DMs, and explicit @mentions.
+  if (type === "dm" || type === "dm_group" || type.startsWith("mention")) {
+    return "mentions";
+  }
+  // task_completed / task_failed / task_* status changes.
+  if (type.startsWith("task")) return "tasks";
+  return null;
+}
+
+/** Should we fan out a web push of this type to this user? Missing prefs = yes. */
+async function pushAllowed(
+  ctx: MutationCtx,
+  userId: Id<"users">,
+  type: string,
+): Promise<boolean> {
+  const bucket = prefBucketFor(type);
+  if (!bucket) return true;
+  const profile = await ctx.db
+    .query("profiles")
+    .withIndex("by_user", (q) => q.eq("userId", userId))
+    .unique();
+  const prefs = profile?.notificationPrefs;
+  if (!prefs) return true;
+  return prefs[bucket];
+}
 
 // ---------------------------------------------------------------------------
 // Public queries
@@ -134,7 +182,9 @@ export const create = internalMutation({
     });
 
     // Fan out a web push to the recipient's installed devices (best-effort).
-    if (args.userId) {
+    // Honors the recipient's per-type push prefs — the in-app row above always
+    // inserts; only the push is skipped for an opted-out category.
+    if (args.userId && (await pushAllowed(ctx, args.userId, args.type))) {
       await ctx.scheduler.runAfter(0, internal.pushNode.deliver, {
         userId: args.userId,
         payload: {
@@ -195,10 +245,12 @@ export const createForCompanyMembers = internalMutation({
       ),
     );
 
-    // Fan out web push to each member's devices (best-effort).
+    // Fan out web push to each member's devices (best-effort), skipping anyone
+    // who opted out of this category. In-app rows above still insert for all.
     await Promise.all(
-      members.map((member) =>
-        ctx.scheduler.runAfter(0, internal.pushNode.deliver, {
+      members.map(async (member) => {
+        if (!(await pushAllowed(ctx, member.userId, args.type))) return;
+        await ctx.scheduler.runAfter(0, internal.pushNode.deliver, {
           userId: member.userId,
           payload: {
             title: args.title,
@@ -206,8 +258,8 @@ export const createForCompanyMembers = internalMutation({
             url: args.link ?? "/command-center",
             tag: args.type,
           },
-        }),
-      ),
+        });
+      }),
     );
 
     return ids;

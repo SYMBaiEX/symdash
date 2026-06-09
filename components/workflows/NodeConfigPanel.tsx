@@ -14,7 +14,10 @@ import {
   CheckCircle2,
   CircleSlash,
   Loader2,
+  Check,
+  Link2,
 } from "lucide-react";
+import { toast } from "sonner";
 
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
@@ -66,6 +69,8 @@ export interface NodeConfigPanelProps {
   companyId?: Id<"companies">;
   /** Auth nodes in the current graph, offered by the credential picker. */
   authNodes?: AuthNodeRef[];
+  /** The workflow being edited — enables the webhook-URL field (optional). */
+  workflowId?: Id<"workflows">;
 }
 
 export function NodeConfigPanel({
@@ -78,6 +83,7 @@ export function NodeConfigPanel({
   className,
   companyId,
   authNodes = [],
+  workflowId,
 }: NodeConfigPanelProps) {
   const updateNodeInternals = useUpdateNodeInternals();
 
@@ -103,6 +109,7 @@ export function NodeConfigPanel({
               updateNodeInternals={updateNodeInternals}
               companyId={companyId}
               authNodes={authNodes}
+              workflowId={workflowId}
             />
           </motion.div>
         ) : (
@@ -136,6 +143,7 @@ function ConfigBody({
   updateNodeInternals,
   companyId,
   authNodes,
+  workflowId,
 }: {
   node: AppNode;
   readOnly: boolean;
@@ -146,6 +154,7 @@ function ConfigBody({
   updateNodeInternals: (id: string | string[]) => void;
   companyId?: Id<"companies">;
   authNodes: AuthNodeRef[];
+  workflowId?: Id<"workflows">;
 }) {
   const spec = NODE_SPECS[node.data.nodeType];
   const Icon = spec.icon;
@@ -218,6 +227,12 @@ function ConfigBody({
               }}
             />
           ))}
+
+          {/* Webhook triggers surface their live inbound URL (minted on
+              publish — see workflows.publishWorkflow / getWorkflowWebhook). */}
+          {node.data.nodeType === "webhook" ? (
+            <WebhookUrlField workflowId={workflowId} />
+          ) : null}
 
           {/* Notes */}
           <Field label="Notes">
@@ -542,7 +557,9 @@ function TransformPreview({ data }: { data: Record<string, unknown> }) {
     }
     if (language === "js") {
       setOutput(null);
-      setError("JS transforms run as JSONata where possible; preview is JSONata-only.");
+      setError(
+        "JavaScript transforms are no longer supported — switch the language to JSONata.",
+      );
       return;
     }
     let payload: unknown;
@@ -633,6 +650,100 @@ function AuthStatusField({
   return (
     <Field label="Credential status">
       <CredentialStatusPill integrationKey={integrationKey} status={status} />
+    </Field>
+  );
+}
+
+/**
+ * Live inbound URL for a webhook trigger node. The slug is minted when the
+ * workflow is PUBLISHED (workflows.publishWorkflow upserts the
+ * integrationWebhooks row), so before publish we show a hint instead. The URL
+ * targets the Convex HTTP-actions origin: NEXT_PUBLIC_CONVEX_URL with
+ * `.convex.cloud` swapped for `.convex.site`, + /workflows/hook/<slug>.
+ */
+function WebhookUrlField({ workflowId }: { workflowId?: Id<"workflows"> }) {
+  const hook = useQuery(
+    api.workflows.getWorkflowWebhook,
+    workflowId ? { workflowId } : "skip",
+  );
+  const [copied, setCopied] = React.useState(false);
+
+  const url = React.useMemo(() => {
+    if (!hook?.slug) return null;
+    const base = (process.env.NEXT_PUBLIC_CONVEX_URL ?? "")
+      .replace(".convex.cloud", ".convex.site")
+      .replace(/\/$/, "");
+    if (!base) return null;
+    return `${base}/workflows/hook/${hook.slug}`;
+  }, [hook]);
+
+  const copy = React.useCallback(async () => {
+    if (!url) return;
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopied(true);
+      toast.success("Webhook URL copied");
+      window.setTimeout(() => setCopied(false), 1500);
+    } catch {
+      toast.error("Could not copy — select the URL manually");
+    }
+  }, [url]);
+
+  if (!workflowId) return null;
+
+  return (
+    <Field
+      label="Webhook URL"
+      hint={
+        url
+          ? hook?.hasSecret
+            ? "POST JSON here with the x-webhook-secret header to trigger a run."
+            : "POST JSON here to trigger a run."
+          : undefined
+      }
+    >
+      {url ? (
+        <>
+          <div className="flex items-center gap-1.5">
+            <Input
+              readOnly
+              value={url}
+              onFocus={(e) => e.currentTarget.select()}
+              className="h-9 font-mono text-[11px]"
+              aria-label="Webhook URL"
+            />
+            <Button
+              type="button"
+              variant="outline"
+              size="icon"
+              onClick={() => void copy()}
+              className="size-9 shrink-0"
+              aria-label="Copy webhook URL"
+            >
+              {copied ? (
+                <Check className="size-3.5 text-[var(--chart-4)]" aria-hidden />
+              ) : (
+                <Copy className="size-3.5" aria-hidden />
+              )}
+            </Button>
+          </div>
+          {hook && !hook.enabled ? (
+            <p className="mt-1.5 flex items-start gap-1.5 rounded-lg bg-[var(--color-status-warning)]/12 px-2.5 py-1.5 text-[11px] text-[var(--color-status-warning)]">
+              <CircleSlash className="mt-px size-3.5 shrink-0" aria-hidden />
+              <span className="min-w-0">
+                Disabled — republish with this webhook trigger to re-enable it.
+              </span>
+            </p>
+          ) : null}
+        </>
+      ) : (
+        <p className="flex items-start gap-1.5 rounded-lg bg-muted/40 px-2.5 py-1.5 text-[11px] text-muted-foreground">
+          <Link2 className="mt-px size-3.5 shrink-0" aria-hidden />
+          <span className="min-w-0">
+            Publish this workflow to mint its inbound webhook URL.
+          </span>
+        </p>
+      )}
     </Field>
   );
 }

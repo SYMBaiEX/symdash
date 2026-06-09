@@ -14,6 +14,10 @@ import {
   now,
 } from "./lib/access";
 import { stationForTaskType } from "@/lib/catalog";
+import {
+  applyIntegrationApprovalDecision,
+  type IntegrationApprovalPayload,
+} from "./integrations";
 
 // ---------------------------------------------------------------------------
 // Shared task-routing helpers
@@ -183,6 +187,14 @@ export const create = mutation({
 
       await ctx.scheduler.runAfter(0, internal.taskWorkflow.startTaskWorkflow, { taskId });
     }
+
+    // Event trigger delivery: published workflows listening for task.created
+    // fire with the new task as input (fire-and-forget — never blocks create).
+    await ctx.scheduler.runAfter(0, internal.workflows.dispatchEventTrigger, {
+      companyId: args.companyId,
+      event: "task.created",
+      payload: { taskId, title: args.title, goal: args.goal, taskType: args.taskType, status },
+    });
 
     return { taskId };
   },
@@ -1055,6 +1067,23 @@ export const agentDecideApproval = internalMutation({
       decidedAt: ts,
     });
 
+    // Integration approvals: approving flips the companyIntegrations row to
+    // connected/prod (same effect as internal.integrations.markConnectedProd);
+    // rejecting records lastErrorMessage. Mirrors approvals.decide — this path
+    // previously only handled taskId effects, so an agent approving a
+    // production integration did nothing.
+    if (approval.type === "integration") {
+      const payload = (approval.payload ?? {}) as IntegrationApprovalPayload;
+      if (payload.integrationKey) {
+        await applyIntegrationApprovalDecision(ctx, {
+          companyId: approval.companyId,
+          integrationKey: payload.integrationKey,
+          decision: args.decision,
+          note,
+        });
+      }
+    }
+
     if (approval.taskId) {
       const task = await ctx.db.get(approval.taskId);
       if (task) {
@@ -1153,6 +1182,22 @@ export const complete = internalMutation({
       error: args.error,
       updatedAt: ts,
     });
+
+    // Event trigger delivery: workflows listening for task.completed /
+    // task.failed fire with the outcome as input (fire-and-forget).
+    const task = await ctx.db.get(args.taskId);
+    if (task) {
+      await ctx.scheduler.runAfter(0, internal.workflows.dispatchEventTrigger, {
+        companyId: task.companyId,
+        event: args.failed ? "task.failed" : "task.completed",
+        payload: {
+          taskId: args.taskId,
+          title: task.title,
+          taskType: task.taskType,
+          error: args.error,
+        },
+      });
+    }
   },
 });
 

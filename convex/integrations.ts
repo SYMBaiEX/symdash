@@ -431,8 +431,12 @@ export const connect = mutation({
       });
     }
 
-    // If production and approval policy requires it, create approval + notification
-    if (needsApproval) {
+    // If production and approval policy requires it, create approval +
+    // notification — unless one is already pending (no duplicate requests).
+    if (
+      needsApproval &&
+      !(await hasPendingIntegrationApproval(ctx, args.companyId, args.key))
+    ) {
       await ctx.db.insert("approvals", {
         companyId: args.companyId,
         type: "integration",
@@ -524,28 +528,33 @@ export const setMode = mutation({
         updatedAt: ts,
       });
 
-      await ctx.db.insert("approvals", {
-        companyId: args.companyId,
-        type: "integration",
-        title: `Connect ${def.name} in production`,
-        description: `Mode switch requested for ${def.name} to production. Approve to activate production access.`,
-        payload: { integrationKey: args.key, instanceId: existing._id },
-        riskLevel: "high",
-        status: "pending",
-        requestedBy: "system",
-        requestedAt: ts,
-      });
+      // Skip if a request is already pending — no duplicate approval rows.
+      if (
+        !(await hasPendingIntegrationApproval(ctx, args.companyId, args.key))
+      ) {
+        await ctx.db.insert("approvals", {
+          companyId: args.companyId,
+          type: "integration",
+          title: `Connect ${def.name} in production`,
+          description: `Mode switch requested for ${def.name} to production. Approve to activate production access.`,
+          payload: { integrationKey: args.key, instanceId: existing._id },
+          riskLevel: "high",
+          status: "pending",
+          requestedBy: "system",
+          requestedAt: ts,
+        });
 
-      await ctx.db.insert("notifications", {
-        companyId: args.companyId,
-        type: "approval_required",
-        title: `Production approval needed: ${def.name}`,
-        body: `Switching ${def.name} to production mode requires your approval.`,
-        level: "approval",
-        read: false,
-        data: { integrationKey: args.key },
-        createdAt: ts,
-      });
+        await ctx.db.insert("notifications", {
+          companyId: args.companyId,
+          type: "approval_required",
+          title: `Production approval needed: ${def.name}`,
+          body: `Switching ${def.name} to production mode requires your approval.`,
+          level: "approval",
+          read: false,
+          data: { integrationKey: args.key },
+          createdAt: ts,
+        });
+      }
     } else {
       // sandbox switch or policy === "never" — apply immediately
       const newStatus = args.mode === "sandbox" ? "sandbox" : "connected";
@@ -568,8 +577,10 @@ export const setMode = mutation({
  * Resolve provider metadata (name, provider, approvalPolicy, scopes) by key,
  * checking DB rows first (company-private then global), then the in-code
  * catalog. Returns null when the key is unknown. Mutation ctx only.
+ * Exported so the credential vault (credentials.ts) can apply the same
+ * approval policy before activating a key in prod.
  */
-async function resolveProviderMeta(
+export async function resolveProviderMeta(
   ctx: MutationCtx,
   companyId: Id<"companies">,
   providerKey: string,
@@ -683,7 +694,14 @@ export const connectIntegration = mutation({
       });
     }
 
-    if (needsApproval) {
+    if (
+      needsApproval &&
+      !(await hasPendingIntegrationApproval(
+        ctx,
+        args.companyId,
+        args.integrationKey,
+      ))
+    ) {
       await ctx.db.insert("approvals", {
         companyId: args.companyId,
         type: "integration",
@@ -751,94 +769,11 @@ export const disconnectIntegration = mutation({
   },
 });
 
-/**
- * Store (or rotate) a credential for an integration.
- *
- * SECURITY NOTE: the secret is base64-encoded for now — this is NOT real
- * encryption. A follow-up must replace this with envelope/KMS encryption before
- * any production secret is stored. The encoded blob lives in
- * integrationCredentials.encrypted; non-secret lifecycle metadata (tokenType,
- * scope, expiry) is stored alongside it.
- */
-export const setIntegrationCredential = mutation({
-  args: {
-    companyId: v.id("companies"),
-    integrationKey: v.string(),
-    kind: v.union(v.literal("api_key"), v.literal("oauth")),
-    // The raw secret material (api key, or JSON-stringified OAuth token bundle).
-    secret: v.string(),
-    // Non-secret OAuth lifecycle metadata (optional).
-    tokenType: v.optional(v.string()),
-    scope: v.optional(v.string()),
-    expiresAt: v.optional(v.number()),
-    refreshExpiresAt: v.optional(v.number()),
-    meta: v.optional(v.any()),
-  },
-  handler: async (ctx, args) => {
-    await requireCompany(ctx, args.companyId);
-
-    const ts = now();
-    // TODO(security): replace base64 with real encryption (KMS / envelope).
-    const encrypted = Buffer.from(args.secret, "utf8").toString("base64");
-
-    const existing = await ctx.db
-      .query("integrationCredentials")
-      .withIndex("by_company_key", (q) =>
-        q
-          .eq("companyId", args.companyId)
-          .eq("integrationKey", args.integrationKey),
-      )
-      .unique();
-
-    let credId: Id<"integrationCredentials">;
-
-    if (existing) {
-      await ctx.db.patch(existing._id, {
-        kind: args.kind,
-        encrypted,
-        providerKey: args.integrationKey,
-        tokenType: args.tokenType,
-        scope: args.scope,
-        expiresAt: args.expiresAt,
-        refreshExpiresAt: args.refreshExpiresAt,
-        meta: args.meta ?? existing.meta,
-        rotatedAt: ts,
-      });
-      credId = existing._id;
-    } else {
-      credId = await ctx.db.insert("integrationCredentials", {
-        companyId: args.companyId,
-        integrationKey: args.integrationKey,
-        providerKey: args.integrationKey,
-        kind: args.kind,
-        encrypted,
-        tokenType: args.tokenType,
-        scope: args.scope,
-        expiresAt: args.expiresAt,
-        refreshExpiresAt: args.refreshExpiresAt,
-        obtainedAt: ts,
-        meta: args.meta,
-        createdAt: ts,
-      });
-    }
-
-    // Link the credential to the connection row if one exists.
-    const conn = await ctx.db
-      .query("companyIntegrations")
-      .withIndex("by_company_key", (q) =>
-        q
-          .eq("companyId", args.companyId)
-          .eq("integrationKey", args.integrationKey),
-      )
-      .unique();
-    if (conn && conn.credentialRef !== credId) {
-      await ctx.db.patch(conn._id, { credentialRef: credId, updatedAt: ts });
-    }
-
-    // Never return the secret material.
-    return { credentialId: credId, stored: true };
-  },
-});
+// NOTE: a public `setIntegrationCredential` mutation used to live here. It
+// base64-"encoded" raw secrets into integrationCredentials.encrypted — the same
+// column the real AES-256-GCM vault (convex/credentials.ts + lib/crypto.ts)
+// reads — and had no UI callers. It was deleted as a security hazard; all
+// credential writes now go through credentials.saveCredential (encrypted).
 
 // ---------------------------------------------------------------------------
 // Custom provider registration (Integration Builder Agent)
@@ -960,35 +895,140 @@ export const registerCustomProvider = mutation({
 });
 
 // ---------------------------------------------------------------------------
+// Shared approval-decision plumbing (used by approvals.decide and
+// tasks.agentDecideApproval so deciding a type-"integration" approval actually
+// flips the connection — previously both decision paths only handled taskId
+// effects and approving a production integration did nothing).
+// ---------------------------------------------------------------------------
+
+/** Payload shape stored on type-"integration" approvals rows. */
+export type IntegrationApprovalPayload = {
+  integrationKey?: string;
+  instanceId?: Id<"companyIntegrations">;
+};
+
+/**
+ * True when an undecided type-"integration" approval already exists for this
+ * integration key. Used to (a) avoid stacking duplicate prod requests when the
+ * operator re-submits, and (b) let the UI disable the re-submit affordance.
+ */
+export async function hasPendingIntegrationApproval(
+  ctx: QueryCtx | MutationCtx,
+  companyId: Id<"companies">,
+  integrationKey: string,
+): Promise<boolean> {
+  const pending = await ctx.db
+    .query("approvals")
+    .withIndex("by_company_status", (q) =>
+      q.eq("companyId", companyId).eq("status", "pending"),
+    )
+    .collect();
+  return pending.some(
+    (a) =>
+      a.type === "integration" &&
+      (a.payload as IntegrationApprovalPayload | undefined)?.integrationKey ===
+        integrationKey,
+  );
+}
+
+/**
+ * True when a type-"integration" approval was previously APPROVED for this
+ * integration key — i.e. a human already granted production access, so vault
+ * writes (credentials.ts) may connect in prod without a fresh ceremony.
+ */
+export async function hasApprovedIntegrationGrant(
+  ctx: QueryCtx | MutationCtx,
+  companyId: Id<"companies">,
+  integrationKey: string,
+): Promise<boolean> {
+  const approved = await ctx.db
+    .query("approvals")
+    .withIndex("by_company_status", (q) =>
+      q.eq("companyId", companyId).eq("status", "approved"),
+    )
+    .collect();
+  return approved.some(
+    (a) =>
+      a.type === "integration" &&
+      (a.payload as IntegrationApprovalPayload | undefined)?.integrationKey ===
+        integrationKey,
+  );
+}
+
+/**
+ * Apply the downstream effect of deciding a type-"integration" approval.
+ *
+ * approved → the companyIntegrations row goes "connected"/"prod" (the exact
+ *            effect markConnectedProd performs) and any stale error is cleared.
+ * rejected → the row drops back to sandbox mode with status "error" +
+ *            lastErrorMessage set, so the UI can show WHY prod was denied
+ *            instead of leaving it stuck on "awaiting approval".
+ *
+ * Tolerant of a missing row (e.g. the integration was disconnected while the
+ * approval sat in the queue): returns null and lets the decision itself stand.
+ */
+export async function applyIntegrationApprovalDecision(
+  ctx: MutationCtx,
+  args: {
+    companyId: Id<"companies">;
+    integrationKey: string;
+    decision: "approved" | "rejected";
+    note?: string;
+  },
+): Promise<Doc<"companyIntegrations"> | null> {
+  const existing = await ctx.db
+    .query("companyIntegrations")
+    .withIndex("by_company_key", (q) =>
+      q
+        .eq("companyId", args.companyId)
+        .eq("integrationKey", args.integrationKey),
+    )
+    .unique();
+  if (!existing) return null;
+
+  const ts = now();
+  if (args.decision === "approved") {
+    await ctx.db.patch(existing._id, {
+      status: "connected",
+      mode: "prod",
+      lastErrorMessage: undefined,
+      updatedAt: ts,
+    });
+  } else {
+    await ctx.db.patch(existing._id, {
+      status: "error",
+      mode: "sandbox",
+      lastErrorMessage: args.note
+        ? `Production access rejected: ${args.note}`
+        : "Production access rejected by an operator.",
+      updatedAt: ts,
+    });
+  }
+  return await ctx.db.get(existing._id);
+}
+
+// ---------------------------------------------------------------------------
 // Internal mutations
 // ---------------------------------------------------------------------------
 
 /**
  * Called by the approvals module after a production integration is approved.
- * Marks the integration as connected in prod mode.
+ * Marks the integration as connected in prod mode (delegates to the shared
+ * applyIntegrationApprovalDecision helper the decision paths also use).
  */
 export const markConnectedProd = internalMutation({
   args: { companyId: v.id("companies"), key: v.string() },
   handler: async (ctx, args) => {
-    const existing = await ctx.db
-      .query("companyIntegrations")
-      .withIndex("by_company_key", (q) =>
-        q.eq("companyId", args.companyId).eq("integrationKey", args.key),
-      )
-      .unique();
-
-    if (!existing) {
+    const updated = await applyIntegrationApprovalDecision(ctx, {
+      companyId: args.companyId,
+      integrationKey: args.key,
+      decision: "approved",
+    });
+    if (!updated) {
       throw new Error(
         `Integration ${args.key} row not found for company ${args.companyId}.`,
       );
     }
-
-    await ctx.db.patch(existing._id, {
-      status: "connected",
-      mode: "prod",
-      updatedAt: now(),
-    });
-
-    return await ctx.db.get(existing._id);
+    return updated;
   },
 });

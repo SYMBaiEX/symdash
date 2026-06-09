@@ -18,6 +18,7 @@ import {
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Switch } from "@/components/ui/switch";
 import { StatusBadge } from "@/components/ui/status-badge";
 import {
   Tooltip,
@@ -27,11 +28,13 @@ import {
 } from "@/components/ui/tooltip";
 
 /**
- * Top bar for the builder: back, editable name, dirty indicator, undo/redo, a
- * validation summary, and the three primary actions — Save (saveDraft), Publish
- * (publishWorkflow), Test run (testRun → toast). Action state
- * (saving/publishing/testing) is owned by the builder and passed in so the
- * buttons can show spinners + disable.
+ * Top bar for the builder: back, editable name, dirty indicator, an on/off
+ * Switch for published workflows (active ⇄ paused — paused workflows refuse
+ * to run and their schedule/webhook triggers stop firing), undo/redo, a
+ * validation summary, and the three primary actions — Save (saveDraft),
+ * Publish (publishWorkflow), Test run (opens the input dialog → testRun).
+ * Action state (saving/publishing/testing/togglingStatus) is owned by the
+ * builder and passed in so the controls can show spinners + disable.
  */
 export interface WorkflowToolbarProps {
   name: string;
@@ -52,6 +55,9 @@ export interface WorkflowToolbarProps {
   onSave: () => void;
   onPublish: () => void;
   onTestRun: () => void;
+  /** Pause toggle (active ⇄ paused); only rendered for published workflows. */
+  onToggleStatus?: () => void;
+  togglingStatus?: boolean;
   readOnly?: boolean;
   className?: string;
 }
@@ -75,6 +81,8 @@ export function WorkflowToolbar({
   onSave,
   onPublish,
   onTestRun,
+  onToggleStatus,
+  togglingStatus = false,
   readOnly = false,
   className,
 }: WorkflowToolbarProps) {
@@ -126,6 +134,30 @@ export function WorkflowToolbar({
           }
           className="hidden shrink-0 sm:inline-flex"
         />
+        {/* On/off toggle — only meaningful once published (active ⇄ paused). */}
+        {!readOnly &&
+        onToggleStatus &&
+        (status === "active" || status === "paused") ? (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <span className="inline-flex shrink-0 items-center">
+                <Switch
+                  checked={status === "active"}
+                  disabled={togglingStatus}
+                  onCheckedChange={() => onToggleStatus()}
+                  aria-label={
+                    status === "active" ? "Pause workflow" : "Resume workflow"
+                  }
+                />
+              </span>
+            </TooltipTrigger>
+            <TooltipContent>
+              {status === "active"
+                ? "Pause — triggers stop firing and runs refuse to start"
+                : "Resume — triggers fire again"}
+            </TooltipContent>
+          </Tooltip>
+        ) : null}
         {dirty ? (
           <span className="hidden items-center gap-1 text-[11px] text-muted-foreground md:inline-flex">
             <CircleDot className="size-3 text-primary" aria-hidden />

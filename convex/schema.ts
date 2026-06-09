@@ -178,6 +178,19 @@ export default defineSchema({
     lastActiveAt: v.optional(v.number()),
     /** True for internal system bots (e.g. "Jenni") — not a real human account. */
     isBot: v.optional(v.boolean()),
+    /**
+     * Per-type web-push opt-outs (Settings → Notifications). Only PUSH delivery
+     * is filtered — in-app notification rows always insert. A missing object
+     * means "all on": existing users keep getting everything until they
+     * explicitly opt out.
+     */
+    notificationPrefs: v.optional(
+      v.object({
+        approvals: v.boolean(),
+        mentions: v.boolean(),
+        tasks: v.boolean(),
+      }),
+    ),
   })
     .index("by_user", ["userId"])
     .index("by_username", ["username"]),

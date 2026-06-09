@@ -686,6 +686,13 @@ export const runVoiceReply = internalAction({
           roleKey: a.roleKey,
           isCeo: a.isCeo,
         }));
+      // Voice replies honor the same per-agent tool governance as chat turns
+      // (allow-list + deny rows from the Agent Builder).
+      const governance = company
+        ? await ctx.runQuery(internal.agentTools.getToolGovernance, {
+            agentId: args.agentId,
+          })
+        : null;
       const tools = company
         ? buildAgentTools(ctx, {
             companyId: company._id,
@@ -694,6 +701,8 @@ export const runVoiceReply = internalAction({
             agentName: agent.name,
             teammates,
             allowDelegation: teammates.length > 0,
+            toolsAllowed: governance?.toolsAllowed,
+            toolPermissions: governance?.permissions,
           })
         : voiceReplyTools;
 

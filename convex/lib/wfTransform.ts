@@ -6,8 +6,12 @@ import jsonata from "jsonata";
  *
  * jsonata is pure JavaScript (it does NOT use eval / new Function) and bundles
  * cleanly into the default Convex V8 runtime — verified by evaluating it there.
- * We still keep a structured result type so the caller can surface a clean
- * "js transform not supported" warning + passthrough for the `js` language mode.
+ *
+ * `js` mode is NOT supported: a real JS interpreter would need eval /
+ * new Function, which are FORBIDDEN in the isolate. The builder no longer
+ * offers JavaScript as a language; old saved graphs that still carry
+ * language:"js" FAIL the step loudly (a silent passthrough that reported
+ * "succeeded" was worse — it hid that the transform never ran).
  */
 
 export type TransformLanguage = "jsonata" | "js";
@@ -19,20 +23,25 @@ export type TransformResult =
 /**
  * Run a transform against the running payload. On success the returned `output`
  * REPLACES the payload (per the contract). On a jsonata evaluation/parse error
- * we return `{ ok: false, error }` so the caller can mark the step failed with
- * the engine's own message.
- *
- * `js` mode: a real JS interpreter would need eval / new Function, which are
- * FORBIDDEN in the isolate. Per the contract we attempt to evaluate the same
- * code as JSONata (a superset of simple field-mapping expressions covers most
- * "js" transforms authors actually write); only if THAT fails do we passthrough
- * with a clear unsupported note rather than failing the step.
+ * — or on the unsupported `js` language — we return `{ ok: false, error }` so
+ * the caller marks the step failed with a clear message.
  */
 export async function runTransform(
   language: TransformLanguage,
   code: string,
   payload: unknown,
 ): Promise<TransformResult> {
+  // JavaScript transforms cannot run in the isolate — fail LOUDLY so the
+  // operator re-authors the node instead of trusting a no-op "success".
+  if (language === "js") {
+    return {
+      ok: false,
+      error:
+        "JavaScript transforms are not supported (no eval in the workflow " +
+        "isolate). Re-author this transform as JSONata.",
+    };
+  }
+
   const trimmed = (code ?? "").trim();
 
   // Empty code is a no-op passthrough — nothing to evaluate, not an error.
@@ -40,27 +49,7 @@ export async function runTransform(
     return { ok: true, output: payload, note: "Empty transform — passthrough." };
   }
 
-  if (language === "jsonata") {
-    return evaluateJsonata(trimmed, payload);
-  }
-
-  // language === "js": no safe JS evaluation in the isolate. Try JSONata as a
-  // best-effort (covers `$.field`-style mappings); on failure → passthrough.
-  const attempt = await evaluateJsonata(trimmed, payload);
-  if (attempt.ok) {
-    return {
-      ok: true,
-      output: attempt.output,
-      note: "js transform evaluated as JSONata (no eval in isolate).",
-    };
-  }
-  return {
-    ok: true,
-    output: payload,
-    note:
-      "js transform not supported in isolate — passthrough " +
-      "(use JSONata for in-engine transforms).",
-  };
+  return evaluateJsonata(trimmed, payload);
 }
 
 /** Evaluate a JSONata expression, normalizing the result + errors. */

@@ -179,4 +179,72 @@ http.route({
   handler: calendarOAuthCallback,
 });
 
+/**
+ * Workflow webhook trigger — the public inbound URL minted when a workflow
+ * with a webhook trigger node is published (see workflows.publishWorkflow):
+ *
+ *     POST <convex .site origin>/workflows/hook/<slug>
+ *
+ * The unguessable slug maps to an `integrationWebhooks` row. If the trigger
+ * node configured a secret, the caller must send it as an `x-webhook-secret`
+ * header (mismatch/absence → 401). The JSON body becomes the run's input
+ * (GET deliveries use the query params instead). Dispatch is FIRE-AND-FORGET:
+ * workflows.dispatchWebhookRun creates the run row and schedules the
+ * interpreter, and we answer { runId } immediately — callers poll/subscribe
+ * for the result, the HTTP response never waits on the run.
+ */
+const workflowWebhook = httpAction(async (ctx, request) => {
+  const url = new URL(request.url);
+  const slug = decodeURIComponent(
+    url.pathname.slice("/workflows/hook/".length),
+  ).replace(/\/+$/, "");
+  if (!slug) return jsonResponse({ error: "not_found" }, 404);
+
+  const providedSecret = request.headers.get("x-webhook-secret") ?? undefined;
+
+  // POST: JSON body (non-JSON tolerated as {}). GET: query params.
+  let input: unknown = {};
+  if (request.method === "POST") {
+    try {
+      input = await request.json();
+    } catch {
+      input = {};
+    }
+  } else {
+    input = Object.fromEntries(url.searchParams.entries());
+  }
+
+  const result = await ctx.runMutation(internal.workflows.dispatchWebhookRun, {
+    slug,
+    providedSecret,
+    input,
+  });
+
+  if (!result.ok) {
+    const status =
+      result.code === "unauthorized" ? 401 : result.code === "paused" ? 409 : 404;
+    return jsonResponse({ error: result.code }, status);
+  }
+  return jsonResponse({ runId: result.runId }, 200);
+});
+
+/** Small JSON Response helper for the webhook route. */
+function jsonResponse(body: unknown, status: number): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
+http.route({
+  pathPrefix: "/workflows/hook/",
+  method: "POST",
+  handler: workflowWebhook,
+});
+http.route({
+  pathPrefix: "/workflows/hook/",
+  method: "GET",
+  handler: workflowWebhook,
+});
+
 export default http;

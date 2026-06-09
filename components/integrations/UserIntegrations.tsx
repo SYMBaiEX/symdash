@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { useAction, useQuery } from "convex/react";
+import { useAction, useMutation, useQuery } from "convex/react";
 import * as Lucide from "lucide-react";
 import { toast } from "sonner";
 
@@ -52,7 +52,10 @@ export function UserIntegrations() {
     | { microsoft: boolean; google: boolean }
     | undefined;
   const getAuthUrl = useAction(api.calendar.getAuthUrl);
+  const disconnect = useMutation(api.calendar.disconnect);
   const [busy, setBusy] = React.useState<Provider | null>(null);
+  const [disconnecting, setDisconnecting] =
+    React.useState<Id<"calendarConnections"> | null>(null);
 
   const connect = async (provider: Provider) => {
     setBusy(provider);
@@ -67,6 +70,20 @@ export function UserIntegrations() {
       toast.error("Couldn't start the connection.");
     } finally {
       setBusy(null);
+    }
+  };
+
+  // Removes the connection row + its synced events (calendar.disconnect).
+  const handleDisconnect = async (conn: Connection, label: string) => {
+    setDisconnecting(conn.id);
+    try {
+      const res = await disconnect({ connectionId: conn.id });
+      if (res.ok) toast.success(`${label} disconnected.`);
+      else toast.error("Couldn't disconnect this account.");
+    } catch {
+      toast.error("Couldn't disconnect this account.");
+    } finally {
+      setDisconnecting(null);
     }
   };
 
@@ -110,14 +127,57 @@ export function UserIntegrations() {
                   {conn
                     ? conn.status === "error"
                       ? (conn.lastError ?? "Needs reconnect")
-                      : `Connected${conn.accountEmail ? ` · ${conn.accountEmail}` : ""}`
+                      : conn.status === "expired"
+                        ? "Access expired — reconnect to resume syncing"
+                        : `Connected${conn.accountEmail ? ` · ${conn.accountEmail}` : ""}`
                     : a.desc}
                 </p>
               </div>
               {conn ? (
-                <span className="flex items-center gap-1.5 rounded-full bg-emerald-500/12 px-2.5 py-1 text-[11px] font-semibold text-emerald-400">
-                  <Lucide.Check className="size-3" /> Connected
-                </span>
+                <div className="flex shrink-0 items-center gap-2">
+                  {/* Status chip — healthy (emerald) vs expired (amber) vs error (red). */}
+                  {conn.status === "connected" ? (
+                    <span className="flex items-center gap-1.5 rounded-full bg-emerald-500/12 px-2.5 py-1 text-[11px] font-semibold text-emerald-400">
+                      <Lucide.Check className="size-3" aria-hidden /> Connected
+                    </span>
+                  ) : conn.status === "expired" ? (
+                    <span className="flex items-center gap-1.5 rounded-full bg-amber-500/12 px-2.5 py-1 text-[11px] font-semibold text-amber-400">
+                      <Lucide.Clock className="size-3" aria-hidden /> Expired
+                    </span>
+                  ) : (
+                    <span className="flex items-center gap-1.5 rounded-full bg-red-500/12 px-2.5 py-1 text-[11px] font-semibold text-red-400">
+                      <Lucide.TriangleAlert className="size-3" aria-hidden /> Error
+                    </span>
+                  )}
+
+                  {/* Reconnect — re-runs the OAuth consent flow for unhealthy accounts. */}
+                  {conn.status !== "connected" && (
+                    <button
+                      type="button"
+                      onClick={() => void connect(a.provider)}
+                      disabled={busy === a.provider || !isConfigured}
+                      className="tactile flex h-8 items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.04] px-3 text-xs font-medium text-foreground transition-colors hover:bg-white/[0.08] disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <Lucide.RefreshCw className="size-3" aria-hidden />
+                      {busy === a.provider ? "Opening…" : "Reconnect"}
+                    </button>
+                  )}
+
+                  {/* Disconnect — removes the connection + its synced events. */}
+                  <button
+                    type="button"
+                    onClick={() => void handleDisconnect(conn, a.label)}
+                    disabled={disconnecting === conn.id}
+                    aria-label={`Disconnect ${a.label}`}
+                    className="tactile flex size-8 items-center justify-center rounded-lg border border-white/10 bg-white/[0.04] text-muted-foreground transition-colors hover:border-red-500/30 hover:bg-red-500/10 hover:text-red-400 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    {disconnecting === conn.id ? (
+                      <Lucide.Loader2 className="size-3.5 animate-spin" aria-hidden />
+                    ) : (
+                      <Lucide.Unplug className="size-3.5" aria-hidden />
+                    )}
+                  </button>
+                </div>
               ) : (
                 <button
                   type="button"

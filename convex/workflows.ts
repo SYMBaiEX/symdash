@@ -16,6 +16,7 @@ import { resolveApiKey } from "./lib/integrationAuth";
 import {
   requireCompany,
   tryCompany,
+  tryAgentWorkflowAccess,
   now,
   type AnyCtx,
 } from "./lib/access";
@@ -23,9 +24,11 @@ import {
   resolveExpression,
   compare,
   asComparator,
+  type StepOutputs,
 } from "./lib/wfExpressions";
-import { runTransform, type TransformLanguage } from "./lib/wfTransform";
+import { runTransform } from "./lib/wfTransform";
 import { asMethod, parseHeaders, sendHttpRequest } from "./lib/wfHttp";
+import { cronMatches, getWallClockParts } from "./lib/wfCron";
 
 /**
  * Agent-Ops: Workflows — the visual (n8n/Zapier-style) automation builder.
@@ -133,6 +136,48 @@ async function tryWorkflow(
   return { userId: access.userId, workflow };
 }
 
+// ---------------------------------------------------------------------------
+// Pure graph/dispatch helpers shared by the interpreter + dispatchers.
+// ---------------------------------------------------------------------------
+
+/**
+ * Entry node of a graph: the trigger-family node with no inbound edge wins,
+ * then any node with no inbound edge, then the first node. Mirrors the walk
+ * order the interpreter uses so a pre-created run records the same
+ * triggerNodeId the interpreter would.
+ */
+function findEntryNode(
+  nodes: WorkflowNode[],
+  edges: WorkflowEdge[],
+): WorkflowNode | undefined {
+  const inboundTargets = new Set(edges.map((e) => e.target));
+  return (
+    nodes.find((n) => n.type === "trigger" && !inboundTargets.has(n.id)) ??
+    nodes.find(
+      (n) =>
+        (n.type === "schedule" || n.type === "webhook") &&
+        !inboundTargets.has(n.id),
+    ) ??
+    nodes.find((n) => n.type === "trigger") ??
+    nodes.find((n) => !inboundTargets.has(n.id)) ??
+    nodes[0]
+  );
+}
+
+/**
+ * Unguessable URL slug for inbound workflow webhooks: 24 chars over a
+ * 36-symbol alphabet ≈ 124 bits of entropy from the runtime CSPRNG. (The tiny
+ * modulo bias of 256 % 36 is irrelevant at this entropy level.)
+ */
+function randomSlug(): string {
+  const alphabet = "abcdefghijklmnopqrstuvwxyz0123456789";
+  const bytes = new Uint8Array(24);
+  crypto.getRandomValues(bytes);
+  let out = "";
+  for (const b of bytes) out += alphabet[b % alphabet.length];
+  return out;
+}
+
 // ===========================================================================
 // QUERIES (resilient reads — never throw; null/[]/zeroed on stale ids)
 // ===========================================================================
@@ -208,7 +253,9 @@ export const getWorkflow = query({
 
 /**
  * listRuns — by workflow OR by company (pass exactly one). Resilient: returns
- * [] on stale/inaccessible ids. Newest first, capped.
+ * [] on stale/inaccessible ids. Newest first, capped. Each run carries the
+ * owning workflow's name (`workflowName`, joined per page) so run lists can
+ * label rows without a second query.
  */
 export const listRuns = query({
   args: {
@@ -219,28 +266,41 @@ export const listRuns = query({
   handler: async (ctx, args) => {
     const take = Math.min(Math.max(args.limit ?? 50, 1), 200);
 
+    /** Join the workflow name onto each run of the page (one get per id). */
+    const withNames = async (runs: Doc<"workflowRuns">[]) => {
+      const ids = [...new Set(runs.map((r) => r.workflowId))];
+      const docs = await Promise.all(ids.map((id) => ctx.db.get(id)));
+      const nameById = new Map(ids.map((id, i) => [id, docs[i]?.name ?? null]));
+      return runs.map((r) => ({
+        ...r,
+        workflowName: nameById.get(r.workflowId) ?? null,
+      }));
+    };
+
     if (args.workflowId) {
       const access = await tryWorkflow(ctx, args.workflowId);
       if (!access) return [];
-      return await ctx.db
+      const runs = await ctx.db
         .query("workflowRuns")
         .withIndex("by_workflow", (q) =>
           q.eq("workflowId", args.workflowId as Id<"workflows">),
         )
         .order("desc")
         .take(take);
+      return await withNames(runs);
     }
 
     if (args.companyId) {
       const access = await tryCompany(ctx, args.companyId);
       if (!access) return [];
-      return await ctx.db
+      const runs = await ctx.db
         .query("workflowRuns")
         .withIndex("by_company", (q) =>
           q.eq("companyId", args.companyId as Id<"companies">),
         )
         .order("desc")
         .take(take);
+      return await withNames(runs);
     }
 
     return [];
@@ -248,8 +308,8 @@ export const listRuns = query({
 });
 
 /**
- * getRun(runId) → { run, steps } with steps ordered by execution index.
- * Returns null when the run is missing/inaccessible.
+ * getRun(runId) → { run, steps, workflowName } with steps ordered by execution
+ * index. Returns null when the run is missing/inaccessible.
  */
 export const getRun = query({
   args: { runId: v.id("workflowRuns") },
@@ -266,7 +326,34 @@ export const getRun = query({
       .order("asc")
       .collect();
 
-    return { run, steps };
+    const workflow = await ctx.db.get(run.workflowId);
+    return { run, steps, workflowName: workflow?.name ?? null };
+  },
+});
+
+/**
+ * getWorkflowWebhook(workflowId) → the inbound webhook row minted on publish
+ * (slug + enabled + whether a secret gates it), or null when the workflow has
+ * no webhook trigger / isn't published / isn't accessible. The builder shows
+ * the full URL as `<convex .site origin>/workflows/hook/<slug>`.
+ */
+export const getWorkflowWebhook = query({
+  args: { workflowId: v.id("workflows") },
+  handler: async (ctx, args) => {
+    const access = await tryWorkflow(ctx, args.workflowId);
+    if (!access) return null;
+    const row = await ctx.db
+      .query("integrationWebhooks")
+      .withIndex("by_workflow", (q) => q.eq("workflowId", args.workflowId))
+      .first();
+    if (!row) return null;
+    return {
+      slug: row.slug,
+      enabled: row.enabled,
+      hasSecret: !!row.secret,
+      receiveCount: row.receiveCount,
+      lastReceivedAt: row.lastReceivedAt ?? null,
+    };
   },
 });
 
@@ -417,11 +504,14 @@ export const saveDraft = mutation({
 /**
  * publishWorkflow — mark the draft version published, point currentVersionId at
  * it, supersede the previously-published version, and set the definition active.
+ * Also reconciles the workflow's inbound-webhook row: a webhook trigger node
+ * mints (or re-enables) an `integrationWebhooks` row with an unguessable slug;
+ * removing the webhook trigger disables the row so stale URLs stop firing.
  */
 export const publishWorkflow = mutation({
   args: { workflowId: v.id("workflows") },
   handler: async (ctx, args) => {
-    const { workflow } = await requireWorkflow(ctx, args.workflowId);
+    const { userId, workflow } = await requireWorkflow(ctx, args.workflowId);
     const ts = now();
 
     if (!workflow.draftVersionId) {
@@ -455,7 +545,88 @@ export const publishWorkflow = mutation({
       updatedAt: ts,
     });
 
+    // ── Webhook trigger delivery: upsert the inbound URL row. ────────────────
+    // The slug is minted ONCE per workflow and kept stable across republishes
+    // (external callers keep their URL); only the secret/method/node binding
+    // refresh from the current trigger node's config.
+    const nodes = draft.nodes as unknown as WorkflowNode[];
+    const edges = draft.edges as unknown as WorkflowEdge[];
+    const inbound = new Set(edges.map((e) => e.target));
+    const webhookNode = nodes.find(
+      (n) => n.type === "webhook" && !inbound.has(n.id),
+    );
+    const existingHook = await ctx.db
+      .query("integrationWebhooks")
+      .withIndex("by_workflow", (q) => q.eq("workflowId", args.workflowId))
+      .first();
+
+    if (webhookNode) {
+      const hookData = webhookNode.data as Record<string, unknown> | undefined;
+      const secret =
+        typeof hookData?.secret === "string" && hookData.secret.trim()
+          ? hookData.secret.trim()
+          : undefined;
+      const method =
+        typeof hookData?.method === "string" ? hookData.method : "POST";
+      if (existingHook) {
+        await ctx.db.patch(existingHook._id, {
+          triggerNodeId: webhookNode.id,
+          secret,
+          method,
+          enabled: true,
+          updatedAt: ts,
+        });
+      } else {
+        await ctx.db.insert("integrationWebhooks", {
+          companyId: workflow.companyId,
+          providerKey: "workflow",
+          workflowId: args.workflowId,
+          triggerNodeId: webhookNode.id,
+          slug: randomSlug(),
+          secret,
+          method,
+          enabled: true,
+          receiveCount: 0,
+          createdByUserId: userId,
+          createdAt: ts,
+          updatedAt: ts,
+        });
+      }
+    } else if (existingHook?.enabled) {
+      // The trigger was removed — keep the row (slug stability if it returns)
+      // but stop accepting deliveries.
+      await ctx.db.patch(existingHook._id, { enabled: false, updatedAt: ts });
+    }
+
     return { versionId: draft._id, version: draft.version };
+  },
+});
+
+/**
+ * setWorkflowStatus — the pause toggle. Flips a PUBLISHED workflow between
+ * "active" and "paused" (company-gated like every other mutation here). While
+ * paused, runWorkflow refuses to start and the schedule/webhook dispatchers
+ * skip the workflow. Archived workflows stay archived; never-published drafts
+ * have nothing to pause.
+ */
+export const setWorkflowStatus = mutation({
+  args: {
+    workflowId: v.id("workflows"),
+    status: v.union(v.literal("active"), v.literal("paused")),
+  },
+  handler: async (ctx, args) => {
+    const { workflow } = await requireWorkflow(ctx, args.workflowId);
+    if (workflow.status === "archived") {
+      throw new Error("This workflow is archived — duplicate it to reuse it.");
+    }
+    if (!workflow.currentVersionId) {
+      throw new Error("Publish the workflow before toggling it on or off.");
+    }
+    await ctx.db.patch(args.workflowId, {
+      status: args.status,
+      updatedAt: now(),
+    });
+    return { ok: true, status: args.status };
   },
 });
 
@@ -811,6 +982,49 @@ export const insertStep = internalMutation({
   },
 });
 
+/**
+ * Patch a live step row. The interpreter inserts each step as "running" BEFORE
+ * executing the node (live telemetry for the builder overlays + RunDetail) and
+ * patches it to its terminal status + output/logs/cost afterwards.
+ */
+export const updateStep = internalMutation({
+  args: {
+    stepId: v.id("workflowRunSteps"),
+    status: v.union(
+      v.literal("running"),
+      v.literal("succeeded"),
+      v.literal("failed"),
+      v.literal("skipped"),
+    ),
+    output: v.optional(v.any()),
+    logs: v.optional(
+      v.array(
+        v.object({
+          ts: v.number(),
+          level: v.union(
+            v.literal("debug"),
+            v.literal("info"),
+            v.literal("warn"),
+            v.literal("error"),
+          ),
+          message: v.string(),
+          data: v.optional(v.any()),
+        }),
+      ),
+    ),
+    error: v.optional(v.string()),
+    latencyMs: v.optional(v.number()),
+    costCents: v.optional(v.number()),
+    tokensIn: v.optional(v.number()),
+    tokensOut: v.optional(v.number()),
+    finishedAt: v.optional(v.number()),
+  },
+  handler: async (ctx, args) => {
+    const { stepId, ...patch } = args;
+    await ctx.db.patch(stepId, patch);
+  },
+});
+
 /** Finalize a run + roll the stats up onto the workflow definition. */
 export const finalizeRun = internalMutation({
   args: {
@@ -867,6 +1081,430 @@ export const finalizeRun = internalMutation({
         // Ledger is non-critical for the run result — swallow.
       }
     }
+  },
+});
+
+// ===========================================================================
+// HOUSEKEEPING + TRIGGER DISPATCHERS (cron + webhook entry points)
+// ===========================================================================
+
+/**
+ * reapStaleRuns — cron sweeper (every 10 min, see convex/crons.ts). A run can
+ * orphan in "running" if its action died mid-flight (deploy, crash, isolate
+ * kill); anything older than 30 minutes is marked "timed_out" so dashboards
+ * and the runs list don't show phantom in-flight work forever.
+ */
+export const reapStaleRuns = internalMutation({
+  args: {},
+  handler: async (ctx) => {
+    const STALE_AFTER_MS = 30 * 60 * 1000;
+    const ts = now();
+    const cutoff = ts - STALE_AFTER_MS;
+    // There is no global by-status index on workflowRuns; .filter keeps the
+    // scan server-side and the table is modest + this runs every 10 minutes.
+    const running = await ctx.db
+      .query("workflowRuns")
+      .filter((q) => q.eq(q.field("status"), "running"))
+      .collect();
+    let reaped = 0;
+    for (const run of running) {
+      const startedAt = run.startedAt ?? run.createdAt;
+      if (startedAt > cutoff) continue;
+      await ctx.db.patch(run._id, {
+        status: "timed_out",
+        error: "Timed out / orphaned",
+        finishedAt: ts,
+      });
+      reaped += 1;
+    }
+    return { reaped };
+  },
+});
+
+/**
+ * listScheduleTriggerCandidates — every ACTIVE, published workflow whose entry
+ * node is an enabled `schedule` trigger, with its cron + tz config. Scans the
+ * workflows table (no cross-company index exists and the table is small);
+ * the per-minute dispatcher consumes this.
+ */
+export const listScheduleTriggerCandidates = internalQuery({
+  args: {},
+  handler: async (ctx) => {
+    const workflows = await ctx.db.query("workflows").collect();
+    const candidates: Array<{
+      workflowId: Id<"workflows">;
+      versionId: Id<"workflowVersions">;
+      companyId: Id<"companies">;
+      nodeId: string;
+      cron: string;
+      tz: string;
+    }> = [];
+
+    for (const wf of workflows) {
+      // Paused/archived/draft workflows never fire (#9 pause toggle).
+      if (wf.status !== "active" || !wf.currentVersionId) continue;
+      const version = await ctx.db.get(wf.currentVersionId);
+      if (!version) continue;
+
+      const nodes = version.nodes as unknown as WorkflowNode[];
+      const edges = version.edges as unknown as WorkflowEdge[];
+      const inbound = new Set(edges.map((e) => e.target));
+      const scheduleNode = nodes.find(
+        (n) => n.type === "schedule" && !inbound.has(n.id),
+      );
+      if (!scheduleNode) continue;
+
+      const data = scheduleNode.data as Record<string, unknown> | undefined;
+      if (data?.enabled === false) continue;
+      const cron =
+        typeof data?.cron === "string" && data.cron.trim()
+          ? data.cron.trim()
+          : null;
+      if (!cron) continue;
+      const tz =
+        typeof data?.tz === "string" && data.tz.trim() ? data.tz.trim() : "UTC";
+
+      candidates.push({
+        workflowId: wf._id,
+        versionId: version._id,
+        companyId: wf.companyId,
+        nodeId: scheduleNode.id,
+        cron,
+        tz,
+      });
+    }
+    return candidates;
+  },
+});
+
+/**
+ * dispatchScheduledWorkflows — the per-minute cron entry point (convex/crons.ts)
+ * that makes published schedule-trigger workflows ACTUALLY fire. For each
+ * candidate it projects "now" onto the node's timezone wall clock (Intl),
+ * matches the 5-field cron expression, and hands matched workflows to
+ * recordScheduleFire (which dedupes + creates the run + schedules the
+ * interpreter).
+ */
+export const dispatchScheduledWorkflows = internalAction({
+  args: {},
+  handler: async (ctx): Promise<{ fired: number }> => {
+    const candidates = await ctx.runQuery(
+      internal.workflows.listScheduleTriggerCandidates,
+      {},
+    );
+    if (candidates.length === 0) return { fired: 0 };
+
+    const nowDate = new Date();
+    let fired = 0;
+    for (const c of candidates) {
+      const wallClock = getWallClockParts(nowDate, c.tz);
+      if (!cronMatches(c.cron, wallClock)) continue;
+      try {
+        const res = await ctx.runMutation(internal.workflows.recordScheduleFire, {
+          workflowId: c.workflowId,
+          versionId: c.versionId,
+          companyId: c.companyId,
+          nodeId: c.nodeId,
+        });
+        if (res.fired) fired += 1;
+      } catch {
+        // One workflow's dispatch failure must not starve the rest.
+      }
+    }
+    return { fired };
+  },
+});
+
+/**
+ * recordScheduleFire — transactional half of the schedule dispatcher: dedupe
+ * (the workflows row has no lastScheduledFireAt field, so "another
+ * schedule-triggered run created in the last 60s" is the double-fire guard —
+ * safe because mutations are serializable), insert the run row, and schedule
+ * the interpreter against the pre-created runId.
+ */
+export const recordScheduleFire = internalMutation({
+  args: {
+    workflowId: v.id("workflows"),
+    versionId: v.id("workflowVersions"),
+    companyId: v.id("companies"),
+    nodeId: v.string(),
+  },
+  handler: async (ctx, args): Promise<{ fired: boolean }> => {
+    const workflow = await ctx.db.get(args.workflowId);
+    // Re-check liveness inside the transaction (it may have been paused
+    // between the candidate scan and this mutation).
+    if (
+      !workflow ||
+      workflow.status !== "active" ||
+      workflow.currentVersionId !== args.versionId
+    ) {
+      return { fired: false };
+    }
+
+    const ts = now();
+    const recent = await ctx.db
+      .query("workflowRuns")
+      .withIndex("by_workflow", (q) => q.eq("workflowId", args.workflowId))
+      .order("desc")
+      .take(8);
+    const alreadyFired = recent.some(
+      (r) => r.triggeredBy === "schedule" && r.createdAt > ts - 60_000,
+    );
+    if (alreadyFired) return { fired: false };
+
+    const runId = await ctx.db.insert("workflowRuns", {
+      workflowId: args.workflowId,
+      versionId: args.versionId,
+      companyId: args.companyId,
+      status: "running",
+      triggeredBy: "schedule",
+      triggerNodeId: args.nodeId,
+      retryCount: 0,
+      startedAt: ts,
+      createdAt: ts,
+    });
+    await ctx.scheduler.runAfter(0, internal.workflows.runWorkflow, {
+      workflowId: args.workflowId,
+      versionId: args.versionId,
+      runId,
+      triggeredBy: "schedule",
+    });
+    return { fired: true };
+  },
+});
+
+/**
+ * dispatchEventTrigger — the event leg of trigger delivery (schedule and
+ * webhook are above). Producers (task/approval mutations) schedule this
+ * fire-and-forget with a company id, a dotted event name ("task.created",
+ * "approval.approved", …) and the event payload, which becomes the run input.
+ * A published, active workflow fires when its entry `trigger` node matches:
+ * triggerKind "task_created" ⇔ "task.created", "approval" ⇔
+ * "approval.approved", and triggerKind "event" when its companyEvent text
+ * equals the event name exactly.
+ */
+export const dispatchEventTrigger = internalMutation({
+  args: {
+    companyId: v.id("companies"),
+    event: v.string(),
+    payload: v.optional(v.any()),
+  },
+  handler: async (ctx, args): Promise<{ fired: number }> => {
+    const workflows = await ctx.db
+      .query("workflows")
+      .withIndex("by_company_status", (q) =>
+        q.eq("companyId", args.companyId).eq("status", "active"),
+      )
+      .collect();
+
+    let fired = 0;
+    for (const wf of workflows) {
+      if (!wf.currentVersionId) continue;
+      const version = await ctx.db.get(wf.currentVersionId);
+      if (!version) continue;
+
+      const nodes = version.nodes as unknown as WorkflowNode[];
+      const edges = version.edges as unknown as WorkflowEdge[];
+      const inbound = new Set(edges.map((e) => e.target));
+      const triggerNode = nodes.find(
+        (n) => n.type === "trigger" && !inbound.has(n.id),
+      );
+      if (!triggerNode) continue;
+
+      const data = (triggerNode.data ?? {}) as Record<string, unknown>;
+      const kind =
+        typeof data.triggerKind === "string" ? data.triggerKind : "manual";
+      const named =
+        typeof data.companyEvent === "string" ? data.companyEvent.trim() : "";
+      const matches =
+        (kind === "task_created" && args.event === "task.created") ||
+        (kind === "approval" && args.event === "approval.approved") ||
+        (kind === "event" && named !== "" && named === args.event);
+      if (!matches) continue;
+
+      const ts = now();
+      const runId = await ctx.db.insert("workflowRuns", {
+        workflowId: wf._id,
+        versionId: version._id,
+        companyId: args.companyId,
+        status: "running",
+        triggeredBy: "event",
+        triggerNodeId: triggerNode.id,
+        input: args.payload,
+        retryCount: 0,
+        startedAt: ts,
+        createdAt: ts,
+      });
+      await ctx.scheduler.runAfter(0, internal.workflows.runWorkflow, {
+        workflowId: wf._id,
+        versionId: version._id,
+        runId,
+        triggeredBy: "event",
+        input: args.payload,
+      });
+      fired += 1;
+    }
+    return { fired };
+  },
+});
+
+/**
+ * listAgentTriggerableWorkflows — the published, active workflows an agent has
+ * been granted canTrigger on (Agent Builder grants → agentWorkflowPermissions).
+ * Feeds the `trigger_workflow` chat tool so the model can see its options.
+ */
+export const listAgentTriggerableWorkflows = internalQuery({
+  args: { agentId: v.id("agents") },
+  handler: async (ctx, args) => {
+    const grants = await ctx.db
+      .query("agentWorkflowPermissions")
+      .withIndex("by_agent", (q) => q.eq("agentId", args.agentId))
+      .collect();
+    const out: Array<{
+      workflowId: Id<"workflows">;
+      name: string;
+      description: string | null;
+    }> = [];
+    for (const g of grants) {
+      if (!g.canTrigger) continue;
+      const wf = await ctx.db.get(g.workflowId);
+      if (!wf || wf.status !== "active" || !wf.currentVersionId) continue;
+      out.push({
+        workflowId: wf._id,
+        name: wf.name,
+        description: wf.description ?? null,
+      });
+    }
+    return out;
+  },
+});
+
+/**
+ * dispatchAgentRun — start a workflow on behalf of an agent (the
+ * `trigger_workflow` chat tool). Re-checks the canTrigger grant inside the
+ * transaction, then mirrors the schedule/webhook dispatchers: pre-create the
+ * run row, schedule the interpreter, return the runId immediately.
+ */
+export const dispatchAgentRun = internalMutation({
+  args: {
+    workflowId: v.id("workflows"),
+    agentId: v.id("agents"),
+    roomId: v.optional(v.id("chatRooms")),
+    input: v.optional(v.any()),
+  },
+  handler: async (
+    ctx,
+    args,
+  ): Promise<{ ok: boolean; runId?: Id<"workflowRuns">; error?: string }> => {
+    const allowed = await tryAgentWorkflowAccess(
+      ctx,
+      args.agentId,
+      args.workflowId,
+      args.roomId,
+    );
+    if (!allowed) {
+      return { ok: false, error: "This agent isn't allowed to trigger that workflow." };
+    }
+    const workflow = await ctx.db.get(args.workflowId);
+    if (!workflow || workflow.status !== "active" || !workflow.currentVersionId) {
+      return { ok: false, error: "Workflow is not published and active." };
+    }
+    const version = await ctx.db.get(workflow.currentVersionId);
+    if (!version) return { ok: false, error: "Workflow version missing." };
+
+    const ts = now();
+    const runId = await ctx.db.insert("workflowRuns", {
+      workflowId: workflow._id,
+      versionId: version._id,
+      companyId: workflow.companyId,
+      status: "running",
+      triggeredBy: "agent",
+      triggeredByAgentId: args.agentId,
+      roomId: args.roomId,
+      input: args.input,
+      retryCount: 0,
+      startedAt: ts,
+      createdAt: ts,
+    });
+    await ctx.scheduler.runAfter(0, internal.workflows.runWorkflow, {
+      workflowId: workflow._id,
+      versionId: version._id,
+      runId,
+      triggeredBy: "agent",
+      triggeredByAgentId: args.agentId,
+      roomId: args.roomId,
+      input: args.input,
+    });
+    return { ok: true, runId };
+  },
+});
+
+/**
+ * dispatchWebhookRun — transactional handler behind the public
+ * `/workflows/hook/<slug>` HTTP route (convex/http.ts). Looks up the slug,
+ * verifies the optional shared secret (x-webhook-secret header), creates the
+ * run row, schedules the interpreter fire-and-forget, and bumps the webhook
+ * row's delivery stats. Returns a typed result the HTTP layer maps onto
+ * status codes — it must never throw on caller mistakes.
+ */
+export const dispatchWebhookRun = internalMutation({
+  args: {
+    slug: v.string(),
+    providedSecret: v.optional(v.string()),
+    input: v.optional(v.any()),
+  },
+  handler: async (
+    ctx,
+    args,
+  ): Promise<
+    | { ok: true; runId: Id<"workflowRuns"> }
+    | { ok: false; code: "not_found" | "unauthorized" | "paused" }
+  > => {
+    const hook = await ctx.db
+      .query("integrationWebhooks")
+      .withIndex("by_slug", (q) => q.eq("slug", args.slug))
+      .first();
+    if (!hook || !hook.enabled || !hook.workflowId) {
+      return { ok: false, code: "not_found" };
+    }
+    if (hook.secret && hook.secret !== args.providedSecret) {
+      return { ok: false, code: "unauthorized" };
+    }
+
+    const workflow = await ctx.db.get(hook.workflowId);
+    if (!workflow || !workflow.currentVersionId) {
+      return { ok: false, code: "not_found" };
+    }
+    if (workflow.status !== "active") {
+      return { ok: false, code: "paused" };
+    }
+
+    const ts = now();
+    const runId = await ctx.db.insert("workflowRuns", {
+      workflowId: workflow._id,
+      versionId: workflow.currentVersionId,
+      companyId: workflow.companyId,
+      status: "running",
+      triggeredBy: "webhook",
+      triggerNodeId: hook.triggerNodeId,
+      input: args.input,
+      retryCount: 0,
+      startedAt: ts,
+      createdAt: ts,
+    });
+    await ctx.db.patch(hook._id, {
+      lastReceivedAt: ts,
+      receiveCount: hook.receiveCount + 1,
+      updatedAt: ts,
+    });
+    await ctx.scheduler.runAfter(0, internal.workflows.runWorkflow, {
+      workflowId: workflow._id,
+      versionId: workflow.currentVersionId,
+      runId,
+      triggeredBy: "webhook",
+      input: args.input,
+    });
+    return { ok: true, runId };
   },
 });
 
@@ -930,6 +1568,87 @@ function asPromptString(data: unknown): string {
   return "";
 }
 
+/** A configured agent_decision branch (nodeCatalog dynamicBranches contract). */
+type DecisionBranch = { id: string; label: string };
+
+/** Narrow node.data.branches into the [{ id, label }] the builder stores. */
+function asBranches(value: unknown): DecisionBranch[] {
+  if (!Array.isArray(value)) return [];
+  return value
+    .filter(
+      (b): b is { id: string; label?: unknown } =>
+        !!b && typeof b === "object" && typeof (b as { id?: unknown }).id === "string",
+    )
+    .map((b) => ({
+      id: b.id,
+      label: typeof b.label === "string" && b.label ? b.label : b.id,
+    }));
+}
+
+/**
+ * Parse the model's branch answer down to exactly one branch id. Accepts an
+ * exact id (case-insensitive, ignoring surrounding quotes/punctuation), then
+ * an exact label match, then "exactly one id appears somewhere in the text".
+ * Returns undefined on garbage so the caller can retry / default.
+ */
+function parseBranchChoice(
+  response: string,
+  branches: DecisionBranch[],
+): string | undefined {
+  const cleaned = response.trim().replace(/^["'`\s]+|["'`.\s]+$/g, "");
+  const lower = cleaned.toLowerCase();
+  const exactId = branches.find((b) => b.id.toLowerCase() === lower);
+  if (exactId) return exactId.id;
+  const exactLabel = branches.find((b) => b.label.toLowerCase() === lower);
+  if (exactLabel) return exactLabel.id;
+  const contained = branches.filter((b) =>
+    response.toLowerCase().includes(b.id.toLowerCase()),
+  );
+  if (contained.length === 1) return contained[0].id;
+  return undefined;
+}
+
+/**
+ * Best-effort JSON extraction for llm_prompt outputMode:"json" — strips
+ * markdown fences, then parses; falls back to the outermost {...} / [...]
+ * span. NO eval. Returns ok:false (with the parse error) on garbage so the
+ * caller can fall back to text.
+ */
+function tryParseJsonLoose(
+  raw: string,
+): { ok: true; value: unknown } | { ok: false; error: string } {
+  const unfenced = raw
+    .replace(/^\s*```(?:json)?\s*/i, "")
+    .replace(/\s*```\s*$/, "")
+    .trim();
+  try {
+    return { ok: true, value: JSON.parse(unfenced) as unknown };
+  } catch (err) {
+    // Outermost-span fallback: models sometimes wrap JSON in prose.
+    for (const [open, close] of [
+      ["{", "}"],
+      ["[", "]"],
+    ] as const) {
+      const first = unfenced.indexOf(open);
+      const last = unfenced.lastIndexOf(close);
+      if (first >= 0 && last > first) {
+        try {
+          return {
+            ok: true,
+            value: JSON.parse(unfenced.slice(first, last + 1)) as unknown,
+          };
+        } catch {
+          // Keep falling through to the error return.
+        }
+      }
+    }
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : "JSON parse failed",
+    };
+  }
+}
+
 /**
  * Evaluate a condition node against the running payload, honoring the
  * NODE-DATA CONTRACT:
@@ -944,6 +1663,7 @@ function asPromptString(data: unknown): string {
 function evalCondition(
   data: unknown,
   payload: unknown,
+  steps?: StepOutputs,
 ): {
   result: boolean;
   expression: string;
@@ -990,6 +1710,7 @@ function evalCondition(
   const { value: resolvedLhs, resolvedAsPath } = resolveExpression(
     payload,
     rawExpr.trim(),
+    steps,
   );
   return {
     result: compare(resolvedLhs, comparator, rhs),
@@ -1004,21 +1725,35 @@ function evalCondition(
 /**
  * runWorkflow — sequential interpreter.
  *
- * Walks the graph from the trigger node, following edges. At each node it
- * writes a `workflowRunSteps` row and executes a per-type handler:
+ * ASYNC EXECUTION: dispatchers (testRun, the schedule/webhook dispatchers)
+ * pre-create the run row in "running" state and pass its id via `runId`, then
+ * schedule this action — so callers return the runId IMMEDIATELY and the UI
+ * subscribes to getRun for LIVE telemetry. When `runId` is absent (direct
+ * internal invocation) the interpreter creates the row itself.
+ *
+ * Walks the graph from the trigger node, following edges. Each node's step row
+ * is inserted as "running" BEFORE its handler executes and patched to
+ * succeeded/failed/skipped (with output/logs/latency) afterwards. Handlers:
  *   • trigger              → seed the running payload from `input`.
- *   • llm_prompt /
- *     agent_decision       → chatModel() generateText on node.data.prompt
- *                            (REAL inference; rolls up cost + tokens).
+ *   • llm_prompt           → chatModel() generateText on node.data.prompt,
+ *                            honoring the node's system / temperature /
+ *                            outputMode config (json mode instructs + parses,
+ *                            falling back to text with a log line).
+ *   • agent_decision       → REAL routing: the model must answer with exactly
+ *                            one of the node's configured branch ids
+ *                            (data.branches); the run follows the outgoing
+ *                            edge whose sourceHandle matches (retry once on
+ *                            garbage, then default to the first branch).
  *   • transform            → REAL JSONata evaluation against the payload; the
- *                            result REPLACES the payload (js mode falls back to
- *                            JSONata, else passthrough — no eval in isolate).
+ *                            result REPLACES the payload. JavaScript mode is
+ *                            UNSUPPORTED and fails the step loudly.
  *   • condition            → REAL evaluator: resolve data.expression as a
  *                            dot-path (literal fallback) and apply the
  *                            comparator against data.value, then pick the
  *                            true/false branch by sourceHandle/data.
  *   • api_request          → REAL HTTP for any method (GET/POST/PUT/PATCH/
- *                            DELETE) with JSON body, custom headers, {{path}}
+ *                            DELETE) with JSON body, custom headers, a `query`
+ *                            param map, {{path}} + {{steps.<id>.output.<path>}}
  *                            interpolation, and a resolved Bearer credential
  *                            (via an `auth` node ref or a direct integrationKey).
  *                            The TinyFish web-search integration is special-cased.
@@ -1031,18 +1766,25 @@ function evalCondition(
  *                            backoff, then follows the "exhausted" handle.
  *   • webhook/schedule      → log + passthrough (inbound-trigger wiring seams).
  *
+ * CROSS-STEP DATA: every executed node's output is also kept in a `steps`
+ * map ({ [nodeId]: output }) that {{steps.<nodeId>.output.<path>}} templates
+ * resolve against — the seam for an n8n-style data picker.
+ *
  * LIMITATIONS (intentional, documented):
  *   • Single linear path — at a fork we follow ONE outgoing edge (the matched
- *     branch for conditions, else the first edge). No parallel fan-out / joins.
+ *     branch for conditions/agent decisions, else the first edge). No parallel
+ *     fan-out / joins.
  *   • No approval-pausing/resume, no sub-workflows.
- *   • A hard node cap (MAX_STEPS) guards against cycles.
- *   • Each LLM call is independent; there is no shared variable store beyond
- *     the single `payload` threaded node-to-node.
+ *   • A hard node cap (MAX_STEPS) guards against cycles; hitting it FAILS the
+ *     run (the graph did not finish).
+ *   • A paused/archived workflow refuses to start (#9 pause toggle).
  */
 export const runWorkflow = internalAction({
   args: {
     workflowId: v.id("workflows"),
     versionId: v.optional(v.id("workflowVersions")),
+    /** Pre-created run row (async dispatch). Created here when absent. */
+    runId: v.optional(v.id("workflowRuns")),
     triggeredBy: v.union(
       v.literal("user"),
       v.literal("agent"),
@@ -1102,7 +1844,36 @@ export const runWorkflow = internalAction({
     const workflow = loaded.workflow;
     const version = loaded.version;
     if (!workflow || !version) {
-      return { ok: false, error: "Workflow or runnable version not found." };
+      // A pre-created run row must not be left dangling in "running".
+      if (args.runId) {
+        await ctx.runMutation(internal.workflows.finalizeRun, {
+          runId: args.runId,
+          workflowId: args.workflowId,
+          status: "failed",
+          error: "Workflow or runnable version not found.",
+          latencyMs: Date.now() - start,
+          stepCount: 0,
+        });
+      }
+      return { ok: false, runId: args.runId, error: "Workflow or runnable version not found." };
+    }
+
+    // --- Pause gate (#9): paused/archived definitions never start a run. ---
+    // The schedule/webhook dispatchers also skip these upstream; this is the
+    // backstop for any other dispatch path (test runs included).
+    if (workflow.status === "paused" || workflow.status === "archived") {
+      const error = `Workflow is ${workflow.status} — resume it to run.`;
+      if (args.runId) {
+        await ctx.runMutation(internal.workflows.finalizeRun, {
+          runId: args.runId,
+          workflowId: args.workflowId,
+          status: "cancelled",
+          error,
+          latencyMs: Date.now() - start,
+          stepCount: 0,
+        });
+      }
+      return { ok: false, runId: args.runId, error };
     }
 
     const nodes = version.nodes as unknown as WorkflowNode[];
@@ -1116,25 +1887,23 @@ export const runWorkflow = internalAction({
     }
 
     // Entry node: the trigger; fall back to a node with no inbound edge.
-    const inboundTargets = new Set(edges.map((e) => e.target));
-    const triggerNode =
-      nodes.find((n) => n.type === "trigger") ??
-      nodes.find((n) => !inboundTargets.has(n.id)) ??
-      nodes[0];
+    const triggerNode = findEntryNode(nodes, edges);
 
-    // --- Create the run row. ---
-    const runId = await ctx.runMutation(internal.workflows.insertRun, {
-      workflowId: args.workflowId,
-      versionId: version._id,
-      companyId: workflow.companyId,
-      triggeredBy: args.triggeredBy,
-      triggeredByUserId: args.triggeredByUserId,
-      triggeredByAgentId: args.triggeredByAgentId,
-      roomId: args.roomId,
-      taskId: args.taskId,
-      triggerNodeId: triggerNode?.id,
-      input: args.input,
-    });
+    // --- The run row: reuse the pre-created one (async dispatch) or insert. ---
+    const runId =
+      args.runId ??
+      (await ctx.runMutation(internal.workflows.insertRun, {
+        workflowId: args.workflowId,
+        versionId: version._id,
+        companyId: workflow.companyId,
+        triggeredBy: args.triggeredBy,
+        triggeredByUserId: args.triggeredByUserId,
+        triggeredByAgentId: args.triggeredByAgentId,
+        roomId: args.roomId,
+        taskId: args.taskId,
+        triggerNodeId: triggerNode?.id,
+        input: args.input,
+      }));
 
     if (!triggerNode) {
       await ctx.runMutation(internal.workflows.finalizeRun, {
@@ -1157,6 +1926,14 @@ export const runWorkflow = internalAction({
     let stepIndex = 0;
     let runStatus: "succeeded" | "failed" = "succeeded";
     let runError: string | undefined;
+
+    // Cross-step outputs (#14): nodeId → output, resolvable from any later
+    // node via {{steps.<nodeId>.output.<path>}} (see lib/wfExpressions).
+    const stepsOutputs: StepOutputs = {};
+
+    // The in-flight step row, so a thrown handler can't leave it stuck in
+    // "running" (the outer catch patches it to failed).
+    let openStepId: Id<"workflowRunSteps"> | null = null;
 
     const visited = new Set<string>();
     let cursor: WorkflowNode | undefined = triggerNode;
@@ -1240,6 +2017,34 @@ export const runWorkflow = internalAction({
           }
         }
 
+        // #3: the step's INPUT is the payload as it stands BEFORE the handler
+        // runs. (The old `payload === stepOutput ? undefined : payload` ran
+        // AFTER handlers reassigned `payload`, so transforming nodes always
+        // recorded input: undefined.)
+        const stepInput: unknown = payload;
+
+        // #2: live step telemetry — the row exists in "running" state BEFORE
+        // the handler executes, so the builder overlays + RunDetail stream in
+        // real time; it is patched to its terminal status below.
+        const stepId: Id<"workflowRunSteps"> = await ctx.runMutation(
+          internal.workflows.insertStep,
+          {
+            runId,
+            workflowId: args.workflowId,
+            companyId: workflow.companyId,
+            nodeId: node.id,
+            nodeType: node.type,
+            index: stepIndex,
+            status: "running",
+            input: stepInput,
+            integrationKey,
+            toolKey,
+            agentId: args.triggeredByAgentId,
+            startedAt: stepStart,
+          },
+        );
+        openStepId = stepId;
+
         switch (node.type) {
           case "trigger": {
             // Seed the payload from the run input.
@@ -1248,25 +2053,37 @@ export const runWorkflow = internalAction({
             break;
           }
 
-          case "llm_prompt":
-          case "agent_decision": {
-            // REAL inference via the AI gateway.
+          case "llm_prompt": {
+            // REAL inference via the AI gateway, honoring the node's full
+            // config (#12): system prompt, temperature, and outputMode.
             const prompt = asPromptString(node.data);
             if (!prompt) {
               log("warn", "No prompt configured on node — skipping LLM call.");
               stepStatus = "skipped";
               break;
             }
+            const configuredSystem =
+              typeof nodeData?.system === "string" && nodeData.system.trim()
+                ? nodeData.system.trim()
+                : undefined;
+            const temperature =
+              typeof nodeData?.temperature === "number" &&
+              Number.isFinite(nodeData.temperature)
+                ? nodeData.temperature
+                : undefined;
+            const outputMode = nodeData?.outputMode === "json" ? "json" : "text";
+
             const system =
-              node.type === "agent_decision"
-                ? "You are an automation step inside a workflow. Read the input " +
-                  "context and the instruction, then respond with the decision " +
-                  "or result as plain text. Be concise and deterministic."
-                : "You are an automation step inside a workflow. Follow the " +
-                  "instruction using the provided input context. Respond with " +
-                  "the result as plain text.";
+              configuredSystem ??
+              "You are an automation step inside a workflow. Follow the " +
+                "instruction using the provided input context. Respond with " +
+                "the result as plain text.";
             const userContent =
               `Instruction:\n${prompt}\n\n` +
+              (outputMode === "json"
+                ? "Respond ONLY with a single valid JSON value (object or " +
+                  "array). No prose, no markdown fences.\n\n"
+                : "") +
               `Input context (JSON):\n${JSON.stringify(payload).slice(0, 4000)}`;
 
             const { text, usage } = await generateText({
@@ -1276,14 +2093,152 @@ export const runWorkflow = internalAction({
                   : undefined,
               ),
               system,
+              temperature,
               messages: [{ role: "user", content: userContent }],
             });
             stepCost = estimateCostCents(usage);
             stepTokensIn = usage?.inputTokens;
             stepTokensOut = usage?.outputTokens;
-            stepOutput = { text: text?.trim() ?? "", input: payload };
+
+            const raw = text?.trim() ?? "";
+            if (outputMode === "json") {
+              const parsed = tryParseJsonLoose(raw);
+              if (parsed.ok) {
+                stepOutput = { json: parsed.value, text: raw, input: payload };
+                log("info", "LLM step completed (json output parsed).", {
+                  costCents: stepCost,
+                  tokensIn: stepTokensIn,
+                  tokensOut: stepTokensOut,
+                });
+              } else {
+                // Contract: json parse failure falls back to TEXT output with
+                // a visible log line — it does not fail the step.
+                stepOutput = { text: raw, input: payload };
+                log(
+                  "warn",
+                  "outputMode is json but the response did not parse — falling back to text.",
+                  { error: parsed.error },
+                );
+              }
+            } else {
+              stepOutput = { text: raw, input: payload };
+              log("info", "LLM step completed", {
+                costCents: stepCost,
+                tokensIn: stepTokensIn,
+                tokensOut: stepTokensOut,
+              });
+            }
             payload = stepOutput;
-            log("info", "LLM step completed", {
+            break;
+          }
+
+          case "agent_decision": {
+            // REAL branch routing (#5). The node's configured branches
+            // (nodeCatalog dynamicBranches → data.branches [{ id, label }])
+            // become a closed menu; the model must answer with EXACTLY one
+            // branch id. We then follow the outgoing edge whose sourceHandle
+            // is that id — mirroring how the condition node routes its
+            // true/false handles. One retry on garbage, then default to the
+            // first branch so the run never stalls on a flaky completion.
+            const prompt = asPromptString(node.data);
+            const branches = asBranches(nodeData?.branches);
+            const branchEdges = outgoing.get(node.id) ?? [];
+            if (!prompt) {
+              log("warn", "No routing prompt configured — skipping decision.");
+              stepStatus = "skipped";
+              break;
+            }
+            if (branches.length === 0) {
+              log(
+                "warn",
+                "agent_decision has no branches configured — passing through the first edge.",
+              );
+              stepOutput = payload;
+              break;
+            }
+
+            const menu = branches
+              .map((b) => `  • ${b.id} — ${b.label}`)
+              .join("\n");
+            const idList = branches.map((b) => b.id).join(", ");
+            const system =
+              "You are a deterministic routing step inside an automation " +
+              "workflow. Read the instruction and the input context, then " +
+              "choose ONE branch. Respond with EXACTLY that branch id — " +
+              "nothing else: no prose, no punctuation, no quotes.";
+            const userContent =
+              `Instruction:\n${prompt}\n\n` +
+              `Branches (respond with exactly one id):\n${menu}\n\n` +
+              `Input context (JSON):\n${JSON.stringify(payload).slice(0, 4000)}`;
+            const model = chatModel(
+              typeof nodeData?.model === "string"
+                ? (nodeData.model as string)
+                : undefined,
+            );
+
+            let chosen: string | undefined;
+            let rawText = "";
+            for (let attempt = 0; attempt < 2 && !chosen; attempt++) {
+              const { text, usage } = await generateText({
+                model,
+                system,
+                messages:
+                  attempt === 0
+                    ? [{ role: "user", content: userContent }]
+                    : [
+                        { role: "user", content: userContent },
+                        { role: "assistant", content: rawText },
+                        {
+                          role: "user",
+                          content:
+                            "That was not a valid branch id. Reply with " +
+                            `exactly one of: ${idList}`,
+                        },
+                      ],
+              });
+              stepCost += estimateCostCents(usage);
+              stepTokensIn = (stepTokensIn ?? 0) + (usage?.inputTokens ?? 0);
+              stepTokensOut = (stepTokensOut ?? 0) + (usage?.outputTokens ?? 0);
+              rawText = (text ?? "").trim();
+              chosen = parseBranchChoice(rawText, branches);
+              if (!chosen && attempt === 0) {
+                log("warn", "Decision response was not a valid branch id — retrying once.", {
+                  response: rawText.slice(0, 200),
+                });
+              }
+            }
+            if (!chosen) {
+              chosen = branches[0].id;
+              log(
+                "warn",
+                "Model never returned a valid branch id — defaulting to the first branch.",
+                { response: rawText.slice(0, 200), defaultBranch: chosen },
+              );
+            }
+
+            // Route like the condition node: sourceHandle match first, then a
+            // data.branch label, then the first edge as a last resort.
+            const matchedEdge =
+              branchEdges.find((e) => (e.sourceHandle ?? "") === chosen) ??
+              branchEdges.find((e) => {
+                const label = (
+                  (e.data as Record<string, unknown> | undefined)?.branch as
+                    | string
+                    | undefined
+                )?.toLowerCase();
+                return label === chosen!.toLowerCase();
+              });
+            chosenEdge = matchedEdge ?? branchEdges[0];
+            if (!matchedEdge && chosenEdge) {
+              log(
+                "warn",
+                "No outgoing edge is wired to the chosen branch — following the first edge.",
+                { chosen },
+              );
+            }
+            stepOutput = { decision: chosen, text: rawText, input: payload };
+            payload = stepOutput;
+            log("info", `Agent decision → ${chosen}`, {
               costCents: stepCost,
               tokensIn: stepTokensIn,
               tokensOut: stepTokensOut,
@@ -1293,19 +2248,30 @@ export const runWorkflow = internalAction({
 
           case "transform": {
             // REAL transform — JSONata evaluated against the running payload;
-            // the result REPLACES the payload (NODE-DATA CONTRACT). `js` mode
-            // has no safe interpreter in the isolate, so runTransform attempts
-            // JSONata and otherwise passes the payload through with a warning.
-            const language: TransformLanguage =
-              nodeData?.language === "js" ? "js" : "jsonata";
+            // the result REPLACES the payload (NODE-DATA CONTRACT).
+            // JavaScript mode was removed from the builder; a legacy saved
+            // graph that still carries it FAILS LOUDLY here (#13) instead of
+            // silently passing through as "succeeded".
+            const rawLanguage =
+              typeof nodeData?.language === "string"
+                ? nodeData.language
+                : "jsonata";
+            if (rawLanguage === "js" || rawLanguage === "javascript") {
+              stepStatus = "failed";
+              stepError =
+                "JavaScript transforms are not supported (no eval in the " +
+                "workflow isolate). Re-author this transform as JSONata.";
+              log("error", stepError, { language: rawLanguage });
+              break;
+            }
             const code =
               typeof nodeData?.code === "string" ? nodeData.code : "";
-            const result = await runTransform(language, code, payload);
+            const result = await runTransform("jsonata", code, payload);
             if (!result.ok) {
               stepStatus = "failed";
               stepError = result.error;
               log("error", "Transform failed", {
-                language,
+                language: "jsonata",
                 error: result.error,
               });
               break;
@@ -1314,16 +2280,17 @@ export const runWorkflow = internalAction({
             payload = stepOutput;
             log(
               result.note ? "warn" : "info",
-              result.note ?? `Transform (${language}) applied.`,
+              result.note ?? "Transform (jsonata) applied.",
             );
             break;
           }
 
           case "condition": {
-            // REAL evaluator — resolve the LHS path (literal fallback), apply
+            // REAL evaluator — resolve the LHS path (literal fallback; the
+            // steps map enables steps.<id>.output.<path> expressions), apply
             // the comparator against the RHS literal, then route the matching
             // true/false branch (NODE-DATA CONTRACT).
-            const evald = evalCondition(node.data, payload);
+            const evald = evalCondition(node.data, payload, stepsOutputs);
             log("info", `Condition evaluated → ${evald.result}`, {
               expression: evald.expression || null,
               comparator: evald.comparator,
@@ -1510,15 +2477,36 @@ export const runWorkflow = internalAction({
               log("warn", "Ignoring invalid headers JSON.", { error: headerErr });
             }
 
+            // Node-configured query params (e.g. the seeded Spotify search's
+            // { type, q, limit }) are appended as URL search params; string
+            // values get the same {{path}} interpolation as the URL (#14).
+            const queryParams =
+              nodeData?.query &&
+              typeof nodeData.query === "object" &&
+              !Array.isArray(nodeData.query)
+                ? (nodeData.query as Record<string, unknown>)
+                : undefined;
+
+            // Bodies may be authored as a JSON string OR a structured object
+            // (the seed data uses objects) — stringify objects so {{…}}
+            // templates inside them still interpolate.
+            const bodyTemplate =
+              typeof nodeData?.body === "string"
+                ? nodeData.body
+                : nodeData?.body && typeof nodeData.body === "object"
+                  ? JSON.stringify(nodeData.body)
+                  : undefined;
+
             try {
               const result = await sendHttpRequest({
                 method,
                 url,
-                body:
-                  typeof nodeData?.body === "string" ? nodeData.body : undefined,
+                body: bodyTemplate,
                 headers,
                 bearerToken,
                 payload,
+                steps: stepsOutputs,
+                query: queryParams,
               });
               stepOutput = {
                 status: result.status,
@@ -1659,16 +2647,10 @@ export const runWorkflow = internalAction({
           }
         }
 
-        // Record the step.
-        await ctx.runMutation(internal.workflows.insertStep, {
-          runId,
-          workflowId: args.workflowId,
-          companyId: workflow.companyId,
-          nodeId: node.id,
-          nodeType: node.type,
-          index: stepIndex,
+        // Patch the live step row to its terminal status + telemetry.
+        await ctx.runMutation(internal.workflows.updateStep, {
+          stepId,
           status: stepStatus,
-          input: payload === stepOutput ? undefined : payload,
           output: stepOutput,
           logs,
           error: stepError,
@@ -1676,12 +2658,14 @@ export const runWorkflow = internalAction({
           costCents: stepCost > 0 ? stepCost : undefined,
           tokensIn: stepTokensIn,
           tokensOut: stepTokensOut,
-          integrationKey,
-          toolKey,
-          agentId: args.triggeredByAgentId,
-          startedAt: stepStart,
           finishedAt: Date.now(),
         });
+        openStepId = null;
+
+        // #14: expose this node's output to all later nodes via the
+        // {{steps.<nodeId>.output.<path>}} namespace. A retry replay simply
+        // overwrites the slot with the latest attempt's output.
+        stepsOutputs[node.id] = stepOutput;
 
         totalCost += stepCost;
         totalTokensIn += stepTokensIn ?? 0;
@@ -1750,13 +2734,30 @@ export const runWorkflow = internalAction({
         cursor = next ? nodeById.get(next.target) : undefined;
       }
 
-      if (stepIndex >= MAX_STEPS) {
-        // Hit the cycle/size guard — note it without failing the work done.
-        runError = runError ?? `Stopped at step cap (${MAX_STEPS}).`;
+      if (cursor && stepIndex >= MAX_STEPS) {
+        // #4: hitting the step cap with more graph left means the run did NOT
+        // finish — that is a FAILURE, not a success with a footnote.
+        runStatus = "failed";
+        runError =
+          runError ??
+          `Stopped at step cap (${MAX_STEPS}) before reaching the end of the graph.`;
       }
     } catch (err) {
       runStatus = "failed";
       runError = err instanceof Error ? err.message : String(err);
+      // A handler threw mid-step — don't leave its row stuck in "running".
+      if (openStepId) {
+        try {
+          await ctx.runMutation(internal.workflows.updateStep, {
+            stepId: openStepId,
+            status: "failed",
+            error: runError,
+            finishedAt: Date.now(),
+          });
+        } catch {
+          // The run-level failure below is the durable record; swallow.
+        }
+      }
     }
 
     await ctx.runMutation(internal.workflows.finalizeRun, {
@@ -1781,9 +2782,12 @@ export const runWorkflow = internalAction({
 // ===========================================================================
 
 /**
- * testRun — authorize the caller against the workflow's company (throws on
- * auth failure), then kick the interpreter as a "test" run. Returns the runId
- * so the builder can subscribe to getRun for live step telemetry.
+ * testRun — authorize the caller against the workflow's company, then start
+ * the interpreter ASYNCHRONOUSLY: the run row is created first (status
+ * "running"), runWorkflow is scheduled against that pre-created runId, and the
+ * runId returns IMMEDIATELY. The builder subscribes to getRun(runId) for live
+ * per-step overlays while the run executes — `ok: true` here means "started",
+ * not "succeeded" (the run's terminal status streams in via getRun).
  */
 export const testRun = action({
   args: {
@@ -1801,18 +2805,46 @@ export const testRun = action({
       return { runId: null, ok: false, error: access.error };
     }
 
-    const result = await ctx.runAction(internal.workflows.runWorkflow, {
+    // Resolve the exact version up front so the pre-created run row pins the
+    // same graph the scheduled interpreter will execute (replay-safe).
+    const loaded = await ctx.runQuery(internal.workflows.loadRunnableVersion, {
       workflowId: args.workflowId,
+    });
+    if (!loaded.workflow || !loaded.version) {
+      return {
+        runId: null,
+        ok: false,
+        error: "Workflow or runnable version not found.",
+      };
+    }
+
+    const nodes = loaded.version.nodes as unknown as WorkflowNode[];
+    const edges = loaded.version.edges as unknown as WorkflowEdge[];
+    const entry = findEntryNode(nodes, edges);
+
+    const runId: Id<"workflowRuns"> = await ctx.runMutation(
+      internal.workflows.insertRun,
+      {
+        workflowId: args.workflowId,
+        versionId: loaded.version._id,
+        companyId: loaded.workflow.companyId,
+        triggeredBy: "test",
+        triggeredByUserId: access.userId ?? undefined,
+        triggerNodeId: entry?.id,
+        input: args.input,
+      },
+    );
+
+    await ctx.scheduler.runAfter(0, internal.workflows.runWorkflow, {
+      workflowId: args.workflowId,
+      versionId: loaded.version._id,
+      runId,
       triggeredBy: "test",
       triggeredByUserId: access.userId ?? undefined,
       input: args.input,
     });
 
-    return {
-      runId: result.runId ?? null,
-      ok: result.ok,
-      error: result.error,
-    };
+    return { runId, ok: true };
   },
 });
 
