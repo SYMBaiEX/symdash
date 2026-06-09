@@ -2,6 +2,7 @@ import { v } from "convex/values";
 import { action, internalMutation, internalQuery } from "./_generated/server";
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
+import { APP_CONFIG_KEY, SEED_ADMIN_EMAIL } from "./lib/access";
 
 /**
  * WorkOS AuthKit ↔ Convex user linking.
@@ -41,15 +42,44 @@ export const linkOrCreateUser = internalMutation({
       .unique();
     if (existing) return existing.userId;
 
+    // Link to an existing account by email (exact, then lowercased) — a verified
+    // WorkOS sign-in proves email ownership, so this is safe account linking.
     let userId: Id<"users"> | null = null;
+    const emailLc = email ? email.toLowerCase() : null;
     if (email) {
-      const byEmail = await ctx.db
-        .query("users")
-        .withIndex("email", (q) => q.eq("email", email))
-        .unique();
+      const byEmail =
+        (await ctx.db
+          .query("users")
+          .withIndex("email", (q) => q.eq("email", email))
+          .first()) ??
+        (emailLc && emailLc !== email
+          ? await ctx.db
+              .query("users")
+              .withIndex("email", (q) => q.eq("email", emailLc))
+              .first()
+          : null);
       if (byEmail) userId = byEmail._id;
     }
+
     if (!userId) {
+      // Genuinely new account → enforce the global sign-up lock (the seed admin
+      // and anyone with a pending admin invite are always allowed). When locked,
+      // refuse: no users row is created, so getViewerId stays null and the
+      // person has no app access.
+      const config = await ctx.db
+        .query("appConfig")
+        .withIndex("by_key", (q) => q.eq("key", APP_CONFIG_KEY))
+        .unique();
+      if (config?.signupsLocked) {
+        const isSeed = emailLc === SEED_ADMIN_EMAIL;
+        const invite = emailLc
+          ? await ctx.db
+              .query("adminInvites")
+              .withIndex("by_email", (q) => q.eq("email", emailLc))
+              .unique()
+          : null;
+        if (!isSeed && !invite) return null;
+      }
       userId = await ctx.db.insert("users", {
         ...(email ? { email } : {}),
         ...(name ? { name } : {}),

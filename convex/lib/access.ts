@@ -25,22 +25,14 @@ export function now(): number {
 }
 
 /**
- * Current authenticated user id, or null. Resolves BOTH auth systems during
- * the WorkOS migration:
- *   1. Legacy Convex Auth sessions (authSessions-backed) via getAuthUserId.
- *   2. WorkOS AuthKit identities (customJwt) → the linked `users` row via the
- *      `authIdentities` map (created at first login by authWorkos.ensureWorkosUser).
+ * Current authenticated user id, or null. WorkOS AuthKit is the sole auth
+ * provider: the access-token subject is a WorkOS user id, resolved to our
+ * `users` row via the `authIdentities` map (populated at first login by
+ * authWorkos.ensureWorkosUser).
  */
 export async function getViewerId(ctx: AnyCtx): Promise<Id<"users"> | null> {
   const identity = await ctx.auth.getUserIdentity();
   if (!identity) return null;
-  // Legacy Convex Auth tokens encode the subject as "<usersId>|<sessionId>".
-  // (Do NOT route these through the WorkOS map.)
-  if (identity.subject.includes("|")) {
-    return identity.subject.split("|")[0] as Id<"users">;
-  }
-  // WorkOS AuthKit token: subject is a WorkOS user id ("user_..."). Resolve via
-  // the authIdentities map (populated at first login by ensureWorkosUser).
   const link = await ctx.db
     .query("authIdentities")
     .withIndex("by_workos", (q) => q.eq("workosId", identity.subject))

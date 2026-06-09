@@ -1,4 +1,3 @@
-import { getAuthUserId } from "@convex-dev/auth/server";
 import { v } from "convex/values";
 import {
   query,
@@ -8,7 +7,7 @@ import {
   internalMutation,
 } from "./_generated/server";
 import { internal } from "./_generated/api";
-import { requireViewer, now } from "./lib/access";
+import { requireViewer, getViewerId, now } from "./lib/access";
 
 /**
  * Web Push subscription management (PWA).
@@ -86,7 +85,7 @@ export const unsubscribe = mutation({
 export const listMine = query({
   args: {},
   handler: async (ctx) => {
-    const userId = await getAuthUserId(ctx);
+    const userId = await getViewerId(ctx);
     if (!userId) return [];
     const subs = await ctx.db
       .query("pushSubscriptions")
@@ -106,7 +105,11 @@ export const listMine = query({
 export const sendTest = action({
   args: {},
   handler: async (ctx): Promise<{ sent: number }> => {
-    const userId = await getAuthUserId(ctx);
+    // Actions have no ctx.db; resolve the WorkOS subject → users id via query.
+    const identity = await ctx.auth.getUserIdentity();
+    const userId = identity
+      ? await ctx.runQuery(internal.authWorkos.isLinked, { workosId: identity.subject })
+      : null;
     if (!userId) throw new Error("Not authenticated");
     return await ctx.runAction(internal.pushNode.deliver, {
       userId,

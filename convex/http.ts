@@ -1,12 +1,8 @@
 import { httpRouter } from "convex/server";
 import { httpAction } from "./_generated/server";
 import { internal } from "./_generated/api";
-import { auth } from "./auth";
 
 const http = httpRouter();
-
-// Mounts /api/auth/* routes used by Convex Auth.
-auth.addHttpRoutes(http);
 
 /**
  * Cloudflare RealtimeKit webhook → authoritative call-presence reconciliation.
