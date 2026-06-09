@@ -10,7 +10,7 @@ import { generateText, stepCountIs } from "ai";
 import { internal } from "./_generated/api";
 import { now, isReservedAgentName } from "./lib/access";
 import { chatModel } from "./lib/ai";
-import { weatherTool } from "./lib/weatherTool";
+import { voiceReplyTools } from "./lib/voiceReplyTools";
 import { pairKey } from "./friends";
 
 /**
@@ -558,7 +558,8 @@ export const runVoiceReply = internalAction({
       `${config.systemPrompt}\n\n` +
       `You're speaking aloud in a live voice call in ${context?.label ?? "a call"}. ` +
       `Keep your reply concise and conversational (2–4 sentences) since it's read ` +
-      `out loud. The person may keep talking with you after this.`;
+      `out loud. Use web_search for live facts before answering instead of guessing, ` +
+      `and get_weather for weather. The person may keep talking with you after this.`;
 
     const messages: Array<{ role: "user" | "assistant"; content: string }> =
       context?.recent ? [...context.recent] : [];
@@ -575,8 +576,8 @@ export const runVoiceReply = internalAction({
         model: chatModel(config.model ?? undefined),
         system,
         messages,
-        tools: { get_weather: weatherTool },
-        stopWhen: stepCountIs(3),
+        tools: voiceReplyTools,
+        stopWhen: stepCountIs(4),
       });
       answer = result.text?.trim() || answer;
     } catch {

@@ -13,6 +13,7 @@ import { internal } from "./_generated/api";
 import { getViewerId, tryCompany, now, isReservedAgentName } from "./lib/access";
 import { chatModel } from "./lib/ai";
 import { voiceReplyTools } from "./lib/voiceReplyTools";
+import { buildAgentTools, type Teammate } from "./agentTools";
 import { JENNI_SLUG, JENNI_CONFIG_DEFAULTS } from "./jenni";
 
 /**
@@ -614,7 +615,7 @@ export const runVoiceReply = internalAction({
       roomId: args.roomId,
       agentId: args.agentId,
     });
-    const { agent, company, recent } = bundle;
+    const { agent, company, companyAgents, recent } = bundle;
 
     let answer = "On it.";
     if (agent) {
@@ -648,19 +649,42 @@ export const runVoiceReply = internalAction({
       const system =
         `You are ${agent.name}, the ${agent.role} at ${company?.name ?? "the company"}. ` +
         (agent.personality ? `Personality: ${agent.personality}. ` : "") +
-        "You're answering ALOUD in a live voice call — keep it concise and " +
-        "conversational (2–4 sentences). Use the weather tool if asked about " +
-        "weather. If the operator wants real work done (a task, a build, an " +
-        "analysis), briefly acknowledge and tell them to @mention you in chat " +
-        "so you can run the full tools.";
+        "You're answering ALOUD in a live voice call — keep your SPOKEN reply concise " +
+        "and conversational (2–4 sentences). You have your FULL tools right here: use " +
+        "web_search for live facts before answering instead of guessing, and create_task " +
+        "to actually kick off real work (research, drafts, builds, analysis) — when you " +
+        "start a task, briefly say you've kicked it off and that results will land in " +
+        "this channel. Don't read long tool output aloud; summarize the gist.";
+
+      // Company agents get the full toolset (web search + create_task / workflows /
+      // approvals / handoff). Falls back to the lean set only if no company resolved.
+      const teammates: Teammate[] = (companyAgents ?? [])
+        .filter((a) => String(a._id) !== String(agent._id))
+        .map((a) => ({
+          _id: a._id,
+          name: a.name,
+          role: a.role,
+          roleKey: a.roleKey,
+          isCeo: a.isCeo,
+        }));
+      const tools = company
+        ? buildAgentTools(ctx, {
+            companyId: company._id,
+            agentId: args.agentId,
+            roomId: args.roomId,
+            agentName: agent.name,
+            teammates,
+            allowDelegation: teammates.length > 0,
+          })
+        : voiceReplyTools;
 
       try {
         const result = await generateText({
           model: chatModel(agent.model ?? undefined),
           system,
           messages,
-          tools: voiceReplyTools,
-          stopWhen: stepCountIs(2),
+          tools,
+          stopWhen: stepCountIs(5),
         });
         answer = result.text?.trim() || answer;
       } catch {

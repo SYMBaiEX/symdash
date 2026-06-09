@@ -53,7 +53,16 @@ interface SpeakPayload {
   agentId: string;
   agentName: string;
   persistent?: boolean;
+  /** Per-agent ElevenLabs voice id; falls back to env then DEFAULT_VOICE_ID. */
+  voiceId?: string;
 }
+
+/**
+ * Default ElevenLabs voice ("Rachel", a stock voice on every account). Used when
+ * neither the agent nor the env sets a voice, so an agent ALWAYS has a voice and
+ * TTS never silently produces nothing.
+ */
+const DEFAULT_VOICE_ID = "21m00Tcm4TlvDq8ikWAM";
 
 /**
  * Processor that never auto-replies. The agent brain lives in Convex; we only
@@ -84,12 +93,10 @@ export class VoiceAgent extends RealtimeAgent<Env> {
             this.transport,
             new DeepgramSTT(this.env.DEEPGRAM_API_KEY),
             this.processor,
-            new ElevenLabsTTS(
-              this.env.ELEVENLABS_API_KEY,
-              this.env.ELEVENLABS_VOICE_ID
-                ? { voice_id: this.env.ELEVENLABS_VOICE_ID }
-                : undefined,
-            ),
+            new ElevenLabsTTS(this.env.ELEVENLABS_API_KEY, {
+              // Always pass a voice so TTS never no-ops: agent → env → default.
+              voice_id: p.voiceId || this.env.ELEVENLABS_VOICE_ID || DEFAULT_VOICE_ID,
+            }),
             this.transport,
           ],
           p.meetingId,
@@ -102,7 +109,8 @@ export class VoiceAgent extends RealtimeAgent<Env> {
       }
       await this.processor?.speak(p.text);
       return { ok: true };
-    } catch {
+    } catch (e) {
+      console.error("[voice-agent] speak failed:", e instanceof Error ? e.stack : e);
       this.joined = false;
       this.processor = null;
       this.transport = null;
