@@ -311,6 +311,7 @@ export const createAgent = mutation({
     avatarUrl: v.optional(v.string()),
     accentColor: v.optional(v.string()),
     tagline: v.optional(v.string()),
+    voiceId: v.optional(v.string()),
     skillProfile: v.optional(skillProfileValidator),
     dmEnabled: v.optional(v.boolean()),
     statusBehavior: v.optional(statusBehaviorValidator),
@@ -367,6 +368,7 @@ export const createAgent = mutation({
       avatarUrl: args.avatarUrl,
       accentColor: args.accentColor,
       tagline: args.tagline,
+      voiceId: args.voiceId,
       skillProfile: args.skillProfile,
       dmEnabled: args.dmEnabled ?? true,
       statusBehavior: args.statusBehavior ?? "always_on",
@@ -418,6 +420,7 @@ export const updateAgent = mutation({
     avatarUrl: v.optional(v.string()),
     accentColor: v.optional(v.string()),
     tagline: v.optional(v.string()),
+    voiceId: v.optional(v.string()),
     skillProfile: v.optional(skillProfileValidator),
     dmEnabled: v.optional(v.boolean()),
     statusBehavior: v.optional(statusBehaviorValidator),
@@ -456,6 +459,7 @@ export const updateAgent = mutation({
     }
     if (args.accentColor !== undefined) patch.accentColor = args.accentColor;
     if (args.tagline !== undefined) patch.tagline = args.tagline;
+    if (args.voiceId !== undefined) patch.voiceId = args.voiceId.trim() || undefined;
     if (args.skillProfile !== undefined) patch.skillProfile = args.skillProfile;
     if (args.dmEnabled !== undefined) patch.dmEnabled = args.dmEnabled;
     if (args.statusBehavior !== undefined)

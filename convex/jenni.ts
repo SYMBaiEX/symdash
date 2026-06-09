@@ -57,6 +57,7 @@ export const JENNI_CONFIG_DEFAULTS = {
   tagline: JENNI_TAGLINE,
   systemPrompt: JENNI_DEFAULT_PROMPT,
   model: undefined as string | undefined,
+  voiceId: undefined as string | undefined,
   avatarUrl: JENNI_AVATAR,
   accentColor: JENNI_ACCENT,
   enabled: true,
@@ -105,6 +106,7 @@ export async function ensureJenni(ctx: MutationCtx): Promise<Id<"users">> {
       tagline: JENNI_TAGLINE,
       systemPrompt: JENNI_DEFAULT_PROMPT,
       model: undefined,
+      voiceId: undefined,
       avatarUrl: JENNI_AVATAR,
       accentColor: JENNI_ACCENT,
       enabled: true,
@@ -123,6 +125,7 @@ export async function applyJenniConfig(
     tagline?: string;
     systemPrompt?: string;
     model?: string;
+    voiceId?: string;
     avatarUrl?: string;
     accentColor?: string;
     enabled?: boolean;
@@ -142,6 +145,8 @@ export async function applyJenniConfig(
     tagline: args.tagline ?? cfg.tagline,
     systemPrompt: args.systemPrompt?.trim() || cfg.systemPrompt,
     model: args.model !== undefined ? args.model.trim() || undefined : cfg.model,
+    voiceId:
+      args.voiceId !== undefined ? args.voiceId.trim() || undefined : cfg.voiceId,
     avatarUrl,
     accentColor: args.accentColor ?? cfg.accentColor,
     enabled: args.enabled ?? cfg.enabled,
@@ -318,6 +323,7 @@ export const getJenniConfig = internalQuery({
       tagline: row.tagline ?? JENNI_TAGLINE,
       systemPrompt: row.systemPrompt,
       model: row.model,
+      voiceId: row.voiceId,
       avatarUrl: row.avatarUrl ?? JENNI_AVATAR,
       accentColor: row.accentColor ?? JENNI_ACCENT,
       enabled: row.enabled,

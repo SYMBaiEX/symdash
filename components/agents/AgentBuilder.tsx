@@ -112,12 +112,14 @@ import {
   FIELD_LIMITS,
   TAG_CAP,
   MODEL_OPTIONS,
+  // VOICES imported separately from the shared catalog below.
   SENIORITY_OPTIONS,
   STATUS_BEHAVIOR_OPTIONS,
   ON_BLOCKED_OPTIONS,
   ACCENT_SWATCHES,
   type AgentFullDoc,
 } from "./builder/types";
+import { VOICES } from "@/lib/voices";
 
 // ===========================================================================
 // Small building blocks
@@ -1482,6 +1484,47 @@ export function AgentBuilder({
                           {m.label}
                           <span className="text-[10px] text-muted-foreground/60">
                             {m.provider}
+                          </span>
+                        </span>
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </Field>
+
+              <Field
+                label="Voice"
+                htmlFor="ab-voice"
+                optional
+                hint="Spoken voice for live calls. Default uses the workspace voice."
+              >
+                <Select
+                  value={state.voiceId || "__default__"}
+                  onValueChange={(v) =>
+                    patch({ voiceId: v === "__default__" ? "" : v })
+                  }
+                >
+                  <SelectTrigger
+                    id="ab-voice"
+                    className="glass-inset w-full rounded-xl border-white/[0.08]"
+                  >
+                    <SelectValue placeholder="Default voice" />
+                  </SelectTrigger>
+                  <SelectContent className="glass-panel rounded-2xl border-white/[0.1]">
+                    <SelectItem value="__default__" className="rounded-xl">
+                      <span className="flex items-center gap-2">
+                        <Lucide.AudioLines aria-hidden className="size-3.5 text-primary/70" />
+                        Default voice
+                        <span className="text-[10px] text-muted-foreground/60">inherit</span>
+                      </span>
+                    </SelectItem>
+                    {VOICES.map((vo) => (
+                      <SelectItem key={vo.id} value={vo.id} className="rounded-xl">
+                        <span className="flex items-center gap-2">
+                          <Lucide.AudioLines aria-hidden className="size-3.5 text-primary/70" />
+                          {vo.name}
+                          <span className="text-[10px] text-muted-foreground/60">
+                            {vo.descriptor}
                           </span>
                         </span>
                       </SelectItem>

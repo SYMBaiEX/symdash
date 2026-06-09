@@ -81,10 +81,22 @@ export class VoiceAgent extends RealtimeAgent<Env> {
   private joined = false;
   private processor: SpeakProcessor | null = null;
   private transport: RealtimeKitTransport | null = null;
+  /** Voice the current pipeline was built with (per-meeting DO is shared). */
+  private currentVoiceId: string | null = null;
 
   /** Join the meeting (once) and speak `text`. Invoked via Durable Object RPC. */
   async speak(p: SpeakPayload): Promise<{ ok: boolean }> {
+    // Always resolve a voice: per-agent → env → hardcoded default.
+    const wantVoice =
+      p.voiceId || this.env.ELEVENLABS_VOICE_ID || DEFAULT_VOICE_ID;
     try {
+      // The TTS voice is bound when the pipeline is built, and this DO is shared
+      // per meeting. If a DIFFERENT-voiced agent is summoned into the same call,
+      // tear down + rebuild so it speaks in ITS voice. Same-voice follow-ups
+      // (conversational mode) skip this and reuse the live pipeline.
+      if (this.joined && wantVoice !== this.currentVoiceId) {
+        await this.deinit();
+      }
       if (!this.joined) {
         this.processor = new SpeakProcessor();
         this.transport = new RealtimeKitTransport(p.meetingId, p.agentToken);
@@ -94,8 +106,7 @@ export class VoiceAgent extends RealtimeAgent<Env> {
             new DeepgramSTT(this.env.DEEPGRAM_API_KEY),
             this.processor,
             new ElevenLabsTTS(this.env.ELEVENLABS_API_KEY, {
-              // Always pass a voice so TTS never no-ops: agent → env → default.
-              voice_id: p.voiceId || this.env.ELEVENLABS_VOICE_ID || DEFAULT_VOICE_ID,
+              voice_id: wantVoice,
             }),
             this.transport,
           ],
@@ -106,12 +117,14 @@ export class VoiceAgent extends RealtimeAgent<Env> {
         );
         await this.transport.meeting.join();
         this.joined = true;
+        this.currentVoiceId = wantVoice;
       }
       await this.processor?.speak(p.text);
       return { ok: true };
     } catch (e) {
       console.error("[voice-agent] speak failed:", e instanceof Error ? e.stack : e);
       this.joined = false;
+      this.currentVoiceId = null;
       this.processor = null;
       this.transport = null;
       return { ok: false };

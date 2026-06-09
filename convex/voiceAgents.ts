@@ -488,12 +488,28 @@ export const loadVoiceSession = internalQuery({
   handler: async (ctx, args) => {
     const s = await ctx.db.get(args.sessionId);
     if (!s) return null;
+
+    // Resolve the summoned agent's configured TTS voice (if any). Falls back to
+    // the Worker/env default when unset.
+    let agentVoiceId: string | null = null;
+    if (s.agentId) {
+      const agent = await ctx.db.get(s.agentId);
+      agentVoiceId = agent?.voiceId ?? null;
+    } else if (s.systemAgentSlug) {
+      const sysAgent = await ctx.db
+        .query("systemAgents")
+        .withIndex("by_slug", (q) => q.eq("slug", s.systemAgentSlug!))
+        .unique();
+      agentVoiceId = sysAgent?.voiceId ?? null;
+    }
+
     return {
       scope: s.scope,
       scopeId: s.scopeId,
       agentId: s.agentId ?? null,
       systemAgentSlug: s.systemAgentSlug ?? null,
       agentName: s.agentName,
+      agentVoiceId,
       meetingId: s.meetingId ?? null,
       persistent: !!s.persistent,
     };
@@ -542,6 +558,9 @@ export const speakViaWorker = internalAction({
             text,
             agentId: participantId,
             agentName: session.agentName,
+            // Per-agent voice override; omitted when unset (Worker falls back
+            // to ELEVENLABS_VOICE_ID → its hardcoded default).
+            voiceId: session.agentVoiceId ?? undefined,
             persistent: session.persistent,
           }),
         },

@@ -94,6 +94,8 @@ export interface BuilderState {
   specialties: string[];
   seniority: Seniority;
   model: string;
+  /** ElevenLabs voice id for spoken (call) replies. "" = inherit default. */
+  voiceId: string;
   toolsAllowed: string[];
   integrationsAllowed: string[]; // catalog integration KEYS (UI-only; mapped to tool perms)
   spendLimitCents: number;
@@ -127,6 +129,7 @@ export function emptyBuilderState(roleKey: string): BuilderState {
     specialties: [],
     seniority: "mid",
     model: tpl?.suggestedModel ?? DEFAULT_MODEL,
+    voiceId: "",
     toolsAllowed: tpl?.defaultTools ? [...tpl.defaultTools] : [],
     integrationsAllowed: [],
     spendLimitCents: 500,
@@ -158,6 +161,7 @@ export interface AgentFullDoc {
   personality?: string | null;
   systemPrompt: string;
   model?: string | null;
+  voiceId?: string | null;
   toolsAllowed: string[];
   spendLimitCents: number;
   isCeo: boolean;
@@ -202,6 +206,7 @@ export function builderStateFromAgent(
     specialties: agent.skillProfile?.specialties ?? [],
     seniority: agent.skillProfile?.seniority ?? "mid",
     model: agent.model ?? DEFAULT_MODEL,
+    voiceId: agent.voiceId ?? "",
     toolsAllowed: [...agent.toolsAllowed],
     integrationsAllowed: [...integrationsAllowed],
     spendLimitCents: agent.spendLimitCents,
@@ -246,6 +251,7 @@ export function toCreateArgs(s: BuilderState, companyId: string) {
     personality: s.personality.trim() || undefined,
     systemPrompt: s.systemPrompt.trim(),
     model: s.model || undefined,
+    voiceId: s.voiceId || undefined,
     toolsAllowed: s.toolsAllowed,
     avatarUrl: s.avatarUrl.trim() || undefined,
     accentColor: s.accentColor || undefined,
@@ -268,6 +274,9 @@ export function toUpdatePatch(s: BuilderState, agentId: string) {
     personality: s.personality.trim() || undefined,
     systemPrompt: s.systemPrompt.trim(),
     model: s.model || undefined,
+    // Send "" (not undefined) so selecting "Default voice" reaches the server
+    // and clears a previously-set voice. updateAgent normalizes "" → unset.
+    voiceId: s.voiceId,
     toolsAllowed: s.toolsAllowed,
     avatarUrl: s.avatarUrl.trim() || undefined,
     accentColor: s.accentColor || undefined,
@@ -443,6 +452,7 @@ export function builderStateEqual(a: BuilderState, b: BuilderState): boolean {
     a.accentColor === b.accentColor &&
     a.seniority === b.seniority &&
     a.model === b.model &&
+    a.voiceId === b.voiceId &&
     a.spendLimitCents === b.spendLimitCents &&
     a.dmEnabled === b.dmEnabled &&
     a.statusBehavior === b.statusBehavior &&

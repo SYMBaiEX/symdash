@@ -17,14 +17,23 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { HudPanel } from "@/components/ui/hud-panel";
 import { fadeRise } from "@/lib/motion";
+import { VOICES } from "@/lib/voices";
 
 interface JenniForm {
   name: string;
   tagline: string;
   systemPrompt: string;
   model: string;
+  voiceId: string;
   avatarUrl: string;
   accentColor: string;
   enabled: boolean;
@@ -64,6 +73,7 @@ export function JenniAdminSection() {
         tagline: form.tagline,
         systemPrompt: form.systemPrompt,
         model: form.model,
+        voiceId: form.voiceId,
         avatarUrl: form.avatarUrl,
         accentColor: form.accentColor,
         enabled: form.enabled,
@@ -165,6 +175,36 @@ export function JenniAdminSection() {
                   placeholder="e.g. anthropic/claude-sonnet-4.5"
                 />
               </Field>
+              {/* Radix Select is NOT wrapped in <label> (would double-toggle on
+                  label click) and needs explicit disabled (fieldset[disabled]
+                  isn't inherited by Radix). */}
+              <div className="flex flex-col gap-1.5">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                  Voice
+                </span>
+                <Select
+                  value={form.voiceId || "__default__"}
+                  onValueChange={(v) =>
+                    set({ voiceId: v === "__default__" ? "" : v })
+                  }
+                  disabled={!canEdit || saving}
+                >
+                  <SelectTrigger aria-label="Voice">
+                    <SelectValue placeholder="Default voice" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="__default__">Default voice</SelectItem>
+                    {VOICES.map((vo) => (
+                      <SelectItem key={vo.id} value={vo.id}>
+                        {vo.name}
+                        <span className="ml-1.5 text-muted-foreground/60">
+                          {vo.descriptor}
+                        </span>
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
               <Field label="Accent color">
                 <div className="flex items-center gap-2">
                   <input

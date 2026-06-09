@@ -318,6 +318,8 @@ export default defineSchema({
     avatarStorageId: v.optional(v.id("_storage")),
     accentColor: v.optional(v.string()),
     tagline: v.optional(v.string()),
+    /** ElevenLabs voice id for this agent's spoken (TTS) replies in calls. */
+    voiceId: v.optional(v.string()),
     skillProfile: v.optional(
       v.object({
         skills: v.optional(v.array(v.string())),
@@ -1783,6 +1785,8 @@ export default defineSchema({
     tagline: v.optional(v.string()),
     systemPrompt: v.string(),
     model: v.optional(v.string()),
+    /** ElevenLabs voice id for this system agent's spoken (TTS) replies. */
+    voiceId: v.optional(v.string()),
     avatarUrl: v.optional(v.string()),
     accentColor: v.optional(v.string()),
     enabled: v.boolean(),
