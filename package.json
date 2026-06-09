@@ -36,6 +36,7 @@
     "convex-helpers": "^0.1.118",
     "date-fns": "^4.4.0",
     "easystarjs": "^0.4.4",
+    "iron-session": "8.0.4",
     "jose": "^6.2.3",
     "jsonata": "^2.2.1",
     "lucide-react": "^1.17.0",

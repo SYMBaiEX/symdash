@@ -74,6 +74,9 @@ importers:
       easystarjs:
         specifier: ^0.4.4
         version: 0.4.4
+      iron-session:
+        specifier: 8.0.4
+        version: 8.0.4
       jose:
         specifier: ^6.2.3
         version: 6.2.3
@@ -8012,7 +8015,7 @@ snapshots:
       body-parser: 2.2.2
       content-disposition: 1.1.0
       content-type: 1.0.5
-      cookie: 0.7.1
+      cookie: 0.7.2
       cookie-signature: 1.2.2
       debug: 4.4.3
       depd: 2.0.0

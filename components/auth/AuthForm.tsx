@@ -48,7 +48,9 @@ export function AuthForm({ defaultMode = "signin" }: { defaultMode?: AuthMode } 
   }, [user, loading, redirectTo, router]);
 
   const pendingVerify = signInState.verify ?? signUpState.verify ?? verifyState.verify;
-  const googleHref = `/auth/sign-in?returnTo=${encodeURIComponent(redirectTo)}`;
+  // Straight to Google's consent screen (no hosted AuthKit selector). See
+  // app/auth/google/route.ts.
+  const googleHref = `/auth/google?returnTo=${encodeURIComponent(redirectTo)}`;
   const isSignUp = view === "signup";
 
   return (
