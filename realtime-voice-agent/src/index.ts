@@ -144,6 +144,7 @@ export class VoiceAgent extends RealtimeAgent<Env> {
       /* already gone */
     }
     this.joined = false;
+    this.currentVoiceId = null;
     this.processor = null;
     this.transport = null;
   }
