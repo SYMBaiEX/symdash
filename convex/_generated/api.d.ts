@@ -49,6 +49,7 @@ import type * as lib_wfHttp from "../lib/wfHttp.js";
 import type * as lib_wfTransform from "../lib/wfTransform.js";
 import type * as lib_worldgen from "../lib/worldgen.js";
 import type * as members from "../members.js";
+import type * as migrations from "../migrations.js";
 import type * as nav from "../nav.js";
 import type * as notifications from "../notifications.js";
 import type * as push from "../push.js";
@@ -118,6 +119,7 @@ declare const fullApi: ApiFromModules<{
   "lib/wfTransform": typeof lib_wfTransform;
   "lib/worldgen": typeof lib_worldgen;
   members: typeof members;
+  migrations: typeof migrations;
   nav: typeof nav;
   notifications: typeof notifications;
   push: typeof push;
