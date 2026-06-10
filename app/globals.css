@@ -191,6 +191,17 @@
   h1, h2, h3, h4, .font-heading {
     font-family: var(--font-heading), var(--font-sans), sans-serif;
   }
+  /* ── Global scrollbar — thin, STARLIGHT-themed, auto light/dark ─────────── */
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb {
+    background: var(--border);
+    border-radius: 9999px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: color-mix(in oklch, var(--muted-foreground) 30%, transparent);
+  }
+  ::-webkit-scrollbar-corner { background: transparent; }
 }
 
 @layer utilities {
@@ -215,6 +226,16 @@
   .scrollbar-thin {
     scrollbar-width: thin;
     scrollbar-color: var(--border) transparent;
+    &::-webkit-scrollbar { width: 6px; height: 6px; }
+    &::-webkit-scrollbar-track { background: transparent; }
+    &::-webkit-scrollbar-thumb {
+      background: var(--border);
+      border-radius: 9999px;
+    }
+    &::-webkit-scrollbar-thumb:hover {
+      background: color-mix(in oklch, var(--muted-foreground) 30%, transparent);
+    }
+    &::-webkit-scrollbar-corner { background: transparent; }
   }
 
   /* ── Game / HUD surface language ─────────────────────────────────────── */
