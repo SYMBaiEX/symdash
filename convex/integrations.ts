@@ -1,10 +1,24 @@
-import { query, mutation, internalMutation } from "./_generated/server";
+import {
+  query,
+  mutation,
+  internalMutation,
+  internalAction,
+  action,
+} from "./_generated/server";
 import type { QueryCtx, MutationCtx } from "./_generated/server";
 import { v } from "convex/values";
+import { internal } from "./_generated/api";
 import type { Id, Doc } from "./_generated/dataModel";
 import { requireCompany, tryCompany, now } from "./lib/access";
 import { INTEGRATIONS, integrationByKey } from "@/lib/catalog";
 import type { IntegrationDef } from "@/lib/catalog";
+import {
+  OAUTH_PROVIDERS,
+  exchangeCode,
+  encryptTokenBlob,
+  decryptTokenBlob,
+  type OAuthProviderConfig,
+} from "./lib/integrationOAuth";
 
 // ---------------------------------------------------------------------------
 // Shared types + helpers for the unified provider catalog
@@ -1030,5 +1044,294 @@ export const markConnectedProd = internalMutation({
       );
     }
     return updated;
+  },
+});
+
+// ---------------------------------------------------------------------------
+// Company OAuth — authorize redirect, callback completion, revoke-disconnect.
+// Mirrors the per-user calendar flow (convex/calendar.ts) at company scope;
+// tokens land AES-encrypted in the credential vault and resolve through
+// lib/integrationAuth.resolveApiKey (with transparent refresh) for executors.
+// ---------------------------------------------------------------------------
+
+/** Stable callback URL on the Convex HTTP origin (independent of frontend). */
+function oauthRedirectUri(): string {
+  const site = process.env.CONVEX_SITE_URL ?? "";
+  return `${site.replace(/\/$/, "")}/integrations/callback`;
+}
+
+/**
+ * Resolve a provider's OAuth config: the static registry covers catalog
+ * providers; DB-registered custom providers (integrationProviders.oauth)
+ * generalize onto the same shape. DB rows can't supply identify/revoke
+ * callbacks, so those become no-ops for custom providers.
+ */
+async function resolveOAuthConfig(
+  ctx: QueryCtx | MutationCtx,
+  integrationKey: string,
+): Promise<OAuthProviderConfig | null> {
+  const builtIn = OAUTH_PROVIDERS[integrationKey];
+  if (builtIn) return builtIn;
+
+  const row = await ctx.db
+    .query("integrationProviders")
+    .withIndex("by_key", (q) => q.eq("providerKey", integrationKey))
+    .first()
+    .catch(() => null);
+  const oauth = row?.oauth;
+  if (!row || !oauth?.authorizationUrl || !oauth.tokenUrl) return null;
+  const envBase = integrationKey.toUpperCase().replace(/[^A-Z0-9]+/g, "_");
+  return {
+    integrationKey,
+    authorizationUrl: oauth.authorizationUrl,
+    tokenUrl: oauth.tokenUrl,
+    scopes: row.scopes ?? [],
+    scopeDelimiter: oauth.scopeDelimiter ?? " ",
+    clientIdEnv: oauth.clientIdRef ?? `${envBase}_OAUTH_CLIENT_ID`,
+    clientSecretEnv: `${envBase}_OAUTH_CLIENT_SECRET`,
+    identify: async () => null,
+  };
+}
+
+/**
+ * Which OAuth providers this deployment can actually connect (client id env
+ * present). The UI disables Connect with a setup hint for the rest.
+ */
+export const oauthAvailability = query({
+  args: {},
+  handler: async () => {
+    const out: Record<string, boolean> = {};
+    for (const [key, cfg] of Object.entries(OAUTH_PROVIDERS)) {
+      out[key] = Boolean(process.env[cfg.clientIdEnv]);
+    }
+    return out;
+  },
+});
+
+export const createOAuthState = internalMutation({
+  args: {
+    state: v.string(),
+    companyId: v.id("companies"),
+    integrationKey: v.string(),
+    userId: v.id("users"),
+    returnOrigin: v.string(),
+  },
+  handler: async (ctx, args) => {
+    await ctx.db.insert("integrationOAuthStates", {
+      ...args,
+      createdAt: now(),
+    });
+  },
+});
+
+/** Single-use lookup; 15-minute validity (mirrors calendar.consumeState). */
+export const consumeOAuthState = internalMutation({
+  args: { state: v.string() },
+  handler: async (ctx, args) => {
+    const row = await ctx.db
+      .query("integrationOAuthStates")
+      .withIndex("by_state", (q) => q.eq("state", args.state))
+      .unique();
+    if (!row) return null;
+    await ctx.db.delete(row._id);
+    if (now() - row.createdAt > 15 * 60 * 1000) return null;
+    return {
+      companyId: row.companyId,
+      integrationKey: row.integrationKey,
+      userId: row.userId,
+      returnOrigin: row.returnOrigin,
+    };
+  },
+});
+
+/** Access gate + config resolution for the actions below (no ctx.db there). */
+export const oauthGate = internalMutation({
+  args: { companyId: v.id("companies"), integrationKey: v.string() },
+  handler: async (ctx, args) => {
+    await requireCompany(ctx, args.companyId);
+    const cfg = await resolveOAuthConfig(ctx, args.integrationKey);
+    return cfg
+      ? {
+          authorizationUrl: cfg.authorizationUrl,
+          scopes: cfg.scopes,
+          scopeDelimiter: cfg.scopeDelimiter,
+          clientIdEnv: cfg.clientIdEnv,
+        }
+      : null;
+  },
+});
+
+/**
+ * Begin the OAuth dance: mint a single-use state row and return the
+ * provider's authorize URL for the client to redirect to. Returns
+ * { configured: false } when the deployment has no client id for the
+ * provider (UI shows a setup hint instead of a dead redirect).
+ */
+export const startOAuth = action({
+  args: {
+    companyId: v.id("companies"),
+    integrationKey: v.string(),
+    returnOrigin: v.string(),
+  },
+  handler: async (
+    ctx,
+    args,
+  ): Promise<{ configured: false } | { configured: true; url: string }> => {
+    // requireCompany runs inside oauthGate (mutations have ctx.db).
+    const cfg = await ctx.runMutation(internal.integrations.oauthGate, {
+      companyId: args.companyId,
+      integrationKey: args.integrationKey,
+    });
+    if (!cfg) throw new Error(`${args.integrationKey} has no OAuth configuration.`);
+    const clientId = process.env[cfg.clientIdEnv];
+    if (!clientId) return { configured: false };
+
+    const userId = await ctx.runQuery(internal.calendar.viewerId, {});
+    if (!userId) throw new Error("Not signed in.");
+
+    const state = `${crypto.randomUUID()}${crypto.randomUUID()}`.replace(/-/g, "");
+    await ctx.runMutation(internal.integrations.createOAuthState, {
+      state,
+      companyId: args.companyId,
+      integrationKey: args.integrationKey,
+      userId,
+      returnOrigin: args.returnOrigin,
+    });
+
+    const params = new URLSearchParams({
+      client_id: clientId,
+      redirect_uri: oauthRedirectUri(),
+      scope: cfg.scopes.join(cfg.scopeDelimiter),
+      state,
+      response_type: "code",
+    });
+    return { configured: true, url: `${cfg.authorizationUrl}?${params.toString()}` };
+  },
+});
+
+/**
+ * Finish the dance (called by the /integrations/callback httpAction with a
+ * consumed, validated state): exchange the code, identify the account,
+ * encrypt the token blob into the vault, and connect — honoring the same
+ * production-approval ceremony as API keys.
+ */
+export const completeOAuth = internalAction({
+  args: {
+    companyId: v.id("companies"),
+    integrationKey: v.string(),
+    code: v.string(),
+  },
+  handler: async (ctx, args): Promise<{ ok: boolean; error?: string }> => {
+    const cfg = OAUTH_PROVIDERS[args.integrationKey];
+    if (!cfg) return { ok: false, error: "unknown_provider" };
+    const clientId = process.env[cfg.clientIdEnv];
+    const clientSecret = process.env[cfg.clientSecretEnv];
+    if (!clientId || !clientSecret) return { ok: false, error: "not_configured" };
+
+    try {
+      const tokens = await exchangeCode(cfg, {
+        code: args.code,
+        clientId,
+        clientSecret,
+        redirectUri: oauthRedirectUri(),
+      });
+      const account = await cfg.identify(tokens.accessToken).catch(() => null);
+      await ctx.runMutation(internal.credentials.storeOAuthCredential, {
+        companyId: args.companyId,
+        integrationKey: args.integrationKey,
+        encrypted: await encryptTokenBlob(tokens),
+        tokenType: tokens.tokenType,
+        scope: tokens.scope,
+        expiresAt: tokens.expiresAt,
+        refreshExpiresAt: tokens.refreshExpiresAt,
+        accountLabel: account?.accountLabel,
+        externalAccountId: account?.externalAccountId,
+        grantedScopes: tokens.scope
+          ? tokens.scope.split(/[\s,]+/).filter(Boolean)
+          : cfg.scopes,
+      });
+      return { ok: true };
+    } catch (err) {
+      return {
+        ok: false,
+        error: err instanceof Error ? err.message : "exchange_failed",
+      };
+    }
+  },
+});
+
+/** Disconnect cleanup: drop OAuth credentials + reset the connection row. */
+export const clearOAuthConnection = internalMutation({
+  args: { companyId: v.id("companies"), integrationKey: v.string() },
+  handler: async (ctx, args) => {
+    const creds = await ctx.db
+      .query("integrationCredentials")
+      .withIndex("by_company_key", (q) =>
+        q
+          .eq("companyId", args.companyId)
+          .eq("integrationKey", args.integrationKey),
+      )
+      .collect();
+    for (const c of creds) {
+      if (c.kind === "oauth") await ctx.db.delete(c._id);
+    }
+    const conn = await ctx.db
+      .query("companyIntegrations")
+      .withIndex("by_company_key", (q) =>
+        q
+          .eq("companyId", args.companyId)
+          .eq("integrationKey", args.integrationKey),
+      )
+      .unique();
+    if (conn) {
+      await ctx.db.patch(conn._id, {
+        status: "not_connected",
+        mode: "sandbox",
+        credentialRef: undefined,
+        oauthState: "revoked",
+        accountLabel: undefined,
+        externalAccountId: undefined,
+        grantedScopes: [],
+        updatedAt: now(),
+      });
+    }
+  },
+});
+
+/**
+ * OAuth disconnect: best-effort token revocation AT THE PROVIDER, then vault
+ * + connection cleanup. (The plain `disconnect` mutation can't revoke — it
+ * has no fetch — which is why OAuth integrations route here.)
+ */
+export const revokeAndDisconnect = action({
+  args: { companyId: v.id("companies"), integrationKey: v.string() },
+  handler: async (ctx, args): Promise<{ ok: true }> => {
+    const ok = await ctx.runQuery(internal.credentials.checkAccess, {
+      companyId: args.companyId,
+    });
+    if (!ok) throw new Error("No access to this company.");
+
+    const cfg = OAUTH_PROVIDERS[args.integrationKey];
+    const cipher = await ctx.runQuery(
+      internal.credentials.getActiveCredentialCipher,
+      { companyId: args.companyId, integrationKey: args.integrationKey },
+    );
+    if (cfg?.revoke && cipher?.kind === "oauth") {
+      const clientId = process.env[cfg.clientIdEnv];
+      const clientSecret = process.env[cfg.clientSecretEnv];
+      if (clientId && clientSecret) {
+        try {
+          const blob = await decryptTokenBlob(cipher.encrypted);
+          await cfg.revoke(blob.accessToken, clientId, clientSecret);
+        } catch {
+          // Best effort — local cleanup proceeds regardless.
+        }
+      }
+    }
+    await ctx.runMutation(internal.integrations.clearOAuthConnection, {
+      companyId: args.companyId,
+      integrationKey: args.integrationKey,
+    });
+    return { ok: true };
   },
 });

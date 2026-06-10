@@ -337,7 +337,15 @@ export const deleteCredential = mutation({
 
 export const getActiveCredentialCipher = internalQuery({
   args: { companyId: v.id("companies"), integrationKey: v.string() },
-  handler: async (ctx, args): Promise<{ encrypted: string } | null> => {
+  handler: async (
+    ctx,
+    args,
+  ): Promise<{
+    encrypted: string;
+    kind: "api_key" | "oauth";
+    credentialId: Id<"integrationCredentials">;
+    expiresAt: number | null;
+  } | null> => {
     const conn = await ctx.db
       .query("companyIntegrations")
       .withIndex("by_company_key", (q) =>
@@ -349,7 +357,115 @@ export const getActiveCredentialCipher = internalQuery({
     const credId = conn?.credentialRef;
     if (!credId) return null;
     const cred = await ctx.db.get(credId);
-    if (!cred || cred.kind !== "api_key") return null;
-    return { encrypted: cred.encrypted };
+    if (!cred) return null;
+    return {
+      encrypted: cred.encrypted,
+      kind: cred.kind,
+      credentialId: cred._id,
+      expiresAt: cred.expiresAt ?? null,
+    };
+  },
+});
+
+// ---------------------------------------------------------------------------
+// OAuth credentials — written by integrations.completeOAuth, rotated by the
+// refresh path in lib/integrationAuth. The encrypted column carries the
+// access+refresh token blob; lifecycle metadata stays in the clear.
+// ---------------------------------------------------------------------------
+
+export const storeOAuthCredential = internalMutation({
+  args: {
+    companyId: v.id("companies"),
+    integrationKey: v.string(),
+    encrypted: v.string(),
+    tokenType: v.optional(v.string()),
+    scope: v.optional(v.string()),
+    expiresAt: v.optional(v.number()),
+    refreshExpiresAt: v.optional(v.number()),
+    accountLabel: v.optional(v.string()),
+    externalAccountId: v.optional(v.string()),
+    grantedScopes: v.optional(v.array(v.string())),
+  },
+  handler: async (ctx, args): Promise<Id<"integrationCredentials">> => {
+    const ts = now();
+
+    // One live OAuth grant per (company, integration) — replace older rows so
+    // a reconnect can't leave stale refresh tokens behind.
+    const stale = await ctx.db
+      .query("integrationCredentials")
+      .withIndex("by_company_key", (q) =>
+        q
+          .eq("companyId", args.companyId)
+          .eq("integrationKey", args.integrationKey),
+      )
+      .collect();
+    for (const row of stale) {
+      if (row.kind === "oauth") await ctx.db.delete(row._id);
+    }
+
+    const credentialId = await ctx.db.insert("integrationCredentials", {
+      companyId: args.companyId,
+      integrationKey: args.integrationKey,
+      providerKey: args.integrationKey,
+      kind: "oauth",
+      encrypted: args.encrypted,
+      tokenType: args.tokenType,
+      scope: args.scope,
+      expiresAt: args.expiresAt,
+      refreshExpiresAt: args.refreshExpiresAt,
+      obtainedAt: ts,
+      createdAt: ts,
+      meta: { label: args.accountLabel ?? "OAuth" },
+    });
+
+    // Same approval ceremony as API keys: production access waits for a
+    // human grant on gated providers.
+    await activateCredentialOnConnection(ctx, {
+      companyId: args.companyId,
+      integrationKey: args.integrationKey,
+      credentialId,
+    });
+
+    // OAuth runtime metadata on the connection row (additive columns).
+    const conn = await ctx.db
+      .query("companyIntegrations")
+      .withIndex("by_company_key", (q) =>
+        q
+          .eq("companyId", args.companyId)
+          .eq("integrationKey", args.integrationKey),
+      )
+      .unique();
+    if (conn) {
+      await ctx.db.patch(conn._id, {
+        providerKey: args.integrationKey,
+        oauthState: "connected",
+        accountLabel: args.accountLabel,
+        externalAccountId: args.externalAccountId,
+        grantedScopes: args.grantedScopes ?? [],
+        lastErrorMessage: undefined,
+        updatedAt: ts,
+      });
+    }
+    return credentialId;
+  },
+});
+
+/** Persist refreshed tokens (already encrypted — actions never hand mutations plaintext). */
+export const rotateOAuthTokens = internalMutation({
+  args: {
+    credentialId: v.id("integrationCredentials"),
+    encrypted: v.string(),
+    expiresAt: v.optional(v.number()),
+    refreshExpiresAt: v.optional(v.number()),
+    scope: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    await ctx.db.patch(args.credentialId, {
+      encrypted: args.encrypted,
+      expiresAt: args.expiresAt,
+      refreshExpiresAt: args.refreshExpiresAt,
+      ...(args.scope ? { scope: args.scope } : {}),
+      rotatedAt: now(),
+    });
   },
 });

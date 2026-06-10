@@ -180,6 +180,62 @@ http.route({
 });
 
 /**
+ * Company-integration OAuth callback (GitHub, Slack, …). Mirrors the calendar
+ * callback: the registered redirect URI lives on the stable Convex origin, the
+ * single-use state row carries the company + integration + frontend origin,
+ * and the browser bounces back to /integrations with a result query param.
+ */
+const integrationOAuthCallback = httpAction(async (ctx, request) => {
+  const url = new URL(request.url);
+  const code = url.searchParams.get("code");
+  const state = url.searchParams.get("state");
+  const oauthError = url.searchParams.get("error");
+
+  if (!state) {
+    return new Response("Integration connection failed: missing state.", {
+      status: 400,
+    });
+  }
+  const decoded = await ctx.runMutation(internal.integrations.consumeOAuthState, {
+    state,
+  });
+  if (!decoded) {
+    return new Response("Integration connection expired — please try again.", {
+      status: 400,
+    });
+  }
+  const back = decoded.returnOrigin.replace(/\/$/, "");
+  const bounce = (param: string) =>
+    Response.redirect(`${back}/integrations?${param}`, 302);
+
+  if (oauthError || !code) {
+    return bounce(`integration_error=${encodeURIComponent(oauthError ?? "nocode")}`);
+  }
+
+  let result: { ok: boolean; error?: string };
+  try {
+    result = await ctx.runAction(internal.integrations.completeOAuth, {
+      companyId: decoded.companyId,
+      integrationKey: decoded.integrationKey,
+      code,
+    });
+  } catch {
+    result = { ok: false, error: "exchange_failed" };
+  }
+  return bounce(
+    result.ok
+      ? `connected=${encodeURIComponent(decoded.integrationKey)}`
+      : `integration_error=${encodeURIComponent(result.error ?? "exchange_failed")}`,
+  );
+});
+
+http.route({
+  path: "/integrations/callback",
+  method: "GET",
+  handler: integrationOAuthCallback,
+});
+
+/**
  * Workflow webhook trigger — the public inbound URL minted when a workflow
  * with a webhook trigger node is published (see workflows.publishWorkflow):
  *

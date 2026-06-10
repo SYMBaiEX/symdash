@@ -1786,6 +1786,21 @@ export default defineSchema({
   }).index("by_state", ["state"]),
 
   /**
+   * Short-lived OAuth state for COMPANY integrations (GitHub, Slack, …) —
+   * CSRF nonce carrying the company + integration + initiating user + the
+   * frontend origin to bounce back to. Single-use, 15-minute validity
+   * (consumed by the /integrations/callback httpAction).
+   */
+  integrationOAuthStates: defineTable({
+    state: v.string(),
+    companyId: v.id("companies"),
+    integrationKey: v.string(),
+    userId: v.id("users"),
+    returnOrigin: v.string(),
+    createdAt: v.number(),
+  }).index("by_state", ["state"]),
+
+  /**
    * Global "system agents" — app-level assistants (e.g. Jenni) that aren't tied
    * to one company. Config is editable only by the seed admin via the admin
    * panel. The bot's identity (DMs, room authoring) lives on a real users +

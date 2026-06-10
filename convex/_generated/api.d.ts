@@ -39,6 +39,7 @@ import type * as lib_ai from "../lib/ai.js";
 import type * as lib_crypto from "../lib/crypto.js";
 import type * as lib_email from "../lib/email.js";
 import type * as lib_integrationAuth from "../lib/integrationAuth.js";
+import type * as lib_integrationOAuth from "../lib/integrationOAuth.js";
 import type * as lib_messages from "../lib/messages.js";
 import type * as lib_planFallback from "../lib/planFallback.js";
 import type * as lib_scoring from "../lib/scoring.js";
@@ -111,6 +112,7 @@ declare const fullApi: ApiFromModules<{
   "lib/crypto": typeof lib_crypto;
   "lib/email": typeof lib_email;
   "lib/integrationAuth": typeof lib_integrationAuth;
+  "lib/integrationOAuth": typeof lib_integrationOAuth;
   "lib/messages": typeof lib_messages;
   "lib/planFallback": typeof lib_planFallback;
   "lib/scoring": typeof lib_scoring;

@@ -1,10 +1,10 @@
 "use client";
 
-import { useState, useMemo, useId } from "react";
+import { useState, useMemo, useId, useEffect } from "react";
 import { useQuery, useMutation, useAction } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
-import { INTEGRATIONS, type IntegrationDef } from "@/lib/catalog";
+import { INTEGRATIONS, integrationByKey, type IntegrationDef } from "@/lib/catalog";
 import { cn } from "@/lib/utils";
 import { motion, AnimatePresence } from "motion/react";
 import { toast } from "sonner";
@@ -72,6 +72,8 @@ interface MergedIntegration extends IntegrationDef {
   lastErrorMessage?: string | null;
   /** True when an undecided prod-approval row exists for this integration. */
   pendingApproval?: boolean;
+  /** OAuth: the connected external account ("@login", workspace name). */
+  accountLabel?: string | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -464,10 +466,16 @@ function ConnectDialog({ integration, companyId, onClose }: ConnectDialogProps) 
   const connect = useMutation(api.integrations.connect);
   const disconnect = useMutation(api.integrations.disconnect);
   const switchMode = useMutation(api.integrations.setMode);
+  const startOAuth = useAction(api.integrations.startOAuth);
+  const revokeOAuth = useAction(api.integrations.revokeAndDisconnect);
+  const oauthReady = useQuery(api.integrations.oauthAvailability, {});
 
   const isConnected = integration.status !== "not_connected";
   const prodLocked = integration.approvalPolicy === "never";
   const isApiKey = integration.authMethod === "api_key";
+  const isOAuth = integration.authMethod === "oauth";
+  // OAuth needs a client id on the deployment; undefined while loading.
+  const oauthConfigured = isOAuth ? oauthReady?.[integration.key] === true : true;
   // A prod request is in flight — block duplicate submissions until decided.
   const awaitingApproval =
     integration.status === "pending_approval" ||
@@ -477,6 +485,27 @@ function ConnectDialog({ integration, companyId, onClose }: ConnectDialogProps) 
   async function handleConnect() {
     setBusy(true);
     try {
+      // OAuth providers leave the app: mint the state + bounce to the
+      // provider's consent screen; /integrations/callback finishes the dance.
+      if (isOAuth) {
+        const res = await startOAuth({
+          companyId,
+          integrationKey: integration.key,
+          returnOrigin: window.location.origin,
+        });
+        if (!res.configured) {
+          toast.error(`${integration.name} OAuth isn't configured`, {
+            description:
+              "Set the provider's OAuth client id/secret on the Convex deployment first.",
+          });
+          setBusy(false);
+          return;
+        }
+        announce(`Redirecting to ${integration.name} to authorize…`);
+        window.location.href = res.url;
+        return; // navigating away — no further UI updates
+      }
+
       await connect({ companyId, key: integration.key, mode });
       const msg =
         mode === "sandbox"
@@ -494,7 +523,6 @@ function ConnectDialog({ integration, companyId, onClose }: ConnectDialogProps) 
       const detail = err instanceof Error ? err.message : undefined;
       toast.error("Connection failed", { description: detail });
       announce(`Connection failed for ${integration.name}.`, "assertive");
-    } finally {
       setBusy(false);
     }
   }
@@ -502,7 +530,12 @@ function ConnectDialog({ integration, companyId, onClose }: ConnectDialogProps) 
   async function handleDisconnect() {
     setBusy(true);
     try {
-      await disconnect({ companyId, key: integration.key });
+      // OAuth disconnect revokes the grant at the provider too.
+      if (isOAuth) {
+        await revokeOAuth({ companyId, integrationKey: integration.key });
+      } else {
+        await disconnect({ companyId, key: integration.key });
+      }
       toast.success(`${integration.name} disconnected.`);
       announce(`${integration.name} disconnected.`);
       onClose();
@@ -559,6 +592,11 @@ function ConnectDialog({ integration, companyId, onClose }: ConnectDialogProps) 
         {/* Current status */}
         <div className="glass-inset flex items-center gap-2 rounded-xl border border-white/[0.06] px-3 py-2">
           <span className="hud-meta text-muted-foreground">Status</span>
+          {integration.accountLabel && (
+            <span className="min-w-0 truncate text-xs text-muted-foreground">
+              · <span className="font-medium text-foreground">{integration.accountLabel}</span>
+            </span>
+          )}
           <div className="ml-auto">
             <StatusBadge
               status={STATUS_KIND[integration.status]}
@@ -709,8 +747,48 @@ function ConnectDialog({ integration, companyId, onClose }: ConnectDialogProps) 
           <CredentialVault integration={integration} companyId={companyId} />
         )}
 
-        {/* Mode selector — radiogroup (color + icon + label, keyboard-reachable) */}
-        {!isApiKey && !isConnected && (
+        {/* OAuth — the connect button leaves for the provider's consent screen;
+            production access still goes through the approval ceremony after
+            the account is linked. */}
+        {isOAuth && !isConnected && (
+          <div
+            className={cn(
+              "flex gap-2 rounded-xl border px-3 py-2.5",
+              oauthConfigured
+                ? "border-white/[0.06] bg-white/[0.02]"
+                : "border-[var(--color-status-warning)]/25 bg-[var(--color-status-warning)]/[0.08]",
+            )}
+          >
+            {oauthConfigured ? (
+              <Lucide.ExternalLink aria-hidden className="mt-0.5 size-4 shrink-0 text-primary/70" />
+            ) : (
+              <Lucide.TriangleAlert
+                aria-hidden
+                className="mt-0.5 size-4 shrink-0 text-[var(--color-status-warning)]"
+              />
+            )}
+            <p className="text-xs leading-relaxed text-muted-foreground">
+              {oauthConfigured ? (
+                <>
+                  You&apos;ll be sent to{" "}
+                  <span className="font-medium text-foreground">{integration.provider}</span> to
+                  authorize, then returned here. Production access still requires operator
+                  approval after the account is linked.
+                </>
+              ) : (
+                <>
+                  This deployment has no OAuth app configured for{" "}
+                  <span className="font-medium text-foreground">{integration.name}</span>. Set the
+                  provider&apos;s client id + secret as Convex environment variables to enable it.
+                </>
+              )}
+            </p>
+          </div>
+        )}
+
+        {/* Mode selector — radiogroup (color + icon + label, keyboard-reachable).
+            OAuth skips it: the post-callback approval ceremony decides prod. */}
+        {!isApiKey && !isOAuth && !isConnected && (
           <div className="space-y-2">
             <p id={groupId} className="hud-meta pl-0.5 text-muted-foreground">
               Connection mode
@@ -805,7 +883,7 @@ function ConnectDialog({ integration, companyId, onClose }: ConnectDialogProps) 
 
         {/* Production warning */}
         <AnimatePresence initial={false}>
-          {!isApiKey && !isConnected && mode === "prod" && (
+          {!isApiKey && !isOAuth && !isConnected && mode === "prod" && (
             <motion.div
               key="prod-warning"
               variants={fadeRise}
@@ -893,19 +971,26 @@ function ConnectDialog({ integration, companyId, onClose }: ConnectDialogProps) 
                 <Button
                   type="button"
                   onClick={handleConnect}
-                  // Block duplicate prod requests while one is undecided.
-                  disabled={busy || (mode === "prod" && awaitingApproval)}
+                  // Block duplicate prod requests while one is undecided; OAuth
+                  // additionally needs a configured client id.
+                  disabled={
+                    busy ||
+                    (isOAuth && !oauthConfigured) ||
+                    (!isOAuth && mode === "prod" && awaitingApproval)
+                  }
                 >
                   {busy ? (
                     <Lucide.Loader2 aria-hidden className="size-3.5 animate-spin" />
                   ) : (
                     <Lucide.Plug aria-hidden className="size-3.5" />
                   )}
-                  {mode === "prod"
-                    ? awaitingApproval
-                      ? "Approval pending"
-                      : "Submit for approval"
-                    : "Connect sandbox"}
+                  {isOAuth
+                    ? `Connect with ${integration.provider}`
+                    : mode === "prod"
+                      ? awaitingApproval
+                        ? "Approval pending"
+                        : "Submit for approval"
+                      : "Connect sandbox"}
                 </Button>
               )}
             </>
@@ -1216,6 +1301,29 @@ export function IntegrationLibrary({ companyId }: { companyId?: Id<"companies"> 
   const [dialogTarget, setDialogTarget] = useState<MergedIntegration | null>(null);
   const [search, setSearch] = useState("");
 
+  // OAuth callback landing: /integrations?connected=<key> or
+  // ?integration_error=<msg> (set by the Convex callback redirect). Toast the
+  // outcome once, then scrub the params so refreshes don't re-toast.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const connected = params.get("connected");
+    const error = params.get("integration_error");
+    if (!connected && !error) return;
+    if (connected) {
+      const name = integrationByKey(connected)?.name ?? connected;
+      toast.success(`${name} connected.`, {
+        description:
+          "Production access may still be awaiting operator approval — check the card's status.",
+      });
+    } else if (error) {
+      toast.error("Integration connection failed", { description: error });
+    }
+    params.delete("connected");
+    params.delete("integration_error");
+    const qs = params.toString();
+    window.history.replaceState(null, "", `${window.location.pathname}${qs ? `?${qs}` : ""}`);
+  }, []);
+
   // Fetch live instances only when we have a company.
   const instances = useQuery(
     api.integrations.listForCompany,
@@ -1265,6 +1373,7 @@ export function IntegrationLibrary({ companyId }: { companyId?: Id<"companies"> 
         mode: live.mode as IntegrationMode | undefined,
         lastErrorMessage: live.instance?.lastErrorMessage ?? null,
         pendingApproval: pendingIntegrationKeys.has(def.key),
+        accountLabel: live.instance?.accountLabel ?? null,
       };
     });
   }, [instances, pendingIntegrationKeys]);
