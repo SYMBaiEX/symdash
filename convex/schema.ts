@@ -724,57 +724,6 @@ export default defineSchema({
     .index("by_company_key", ["companyId", "upgradeKey"]),
 
   // -------------------------------------------------------------------------
-  // Asset manifest (swappable assets)
-  // -------------------------------------------------------------------------
-  assetManifest: defineTable({
-    assetId: v.string(),
-    displayName: v.string(),
-    assetType: v.union(
-      v.literal("sprite"),
-      v.literal("tileset"),
-      v.literal("object"),
-      v.literal("room"),
-      v.literal("effect"),
-      v.literal("ui"),
-      v.literal("model3d"),
-    ),
-    rendererTarget: v.union(
-      v.literal("phaser-2d"),
-      v.literal("pixi-2d"),
-      v.literal("r3f-3d"),
-      v.literal("universal"),
-    ),
-    sourceUrl: v.optional(v.string()),
-    sourceName: v.string(),
-    license: v.union(
-      v.literal("CC0"),
-      v.literal("CC-BY"),
-      v.literal("commercial"),
-      v.literal("internal"),
-      v.literal("unknown"),
-    ),
-    attributionRequired: v.boolean(),
-    replacementGroup: v.string(),
-    filePath: v.optional(v.string()),
-    jsonPath: v.optional(v.string()),
-    procedural: v.optional(v.any()),
-    width: v.number(),
-    height: v.number(),
-    scale: v.number(),
-    anchor: position,
-    collisionBox: v.optional(
-      v.object({
-        x: v.number(),
-        y: v.number(),
-        width: v.number(),
-        height: v.number(),
-      }),
-    ),
-    animations: v.optional(v.any()),
-    tags: v.array(v.string()),
-  }).index("by_asset", ["assetId"]),
-
-  // -------------------------------------------------------------------------
   // Telemetry / evaluation pipeline
   // -------------------------------------------------------------------------
   telemetryEvents: defineTable({

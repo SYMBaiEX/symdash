@@ -5,7 +5,6 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   LayoutDashboard,
-  Image as ImageIcon,
   FileText,
   type LucideIcon,
 } from "lucide-react";
@@ -24,7 +23,6 @@ import { cn } from "@/lib/utils";
 
 const TABS: { href: string; icon: LucideIcon; label: string }[] = [
   { href: "/admin", icon: LayoutDashboard, label: "Overview" },
-  { href: "/admin/assets", icon: ImageIcon, label: "Assets" },
   { href: "/admin/content", icon: FileText, label: "Content" },
 ];
 

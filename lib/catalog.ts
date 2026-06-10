@@ -416,35 +416,6 @@ export const STATION_DEFS: StationDef[] = [
 export const stationDefByType = (type: string) =>
   STATION_DEFS.find((s) => s.type === type);
 
-// ---------------------------------------------------------------------------
-// Office upgrades
-// ---------------------------------------------------------------------------
-
-export interface UpgradeDef {
-  key: string;
-  name: string;
-  description: string;
-  category: "desk" | "room" | "cosmetic" | "productivity" | "station";
-  costType: "internal" | "company_funds";
-  costAmount: number; // internal currency units or cents
-  effects: Record<string, number>;
-  icon: string;
-}
-
-export const UPGRADES: UpgradeDef[] = [
-  { key: "better_desk", name: "Better Desk", description: "Ergonomic rig. Small morale & productivity boost.", category: "desk", costType: "internal", costAmount: 100, effects: { morale: 5, productivity: 0.05 }, icon: "Armchair" },
-  { key: "research_terminal", name: "Research Terminal", description: "Unlocks faster research workflows.", category: "station", costType: "company_funds", costAmount: 2000, effects: { researchSpeed: 0.15 }, icon: "Telescope" },
-  { key: "design_board", name: "Pro Design Board", description: "Unlocks advanced design workflows.", category: "station", costType: "company_funds", costAmount: 2500, effects: { designQuality: 0.15 }, icon: "Palette" },
-  { key: "break_room", name: "Break Room", description: "Improves morale recovery rate.", category: "room", costType: "internal", costAmount: 250, effects: { moraleRecovery: 0.2 }, icon: "Coffee" },
-  { key: "server_rack", name: "Server Rack", description: "Increases workflow concurrency.", category: "productivity", costType: "company_funds", costAmount: 5000, effects: { concurrency: 1 }, icon: "Server" },
-  { key: "captains_room", name: "Captain's Room", description: "Boosts CEO planning quality.", category: "room", costType: "internal", costAmount: 500, effects: { planningQuality: 0.1 }, icon: "Crown" },
-  { key: "integration_bay", name: "Integration Bay", description: "Unlocks integration-building workflows.", category: "station", costType: "company_funds", costAmount: 4000, effects: { integrationSpeed: 0.2 }, icon: "Plug" },
-  { key: "neon_signage", name: "Neon Signage", description: "Cosmetic space-saloon glow. Pure vibes.", category: "cosmetic", costType: "internal", costAmount: 150, effects: { morale: 3 }, icon: "Sparkles" },
-  { key: "holo_map", name: "Holographic Map", description: "Cosmetic command-deck hologram.", category: "cosmetic", costType: "internal", costAmount: 300, effects: { morale: 4 }, icon: "Orbit" },
-  { key: "bounty_board", name: "Bounty Board", description: "Space-pirate task board. Small productivity boost.", category: "productivity", costType: "internal", costAmount: 400, effects: { productivity: 0.08 }, icon: "ScrollText" },
-];
-
-export const upgradeByKey = (key: string) => UPGRADES.find((u) => u.key === key);
 
 // ---------------------------------------------------------------------------
 // Integration library catalog

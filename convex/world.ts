@@ -1,8 +1,4 @@
-import {
-  query,
-  internalQuery,
-  internalMutation,
-} from "./_generated/server";
+import { query, internalQuery } from "./_generated/server";
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import {
@@ -10,7 +6,7 @@ import {
   tryCompany,
   tryAgentWorkflowAccess,
 } from "./lib/access";
-import type { MapData, StationView, AgentView } from "@/lib/types";
+import type { StationView, AgentView } from "@/lib/types";
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -36,49 +32,6 @@ function toStationView(s: Doc<"stations">): StationView {
 // ---------------------------------------------------------------------------
 // Queries
 // ---------------------------------------------------------------------------
-
-/** Return MapData for the company's active map (or first map). Null if none. */
-export const getMap = query({
-  args: { companyId: v.id("companies") },
-  handler: async (ctx, args): Promise<MapData | null> => {
-    // Resilient: stale/inaccessible company id returns null instead of throwing.
-    const access = await tryCompany(ctx, args.companyId);
-    if (!access) return null;
-    const { company } = access;
-
-    let map: Doc<"maps"> | null = null;
-
-    // Prefer the explicitly-set active map.
-    if (company.activeMapId) {
-      map = await ctx.db.get(company.activeMapId);
-    }
-
-    // Fall back to first map by index.
-    if (!map) {
-      map = await ctx.db
-        .query("maps")
-        .withIndex("by_company", (q) => q.eq("companyId", args.companyId))
-        .first();
-    }
-
-    if (!map) return null;
-
-    // Safely cast the stored `layers` any-value — the schema stores it as
-    // v.any() but it must conform to MapLayers at write time.
-    const layers = map.layers as MapData["layers"];
-
-    return {
-      id: map._id,
-      name: map.name,
-      theme: map.theme as MapData["theme"],
-      width: map.width,
-      height: map.height,
-      tileSize: map.tileSize,
-      layers,
-      spawnPoints: map.spawnPoints,
-    };
-  },
-});
 
 /** Return all stations for a company as StationView objects. */
 export const listStations = query({
@@ -135,28 +88,6 @@ export const agentViews = query({
       morale: a.morale,
       level: a.level,
     }));
-  },
-});
-
-/** Return stations filtered by type. */
-export const stationsForType = query({
-  args: {
-    companyId: v.id("companies"),
-    type: v.string(),
-  },
-  handler: async (ctx, args): Promise<StationView[]> => {
-    // Resilient: stale/inaccessible company id returns [] instead of throwing.
-    const access = await tryCompany(ctx, args.companyId);
-    if (!access) return [];
-
-    const stations = await ctx.db
-      .query("stations")
-      .withIndex("by_company_type", (q) =>
-        q.eq("companyId", args.companyId).eq("type", args.type),
-      )
-      .collect();
-
-    return stations.map(toStationView);
   },
 });
 
@@ -304,21 +235,3 @@ export const checkAgentWorkflowAccess = internalQuery({
   },
 });
 
-// ---------------------------------------------------------------------------
-// Internal mutations
-// ---------------------------------------------------------------------------
-
-/** Assign an agent to a station — updates both sides of the relationship. */
-export const assignAgentToStation = internalMutation({
-  args: {
-    agentId: v.id("agents"),
-    stationId: v.id("stations"),
-  },
-  handler: async (ctx, args): Promise<void> => {
-    await ctx.db.patch(args.agentId, { deskStationId: args.stationId });
-    await ctx.db.patch(args.stationId, {
-      assignedAgentId: args.agentId,
-      status: "occupied",
-    });
-  },
-});

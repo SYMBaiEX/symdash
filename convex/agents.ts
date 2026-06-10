@@ -309,40 +309,6 @@ export const resume = mutation({
   },
 });
 
-/**
- * Cosmetic: called by the game layer when an agent sprite finishes routing to
- * a station. Updates the agent's pixel position to the station's entryPoint.
- * Does not override task state.
- */
-export const arrivedAtStation = mutation({
-  args: {
-    agentId: v.id("agents"),
-    stationId: v.id("stations"),
-  },
-  handler: async (ctx, args) => {
-    const { agent } = await requireAgent(ctx, args.agentId);
-    const station = await ctx.db.get(args.stationId);
-    if (!station) throw new Error("Station not found");
-
-    // Only update the visual position; don't touch currentState if agent is
-    // actively working on a task.
-    const activeStates: Doc<"agents">["currentState"][] = [
-      "working",
-      "collaborating",
-      "waiting_approval",
-    ];
-    const patch: Partial<Doc<"agents">> = {
-      position: station.entryPoint,
-      updatedAt: now(),
-    };
-    if (!activeStates.includes(agent.currentState)) {
-      patch.targetStationId = undefined;
-    }
-
-    await ctx.db.patch(args.agentId, patch);
-  },
-});
-
 // ---------------------------------------------------------------------------
 // Internal mutations — trusted, no auth checks
 // ---------------------------------------------------------------------------

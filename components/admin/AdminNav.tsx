@@ -5,7 +5,6 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   LayoutDashboard,
-  Image as ImageIcon,
   FileText,
   ShieldCheck,
   ArrowLeft,
@@ -24,7 +23,6 @@ import { cn } from "@/lib/utils";
 
 const TABS: { href: string; icon: LucideIcon; label: string; hint: string }[] = [
   { href: "/admin", icon: LayoutDashboard, label: "Overview", hint: "Access & users" },
-  { href: "/admin/assets", icon: ImageIcon, label: "Assets", hint: "Swappable game assets" },
   { href: "/admin/content", icon: FileText, label: "Content", hint: "Generated artifacts" },
 ];
 
