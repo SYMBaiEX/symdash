@@ -13,6 +13,7 @@ import type { AgentMentionLite, MessageLite } from "./types";
 import { useRoomChat } from "./useRoomChat";
 import { useArtifactViewer } from "@/components/artifacts/ArtifactViewerContext";
 import { useStickyScroll } from "@/hooks/use-sticky-scroll";
+import { dayLabel, isGroupedWith, DayDivider } from "./transcript";
 
 /**
  * RoomMainPane — the primary chat surface (Discord main-channel view).
@@ -177,7 +178,7 @@ export function RoomMainPane({
         aria-live="polite"
         aria-label="Message transcript"
       >
-        <div ref={contentRef} className="flex min-h-full flex-col gap-3">
+        <div ref={contentRef} className="flex min-h-full flex-col">
         {loadingMessages ? (
           <TranscriptSkeleton reduceMotion={!!reduceMotion} />
         ) : count === 0 ? (
@@ -189,23 +190,33 @@ export function RoomMainPane({
             </p>
           </div>
         ) : (
-          messages!.map((m) => (
-            <RoomMessage
-              key={m.id}
-              message={m}
-              actions={chat.makeActions(m)}
-              editing={
-                chat.editing?.id === m.id
-                  ? {
-                      value: chat.editing.value,
-                      onChange: (v) => chat.setEditing({ id: m.id, value: v }),
-                      onSave: () => void chat.saveEdit(),
-                      onCancel: () => chat.setEditing(null),
-                    }
-                  : undefined
-              }
-            />
-          ))
+          messages!.map((m, i) => {
+            const prev = messages![i - 1];
+            const crossesDay =
+              !prev || dayLabel(prev.createdAt) !== dayLabel(m.createdAt);
+            const grouped = isGroupedWith(prev, m, crossesDay);
+            return (
+              <React.Fragment key={m.id}>
+                {crossesDay && <DayDivider ts={m.createdAt} />}
+                <RoomMessage
+                  message={m}
+                  grouped={grouped}
+                  className={grouped ? "mt-0.5" : "mt-3"}
+                  actions={chat.makeActions(m)}
+                  editing={
+                    chat.editing?.id === m.id
+                      ? {
+                          value: chat.editing.value,
+                          onChange: (v) => chat.setEditing({ id: m.id, value: v }),
+                          onSave: () => void chat.saveEdit(),
+                          onCancel: () => chat.setEditing(null),
+                        }
+                      : undefined
+                  }
+                />
+              </React.Fragment>
+            );
+          })
         )}
         </div>
       </div>

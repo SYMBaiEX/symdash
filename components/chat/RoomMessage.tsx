@@ -5,6 +5,7 @@ import { motion } from "motion/react";
 import { Pin, Ban } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { agentHue, userHue, type MessageLite, type MessagePart } from "./types";
+import { timeLabel } from "./transcript";
 import { MessageParts } from "./MessageParts";
 import { Markdown } from "./Markdown";
 import {
@@ -40,11 +41,18 @@ export const RoomMessage = React.memo(function RoomMessage({
   ambient = false,
   actions,
   editing,
+  grouped = false,
+  className,
 }: {
   message: MessageLite;
   ambient?: boolean;
   actions?: MessageActionHandlers;
   editing?: RoomMessageEditState;
+  /** Continuation of the previous message (same author, <5 min) — no avatar
+      or name row, tighter spacing. Computed by the transcript via
+      isGroupedWith (components/chat/transcript). */
+  grouped?: boolean;
+  className?: string;
 }) {
   if (message.authorType === "system") {
     return (
@@ -102,10 +110,17 @@ export const RoomMessage = React.memo(function RoomMessage({
       initial={{ opacity: 0, y: 6 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.22, ease: "easeOut" }}
-      className={cn("flex w-full gap-2.5", isOwn ? "flex-row-reverse" : "flex-row")}
+      className={cn(
+        "flex w-full gap-2.5",
+        isOwn ? "flex-row-reverse" : "flex-row",
+        className,
+      )}
     >
-      {/* Avatar — everyone except the viewer (teammates use their photo if set). */}
+      {/* Avatar — everyone except the viewer (teammates use their photo if
+          set). Grouped continuations keep the gutter but drop the picture. */}
+      {!isOwn && grouped && <div aria-hidden className="size-7 shrink-0" />}
       {!isOwn &&
+        !grouped &&
         (isOtherUser && message.authorAvatarUrl ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img
@@ -158,14 +173,19 @@ export const RoomMessage = React.memo(function RoomMessage({
           </span>
         )}
 
-        {isOwn ? (
+        {grouped ? null : isOwn ? (
           // The viewer's own messages are tagged "Me" (right-aligned) so the
           // sender label is never blank — mirrors how teammates/agents are named.
-          <div className="flex items-center px-0.5">
+          <div className="flex items-baseline gap-1.5 px-0.5">
             <span className="text-xs font-medium text-muted-foreground">Me</span>
+            {!ambient && (
+              <span className="text-[10px] text-muted-foreground/70">
+                {timeLabel(message.createdAt)}
+              </span>
+            )}
           </div>
         ) : (
-          <div className="flex items-center gap-1.5 px-0.5">
+          <div className="flex items-baseline gap-1.5 px-0.5">
             <span className="text-xs font-medium text-foreground/90" style={{ color: accent }}>
               {message.authorName}
             </span>
@@ -176,6 +196,11 @@ export const RoomMessage = React.memo(function RoomMessage({
             )}
             {message.authorRole && (
               <span className="text-[10px] text-muted-foreground">{message.authorRole}</span>
+            )}
+            {!ambient && (
+              <span className="text-[10px] text-muted-foreground/70">
+                {timeLabel(message.createdAt)}
+              </span>
             )}
           </div>
         )}

@@ -17,6 +17,7 @@ import {
   Activity,
   Settings,
   Volume2,
+  MessageSquare,
   MicOff,
   FolderPlus,
   Folder,
@@ -153,6 +154,9 @@ export interface ChannelSidebarProps {
   activeRoomId: Id<"chatRooms"> | null;
   onSelectView: (view: string) => void;
   onSelectRoom: (roomId: Id<"chatRooms">) => void;
+  /** Open a voice channel's TEXT chat without joining the call (the row's
+   *  inline chat button). Falls back to onSelectRoom when absent. */
+  onOpenVoiceChat?: (roomId: Id<"chatRooms">) => void;
   /** Return to the channel list (Home) — resets to the room view and reveals
    *  the sidebar on mobile. */
   onHome: () => void;
@@ -195,6 +199,7 @@ export function ChannelSidebar({
   activeRoomId,
   onSelectView,
   onSelectRoom,
+  onOpenVoiceChat,
   onHome,
 }: ChannelSidebarProps) {
   const company = useQuery(api.companies.get, { companyId });
@@ -789,7 +794,7 @@ export function ChannelSidebar({
                   activeView === "room" && room.id === activeRoomId;
                 const members = presenceByRoom.get(String(room.id)) ?? [];
                 return (
-                  <li key={room.id}>
+                  <li key={room.id} className="group/row relative">
                     <button
                       type="button"
                       onClick={() => enterVoice(room.id, room.name)}
@@ -798,7 +803,7 @@ export function ChannelSidebar({
                       }
                       aria-current={selected ? "page" : undefined}
                       className={cn(
-                        "group flex min-h-10 w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-sm font-medium transition-colors",
+                        "group flex min-h-10 w-full items-center gap-2.5 rounded-xl py-2 pl-2.5 pr-8 text-left text-sm font-medium transition-colors",
                         "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                         selected
                           ? "bg-primary/15 text-foreground"
@@ -823,6 +828,25 @@ export function ChannelSidebar({
                           {members.length}
                         </span>
                       )}
+                    </button>
+
+                    {/* Open the channel's TEXT chat without joining the call.
+                        Sibling of the row button (buttons can't nest) — same
+                        hover-reveal pattern as ChannelRow's ⋯ menu. */}
+                    <button
+                      type="button"
+                      onClick={() => (onOpenVoiceChat ?? onSelectRoom)(room.id)}
+                      aria-label={`Open ${room.name} text chat`}
+                      title="Open text chat"
+                      className={cn(
+                        // top-5 centers on the min-h-10 row button, not the
+                        // whole li (which grows with the participant list).
+                        "absolute right-1.5 top-5 flex size-6 -translate-y-1/2 items-center justify-center rounded text-muted-foreground/70 transition-opacity",
+                        "opacity-0 hover:bg-muted/50 hover:text-foreground focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring group-hover/row:opacity-100",
+                        selected && "opacity-100",
+                      )}
+                    >
+                      <MessageSquare className="size-3.5" />
                     </button>
 
                     {/* Connected participants (Discord nests them under the channel) */}

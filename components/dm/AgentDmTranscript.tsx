@@ -13,6 +13,7 @@ import { agentHue, type AgentMentionLite, type MessageLite } from "@/components/
 import { cn } from "@/lib/utils";
 import { DmCallControls, DmCallPanel } from "@/components/voice/DmCall";
 import { useStickyScroll } from "@/hooks/use-sticky-scroll";
+import { dayLabel, isGroupedWith, DayDivider } from "@/components/chat/transcript";
 
 interface CrewView {
   id: Id<"agents">;
@@ -141,7 +142,7 @@ export function AgentDmTranscript({
       <DmCallPanel target={{ scope: "room", id: roomId }} title={agentName} />
 
       <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
-        <div ref={contentRef} className="flex min-h-full flex-col gap-3">
+        <div ref={contentRef} className="flex min-h-full flex-col">
         {loading ? (
           <div className="space-y-3">
             {Array.from({ length: 4 }).map((_, i) => (
@@ -177,23 +178,33 @@ export function AgentDmTranscript({
             </p>
           </div>
         ) : (
-          messages!.map((m) => (
-            <RoomMessage
-              key={m.id}
-              message={m}
-              actions={chat.makeActions(m)}
-              editing={
-                chat.editing?.id === m.id
-                  ? {
-                      value: chat.editing.value,
-                      onChange: (v) => chat.setEditing({ id: m.id, value: v }),
-                      onSave: () => void chat.saveEdit(),
-                      onCancel: () => chat.setEditing(null),
-                    }
-                  : undefined
-              }
-            />
-          ))
+          messages!.map((m, i) => {
+            const prev = messages![i - 1];
+            const crossesDay =
+              !prev || dayLabel(prev.createdAt) !== dayLabel(m.createdAt);
+            const grouped = isGroupedWith(prev, m, crossesDay);
+            return (
+              <React.Fragment key={m.id}>
+                {crossesDay && <DayDivider ts={m.createdAt} />}
+                <RoomMessage
+                  message={m}
+                  grouped={grouped}
+                  className={grouped ? "mt-0.5" : "mt-3"}
+                  actions={chat.makeActions(m)}
+                  editing={
+                    chat.editing?.id === m.id
+                      ? {
+                          value: chat.editing.value,
+                          onChange: (v) => chat.setEditing({ id: m.id, value: v }),
+                          onSave: () => void chat.saveEdit(),
+                          onCancel: () => chat.setEditing(null),
+                        }
+                      : undefined
+                  }
+                />
+              </React.Fragment>
+            );
+          })
         )}
         </div>
       </div>

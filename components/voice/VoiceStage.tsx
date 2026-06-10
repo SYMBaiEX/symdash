@@ -89,6 +89,7 @@ export function CallStage({
   companyId,
   embedded = false,
   hideWhenEmpty = false,
+  openChatSignal = 0,
 }: {
   target: VoiceTarget;
   title: string;
@@ -97,10 +98,21 @@ export function CallStage({
   embedded?: boolean;
   /** When embedded: render nothing until a call is active or someone's in it. */
   hideWhenEmpty?: boolean;
+  /** Increment to force the chat panel open (text-chat without joining). */
+  openChatSignal?: number;
 }) {
   const voice = useVoice();
-  const [chatOpen, setChatOpen] = React.useState(false);
+  const [chatOpen, setChatOpen] = React.useState(openChatSignal > 0);
   const canChat = !embedded && target.scope === "room" && !!companyId;
+
+  // The sidebar's text-chat button bumps the signal; open (never close) the
+  // panel in response. Reconciled during render — no effect — matching the
+  // shell's prevNavKey pattern.
+  const [seenChatSignal, setSeenChatSignal] = React.useState(openChatSignal);
+  if (openChatSignal !== seenChatSignal) {
+    setSeenChatSignal(openChatSignal);
+    if (openChatSignal > 0) setChatOpen(true);
+  }
   const presence = useQuery(api.voiceData.listVoicePresence, {
     scope: target.scope,
     scopeId: target.id,
@@ -813,16 +825,21 @@ export function VoiceStage({
   roomId,
   roomName,
   companyId,
+  openChatSignal,
 }: {
   roomId: Id<"chatRooms">;
   roomName: string;
   companyId?: Id<"companies">;
+  /** Increment to force the channel-chat panel open (sidebar text-chat
+      button — read the chat without joining the call). */
+  openChatSignal?: number;
 }) {
   return (
     <CallStage
       target={{ scope: "room", id: roomId }}
       title={roomName}
       companyId={companyId}
+      openChatSignal={openChatSignal}
     />
   );
 }

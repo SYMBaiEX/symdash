@@ -8,7 +8,14 @@ import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { RoomMessage } from "@/components/chat/RoomMessage";
 import { ChatComposer } from "@/components/chat/ChatComposer";
+import { useRoomChat } from "@/components/chat/useRoomChat";
+import {
+  dayLabel,
+  isGroupedWith,
+  DayDivider,
+} from "@/components/chat/transcript";
 import type { AgentMentionLite, MessageLite } from "@/components/chat/types";
+import { useStickyScroll } from "@/hooks/use-sticky-scroll";
 import { cn } from "@/lib/utils";
 
 interface CrewView {
@@ -19,10 +26,12 @@ interface CrewView {
 }
 
 /**
- * VoiceChannelChat — the text chat for a voice channel (a `chatRooms kind:"voice"`
- * room), shown in a side panel of the call view. Reuses the room message model so
- * agent + human responses during a call are visible (and persist) here. Lets you
- * @mention an agent to bring it in / give it a task in writing too.
+ * VoiceChannelChat — the text chat for a voice channel (a `chatRooms
+ * kind:"voice"` room), shown beside the call view AND openable from the
+ * sidebar without joining the call. Full transcript parity with the channel
+ * pane: message actions (react/reply/edit/delete/pin), attachments via the
+ * composer, day dividers, author grouping, timestamps, and media-load-safe
+ * sticky scrolling. @mention an agent to bring it in / task it in writing.
  */
 export function VoiceChannelChat({
   roomId,
@@ -40,6 +49,7 @@ export function VoiceChannelChat({
     | CrewView[]
     | undefined;
   const markRead = useMutation(api.rooms.markRead);
+  const chat = useRoomChat();
 
   const mentionAgents: AgentMentionLite[] = React.useMemo(
     () =>
@@ -52,14 +62,9 @@ export function VoiceChannelChat({
     [crew],
   );
 
-  const scrollRef = React.useRef<HTMLDivElement | null>(null);
   const count = messages?.length ?? 0;
   const lastId = count ? messages![count - 1].id : null;
-
-  React.useEffect(() => {
-    const el = scrollRef.current;
-    if (el) el.scrollTop = el.scrollHeight;
-  }, [count]);
+  const { scrollRef, contentRef } = useStickyScroll(count, roomId);
 
   React.useEffect(() => {
     void markRead({ roomId });
@@ -69,7 +74,8 @@ export function VoiceChannelChat({
 
   return (
     <div className={cn("flex min-h-0 flex-1 flex-col", className)}>
-      <div ref={scrollRef} className="min-h-0 flex-1 space-y-3 overflow-y-auto px-3 py-3">
+      <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto px-3 py-3">
+        <div ref={contentRef} className="flex min-h-full flex-col">
         {loading ? (
           <div className="space-y-3">
             {Array.from({ length: 4 }).map((_, i) => (
@@ -80,7 +86,7 @@ export function VoiceChannelChat({
             ))}
           </div>
         ) : count === 0 ? (
-          <div className="flex h-full flex-col items-center justify-center gap-2 text-center">
+          <div className="flex flex-1 flex-col items-center justify-center gap-2 text-center">
             <MessageSquare className="size-6 text-muted-foreground/50" aria-hidden />
             <p className="text-sm font-medium text-foreground">No messages yet</p>
             <p className="max-w-[14rem] text-xs text-muted-foreground">
@@ -88,14 +94,43 @@ export function VoiceChannelChat({
             </p>
           </div>
         ) : (
-          messages!.map((m) => <RoomMessage key={m.id} message={m} />)
+          messages!.map((m, i) => {
+            const prev = messages![i - 1];
+            const crossesDay =
+              !prev || dayLabel(prev.createdAt) !== dayLabel(m.createdAt);
+            const grouped = isGroupedWith(prev, m, crossesDay);
+            return (
+              <React.Fragment key={m.id}>
+                {crossesDay && <DayDivider ts={m.createdAt} />}
+                <RoomMessage
+                  message={m}
+                  grouped={grouped}
+                  className={grouped ? "mt-0.5" : "mt-3"}
+                  actions={chat.makeActions(m)}
+                  editing={
+                    chat.editing?.id === m.id
+                      ? {
+                          value: chat.editing.value,
+                          onChange: (v) => chat.setEditing({ id: m.id, value: v }),
+                          onSave: () => void chat.saveEdit(),
+                          onCancel: () => chat.setEditing(null),
+                        }
+                      : undefined
+                  }
+                />
+              </React.Fragment>
+            );
+          })
         )}
+        </div>
       </div>
       <div className="shrink-0 border-t border-border/60 p-2">
         <ChatComposer
           roomId={roomId}
           agents={mentionAgents}
           placeholder="Message this channel…  @mention an agent"
+          replyTo={chat.reply}
+          onClearReply={() => chat.setReply(null)}
         />
       </div>
     </div>

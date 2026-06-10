@@ -145,12 +145,16 @@ function MainPane({
   roomId,
   activeRoom,
   onOpenMembers,
+  voiceChatSignal = 0,
 }: {
   view: ShellView;
   companyId: Id<"companies">;
   roomId: Id<"chatRooms"> | null;
   activeRoom: { kind: string; name: string } | null;
   onOpenMembers: () => void;
+  /** Bumped by the sidebar's voice text-chat button — forces the stage's
+      chat panel open without joining the call. */
+  voiceChatSignal?: number;
 }) {
   switch (view) {
     case "room":
@@ -163,6 +167,7 @@ function MainPane({
             roomId={roomId}
             roomName={activeRoom.name}
             companyId={companyId}
+            openChatSignal={voiceChatSignal}
           />
         );
       }
@@ -378,6 +383,26 @@ export default function CompanyPage() {
     [setParams],
   );
 
+  // Voice text chat: the sidebar's per-channel chat button selects the voice
+  // room WITHOUT joining the call and bumps a signal that forces the stage's
+  // chat panel open. Keyed per room so stale signals don't reopen chat when
+  // switching channels.
+  const [voiceChatSignal, setVoiceChatSignal] = React.useState<{
+    roomId: string;
+    nonce: number;
+  } | null>(null);
+  const onOpenVoiceChat = React.useCallback(
+    (id: Id<"chatRooms">) => {
+      setVoiceChatSignal((s) => ({
+        roomId: String(id),
+        nonce: (s?.nonce ?? 0) + 1,
+      }));
+      setParams({ view: "room", room: id });
+      setMobileShowChannels(false);
+    },
+    [setParams],
+  );
+
   const isRoomView = view === "room";
 
   return (
@@ -397,6 +422,7 @@ export default function CompanyPage() {
           activeRoomId={activeRoomId}
           onSelectView={onSelectView}
           onSelectRoom={onSelectRoom}
+          onOpenVoiceChat={onOpenVoiceChat}
           onHome={onHome}
         />
       </div>
@@ -447,6 +473,12 @@ export default function CompanyPage() {
                     : null
                 }
                 onOpenMembers={toggleMembers}
+                voiceChatSignal={
+                  voiceChatSignal &&
+                  voiceChatSignal.roomId === String(activeRoomId)
+                    ? voiceChatSignal.nonce
+                    : 0
+                }
               />
             </motion.div>
           )}
