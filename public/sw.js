@@ -4,9 +4,14 @@
  * NEVER touches Convex (realtime WebSocket / HTTP), auth, the AI gateway, or
  * Cloudflare RealtimeKit media, so live data and voice/video are unaffected.
  *
- * Bump CACHE_VERSION on any caching-logic change to retire old caches.
+ * CACHE_VERSION is STAMPED WITH THE GIT SHA at deploy time by
+ * scripts/stamp-sw.mjs (wired into the Vercel build command) — every deploy
+ * ships byte-different sw.js, which is what triggers the browser's update
+ * flow (install → activate purges old caches → claim → the registrar's
+ * controllerchange reload). The committed value below is only the local-dev
+ * placeholder; do NOT rely on bumping it by hand.
  */
-const CACHE_VERSION = "v5";
+const CACHE_VERSION = "dev";
 const PRECACHE = `spacecase-precache-${CACHE_VERSION}`;
 const RUNTIME = `spacecase-runtime-${CACHE_VERSION}`;
 const OFFLINE_URL = "/offline.html";

@@ -7,7 +7,7 @@
     "dev": "concurrently -n next,convex -c blue,magenta \"next dev --turbopack\" \"convex dev\"",
     "dev:next": "next dev --turbopack",
     "dev:convex": "convex dev",
-    "build:vercel": "convex deploy --cmd 'next build'",
+    "build:vercel": "node scripts/stamp-sw.mjs && convex deploy --cmd 'next build'",
     "start": "next start",
     "lint": "eslint",
     "typecheck": "tsc --noEmit",

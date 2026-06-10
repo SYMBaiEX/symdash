@@ -53,6 +53,21 @@ export function ServiceWorkerRegistrar() {
           scope: "/",
           updateViaCache: "none",
         });
+
+        // Belt-and-suspenders: a worker can land in "waiting" despite the
+        // install-time skipWaiting (races with multi-tab installs). A waiting
+        // worker is exactly the stuck state that used to require manually
+        // unregistering — nudge it live whenever we see one.
+        const nudgeWaiting = () =>
+          registration?.waiting?.postMessage("SKIP_WAITING");
+        nudgeWaiting();
+        registration.addEventListener("updatefound", () => {
+          const installing = registration?.installing;
+          installing?.addEventListener("statechange", () => {
+            if (installing.state === "installed") nudgeWaiting();
+          });
+        });
+
         check(); // check immediately on load
         interval = setInterval(check, UPDATE_INTERVAL_MS);
         document.addEventListener("visibilitychange", onVisible);
