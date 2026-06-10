@@ -141,7 +141,7 @@ export function AgentDmTranscript({
       {/* Live call (hidden until someone starts/joins) */}
       <DmCallPanel target={{ scope: "room", id: roomId }} title={agentName} />
 
-      <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
+      <div ref={scrollRef} className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-4 py-4">
         <div ref={contentRef} className="flex min-h-full flex-col">
         {loading ? (
           <div className="space-y-3">

@@ -157,7 +157,10 @@ export const RoomMessage = React.memo(function RoomMessage({
 
       <div
         className={cn(
-          "flex flex-col gap-1.5",
+          // min-w-0 lets the column shrink below its content's intrinsic
+          // width — without it, wide media can stretch the transcript and
+          // hand the scroll container a horizontal scrollbar.
+          "flex min-w-0 flex-col gap-1.5",
           isOwn ? "max-w-[78%] items-end" : "max-w-[86%] items-start",
         )}
       >

@@ -74,7 +74,7 @@ export function VoiceChannelChat({
 
   return (
     <div className={cn("flex min-h-0 flex-1 flex-col", className)}>
-      <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto px-3 py-3">
+      <div ref={scrollRef} className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-3 py-3">
         <div ref={contentRef} className="flex min-h-full flex-col">
         {loading ? (
           <div className="space-y-3">

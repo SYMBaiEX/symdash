@@ -88,16 +88,19 @@ export function MessageReplyPreview({
 // ---------------------------------------------------------------------------
 
 /** Fit intrinsic dimensions into a max box so the bubble reserves the final
- * footprint before the media loads — no layout shift, no scroll jump. */
+ * footprint before the media loads — no layout shift, no scroll jump. The
+ * width is a TARGET (the element also carries max-w-full) and the height
+ * derives from aspect-ratio, so a narrow pane shrinks the media instead of
+ * growing a horizontal scrollbar. */
 function fitBox(
   w: number | null,
   h: number | null,
   maxW: number,
   maxH: number,
-): { width: number; height: number } | null {
-  if (!w || !h) return null;
+): React.CSSProperties | undefined {
+  if (!w || !h) return undefined;
   const scale = Math.min(maxW / w, maxH / h, 1);
-  return { width: Math.round(w * scale), height: Math.round(h * scale) };
+  return { width: Math.round(w * scale), aspectRatio: `${w} / ${h}` };
 }
 
 export function MessageAttachments({
@@ -135,7 +138,7 @@ export function MessageAttachments({
         <div
           className={cn(
             "grid max-w-full gap-1.5",
-            images.length === 1 ? "grid-cols-1" : "w-80 grid-cols-2",
+            images.length === 1 ? "grid-cols-1" : "w-full max-w-80 grid-cols-2",
           )}
         >
           {images.map((a, i) => {
@@ -198,7 +201,7 @@ export function MessageAttachments({
       {audios.map((a, i) => (
         <div
           key={i}
-          className="glass-inset flex w-80 max-w-full flex-col gap-1.5 rounded-xl px-3 py-2"
+          className="glass-inset flex w-full max-w-80 flex-col gap-1.5 rounded-xl px-3 py-2"
         >
           <div className="flex items-center gap-2">
             <FileAudio className="size-4 shrink-0 text-muted-foreground" aria-hidden />

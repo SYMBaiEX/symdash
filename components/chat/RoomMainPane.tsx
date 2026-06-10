@@ -173,7 +173,7 @@ export function RoomMainPane({
       {/* ---- Transcript ---------------------------------------------------- */}
       <div
         ref={scrollRef}
-        className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-5"
+        className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-4 py-4 sm:px-5"
         role="log"
         aria-live="polite"
         aria-label="Message transcript"

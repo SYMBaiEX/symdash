@@ -341,7 +341,7 @@ export function GroupDmTranscript({
       <DmCallPanel target={{ scope: "group", id: groupId }} title={title} />
 
       {/* Messages */}
-      <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
+      <div ref={scrollRef} className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-4 py-4">
         <div ref={contentRef} className="flex min-h-full flex-col gap-1">
         {loading ? (
           <div className="space-y-3">
