@@ -195,11 +195,17 @@
   ::-webkit-scrollbar { width: 6px; height: 6px; }
   ::-webkit-scrollbar-track { background: transparent; }
   ::-webkit-scrollbar-thumb {
-    background: var(--border);
+    background: transparent;
     border-radius: 9999px;
+    transition: background 0.6s ease;
   }
-  ::-webkit-scrollbar-thumb:hover {
+  *:hover::-webkit-scrollbar-thumb {
+    background: var(--border);
+    transition: background 0.15s ease;
+  }
+  ::-webkit-scrollbar-thumb:active {
     background: color-mix(in oklch, var(--muted-foreground) 30%, transparent);
+    transition: none;
   }
   ::-webkit-scrollbar-corner { background: transparent; }
 }
@@ -225,15 +231,22 @@
   }
   .scrollbar-thin {
     scrollbar-width: thin;
-    scrollbar-color: var(--border) transparent;
+    scrollbar-color: transparent transparent;
+    &:hover { scrollbar-color: var(--border) transparent; }
     &::-webkit-scrollbar { width: 6px; height: 6px; }
     &::-webkit-scrollbar-track { background: transparent; }
     &::-webkit-scrollbar-thumb {
-      background: var(--border);
+      background: transparent;
       border-radius: 9999px;
+      transition: background 0.6s ease;
     }
-    &::-webkit-scrollbar-thumb:hover {
+    &:hover::-webkit-scrollbar-thumb {
+      background: var(--border);
+      transition: background 0.15s ease;
+    }
+    &::-webkit-scrollbar-thumb:active {
       background: color-mix(in oklch, var(--muted-foreground) 30%, transparent);
+      transition: none;
     }
     &::-webkit-scrollbar-corner { background: transparent; }
   }
