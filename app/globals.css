@@ -191,23 +191,9 @@
   h1, h2, h3, h4, .font-heading {
     font-family: var(--font-heading), var(--font-sans), sans-serif;
   }
-  /* ── Global scrollbar — thin, STARLIGHT-themed, auto light/dark ─────────── */
-  ::-webkit-scrollbar { width: 6px; height: 6px; }
-  ::-webkit-scrollbar-track { background: transparent; }
-  ::-webkit-scrollbar-thumb {
-    background: transparent;
-    border-radius: 9999px;
-    transition: background 0.6s ease;
-  }
-  *:hover::-webkit-scrollbar-thumb {
-    background: var(--border);
-    transition: background 0.15s ease;
-  }
-  ::-webkit-scrollbar-thumb:active {
-    background: color-mix(in oklch, var(--muted-foreground) 30%, transparent);
-    transition: none;
-  }
-  ::-webkit-scrollbar-corner { background: transparent; }
+  /* ── Global scrollbar — hidden app-wide ─────────────────────────────────── */
+  * { scrollbar-width: none; }
+  ::-webkit-scrollbar { display: none; }
 }
 
 @layer utilities {
@@ -230,25 +216,8 @@
     background-size: 240px 240px;
   }
   .scrollbar-thin {
-    scrollbar-width: thin;
-    scrollbar-color: transparent transparent;
-    &:hover { scrollbar-color: var(--border) transparent; }
-    &::-webkit-scrollbar { width: 6px; height: 6px; }
-    &::-webkit-scrollbar-track { background: transparent; }
-    &::-webkit-scrollbar-thumb {
-      background: transparent;
-      border-radius: 9999px;
-      transition: background 0.6s ease;
-    }
-    &:hover::-webkit-scrollbar-thumb {
-      background: var(--border);
-      transition: background 0.15s ease;
-    }
-    &::-webkit-scrollbar-thumb:active {
-      background: color-mix(in oklch, var(--muted-foreground) 30%, transparent);
-      transition: none;
-    }
-    &::-webkit-scrollbar-corner { background: transparent; }
+    scrollbar-width: none;
+    &::-webkit-scrollbar { display: none; }
   }
 
   /* ── Game / HUD surface language ─────────────────────────────────────── */
