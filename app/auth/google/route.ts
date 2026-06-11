@@ -8,14 +8,24 @@ import { redirect } from "next/navigation";
  * skipping the hosted AuthKit selector page entirely.
  *
  * We replicate exactly what AuthKit's getSignInUrl does internally (PKCE +
- * iron-session-sealed state cookie), but with provider "GoogleOAuth" instead of
- * the hardcoded "authkit". The cookie is set under the BASE name
- * `wos-auth-verifier`, which the existing /auth/callback (handleAuth) reads as a
- * fallback — so this completes through the same callback with NO new redirect
- * URI to register. The state shape matches AuthKit's StateSchema so handleAuth
- * can unseal it and exchange the code.
+ * iron-session-sealed state cookie). The cookie name is derived from the state
+ * using the same FNV-1a hash AuthKit v4 uses internally, so handleAuth() finds
+ * it on the first lookup (not the legacy base-name fallback). This prevents
+ * concurrent sign-in flows (e.g. multi-tab or SW-reload-triggered retries) from
+ * overwriting each other's PKCE verifier cookies.
  */
-const PKCE_COOKIE_NAME = "wos-auth-verifier";
+const PKCE_COOKIE_BASE = "wos-auth-verifier";
+
+/** FNV-1a 32-bit — matches @workos-inc/authkit-nextjs getPKCECookieNameForState. */
+function pkceStateCookieName(state: string): string {
+  const bytes = new TextEncoder().encode(state);
+  let hash = 0x811c9dc5 >>> 0;
+  for (const byte of bytes) {
+    hash ^= byte;
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return `${PKCE_COOKIE_BASE}-${hash.toString(16).padStart(8, "0")}`;
+}
 
 export async function GET(request: Request) {
   const returnToRaw = new URL(request.url).searchParams.get("returnTo");
@@ -46,7 +56,7 @@ export async function GET(request: Request) {
   });
 
   const store = await cookies();
-  store.set(PKCE_COOKIE_NAME, sealedState, {
+  store.set(pkceStateCookieName(sealedState), sealedState, {
     path: "/",
     httpOnly: true,
     secure: redirectUri.startsWith("https://"),

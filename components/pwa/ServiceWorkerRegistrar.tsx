@@ -31,6 +31,10 @@ export function ServiceWorkerRegistrar() {
     let reloading = false;
     const onControllerChange = () => {
       if (!hadController || reloading) return;
+      // Never reload mid-auth-flow: OAuth codes are single-use, and a reload
+      // would re-request /auth/callback?code=... with an already-consumed code.
+      const { pathname, search } = window.location;
+      if (pathname.startsWith("/auth/") || search.includes("code=")) return;
       reloading = true;
       window.location.reload();
     };
