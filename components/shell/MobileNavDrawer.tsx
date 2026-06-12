@@ -245,6 +245,19 @@ export function MobileNavDrawer() {
       <DrawerContent
         id="mobile-nav-drawer"
         className="w-[min(22rem,100vw)] max-w-[100vw] p-0 md:hidden"
+        onOpenAutoFocus={(e) => {
+          // Vaul (controlled, no DrawerTrigger) leaves focus on the external
+          // trigger — the TopBar hamburger — which the open drawer then marks
+          // aria-hidden ("Blocked aria-hidden on a focused element", and the
+          // drawer is unreachable by keyboard/SR focus flow). Move focus into
+          // the drawer ourselves; Radix still restores it to the trigger on close.
+          e.preventDefault();
+          const content = document.getElementById("mobile-nav-drawer");
+          const first = content?.querySelector<HTMLElement>(
+            'a[href],button:not([disabled]),[tabindex]:not([tabindex="-1"])',
+          );
+          (first ?? content)?.focus();
+        }}
       >
         <DrawerHeader className="sr-only">
           <DrawerTitle>Navigation</DrawerTitle>
