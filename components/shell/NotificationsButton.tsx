@@ -6,7 +6,7 @@ import { useQuery, useMutation } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { formatDistanceToNow } from "date-fns";
-import { Bell, CheckCheck, Info, CheckCircle2, AlertTriangle, XCircle, ClipboardCheck } from "lucide-react";
+import { Bell, CheckCheck, Info, CheckCircle2, AlertTriangle, XCircle, ClipboardCheck, ArrowRight } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -113,7 +113,7 @@ export function NotificationsButton() {
       size="icon"
       aria-label={`Notifications${count > 0 ? ` (${count} unread)` : ""}`}
       className={cn(
-        "relative h-11 w-11 lg:h-9 lg:w-9 rounded-xl transition-all duration-150 hover:-translate-y-0.5 active:translate-y-0",
+        "relative h-11 w-11 rounded-xl transition-all duration-150 hover:-translate-y-0.5 active:translate-y-0 motion-reduce:transform-none motion-reduce:transition-none lg:h-9 lg:w-9",
         count > 0
           ? "neu text-primary ring-1 ring-primary/30"
           : "text-muted-foreground hover:text-primary hover:bg-primary/10",
@@ -168,7 +168,7 @@ export function NotificationsButton() {
       </div>
 
       {/* List */}
-      <ScrollArea className={listClassName}>
+      <ScrollArea className={listClassName} aria-busy={!notifications}>
         {!notifications ? (
             // Loading skeleton
             <div className="p-3 space-y-2">
@@ -208,9 +208,11 @@ export function NotificationsButton() {
                     transition={{ delay: idx * 0.03, duration: 0.18 }}
                   >
                     <button
+                      type="button"
                       onClick={() => handleItem(n._id, n.read, n.link)}
                       className={cn(
-                        "w-full text-left flex gap-3 px-3 py-2.5 rounded-xl transition-all duration-150 group",
+                        "group flex w-full gap-3 rounded-xl px-3 py-2.5 text-left transition-all duration-150 motion-reduce:transition-none",
+                        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                         isUnread
                           ? "glass-inset border border-primary/10 hover:border-primary/20"
                           : "hover:bg-muted/30",
@@ -274,16 +276,20 @@ export function NotificationsButton() {
         </ScrollArea>
 
         {/* Footer */}
-      {notifications && notifications.length > 0 && (
-        <div className="border-t border-border/40 bg-muted/10 px-4 py-2.5 flex items-center justify-between shrink-0">
-          <span className="text-[10px] text-muted-foreground/50 uppercase tracking-widest">
-            {notifications.length} total
-          </span>
-          <span className="text-[10px] text-muted-foreground/50 uppercase tracking-widest">
-            Last 40
-          </span>
-        </div>
-      )}
+      <div className="border-t border-border/40 bg-muted/10 px-4 py-2.5 flex items-center justify-between shrink-0">
+        <span className="text-[10px] text-muted-foreground/50 uppercase tracking-widest">
+          {notifications ? `${notifications.length} shown` : "Loading…"}
+        </span>
+        <button
+          type="button"
+          onClick={() => router.push("/notifications")}
+          className="flex items-center gap-1 text-[10px] text-muted-foreground/60 uppercase tracking-widest hover:text-primary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded"
+          aria-label="See all notifications"
+        >
+          See all
+          <ArrowRight className="h-2.5 w-2.5" aria-hidden />
+        </button>
+      </div>
     </>
   );
 

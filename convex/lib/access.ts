@@ -371,13 +371,19 @@ export async function requireAdmin(ctx: AnyCtx): Promise<Id<"users">> {
   return userId;
 }
 
-/** Insert a telemetry event (call only from a mutation context). */
+/**
+ * Insert a telemetry event (call only from a mutation context). `userId` is
+ * optional and attributes the event to the human who triggered it (audit
+ * trail). It's optional so existing call sites compile unchanged — pass it from
+ * any human-initiated mutation to make the action attributable.
+ */
 export async function logEvent(
   ctx: MutationCtx,
   args: {
     companyId?: Id<"companies">;
     agentId?: Id<"agents">;
     taskId?: Id<"tasks">;
+    userId?: Id<"users">;
     type: string;
     name: string;
     data?: unknown;
@@ -388,6 +394,7 @@ export async function logEvent(
     companyId: args.companyId,
     agentId: args.agentId,
     taskId: args.taskId,
+    userId: args.userId,
     type: args.type,
     name: args.name,
     data: args.data,

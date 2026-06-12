@@ -10,6 +10,7 @@
 
 import type * as admin from "../admin.js";
 import type * as agentBuilder from "../agentBuilder.js";
+import type * as agentMemory from "../agentMemory.js";
 import type * as agentTools from "../agentTools.js";
 import type * as agents from "../agents.js";
 import type * as ai from "../ai.js";
@@ -82,6 +83,7 @@ import type {
 declare const fullApi: ApiFromModules<{
   admin: typeof admin;
   agentBuilder: typeof agentBuilder;
+  agentMemory: typeof agentMemory;
   agentTools: typeof agentTools;
   agents: typeof agents;
   ai: typeof ai;

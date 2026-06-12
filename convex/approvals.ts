@@ -240,6 +240,7 @@ export const decide = mutation({
       companyId: approval.companyId,
       agentId: approval.agentId,
       taskId: approval.taskId,
+      userId,
       type: "approval",
       name: `approval.${args.decision}`,
       data: { approvalId: args.approvalId, note: args.note },

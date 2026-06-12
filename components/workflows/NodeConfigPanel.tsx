@@ -655,36 +655,63 @@ function ConditionPreview({ data }: { data: Record<string, unknown> }) {
 /** Live JSONata output for a transform node against editable sample JSON. */
 function TransformPreview({ data }: { data: Record<string, unknown> }) {
   const [sample, setSample] = React.useState('{\n  "value": 1\n}');
-  const [output, setOutput] = React.useState<string | null>(null);
-  const [error, setError] = React.useState<string | null>(null);
+  // Async (jsonata) result lives in state; the synchronous pre-conditions
+  // (empty code, unsupported language, invalid sample JSON) are derived during
+  // render so we never call setState synchronously inside the effect
+  // (react-hooks/set-state-in-effect). Only the async evaluation touches state,
+  // and every write there is guarded by the `cancelled` flag.
+  const [asyncOutput, setAsyncOutput] = React.useState<string | null>(null);
+  const [asyncError, setAsyncError] = React.useState<string | null>(null);
   const [pending, setPending] = React.useState(false);
 
   const code = typeof data.code === "string" ? data.code : "";
   const language = typeof data.language === "string" ? data.language : "jsonata";
 
-  React.useEffect(() => {
-    let cancelled = false;
-    if (!code.trim()) {
-      setOutput(null);
-      setError(null);
-      return;
-    }
+  // Synchronous gate computed at render time: when it short-circuits, the async
+  // effect stays idle and we show this result instead of the async one.
+  const gate = React.useMemo<
+    | { kind: "idle" }
+    | { kind: "blocked"; error: string }
+    | { kind: "run"; payload: unknown }
+  >(() => {
+    if (!code.trim()) return { kind: "idle" };
     if (language === "js") {
-      setOutput(null);
-      setError(
-        "JavaScript transforms are no longer supported — switch the language to JSONata.",
-      );
-      return;
+      return {
+        kind: "blocked",
+        error:
+          "JavaScript transforms are no longer supported — switch the language to JSONata.",
+      };
     }
-    let payload: unknown;
     try {
-      payload = sample.trim() ? JSON.parse(sample) : {};
+      return { kind: "run", payload: sample.trim() ? JSON.parse(sample) : {} };
     } catch (e) {
-      setOutput(null);
-      setError(e instanceof Error ? e.message : "Invalid JSON");
+      return {
+        kind: "blocked",
+        error: e instanceof Error ? e.message : "Invalid JSON",
+      };
+    }
+  }, [code, language, sample]);
+
+  // Reset the async state at render time whenever the inputs that feed a "run"
+  // change, so the effect body never has to call setState synchronously
+  // (render-time adjustment:
+  // https://react.dev/reference/react/useState#storing-information-from-previous-renders).
+  // A non-"run" gate renders synchronously, so its pending flag is forced false.
+  const runKey = gate.kind === "run" ? `${code} ${sample}` : null;
+  const [prevRunKey, setPrevRunKey] = React.useState(runKey);
+  if (runKey !== prevRunKey) {
+    setPrevRunKey(runKey);
+    setPending(runKey !== null);
+  }
+
+  React.useEffect(() => {
+    // Only the "run" gate kicks the async evaluator; all other gates render
+    // synchronously (above) without any setState in the effect body.
+    if (gate.kind !== "run") {
       return;
     }
-    setPending(true);
+    let cancelled = false;
+    const payload = gate.payload;
     // jsonata is a CJS module (`export = jsonata`) — import lazily so it never
     // enters the SSR bundle and only loads when a transform node is inspected.
     // Interop differs by bundler: the callable may live on the module itself
@@ -700,12 +727,12 @@ function TransformPreview({ data }: { data: Record<string, unknown> }) {
         const expr = jsonata(code);
         const res = await expr.evaluate(payload);
         if (cancelled) return;
-        setError(null);
-        setOutput(JSON.stringify(res, null, 2));
+        setAsyncError(null);
+        setAsyncOutput(JSON.stringify(res, null, 2));
       } catch (e) {
         if (cancelled) return;
-        setOutput(null);
-        setError(e instanceof Error ? e.message : "Evaluation error");
+        setAsyncOutput(null);
+        setAsyncError(e instanceof Error ? e.message : "Evaluation error");
       } finally {
         if (!cancelled) setPending(false);
       }
@@ -713,7 +740,13 @@ function TransformPreview({ data }: { data: Record<string, unknown> }) {
     return () => {
       cancelled = true;
     };
-  }, [code, language, sample]);
+  }, [gate, code]);
+
+  // Resolve what to display: a blocked gate wins (synchronous error); an idle
+  // gate clears everything; a running gate shows the latest async result.
+  const error = gate.kind === "blocked" ? gate.error : asyncError;
+  const output =
+    gate.kind === "blocked" || gate.kind === "idle" ? null : asyncOutput;
 
   return (
     <Field label="Live preview" hint="Edit the sample JSON to test the expression.">

@@ -95,12 +95,16 @@ function TabButton({
   active,
   onClick,
   badge,
+  hasPopup,
+  expanded,
 }: {
   label: string;
   icon: IconName;
   active: boolean;
   onClick: () => void;
   badge?: boolean;
+  hasPopup?: "dialog";
+  expanded?: boolean;
 }) {
   const Icon = (Lucide[icon] as React.ComponentType<{ className?: string }>) ?? Lucide.Circle;
   return (
@@ -109,8 +113,11 @@ function TabButton({
       onClick={onClick}
       aria-current={active ? "page" : undefined}
       aria-label={label}
+      aria-haspopup={hasPopup}
+      aria-expanded={hasPopup ? expanded : undefined}
       className={cn(
-        "relative flex min-h-[44px] flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1 transition-colors duration-150 select-none",
+        "relative flex min-h-[44px] flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1 transition-colors duration-150 select-none motion-reduce:transition-none",
+        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
         active ? "text-primary" : "text-muted-foreground hover:text-foreground active:text-foreground",
       )}
     >
@@ -186,7 +193,7 @@ export function MobileTabBar() {
   return (
     <>
       <nav
-        aria-label="Primary"
+        aria-label={companyId ? "Company navigation" : "Primary navigation"}
         style={SAFE_AREA_STYLE}
         className={cn(
           "brushed fixed inset-x-0 bottom-0 z-[var(--z-chrome)] flex h-[calc(2.75rem+env(safe-area-inset-bottom))] items-stretch gap-0.5 border-t border-border/50 px-1.5 md:hidden",
@@ -211,6 +218,8 @@ export function MobileTabBar() {
               icon="Ellipsis"
               active={overflowActive}
               badge={overflowActive}
+              hasPopup="dialog"
+              expanded={moreOpen}
               onClick={() => setMoreOpen(true)}
             />
           </>
@@ -258,6 +267,8 @@ export function MobileTabBar() {
                 icon="Ellipsis"
                 active={globalOverflowActive}
                 badge={globalOverflowActive}
+                hasPopup="dialog"
+                expanded={globalMoreOpen}
                 onClick={() => setGlobalMoreOpen(true)}
               />
             )}
@@ -294,7 +305,7 @@ export function MobileTabBar() {
                   }}
                   aria-current={active ? "page" : undefined}
                   className={cn(
-                    "neu flex min-h-[88px] flex-col items-center justify-center gap-2 rounded-2xl p-3 transition-all active:scale-95",
+                    "neu flex min-h-[88px] flex-col items-center justify-center gap-2 rounded-2xl p-3 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-95 motion-reduce:transform-none motion-reduce:transition-none",
                     active
                       ? "text-primary ring-2 ring-primary/40 bg-primary/10 ring-glow"
                       : "text-muted-foreground hover:text-foreground",

@@ -60,7 +60,8 @@ export function AnnouncementBanner() {
     <div
       role="status"
       aria-live="polite"
-      className="glass-panel relative z-20 flex shrink-0 items-center gap-2.5 border-b border-primary/20 px-3 py-2 sm:px-4"
+      aria-atomic="true"
+      className="glass-panel relative z-20 flex shrink-0 items-start gap-2.5 border-b border-primary/20 px-3 py-2 sm:px-4"
       style={{
         background:
           "linear-gradient(90deg, hsl(var(--primary)/0.12) 0%, hsl(var(--primary)/0.05) 60%, transparent 100%)",
@@ -72,14 +73,14 @@ export function AnnouncementBanner() {
       >
         <Megaphone className="size-3.5" />
       </span>
-      <p className="min-w-0 flex-1 truncate text-xs font-medium text-foreground sm:text-sm">
+      <p className="min-w-0 flex-1 text-pretty text-xs font-medium leading-5 text-foreground sm:text-sm">
         {announcement}
       </p>
       <button
         type="button"
         onClick={dismiss}
         aria-label="Dismiss announcement"
-        className="flex size-7 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="flex size-7 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
       >
         <X className="size-4" />
       </button>

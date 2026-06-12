@@ -10,6 +10,7 @@ import {
   getViewerId,
   getUserEmail,
   getProfile,
+  logEvent,
   now,
 } from "./lib/access";
 import { sendEmail, renderInviteEmail } from "./lib/email";
@@ -597,7 +598,7 @@ export const listMembers = query({
 export const removeMember = mutation({
   args: { companyId: v.id("companies"), userId: v.id("users") },
   handler: async (ctx, { companyId, userId: targetUserId }) => {
-    const { company } = await requireCompanyRole(ctx, companyId, "admin");
+    const { userId, company } = await requireCompanyRole(ctx, companyId, "admin");
     // The company owner (workspace creator) cannot be removed via this path.
     if (company.createdBy === targetUserId) {
       throw new Error("CANNOT_REMOVE_OWNER");
@@ -608,7 +609,17 @@ export const removeMember = mutation({
         q.eq("companyId", companyId).eq("userId", targetUserId),
       )
       .unique();
-    if (row) await ctx.db.delete(row._id);
+    if (row) {
+      await ctx.db.delete(row._id);
+      await logEvent(ctx, {
+        companyId,
+        userId,
+        type: "member",
+        name: "member.removed",
+        data: { targetUserId, previousRole: row.role },
+        severity: "warn",
+      });
+    }
     return { ok: true };
   },
 });
@@ -632,7 +643,7 @@ export const updateMemberRole = mutation({
     ),
   },
   handler: async (ctx, { companyId, userId: targetUserId, role }) => {
-    const { company } = await requireCompanyRole(ctx, companyId, "admin");
+    const { userId, company } = await requireCompanyRole(ctx, companyId, "admin");
 
     // The company owner (workspace creator) always stays owner — don't demote.
     if (company.createdBy === targetUserId && role !== "owner") {
@@ -659,6 +670,14 @@ export const updateMemberRole = mutation({
         createdAt: now(),
       });
     }
+    await logEvent(ctx, {
+      companyId,
+      userId,
+      type: "member",
+      name: "member.role_updated",
+      data: { targetUserId, role, previousRole: row?.role ?? null },
+      severity: "info",
+    });
     return { ok: true };
   },
 });

@@ -11,6 +11,7 @@ import {
   tryCompany,
   requireCompanyRole,
   hasCompanyRole,
+  logEvent,
   now,
 } from "./lib/access";
 
@@ -204,7 +205,7 @@ export const createRole = mutation({
     order: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
-    await requireCompanyRole(ctx, args.companyId, "admin");
+    const { userId } = await requireCompanyRole(ctx, args.companyId, "admin");
 
     const name = args.name.trim() || "New Role";
     // Derive a stable, unique-ish key from the name.
@@ -240,6 +241,14 @@ export const createRole = mutation({
       order,
       createdAt: now(),
     });
+    await logEvent(ctx, {
+      companyId: args.companyId,
+      userId,
+      type: "role",
+      name: "role.created",
+      data: { roleId, key, name, permissions: args.permissions ?? [] },
+      severity: "info",
+    });
     return { roleId };
   },
 });
@@ -260,7 +269,7 @@ export const updateRole = mutation({
   handler: async (ctx, args) => {
     const role = await ctx.db.get(args.roleId);
     if (!role) throw new Error("Role not found");
-    await requireCompanyRole(ctx, role.companyId, "admin");
+    const { userId } = await requireCompanyRole(ctx, role.companyId, "admin");
 
     const patch: Partial<Doc<"companyRoles">> = {};
     if (args.name !== undefined) patch.name = args.name.trim() || role.name;
@@ -269,6 +278,22 @@ export const updateRole = mutation({
     if (args.order !== undefined) patch.order = args.order;
 
     await ctx.db.patch(args.roleId, patch);
+    await logEvent(ctx, {
+      companyId: role.companyId,
+      userId,
+      type: "role",
+      name: "role.updated",
+      data: {
+        roleId: args.roleId,
+        key: role.key,
+        fields: Object.keys(patch),
+        // Permission edits change what every holder can do — keep both sides.
+        ...(args.permissions !== undefined
+          ? { permissions: args.permissions, previousPermissions: role.permissions ?? [] }
+          : {}),
+      },
+      severity: "info",
+    });
     return { ok: true };
   },
 });
@@ -283,7 +308,7 @@ export const deleteRole = mutation({
   handler: async (ctx, args) => {
     const role = await ctx.db.get(args.roleId);
     if (!role) throw new Error("Role not found");
-    await requireCompanyRole(ctx, role.companyId, "admin");
+    const { userId } = await requireCompanyRole(ctx, role.companyId, "admin");
     if (role.isSystem) throw new Error("CANNOT_DELETE_SYSTEM_ROLE");
 
     // Cascade: drop every assignment of this role first.
@@ -294,6 +319,19 @@ export const deleteRole = mutation({
     for (const a of assignments) await ctx.db.delete(a._id);
 
     await ctx.db.delete(args.roleId);
+    await logEvent(ctx, {
+      companyId: role.companyId,
+      userId,
+      type: "role",
+      name: "role.deleted",
+      data: {
+        roleId: args.roleId,
+        key: role.key,
+        name: role.name,
+        assignmentsRemoved: assignments.length,
+      },
+      severity: "warn",
+    });
     return { ok: true };
   },
 });
@@ -312,7 +350,11 @@ export const assignRole = mutation({
     agentId: v.optional(v.id("agents")),
   },
   handler: async (ctx, args) => {
-    await requireCompanyRole(ctx, args.companyId, "admin");
+    const { userId: actorId } = await requireCompanyRole(
+      ctx,
+      args.companyId,
+      "admin",
+    );
 
     const role = await ctx.db.get(args.roleId);
     if (!role || role.companyId !== args.companyId) {
@@ -356,6 +398,20 @@ export const assignRole = mutation({
       agentId: args.subjectType === "agent" ? args.agentId : undefined,
       createdAt: now(),
     });
+    await logEvent(ctx, {
+      companyId: args.companyId,
+      agentId: args.subjectType === "agent" ? args.agentId : undefined,
+      userId: actorId,
+      type: "role",
+      name: "role.assigned",
+      data: {
+        roleId: args.roleId,
+        roleKey: role.key,
+        subjectType: args.subjectType,
+        targetUserId: args.subjectType === "member" ? args.userId : undefined,
+      },
+      severity: "info",
+    });
     return { assignmentId };
   },
 });
@@ -377,15 +433,36 @@ export const unassignRole = mutation({
     if (args.assignmentId) {
       const row = await ctx.db.get(args.assignmentId);
       if (!row) return { ok: true };
-      await requireCompanyRole(ctx, row.companyId, "admin");
+      const { userId: actorId } = await requireCompanyRole(
+        ctx,
+        row.companyId,
+        "admin",
+      );
       await ctx.db.delete(args.assignmentId);
+      await logEvent(ctx, {
+        companyId: row.companyId,
+        agentId: row.agentId,
+        userId: actorId,
+        type: "role",
+        name: "role.unassigned",
+        data: {
+          roleId: row.roleId,
+          subjectType: row.subjectType,
+          targetUserId: row.userId,
+        },
+        severity: "info",
+      });
       return { ok: true };
     }
 
     if (!args.companyId || !args.roleId) {
       throw new Error("assignmentId, or (companyId + roleId + subject) required");
     }
-    await requireCompanyRole(ctx, args.companyId, "admin");
+    const { userId: actorId } = await requireCompanyRole(
+      ctx,
+      args.companyId,
+      "admin",
+    );
 
     const candidates = args.userId
       ? await ctx.db
@@ -402,8 +479,27 @@ export const unassignRole = mutation({
             )
             .collect()
         : [];
+    let removed = 0;
     for (const c of candidates) {
-      if (c.roleId === args.roleId) await ctx.db.delete(c._id);
+      if (c.roleId === args.roleId) {
+        await ctx.db.delete(c._id);
+        removed++;
+      }
+    }
+    if (removed > 0) {
+      await logEvent(ctx, {
+        companyId: args.companyId,
+        agentId: args.agentId,
+        userId: actorId,
+        type: "role",
+        name: "role.unassigned",
+        data: {
+          roleId: args.roleId,
+          subjectType: args.userId ? "member" : "agent",
+          targetUserId: args.userId,
+        },
+        severity: "info",
+      });
     }
     return { ok: true };
   },

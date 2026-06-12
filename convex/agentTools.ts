@@ -40,7 +40,31 @@ export type AgentToolPermission = {
   toolKey: string;
   integrationKey?: string | null;
   effect: "allow" | "deny";
+  /** Require a human approval before EVERY call to this tool. */
+  requiresApproval?: boolean | null;
+  /** Cap the number of times this tool may run within one agent loop. */
+  maxCallsPerRun?: number | null;
+  /** Cap the estimated spend (cents) this tool may rack up within one run. */
+  spendCapCents?: number | null;
 };
+
+/**
+ * Per-tool governance limits, indexed by tool name, distilled from the
+ * agentToolPermissions rows (integration keys expanded to their tool names).
+ */
+type ToolLimits = {
+  requiresApproval: boolean;
+  maxCallsPerRun: number | null;
+  spendCapCents: number | null;
+};
+
+/**
+ * Nominal per-call cost (cents) charged against a tool's spendCapCents when the
+ * tool result doesn't report its own `costCents`. Keeps the cap meaningful for
+ * internal tools that have no direct dollar cost while real external spend
+ * (which surfaces a `costCents`) is counted exactly.
+ */
+const NOMINAL_TOOL_CALL_CENTS = 1;
 
 /**
  * Built-in task tools the catalog marks "Built in; always on" (the
@@ -101,11 +125,12 @@ function toolNamesForIntegrationKey(key: string): string[] {
  *    expand to their tool names). Explicit deny wins over everything,
  *    including core task tools.
  *
- * NOT yet enforced (rows are read + returned by getToolGovernance so a future
- * pass can wire them up): requiresApproval (per-call human gate),
- * maxCallsPerRun (call budget within one loop), spendCapCents (per-tool spend
- * cap). "allow" rows are also not consulted here — integration-level grants
- * gate the external-integration executors, not this internal chat toolset.
+ * Per-call limits (requiresApproval, maxCallsPerRun, spendCapCents) are NOT
+ * applied here — they're enforced at execution time by governExecution (call
+ * budgets, spend caps, and a human approval gate live in the run loop where
+ * the per-run counters live). "allow" rows are also not consulted here —
+ * integration-level grants gate the external-integration executors, not this
+ * internal chat toolset.
  */
 function applyToolGovernance(
   tools: ToolSet,
@@ -145,11 +170,170 @@ function applyToolGovernance(
 }
 
 /**
+ * Distill the per-call limits (requiresApproval / maxCallsPerRun /
+ * spendCapCents) from the permission rows, indexed by the resolved tool name.
+ * Integration-key rows expand to every tool that integration owns, so a cap on
+ * "stripe" applies to list_charges + create_payment_link alike. When multiple
+ * rows touch the same tool, the STRICTER limit wins (approval sticks, the
+ * smaller budget/cap wins).
+ */
+function buildToolLimits(
+  toolPermissions: AgentToolPermission[] | undefined,
+): Map<string, ToolLimits> {
+  const limits = new Map<string, ToolLimits>();
+
+  const tighten = (name: string, incoming: Partial<ToolLimits>) => {
+    const cur = limits.get(name) ?? {
+      requiresApproval: false,
+      maxCallsPerRun: null,
+      spendCapCents: null,
+    };
+    limits.set(name, {
+      requiresApproval: cur.requiresApproval || !!incoming.requiresApproval,
+      maxCallsPerRun: minDefined(cur.maxCallsPerRun, incoming.maxCallsPerRun),
+      spendCapCents: minDefined(cur.spendCapCents, incoming.spendCapCents),
+    });
+  };
+
+  for (const perm of toolPermissions ?? []) {
+    // Deny rows already removed the tool entirely — nothing to limit.
+    if (perm.effect === "deny") continue;
+    const incoming: Partial<ToolLimits> = {
+      requiresApproval: perm.requiresApproval ?? false,
+      maxCallsPerRun:
+        typeof perm.maxCallsPerRun === "number" ? perm.maxCallsPerRun : null,
+      spendCapCents:
+        typeof perm.spendCapCents === "number" ? perm.spendCapCents : null,
+    };
+    // Skip rows with no actual limits to keep the map sparse.
+    if (
+      !incoming.requiresApproval &&
+      incoming.maxCallsPerRun == null &&
+      incoming.spendCapCents == null
+    ) {
+      continue;
+    }
+    const names = new Set<string>([perm.toolKey]);
+    for (const n of toolNamesForIntegrationKey(
+      perm.integrationKey ?? perm.toolKey,
+    )) {
+      names.add(n);
+    }
+    for (const n of names) tighten(n, incoming);
+  }
+
+  return limits;
+}
+
+/** min() that treats null/undefined as "no limit". */
+function minDefined(a: number | null, b: number | null | undefined): number | null {
+  const av = typeof a === "number" ? a : null;
+  const bv = typeof b === "number" ? b : null;
+  if (av == null) return bv;
+  if (bv == null) return av;
+  return Math.min(av, bv);
+}
+
+/** Read a numeric `costCents` off an arbitrary tool result, if present. */
+function costCentsOf(result: unknown): number {
+  if (result && typeof result === "object" && "costCents" in result) {
+    const c = (result as { costCents: unknown }).costCents;
+    if (typeof c === "number" && Number.isFinite(c) && c > 0) return c;
+  }
+  return 0;
+}
+
+/**
+ * Wrap a tool's `execute` to enforce per-call governance within ONE agent run:
+ *
+ *  - maxCallsPerRun — once the call budget is spent, further calls return a
+ *    clear error result (the model sees it and stops hammering the tool).
+ *  - requiresApproval — the call does NOT execute; instead an approval row is
+ *    created via internal.approvals.create and a "queued for approval" result
+ *    is returned so the operator can decide.
+ *  - spendCapCents — accumulated estimated spend per tool is tracked; once the
+ *    cap is hit the call is blocked with an error result. External spend is
+ *    counted exactly (the result's `costCents`); internal tools accrue a small
+ *    nominal per-call amount so the cap still bites.
+ *
+ * Counters live in the closures created by buildAgentTools — one set per run.
+ */
+function governExecution<I>(
+  ctx: ActionCtx,
+  opts: {
+    toolName: string;
+    limits: ToolLimits | undefined;
+    companyId: Id<"companies">;
+    agentId: Id<"agents">;
+    counters: { calls: Map<string, number>; spend: Map<string, number> };
+    execute: (input: I, options?: unknown) => Promise<unknown>;
+  },
+): (input: I, options?: unknown) => Promise<unknown> {
+  const { toolName, limits, companyId, agentId, counters } = opts;
+  if (!limits) return opts.execute;
+
+  return async (input: I, options?: unknown): Promise<unknown> => {
+    // 1. Call budget.
+    if (limits.maxCallsPerRun != null) {
+      const used = counters.calls.get(toolName) ?? 0;
+      if (used >= limits.maxCallsPerRun) {
+        return {
+          error: `Call budget reached for ${toolName} (max ${limits.maxCallsPerRun} per run). Stop calling it and use what you have.`,
+        };
+      }
+      counters.calls.set(toolName, used + 1);
+    }
+
+    // 2. Spend cap (pre-flight on accrued spend).
+    if (limits.spendCapCents != null) {
+      const spent = counters.spend.get(toolName) ?? 0;
+      if (spent >= limits.spendCapCents) {
+        return {
+          error: `Spend cap reached for ${toolName} ($${(limits.spendCapCents / 100).toFixed(2)} per run). This tool is blocked for the rest of this run.`,
+        };
+      }
+    }
+
+    // 3. Approval gate — do NOT execute; queue a human decision instead.
+    if (limits.requiresApproval) {
+      try {
+        const { approvalId } = await ctx.runMutation(internal.approvals.create, {
+          companyId,
+          agentId,
+          type: "custom",
+          title: `Approve tool: ${toolName}`,
+          description: `The agent wants to run "${toolName}". It's gated for human approval before it can execute.`,
+          payload: { toolName, input },
+          riskLevel: "medium",
+        });
+        return {
+          queuedForApproval: true,
+          approvalId,
+          message: `"${toolName}" is gated — I've queued it for your approval and will run it once you say go.`,
+        };
+      } catch (err) {
+        return {
+          error: `Couldn't queue ${toolName} for approval: ${err instanceof Error ? err.message : String(err)}`,
+        };
+      }
+    }
+
+    // 4. Execute, then book the spend against the cap.
+    const result = await opts.execute(input, options);
+    if (limits.spendCapCents != null) {
+      const charge = costCentsOf(result) || NOMINAL_TOOL_CALL_CENTS;
+      counters.spend.set(toolName, (counters.spend.get(toolName) ?? 0) + charge);
+    }
+    return result;
+  };
+}
+
+/**
  * Load an agent's tool governance for the runtime: the agents.toolsAllowed
  * allow-list plus every agentToolPermissions row. The runtime (ai.ts
- * replyInRoom) feeds this into buildAgentTools. requiresApproval /
- * maxCallsPerRun / spendCapCents are returned but NOT yet enforced — kept
- * readable here for that future work.
+ * replyInRoom / replyToChat) feeds this into buildAgentTools, which enforces
+ * the allow-list + deny rows (applyToolGovernance) and the per-call limits
+ * requiresApproval / maxCallsPerRun / spendCapCents (governExecution).
  */
 export const getToolGovernance = internalQuery({
   args: { agentId: v.id("agents") },
@@ -178,7 +362,13 @@ export function buildAgentTools(
   opts: {
     companyId: Id<"companies">;
     agentId: Id<"agents">;
-    roomId: Id<"chatRooms">;
+    /**
+     * The room this tool loop runs in. Optional: the agent DM path (ai.ts
+     * replyToChat) has no chat room — tools that backlink to a room
+     * (create_task sourceRoomId, create_artifact meta) simply omit it, and
+     * handoff is only offered when allowDelegation is set (never in a DM).
+     */
+    roomId?: Id<"chatRooms">;
     agentName: string;
     teammates: Teammate[];
     /** Only the first responder may hand off (prevents handoff loops). */
@@ -572,7 +762,8 @@ export function buildAgentTools(
     get_weather: weatherTool,
   };
 
-  if (allowDelegation && teammates.length > 0) {
+  if (allowDelegation && roomId && teammates.length > 0) {
+    const handoffRoomId = roomId;
     tools.handoff_to_teammate = tool({
       description:
         "Hand this conversation to the most fitting teammate when it's outside your specialty. They reply next. Use sparingly — only when a specialist should own it.",
@@ -585,19 +776,19 @@ export function buildAgentTools(
         if (!target) return { error: `No teammate with roleKey '${toRoleKey}'.` };
         await ctx.runMutation(internal.rooms.recordDelegation, {
           companyId,
-          roomId,
+          roomId: handoffRoomId,
           fromAgentId: agentId,
           toAgentId: target._id,
           reason,
         });
         const handoffId = await ctx.runMutation(internal.rooms.postAgentMessage, {
-          roomId,
+          roomId: handoffRoomId,
           authorType: "system",
           content: `${agentName} handed this to ${target.name} (${target.role}).`,
           kind: "handoff",
         });
         await ctx.scheduler.runAfter(700, internal.ai.replyInRoom, {
-          roomId,
+          roomId: handoffRoomId,
           agentId: target._id,
           triggerMessageId: handoffId,
           allowDelegation: false,
@@ -610,6 +801,40 @@ export function buildAgentTools(
   // Enforce the Agent Builder's per-agent permissions (allow-list + deny rows)
   // before handing the toolset to the model.
   applyToolGovernance(tools, opts.toolsAllowed, opts.toolPermissions);
+
+  // Enforce per-call limits (requiresApproval / maxCallsPerRun / spendCapCents)
+  // by wrapping each surviving tool's execute. Counters are per-run (this
+  // closure) so a fresh budget applies to every agent turn.
+  const limitsByTool = buildToolLimits(opts.toolPermissions);
+  if (limitsByTool.size > 0) {
+    const counters = {
+      calls: new Map<string, number>(),
+      spend: new Map<string, number>(),
+    };
+    for (const [name, def] of Object.entries(tools)) {
+      const limits = limitsByTool.get(name);
+      if (!limits) continue;
+      const inner = (
+        def as unknown as {
+          execute?: (input: unknown, options?: unknown) => Promise<unknown>;
+        }
+      ).execute;
+      if (typeof inner !== "function") continue;
+      (
+        def as unknown as {
+          execute: (input: unknown, options?: unknown) => Promise<unknown>;
+        }
+      ).execute =
+        governExecution(ctx, {
+          toolName: name,
+          limits,
+          companyId,
+          agentId,
+          counters,
+          execute: inner,
+        });
+    }
+  }
 
   return tools;
 }

@@ -132,6 +132,9 @@ export const createGroup = mutation({
         groupId,
         userId: id,
         role: "member",
+        // No backlog exists at creation, but keep the read mark consistent with
+        // addGroupMember so unread math never treats a fresh member as behind.
+        lastReadAt: ts,
         joinedAt: ts,
       });
     }
@@ -329,11 +332,17 @@ export const addGroupMember = mutation({
         .collect()
     ).length;
     if (count >= MAX_MEMBERS) throw new Error(`Groups are capped at ${MAX_MEMBERS}`);
+    const ts = now();
+    // Bootstrap lastReadAt to join time so the existing backlog doesn't all show
+    // as unread — unread is `lastMessageAt > lastReadAt`, and an unset read mark
+    // (`?? 0`) would flag every prior message. New members start caught up and
+    // only see messages sent after they joined as unread.
     await ctx.db.insert("dmGroupMembers", {
       groupId: args.groupId,
       userId: args.userId,
       role: "member",
-      joinedAt: now(),
+      lastReadAt: ts,
+      joinedAt: ts,
     });
     return { ok: true };
   },

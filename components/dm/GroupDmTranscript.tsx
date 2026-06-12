@@ -100,7 +100,15 @@ export function GroupDmTranscript({
   onBack: () => void;
 }) {
   const now = useNowTick();
-  const data = useQuery(api.dmGroups.listGroupMessages, { groupId, limit: 150 });
+  const [limit, setLimit] = React.useState(150);
+  // Reset limit when group changes so we don't carry a large limit to a new conversation.
+  // Render-time adjustment (https://react.dev/reference/react/useState#storing-information-from-previous-renders).
+  const [prevGroupId, setPrevGroupId] = React.useState(groupId);
+  if (groupId !== prevGroupId) {
+    setPrevGroupId(groupId);
+    setLimit(150);
+  }
+  const data = useQuery(api.dmGroups.listGroupMessages, { groupId, limit });
   const send = useMutation(api.dmGroups.sendGroupMessage);
   const react = useMutation(api.dmGroups.reactToGroupMessage);
   const editMessage = useMutation(api.dmGroups.editGroupMessage);
@@ -135,6 +143,25 @@ export function GroupDmTranscript({
   const lastId = count ? messages[count - 1].id : null;
 
   const { scrollRef, contentRef } = useStickyScroll(count, groupId);
+
+  // Preserve scroll position when older messages prepend.
+  const prevScrollHeight = React.useRef<number | null>(null);
+
+  const loadEarlier = React.useCallback(() => {
+    if (scrollRef.current) {
+      prevScrollHeight.current = scrollRef.current.scrollHeight;
+    }
+    setLimit((l) => l + 80);
+  }, [scrollRef]);
+
+  React.useEffect(() => {
+    if (prevScrollHeight.current == null) return;
+    const el = scrollRef.current;
+    if (!el) return;
+    const delta = el.scrollHeight - prevScrollHeight.current;
+    if (delta > 0) el.scrollTop += delta;
+    prevScrollHeight.current = null;
+  }, [messages, scrollRef]);
 
   React.useEffect(() => {
     void markRead({ groupId });
@@ -343,6 +370,19 @@ export function GroupDmTranscript({
       {/* Messages */}
       <div ref={scrollRef} className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-4 py-4">
         <div ref={contentRef} className="flex min-h-full flex-col gap-1">
+        {/* Load Earlier — shown when the returned count fills the current limit */}
+        {!loading && count >= limit && (
+          <div className="flex justify-center py-2">
+            <button
+              type="button"
+              onClick={loadEarlier}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-primary/25 bg-primary/8 px-3 py-1.5 text-xs font-medium text-primary/80 transition-colors hover:bg-primary/15 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <Lucide.ChevronUp className="size-3.5" aria-hidden />
+              Load earlier
+            </button>
+          </div>
+        )}
         {loading ? (
           <div className="space-y-3">
             {Array.from({ length: 5 }).map((_, i) => (

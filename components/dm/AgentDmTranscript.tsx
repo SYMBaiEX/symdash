@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { useQuery, useMutation } from "convex/react";
-import { AtSign, Crown, MessageSquare, Hash, ChevronLeft } from "lucide-react";
+import { AtSign, Crown, MessageSquare, Hash, ChevronLeft, ChevronUp } from "lucide-react";
 
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
@@ -52,7 +52,15 @@ export function AgentDmTranscript({
   companyName: string | null;
   onBack: () => void;
 }) {
-  const messages = useQuery(api.rooms.listMessages, { roomId, limit: 120 }) as
+  const [limit, setLimit] = React.useState(120);
+  // Reset limit when conversation changes so we don't carry a large limit to a new DM.
+  // Render-time adjustment (https://react.dev/reference/react/useState#storing-information-from-previous-renders).
+  const [prevRoomId, setPrevRoomId] = React.useState(roomId);
+  if (roomId !== prevRoomId) {
+    setPrevRoomId(roomId);
+    setLimit(120);
+  }
+  const messages = useQuery(api.rooms.listMessages, { roomId, limit }) as
     | MessageLite[]
     | undefined;
   const crew = useQuery(api.world.agentViews, { companyId }) as CrewView[] | undefined;
@@ -73,6 +81,25 @@ export function AgentDmTranscript({
   const count = messages?.length ?? 0;
   const lastId = count ? messages![count - 1].id : null;
   const { scrollRef, contentRef } = useStickyScroll(count, roomId);
+
+  // Preserve scroll position when older messages prepend.
+  const prevScrollHeight = React.useRef<number | null>(null);
+
+  const loadEarlier = React.useCallback(() => {
+    if (scrollRef.current) {
+      prevScrollHeight.current = scrollRef.current.scrollHeight;
+    }
+    setLimit((l) => l + 80);
+  }, [scrollRef]);
+
+  React.useEffect(() => {
+    if (prevScrollHeight.current == null) return;
+    const el = scrollRef.current;
+    if (!el) return;
+    const delta = el.scrollHeight - prevScrollHeight.current;
+    if (delta > 0) el.scrollTop += delta;
+    prevScrollHeight.current = null;
+  }, [messages, scrollRef]);
 
   React.useEffect(() => {
     void markRead({ roomId });
@@ -143,6 +170,19 @@ export function AgentDmTranscript({
 
       <div ref={scrollRef} className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-4 py-4">
         <div ref={contentRef} className="flex min-h-full flex-col">
+        {/* Load Earlier — shown when the returned count fills the current limit */}
+        {!loading && messages && messages.length >= limit && (
+          <div className="flex justify-center py-2">
+            <button
+              type="button"
+              onClick={loadEarlier}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-primary/25 bg-primary/8 px-3 py-1.5 text-xs font-medium text-primary/80 transition-colors hover:bg-primary/15 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <ChevronUp className="size-3.5" aria-hidden />
+              Load earlier
+            </button>
+          </div>
+        )}
         {loading ? (
           <div className="space-y-3">
             {Array.from({ length: 4 }).map((_, i) => (

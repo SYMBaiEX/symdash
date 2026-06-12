@@ -86,10 +86,12 @@ function BuilderSkeleton() {
     <div
       role="status"
       aria-busy="true"
-      className="flex h-full items-center justify-center"
+      className="flex h-full flex-col gap-3 p-4 sm:p-6"
     >
-      <span className="sr-only">Loading…</span>
-      <Lucide.Loader2 className="size-6 animate-spin text-primary/60" aria-hidden />
+      <span className="sr-only">Loading agent builder…</span>
+      <div className="h-16 rounded-2xl border border-white/[0.06] bg-white/[0.03] motion-safe:animate-pulse" />
+      <div className="h-28 rounded-2xl border border-white/[0.06] bg-white/[0.03] motion-safe:animate-pulse" />
+      <div className="h-28 rounded-2xl border border-white/[0.06] bg-white/[0.03] motion-safe:animate-pulse" />
     </div>
   );
 }

@@ -30,7 +30,7 @@ import {
 export function UserArea({ className }: { className?: string }) {
   const viewer = useQuery(api.users.viewer);
   const router = useRouter();
-  const [isPending, startTransition] = useTransition();
+  const [_isPending, startTransition] = useTransition();
   const { activeTarget, activeRoomName, connected, connecting } = useVoice();
 
   const displayName =
@@ -39,7 +39,6 @@ export function UserArea({ className }: { className?: string }) {
     viewer?.email ||
     "You";
   const avatarUrl = viewer?.profile?.avatarUrl ?? null;
-  const status = viewer?.email ?? "Online";
   const hue = agentHue(String(viewer?.userId ?? "you"));
 
   const inVoice = Boolean(activeTarget) && (connected || connecting);
@@ -84,7 +83,7 @@ export function UserArea({ className }: { className?: string }) {
               {displayName}
             </span>
             <span className="block truncate text-[11px] text-muted-foreground">
-              {inVoice ? activeRoomName ?? "In voice" : status}
+              {inVoice ? activeRoomName ?? "In voice" : "Online"}
             </span>
           </span>
         </div>
@@ -94,7 +93,7 @@ export function UserArea({ className }: { className?: string }) {
             <Link
               href="/settings"
               aria-label="Settings"
-              className="flex size-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="flex size-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
             >
               <Settings className="size-4" />
             </Link>
@@ -110,7 +109,7 @@ export function UserArea({ className }: { className?: string }) {
               type="button"
               onClick={handleSignOut}
               aria-label="Sign out"
-              className="flex size-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="flex size-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
             >
               <LogOut className="size-4" />
             </button>

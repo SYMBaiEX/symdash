@@ -193,7 +193,10 @@ export default defineSchema({
     ),
   })
     .index("by_user", ["userId"])
-    .index("by_username", ["username"]),
+    .index("by_username", ["username"])
+    // Full-text search over display names so friend-finder lookups use an index
+    // instead of a .take(400) full scan. See friends.searchUsers.
+    .searchIndex("search_displayName", { searchField: "displayName" }),
 
   // -------------------------------------------------------------------------
   // Platform administration (global config + admin invites)
@@ -629,7 +632,8 @@ export default defineSchema({
     createdAt: v.number(),
   })
     .index("by_company", ["companyId"])
-    .index("by_company_type", ["companyId", "type"]),
+    .index("by_company_type", ["companyId", "type"])
+    .index("by_agent_type", ["agentId", "type"]),
 
   currencyEntries: defineTable({
     companyId: v.id("companies"),
@@ -730,6 +734,12 @@ export default defineSchema({
     companyId: v.optional(v.id("companies")),
     agentId: v.optional(v.id("agents")),
     taskId: v.optional(v.id("tasks")),
+    /**
+     * The human who triggered this event, when one did (omitted for purely
+     * system/agent-driven events). Makes human actions attributable in the
+     * audit trail. Optional + additive — existing callers need no change.
+     */
+    userId: v.optional(v.id("users")),
     type: v.string(),
     name: v.string(),
     data: v.optional(v.any()),
@@ -743,7 +753,8 @@ export default defineSchema({
   })
     .index("by_company", ["companyId"])
     .index("by_task", ["taskId"])
-    .index("by_type", ["type"]),
+    .index("by_type", ["type"])
+    .index("by_user", ["userId"]),
 
   evalExamples: defineTable({
     companyId: v.optional(v.id("companies")),
@@ -920,6 +931,12 @@ export default defineSchema({
     /** Denormalized for cheap room-list sorting + unread badges. */
     lastMessageAt: v.optional(v.number()),
     lastMessagePreview: v.optional(v.string()),
+    /**
+     * Who authored the last message (set only for human-authored messages, like
+     * directThreads.lastMessageByUserId). Lets the room list suppress the unread
+     * badge on the viewer's own last message — matching the DM-thread guard.
+     */
+    lastMessageByUserId: v.optional(v.id("users")),
     messageCount: v.number(),
     order: v.number(),
     createdBy: v.union(
@@ -1746,6 +1763,8 @@ export default defineSchema({
     integrationKey: v.string(),
     userId: v.id("users"),
     returnOrigin: v.string(),
+    /** PKCE code_verifier (S256) — generated at startOAuth, spent at callback. */
+    codeVerifier: v.optional(v.string()),
     createdAt: v.number(),
   }).index("by_state", ["state"]),
 

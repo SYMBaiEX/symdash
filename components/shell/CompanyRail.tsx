@@ -15,7 +15,7 @@ import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { NotificationsButton } from "@/components/shell/NotificationsButton";
-import { RailTooltip } from "@/components/shell/PrimaryNav";
+import { RailTooltip, isDestinationActive } from "@/components/shell/PrimaryNav";
 import { RailServers, type RailEntry } from "@/components/shell/RailServers";
 
 import type { Id } from "@/convex/_generated/dataModel";
@@ -95,7 +95,7 @@ function RailItem({
   tone?: "default" | "destructive";
 }) {
   const cls = cn(
-    "group relative flex items-center outline-none transition-all duration-200",
+    "group relative flex items-center outline-none transition-all duration-200 motion-reduce:transform-none motion-reduce:transition-none",
     "focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background",
     expanded ? "h-11 w-full gap-3 rounded-xl px-2.5" : "size-11 justify-center rounded-2xl",
     active
@@ -167,7 +167,7 @@ function RailItem({
 export function CompanyRail() {
   const pathname = usePathname() ?? "";
   const router = useRouter();
-  const [isPending, startTransition] = useTransition();
+  const [_isPending, startTransition] = useTransition();
   const setCommandOpen = useUIStore((s) => s.setCommandOpen);
   const setCreateCompanyOpen = useUIStore((s) => s.setCreateCompanyOpen);
   const expanded = useUIStore((s) => s.railExpanded);
@@ -192,19 +192,11 @@ export function CompanyRail() {
     });
   }
 
-  const onServer = pathname.startsWith("/company/");
   const onDms = pathname === "/dms" || pathname.startsWith("/dms/");
   const onDiscover = pathname === "/discover" || pathname.startsWith("/discover/");
   const onCalendar = pathname === "/calendar" || pathname.startsWith("/calendar/");
   const onSettings = pathname === "/settings" || pathname.startsWith("/settings/");
-  // Home is active whenever you're in the global-tools area (not in a server,
-  // not on the dedicated DM / Discover / Settings surfaces).
-  const homeActive =
-    !onServer &&
-    !onDms &&
-    !onDiscover &&
-    !onSettings &&
-    !pathname.startsWith("/invite/");
+  const homeActive = isDestinationActive("/command-center", pathname);
 
   const companyMatch = pathname.match(/^\/company\/([^/]+)/);
   const activeCompanyId =
@@ -215,6 +207,7 @@ export function CompanyRail() {
   return (
     <TooltipProvider delayDuration={300}>
       <nav
+        id="company-rail-nav"
         className={cn(
           "brushed fixed left-0 top-0 bottom-0 z-[var(--z-overlay)] hidden flex-col border-r border-border/40 pt-[calc(0.75rem+env(safe-area-inset-top))] pb-3 gap-1.5 shadow-[2px_0_24px_0_rgba(0,0,0,0.35)] transition-[width] duration-200 md:flex",
           expanded ? "w-60 items-stretch px-2" : "w-14 items-center lg:w-[68px]",
@@ -231,8 +224,10 @@ export function CompanyRail() {
               type="button"
               onClick={toggleExpanded}
               aria-label="Collapse sidebar"
+              aria-controls="company-rail-nav"
+              aria-expanded={expanded}
               title="Collapse sidebar"
-              className="group flex size-8 items-center justify-center rounded-lg text-emerald-300 transition-all duration-200 hover:text-emerald-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/50 active:translate-y-px"
+              className="group flex size-8 items-center justify-center rounded-lg text-emerald-300 transition-all duration-200 hover:text-emerald-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/50 active:translate-y-px motion-reduce:transform-none motion-reduce:transition-none"
               style={NEUMORPHIC_GREEN}
             >
               <Lucide.PanelLeftClose className="size-4 drop-shadow-[0_0_4px_rgba(16,185,129,0.6)]" />
@@ -244,7 +239,9 @@ export function CompanyRail() {
               type="button"
               onClick={toggleExpanded}
               aria-label="Expand sidebar"
-              className="flex size-11 items-center justify-center rounded-2xl text-emerald-300 transition-all duration-200 hover:text-emerald-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/50 active:translate-y-px"
+              aria-controls="company-rail-nav"
+              aria-expanded={expanded}
+              className="flex size-11 items-center justify-center rounded-2xl text-emerald-300 transition-all duration-200 hover:text-emerald-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/50 active:translate-y-px motion-reduce:transform-none motion-reduce:transition-none"
               style={NEUMORPHIC_GREEN}
             >
               <Lucide.PanelLeftOpen className="size-5 drop-shadow-[0_0_5px_rgba(16,185,129,0.6)]" />
@@ -292,8 +289,8 @@ export function CompanyRail() {
           expanded={expanded}
           active={homeActive}
           href="/command-center"
-          label="Server Hub"
-          ariaLabel="Server Hub"
+          label="Command Center"
+          ariaLabel="Command Center"
           icon={<Lucide.LayoutGrid className="size-5" />}
         />
 
@@ -342,7 +339,7 @@ export function CompanyRail() {
               type="button"
               onClick={() => setCreateCompanyOpen(true)}
               aria-label="Create new company"
-              className="group flex h-11 w-full items-center gap-3 rounded-xl px-2.5 text-muted-foreground transition-all duration-150 hover:bg-emerald-400/10 hover:text-emerald-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="group flex h-11 w-full items-center gap-3 rounded-xl px-2.5 text-muted-foreground transition-all duration-150 hover:bg-emerald-400/10 hover:text-emerald-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transform-none motion-reduce:transition-none"
             >
               <span className="flex size-9 shrink-0 items-center justify-center rounded-xl border border-dashed border-border/40 transition-colors group-hover:border-emerald-400/50">
                 <Lucide.Plus className="size-5" />
@@ -355,7 +352,7 @@ export function CompanyRail() {
                 type="button"
                 onClick={() => setCreateCompanyOpen(true)}
                 aria-label="Create new company"
-                className="group flex size-12 items-center justify-center rounded-[22px] border border-dashed border-border/40 text-muted-foreground transition-all duration-150 hover:rounded-2xl hover:border-emerald-400/50 hover:bg-emerald-400/10 hover:text-emerald-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="group flex size-12 items-center justify-center rounded-[22px] border border-dashed border-border/40 text-muted-foreground transition-all duration-150 hover:rounded-2xl hover:border-emerald-400/50 hover:bg-emerald-400/10 hover:text-emerald-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transform-none motion-reduce:transition-none"
               >
                 <Lucide.Plus className="size-5" />
               </button>
@@ -393,7 +390,7 @@ export function CompanyRail() {
               type="button"
               aria-label="Sign out"
               onClick={handleSignOut}
-              className="group flex h-11 w-full items-center gap-3 rounded-xl px-2.5 text-muted-foreground transition-all duration-150 hover:bg-destructive/10 hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="group flex h-11 w-full items-center gap-3 rounded-xl px-2.5 text-muted-foreground transition-all duration-150 hover:bg-destructive/10 hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transform-none motion-reduce:transition-none"
             >
               <span className="flex size-9 shrink-0 items-center justify-center">
                 <Lucide.LogOut className="size-5" />
@@ -407,7 +404,7 @@ export function CompanyRail() {
                 size="icon"
                 aria-label="Sign out"
                 onClick={handleSignOut}
-                className="size-9 rounded-xl text-muted-foreground transition-all duration-150 hover:bg-destructive/10 hover:text-destructive focus-visible:ring-2 focus-visible:ring-ring"
+                className="size-9 rounded-xl text-muted-foreground transition-all duration-150 hover:bg-destructive/10 hover:text-destructive focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transform-none motion-reduce:transition-none"
               >
                 <Lucide.LogOut className="size-4" />
               </Button>

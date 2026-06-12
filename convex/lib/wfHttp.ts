@@ -7,10 +7,11 @@ import { interpolate, type StepOutputs } from "./wfExpressions";
  * eval / new Function.
  */
 
-export type HttpMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+export type HttpMethod = "GET" | "HEAD" | "POST" | "PUT" | "PATCH" | "DELETE";
 
 const KNOWN_METHODS: ReadonlySet<string> = new Set([
   "GET",
+  "HEAD",
   "POST",
   "PUT",
   "PATCH",
@@ -121,7 +122,12 @@ export async function sendHttpRequest(opts: {
   const init: RequestInit = { method: opts.method, headers };
 
   // Attach a JSON body for body-bearing methods when one is configured.
-  if (opts.method !== "GET" && typeof opts.body === "string" && opts.body.trim()) {
+  if (
+    opts.method !== "GET" &&
+    opts.method !== "HEAD" &&
+    typeof opts.body === "string" &&
+    opts.body.trim()
+  ) {
     init.body = interpolate(opts.body, opts.payload, opts.steps);
     const hasContentType = Object.keys(headers).some(
       (h) => h.toLowerCase() === "content-type",

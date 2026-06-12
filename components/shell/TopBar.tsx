@@ -10,34 +10,13 @@ import type { LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { archetypeByKey } from "@/lib/catalog";
 import { useUIStore } from "@/lib/store";
+import { currentGlobalDestination } from "@/components/shell/PrimaryNav";
 
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { NotificationsButton } from "@/components/shell/NotificationsButton";
 
 const LucideIcons = Lucide as unknown as Record<string, LucideIcon>;
-
-// Off-company route → {title, icon}. Keeps the mobile/tablet app bar labelled
-// consistently with the global IA (matches CompanyRail + MobileTabBar).
-const ROUTE_TITLES: { prefix: string; title: string; icon: string }[] = [
-  { prefix: "/command-center", title: "Command Center", icon: "Rocket" },
-  { prefix: "/dms", title: "Direct Messages", icon: "MessageCircle" },
-  { prefix: "/integrations", title: "Integrations", icon: "Workflow" },
-  { prefix: "/agents/builder", title: "Agent Builder", icon: "Bot" },
-  { prefix: "/analytics", title: "Analytics", icon: "BarChart3" },
-  { prefix: "/admin", title: "Admin", icon: "ShieldCheck" },
-  { prefix: "/settings", title: "Settings", icon: "Settings" },
-];
-
-function routeMeta(pathname: string): { title: string; icon: string } {
-  // Longest prefix first so /agents/builder beats a hypothetical /agents.
-  const match = [...ROUTE_TITLES]
-    .sort((a, b) => b.prefix.length - a.prefix.length)
-    .find((r) => pathname === r.prefix || pathname.startsWith(`${r.prefix}/`));
-  return match
-    ? { title: match.title, icon: match.icon }
-    : { title: "Space Case", icon: "Rocket" };
-}
 
 /**
  * Mobile-only top app-bar (DESIGN_BIBLE §5.2).
@@ -52,10 +31,10 @@ function routeMeta(pathname: string): { title: string; icon: string } {
  */
 export function TopBar() {
   const params = useParams();
-  const pathname = usePathname();
+  const pathname = usePathname() ?? "";
   const companyId = (params?.companyId as Id<"companies"> | undefined) ?? undefined;
 
-  const { toggleNavDrawer, setCommandOpen } = useUIStore();
+  const { navDrawerOpen, toggleNavDrawer, setCommandOpen } = useUIStore();
 
   const company = useQuery(
     api.companies.get,
@@ -66,7 +45,11 @@ export function TopBar() {
   // On a company route, show the company archetype glyph; otherwise resolve the
   // global route's icon. Index the Lucide namespace directly (static-component
   // safe) with a module-level fallback — mirrors Inspector/Sidebar.
-  const meta = routeMeta(pathname);
+  const destination = currentGlobalDestination(pathname);
+  const meta = {
+    title: destination?.label ?? "Space Case",
+    icon: destination?.icon ?? "Rocket",
+  };
   const ArchIcon =
     LucideIcons[archetype?.icon ?? (companyId ? "Rocket" : meta.icon)] ??
     Lucide.Rocket;
@@ -88,9 +71,11 @@ export function TopBar() {
         variant="ghost"
         size="icon"
         aria-label="Open navigation menu"
+        aria-controls="mobile-nav-drawer"
+        aria-expanded={navDrawerOpen}
         aria-haspopup="dialog"
         onClick={toggleNavDrawer}
-        className="h-11 w-11 shrink-0 rounded-xl text-muted-foreground hover:text-primary hover:bg-primary/10 active:scale-95 transition-all"
+        className="h-11 w-11 shrink-0 rounded-xl text-muted-foreground transition-all hover:bg-primary/10 hover:text-primary focus-visible:ring-2 focus-visible:ring-ring active:scale-95 motion-reduce:transform-none motion-reduce:transition-none"
       >
         <Lucide.Menu className="h-5 w-5" />
       </Button>
@@ -122,7 +107,7 @@ export function TopBar() {
           size="icon"
           aria-label="Open command palette"
           onClick={() => setCommandOpen(true)}
-          className="h-11 w-11 rounded-xl text-muted-foreground hover:text-primary hover:bg-primary/10 active:scale-95 transition-all md:hidden"
+          className="h-11 w-11 rounded-xl text-muted-foreground transition-all hover:bg-primary/10 hover:text-primary focus-visible:ring-2 focus-visible:ring-ring active:scale-95 motion-reduce:transform-none motion-reduce:transition-none md:hidden"
         >
           <Lucide.Search className="h-[18px] w-[18px]" />
         </Button>

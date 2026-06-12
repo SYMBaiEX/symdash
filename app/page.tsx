@@ -1,7 +1,6 @@
 "use client";
 
 import { motion } from "motion/react";
-import { Sparkles } from "lucide-react";
 import { LandingShell } from "@/components/landing/LandingShell";
 import { HeroCTA } from "@/components/landing/HeroCTA";
 
@@ -46,6 +45,7 @@ export default function LandingPage() {
           transition={{ delay: 0.5, duration: 0.5 }}
           className="mt-8 text-xs tracking-wide text-muted-foreground/50"
         >
+          No credit card required &middot; Free to start
         </motion.p>
       </section>
     </LandingShell>

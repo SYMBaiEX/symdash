@@ -21,7 +21,6 @@ import {
   SettingsCardHead,
   SettingsCardBody,
   SettingsPill,
-  ComingSoon,
 } from "./primitives";
 
 export function AccountSection() {
@@ -80,11 +79,23 @@ export function AccountSection() {
           )}
 
           <div className="mt-3">
-            <ComingSoon
-              icon={Lucide.KeyRound}
-              title="Password & connected accounts"
-              blurb="Manage credentials and linked sign-in providers from here soon."
-            />
+            <div className="glass-inset flex items-start gap-3 rounded-xl px-4 py-3.5">
+              <span
+                aria-hidden
+                className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-muted/40 text-muted-foreground ring-1 ring-border/40"
+              >
+                <Lucide.KeyRound className="size-4" />
+              </span>
+              <div className="min-w-0">
+                <p className="text-sm font-medium text-foreground">
+                  Password &amp; sign-in providers
+                </p>
+                <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                  Credentials are managed by WorkOS AuthKit — your identity
+                  provider controls password resets and linked accounts.
+                </p>
+              </div>
+            </div>
           </div>
         </SettingsCardBody>
       </SettingsCard>

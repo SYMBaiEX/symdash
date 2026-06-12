@@ -8,6 +8,7 @@
  */
 
 import { useEffect, useState } from "react";
+import Image from "next/image";
 import { Download, Share, SquarePlus, X } from "lucide-react";
 
 import { cn } from "@/lib/utils";
@@ -37,6 +38,12 @@ export function InstallPrompt() {
     if (isStandalone() || dismissedRecently()) return;
 
     if (isIOS()) {
+      // Deferred to an effect on purpose: deciding this at render time (lazy
+      // initializer) would render the prompt on the client's first paint while
+      // the server rendered null, causing a hydration mismatch. iOS has no
+      // beforeinstallprompt event, so there's no subscription callback to host
+      // these writes either.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setShowIOS(true);
       setVisible(true);
       return;
@@ -82,6 +89,7 @@ export function InstallPrompt() {
   return (
     <div
       role="dialog"
+      aria-modal="false"
       aria-label="Install Space Case"
       className={cn(
         "fixed inset-x-0 bottom-0 z-[9998] mx-auto mb-[max(1rem,env(safe-area-inset-bottom))]",
@@ -95,13 +103,13 @@ export function InstallPrompt() {
         type="button"
         onClick={dismiss}
         aria-label="Dismiss install prompt"
-        className="absolute right-3 top-3 rounded-md p-1 text-muted-foreground transition-colors hover:bg-foreground/5 hover:text-foreground"
+        className="tap-target absolute right-2 top-2 flex items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-foreground/5 hover:text-foreground"
       >
         <X className="size-4" />
       </button>
 
       <div className="flex items-start gap-3 pr-6">
-        <img
+        <Image
           src="/icon-192.png"
           alt=""
           width={44}
@@ -137,14 +145,14 @@ export function InstallPrompt() {
           <button
             type="button"
             onClick={dismiss}
-            className="rounded-lg px-3 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
+            className="tap-target rounded-lg px-3 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
           >
             Not now
           </button>
           <button
             type="button"
             onClick={install}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground transition-opacity hover:opacity-90"
+            className="tap-target inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground transition-opacity hover:opacity-90"
           >
             <Download className="size-3.5" />
             Install

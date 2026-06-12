@@ -5,6 +5,22 @@ import { internal } from "./_generated/api";
 const http = httpRouter();
 
 /**
+ * Constant-time string comparison for secret/token checks. A plain `a !== b`
+ * short-circuits on the first differing byte, leaking secret length + a prefix
+ * via timing; this always walks the full max length so the work is independent
+ * of where (or whether) the strings diverge. Lengths are folded into the
+ * accumulator rather than early-returned for the same reason.
+ */
+function timingSafeEqual(a: string, b: string): boolean {
+  let diff = a.length ^ b.length;
+  const len = Math.max(a.length, b.length);
+  for (let i = 0; i < len; i++) {
+    diff |= (a.charCodeAt(i) || 0) ^ (b.charCodeAt(i) || 0);
+  }
+  return diff === 0;
+}
+
+/**
  * Cloudflare RealtimeKit webhook → authoritative call-presence reconciliation.
  *
  * RealtimeKit posts meeting/participant lifecycle events here. We use them as a
@@ -23,8 +39,12 @@ const http = httpRouter();
 const realtimekitWebhook = httpAction(async (ctx, request) => {
   const secret = process.env.REALTIMEKIT_WEBHOOK_SECRET;
   if (secret) {
-    const token = new URL(request.url).searchParams.get("token");
-    if (token !== secret) {
+    // The webhook URL is registered in the RealtimeKit dashboard with the shared
+    // secret as a `?token=` query param (they don't let us pin a custom header),
+    // so we keep that transport but compare in constant time to avoid leaking
+    // the secret through response-timing analysis.
+    const token = new URL(request.url).searchParams.get("token") ?? "";
+    if (!timingSafeEqual(token, secret)) {
       return new Response("unauthorized", { status: 401 });
     }
   }
@@ -218,6 +238,7 @@ const integrationOAuthCallback = httpAction(async (ctx, request) => {
       companyId: decoded.companyId,
       integrationKey: decoded.integrationKey,
       code,
+      codeVerifier: decoded.codeVerifier,
     });
   } catch {
     result = { ok: false, error: "exchange_failed" };

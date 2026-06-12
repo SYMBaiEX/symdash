@@ -1,6 +1,12 @@
 import { Suspense } from "react";
+import type { Metadata } from "next";
 import { AuthForm } from "@/components/auth/AuthForm";
 import { SignupStatusGate } from "./SignupStatusGate";
+
+export const metadata: Metadata = {
+  title: "Sign up",
+  description: "Create your Space Case command center.",
+};
 
 export default function SignUpPage() {
   // AuthForm reads `redirectTo` via useSearchParams → needs a Suspense boundary.

@@ -198,7 +198,7 @@ export function CreateCompanyWizard({
 
         {/* Mode toggle — Create vs Join (Discord-style "+" menu) */}
         <div
-          role="tablist"
+          role="group"
           aria-label="Add a server"
           className="flex gap-1 border-b border-border bg-muted/10 px-3 py-2"
         >
@@ -206,8 +206,7 @@ export function CreateCompanyWizard({
             <button
               key={m}
               type="button"
-              role="tab"
-              aria-selected={mode === m}
+              aria-pressed={mode === m}
               disabled={busy}
               onClick={() => setMode(m)}
               className={cn(

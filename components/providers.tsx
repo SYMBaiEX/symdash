@@ -3,12 +3,14 @@
 import * as React from "react";
 import { ConvexProviderWithAuth, ConvexReactClient } from "convex/react";
 import { useAccessToken, useAuth } from "@workos-inc/authkit-nextjs/components";
+import { ThemeProvider } from "next-themes";
 import { MotionConfig } from "motion/react";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { Toaster } from "@/components/ui/sonner";
 import { ServiceWorkerRegistrar } from "@/components/pwa/ServiceWorkerRegistrar";
 import { InstallPrompt } from "@/components/pwa/InstallPrompt";
 import { MediaViewer } from "@/components/common/MediaViewer";
+import { RouteTitleManager } from "@/components/common/RouteTitleManager";
 import { SPRING_SETTLE } from "@/lib/motion";
 
 // Convex client. Auth tokens come from WorkOS AuthKit (see useWorkosConvexAuth).
@@ -49,7 +51,17 @@ function useWorkosConvexAuth() {
 export function Providers({ children }: { children: React.ReactNode }) {
   return (
     <ConvexProviderWithAuth client={convex} useAuth={useWorkosConvexAuth}>
+      {/* Theme: dark-first STARLIGHT; the Appearance setting (System/Dark/Light)
+          drives next-themes, which swaps the `dark` class on <html>. */}
+      <ThemeProvider
+        attribute="class"
+        defaultTheme="dark"
+        enableSystem
+        disableTransitionOnChange
+      >
       <MotionConfig reducedMotion="user" transition={SPRING_SETTLE}>
+        <RouteTitleManager />
+
         {/* Skip link — first focusable (WCAG 2.4.1). */}
         <a
           href="#main-content"
@@ -64,7 +76,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
         <div id="sc-status" role="status" aria-live="polite" aria-atomic="true" className="sr-only" />
         <div id="sc-alert" role="alert" aria-live="assertive" aria-atomic="true" className="sr-only" />
 
-        <Toaster position="bottom-right" theme="dark" />
+        <Toaster position="bottom-right" />
 
         {/* Global media lightbox — opened via useMediaViewerStore. */}
         <MediaViewer />
@@ -73,6 +85,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
         <ServiceWorkerRegistrar />
         <InstallPrompt />
       </MotionConfig>
+      </ThemeProvider>
     </ConvexProviderWithAuth>
   );
 }

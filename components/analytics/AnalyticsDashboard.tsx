@@ -25,8 +25,9 @@ import {
   ResponsiveContainer,
   Tooltip as RechartsTooltip,
 } from "recharts";
-import { motion } from "motion/react";
+import { motion, useReducedMotion } from "motion/react";
 import {
+  Activity,
   TrendingUp,
   TrendingDown,
   Wallet,
@@ -106,6 +107,8 @@ function PeriodSelector({
   value: Period;
   onChange: (p: Period) => void;
 }) {
+  const reduceMotion = useReducedMotion();
+
   return (
     <div
       role="group"
@@ -130,12 +133,19 @@ function PeriodSelector({
             )}
           >
             {active ? (
-              <motion.span
-                layoutId="analytics-period-pill"
-                aria-hidden
-                className="absolute inset-0 rounded-[6px] bg-primary shadow-[0_0_14px_-4px_var(--glow)]"
-                transition={{ type: "spring", stiffness: 380, damping: 30 }}
-              />
+              reduceMotion ? (
+                <span
+                  aria-hidden
+                  className="absolute inset-0 rounded-[6px] bg-primary shadow-[0_0_14px_-4px_var(--glow)]"
+                />
+              ) : (
+                <motion.span
+                  layoutId="analytics-period-pill"
+                  aria-hidden
+                  className="absolute inset-0 rounded-[6px] bg-primary shadow-[0_0_14px_-4px_var(--glow)]"
+                  transition={{ type: "spring", stiffness: 380, damping: 30 }}
+                />
+              )
             ) : null}
             <span className="relative z-10">{p}d</span>
           </button>
@@ -323,6 +333,51 @@ interface KpiSpec {
   verdict: Verdict;
 }
 
+interface PulseChipProps {
+  icon: LucideIcon;
+  label: string;
+  value: string;
+  tone?: "default" | "good" | "bad";
+}
+
+function PulseChip({
+  icon: Icon,
+  label,
+  value,
+  tone = "default",
+}: PulseChipProps) {
+  const accentClass =
+    tone === "good"
+      ? "text-[var(--chart-4)]"
+      : tone === "bad"
+        ? "text-destructive"
+        : "text-primary";
+
+  return (
+    <div className="glass-inset flex min-h-16 items-center gap-3 rounded-[var(--radius-hud)] border border-white/[0.06] px-3 py-2.5">
+      <span
+        className={cn(
+          "flex size-9 shrink-0 items-center justify-center rounded-[10px] border border-white/[0.08] bg-white/[0.03]",
+          accentClass,
+        )}
+      >
+        <Icon aria-hidden className="size-4" />
+      </span>
+      <div className="min-w-0">
+        <p className="hud-meta">{label}</p>
+        <p
+          className={cn(
+            "truncate font-mono text-sm font-semibold tabular-nums text-foreground",
+            accentClass,
+          )}
+        >
+          {value}
+        </p>
+      </div>
+    </div>
+  );
+}
+
 // ---------------------------------------------------------------------------
 // Main component
 // ---------------------------------------------------------------------------
@@ -431,6 +486,7 @@ export function AnalyticsDashboard() {
         <ErrorState
           title="Analytics unavailable"
           description="We couldn’t load your workspace analytics. Try again in a moment."
+          onRetry={() => window.location.reload()}
         />
       </div>
     );
@@ -449,6 +505,7 @@ export function AnalyticsDashboard() {
         className="@container/analytics mx-auto w-full max-w-6xl px-4 py-5 sm:px-6 sm:py-6"
       >
         <span className="sr-only">Loading workspace analytics…</span>
+        <SkeletonStat className="min-h-[156px]" />
         <div className="grid grid-cols-2 gap-3 @lg/analytics:grid-cols-4 @3xl/analytics:grid-cols-7">
           {Array.from({ length: 7 }).map((_, i) => (
             <SkeletonStat key={i} />
@@ -475,8 +532,8 @@ export function AnalyticsDashboard() {
       <div className="mx-auto w-full max-w-6xl px-4 py-10 sm:px-6 sm:py-14">
         <EmptyState
           icon={BarChart3}
-          title="No analytics yet"
-          description="Found a company and deploy a crew — revenue, cost, and task throughput will chart here as your workspace comes alive."
+          title="Nothing to chart yet"
+          description="Launch a company, hire a crew, and send your first agent on a mission — revenue, cost, and task throughput will plot here in real time."
           action={
             <a
               href="/command-center"
@@ -488,7 +545,7 @@ export function AnalyticsDashboard() {
               )}
             >
               <Rocket aria-hidden className="size-4" />
-              Found a company
+              Go to command center
             </a>
           }
         />
@@ -505,14 +562,82 @@ export function AnalyticsDashboard() {
     (p) => p.revenueCents !== 0 || p.costCents !== 0 || p.tasksCompleted !== 0,
   );
   const periodLabel = `Last ${data.days} days`;
+  const activeCompaniesLabel = `${data.kpis.activeCompanies.toLocaleString("en-US")} active`;
+  const throughputLabel = `${data.kpis.completedTasks.toLocaleString("en-US")} closed`;
+  const successTone: PulseChipProps["tone"] =
+    data.kpis.totalTasks === 0
+      ? "default"
+      : data.kpis.successRate >= 0.75
+        ? "good"
+        : data.kpis.successRate < 0.4
+          ? "bad"
+          : "default";
+  const profitTone: PulseChipProps["tone"] =
+    data.kpis.profitCents > 0 ? "good" : data.kpis.profitCents < 0 ? "bad" : "default";
 
   return (
-    <div className="@container/analytics mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 py-5 sm:px-6 sm:py-6">
+    <div className="@container/analytics mx-auto flex w-full max-w-6xl flex-col gap-5 px-4 py-5 sm:px-6 sm:py-6">
+      <section aria-label="Analytics controls and operational summary">
+        <HudPanel size="md" className="p-0">
+          <HudPanel.Body className="space-y-4 p-4 sm:p-5">
+            <div className="flex flex-col gap-3 xl:flex-row xl:items-end xl:justify-between">
+              <div className="space-y-2">
+                <SectionRuleInline label="Operational pulse" sub={periodLabel} />
+                <div className="space-y-1">
+                  <h2 className="font-heading text-lg font-semibold tracking-[-0.01em] text-foreground">
+                    Calm readout for revenue, throughput, and crew performance
+                  </h2>
+                  <p className="max-w-[62ch] text-sm text-muted-foreground">
+                    Watch profit, workload, and execution quality without leaving the command deck.
+                  </p>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <PulseChip
+                  icon={Wallet}
+                  label="Net"
+                  value={formatCents(data.kpis.profitCents)}
+                  tone={profitTone}
+                />
+                <PeriodSelector value={days} onChange={setDays} />
+              </div>
+            </div>
+
+            <div className="grid gap-2 @xl/analytics:grid-cols-4 sm:grid-cols-2">
+              <PulseChip
+                icon={Building2}
+                label="Companies"
+                value={activeCompaniesLabel}
+                tone={data.kpis.activeCompanies > 0 ? "good" : "default"}
+              />
+              <PulseChip
+                icon={ListChecks}
+                label="Throughput"
+                value={throughputLabel}
+              />
+              <PulseChip
+                icon={Target}
+                label="Success"
+                value={formatPct(data.kpis.successRate)}
+                tone={successTone}
+              />
+              <PulseChip
+                icon={Activity}
+                label="Crew online"
+                value={`${data.kpis.totalAgents.toLocaleString("en-US")} agents`}
+              />
+            </div>
+          </HudPanel.Body>
+        </HudPanel>
+      </section>
+
       {/* ──────────── KPI hero row ──────────── */}
       <section aria-label="Workspace key metrics">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-          <SectionRuleInline label="Overview" sub={periodLabel} />
-          <PeriodSelector value={days} onChange={setDays} />
+          <SectionRuleInline label="Overview" sub={`${periodLabel} snapshot`} />
+          <p className="text-[11px] text-muted-foreground">
+            Revenue, cost, and task execution totals refresh live with workspace activity.
+          </p>
         </div>
 
         <motion.div
@@ -873,7 +998,7 @@ export function AnalyticsDashboard() {
 
 function SectionRuleInline({ label, sub }: { label: string; sub: string }) {
   return (
-    <span className="flex items-baseline gap-2">
+    <span className="flex flex-wrap items-baseline gap-2">
       <span className="hud-meta">{label}</span>
       <span className="text-[11px] tabular-nums text-muted-foreground">{sub}</span>
     </span>

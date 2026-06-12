@@ -20,8 +20,6 @@ import {
 import {
   Building2,
   PlusCircle,
-  PauseCircle,
-  PlayCircle,
   CheckSquare,
   ClipboardList,
   Bot,
@@ -77,8 +75,6 @@ export function CommandMenu() {
   const setBuilderAgentId = useUIStore((s) => s.setBuilderAgentId);
   const setIntegrationsTab = useUIStore((s) => s.setIntegrationsTab);
   const selectTask = useUIStore((s) => s.selectTask);
-  const worldPaused = useUIStore((s) => s.worldPaused);
-  const togglePause = useUIStore((s) => s.togglePause);
 
   const viewer = useQuery(api.users.viewer);
   const isAdmin = viewer?.isAdmin ?? false;
@@ -119,15 +115,46 @@ export function CommandMenu() {
   const visibleAgents = useMemo(() => (agents ?? []).slice(0, 8), [agents]);
   const visibleTasks = useMemo(() => (tasks ?? []).slice(0, 8), [tasks]);
 
-  // Global Cmd/Ctrl+K toggle.
+  // The ordered main destinations that ⌘1..⌘n maps to (matches the rail order).
+  // Only non-adminOnly items are included; admin gets ⌘9 as the last primary slot.
+  const shortcutDestinations = GLOBAL_NAV_ITEMS.filter((d) => !d.adminOnly || isAdmin);
+
+  // Global keyboard shortcuts — ⌘K for the palette, ⌘1..⌘9 for nav.
+  // Skips when focus is inside an input, textarea, or contenteditable so
+  // natural typing in chat/forms is never hijacked.
   const handleKeyDown = useCallback(
     (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+      if (!(e.metaKey || e.ctrlKey)) return;
+
+      // Never fire when the user is typing.
+      const target = e.target as HTMLElement | null;
+      if (
+        target instanceof HTMLInputElement ||
+        target instanceof HTMLTextAreaElement ||
+        target?.isContentEditable
+      ) {
+        return;
+      }
+
+      const k = e.key.toLowerCase();
+
+      if (k === "k") {
         e.preventDefault();
         setCommandOpen(!commandOpen);
+        return;
+      }
+
+      // ⌘1..⌘9 — navigate to the Nth global destination.
+      const digit = parseInt(k, 10);
+      if (!isNaN(digit) && digit >= 1 && digit <= 9) {
+        const dest = shortcutDestinations[digit - 1];
+        if (dest) {
+          e.preventDefault();
+          router.push(dest.href);
+        }
       }
     },
-    [commandOpen, setCommandOpen],
+    [commandOpen, setCommandOpen, router, shortcutDestinations],
   );
 
   useEffect(() => {
@@ -158,7 +185,8 @@ export function CommandMenu() {
     [router, activeCompanyId],
   );
 
-  const globalNav = GLOBAL_NAV_ITEMS.filter((d) => !d.adminOnly || isAdmin);
+  // shortcutDestinations === globalNav — reuse the same filtered list.
+  const globalNav = shortcutDestinations;
 
   return (
     <CommandDialog
@@ -177,6 +205,8 @@ export function CommandMenu() {
         <CommandGroup heading="Navigation">
           {globalNav.map((item) => {
             const Icon = item.icon;
+            const shortcutIdx = shortcutDestinations.findIndex((d) => d.key === item.key);
+            const shortcutHint = shortcutIdx >= 0 && shortcutIdx < 9 ? `⌘${shortcutIdx + 1}` : null;
             return (
               <CommandItem
                 key={item.key}
@@ -185,8 +215,8 @@ export function CommandMenu() {
               >
                 <Icon className={item.tint} />
                 {item.label}
-                {item.key === "command-center" && (
-                  <CommandShortcut>⌘1</CommandShortcut>
+                {shortcutHint && (
+                  <CommandShortcut>{shortcutHint}</CommandShortcut>
                 )}
               </CommandItem>
             );
@@ -395,26 +425,6 @@ export function CommandMenu() {
           >
             <Workflow className="text-cyan-400" />
             New workflow
-          </CommandItem>
-          <CommandItem
-            value={
-              worldPaused
-                ? "action resume world play"
-                : "action pause world freeze"
-            }
-            onSelect={() => run(() => togglePause())}
-          >
-            {worldPaused ? (
-              <>
-                <PlayCircle className="text-emerald-400" />
-                Resume world
-              </>
-            ) : (
-              <>
-                <PauseCircle className="text-violet-400" />
-                Pause world
-              </>
-            )}
           </CommandItem>
           <CommandItem
             value="action open approvals inbox review"

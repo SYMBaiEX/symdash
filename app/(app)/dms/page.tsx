@@ -63,34 +63,29 @@ function DmsPageInner() {
   const threadParam = searchParams.get("thread");
   const groupParam = searchParams.get("group");
   const agentParam = searchParams.get("agent");
-  const appliedParamRef = React.useRef<string | null>(null);
 
-  React.useEffect(() => {
-    if (groupParam && appliedParamRef.current !== `g:${groupParam}`) {
-      appliedParamRef.current = `g:${groupParam}`;
-      setView({ kind: "group", groupId: groupParam as Id<"dmGroups"> });
-    } else if (
-      threadParam &&
-      userThreads &&
-      appliedParamRef.current !== `t:${threadParam}`
-    ) {
-      const t = userThreads.find((x) => x.threadId === threadParam);
-      if (t) {
-        appliedParamRef.current = `t:${threadParam}`;
-        setView({ kind: "user", threadId: t.threadId, otherUserId: t.otherUserId });
-      }
-    } else if (
-      agentParam &&
-      agentDms &&
-      appliedParamRef.current !== `a:${agentParam}`
-    ) {
-      const row = agentDms.find((r) => r.id === agentParam);
-      if (row) {
-        appliedParamRef.current = `a:${agentParam}`;
-        setView({ kind: "agent", row });
-      }
+  // Apply the deep-link param to `view` exactly once per param value, during
+  // render (https://react.dev/reference/react/useState#storing-information-from-previous-renders).
+  // The thread/agent branches depend on async query data, so the matching key is
+  // only recorded once the row is found — otherwise we retry on the next render
+  // when the data arrives. Once applied, the user is free to navigate away.
+  const [appliedParam, setAppliedParam] = React.useState<string | null>(null);
+  if (groupParam && appliedParam !== `g:${groupParam}`) {
+    setAppliedParam(`g:${groupParam}`);
+    setView({ kind: "group", groupId: groupParam as Id<"dmGroups"> });
+  } else if (threadParam && userThreads && appliedParam !== `t:${threadParam}`) {
+    const t = userThreads.find((x) => x.threadId === threadParam);
+    if (t) {
+      setAppliedParam(`t:${threadParam}`);
+      setView({ kind: "user", threadId: t.threadId, otherUserId: t.otherUserId });
     }
-  }, [groupParam, threadParam, agentParam, userThreads, agentDms]);
+  } else if (agentParam && agentDms && appliedParam !== `a:${agentParam}`) {
+    const row = agentDms.find((r) => r.id === agentParam);
+    if (row) {
+      setAppliedParam(`a:${agentParam}`);
+      setView({ kind: "agent", row });
+    }
+  }
 
   const openUserDm = React.useCallback(
     (threadId: Id<"directThreads">, otherUserId: Id<"users">) => {
@@ -139,11 +134,12 @@ function DmsPageInner() {
       </aside>
 
       {/* Right: main pane — its own floating glass panel */}
-      <main
+      <section
         className={cn(
           "glass-panel min-w-0 flex-1 flex-col overflow-hidden rounded-none sm:rounded-2xl",
           mainOpen ? "flex" : "hidden sm:flex",
         )}
+        aria-label="Direct message conversation"
       >
         {view.kind === "agent" ? (
           <AgentDmTranscript
@@ -180,7 +176,7 @@ function DmsPageInner() {
             onBack={view.kind === "friends" ? back : undefined}
           />
         )}
-      </main>
+      </section>
 
       {/* New conversation flow */}
       <NewDmDialog
@@ -234,6 +230,7 @@ function NewDmDialog({
   const reduceMotion = useReducedMotion();
   const [tab, setTab] = React.useState<"people" | "agents" | "group">("people");
   const [serverId, setServerId] = React.useState<Id<"companies"> | null>(null);
+  const closeButtonRef = React.useRef<HTMLButtonElement | null>(null);
 
   const close = React.useCallback(() => {
     // Reset transient state on close so the next open starts fresh.
@@ -241,6 +238,24 @@ function NewDmDialog({
     setTab("people");
     onOpenChange(false);
   }, [onOpenChange]);
+
+  React.useEffect(() => {
+    if (!open) return;
+    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const frame = requestAnimationFrame(() => closeButtonRef.current?.focus());
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        close();
+      }
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      cancelAnimationFrame(frame);
+      document.removeEventListener("keydown", onKeyDown);
+      previous?.focus();
+    };
+  }, [close, open]);
 
   return (
     <AnimatePresence>
@@ -260,7 +275,8 @@ function NewDmDialog({
           />
           <motion.div
             role="dialog"
-            aria-label="New conversation"
+            aria-modal="true"
+            aria-labelledby="new-conversation-title"
             initial={reduceMotion ? false : { opacity: 0, y: 12, scale: 0.98 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 12, scale: 0.98 }}
@@ -269,8 +285,11 @@ function NewDmDialog({
           >
             <header className="flex items-center gap-2 border-b border-border/60 px-4 py-3">
               <Lucide.MessageSquarePlus className="size-4 text-primary" aria-hidden />
-              <span className="flex-1 font-heading text-sm font-semibold">New conversation</span>
+              <h2 id="new-conversation-title" className="flex-1 font-heading text-sm font-semibold">
+                New conversation
+              </h2>
               <button
+                ref={closeButtonRef}
                 type="button"
                 onClick={close}
                 aria-label="Close"
@@ -281,13 +300,12 @@ function NewDmDialog({
             </header>
 
             {/* Tabs */}
-            <div className="flex shrink-0 gap-1 border-b border-border/60 px-3 py-2" role="tablist">
+            <div className="flex shrink-0 gap-1 border-b border-border/60 px-3 py-2" role="group" aria-label="Conversation type">
               {(["people", "group", "agents"] as const).map((t) => (
                 <button
                   key={t}
                   type="button"
-                  role="tab"
-                  aria-selected={tab === t}
+                  aria-pressed={tab === t}
                   onClick={() => {
                     setTab(t);
                     setServerId(null);

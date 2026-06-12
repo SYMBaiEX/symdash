@@ -26,7 +26,7 @@ import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
 import { generateText } from "ai";
-import { chatModel } from "./lib/ai";
+import { chatModel, resolveModelId } from "./lib/ai";
 import { estimateCostCents } from "./lib/agentContext";
 import {
   requireCompany,
@@ -739,8 +739,9 @@ export const previewAgent = action({
       "task in the live workspace. Reply concisely and in character.";
 
     try {
+      const previewModelId = resolveModelId(args.model || undefined);
       const { text, usage } = await generateText({
-        model: chatModel(args.model || undefined),
+        model: chatModel(previewModelId),
         system,
         messages: [{ role: "user" as const, content: args.message }],
       });
@@ -748,7 +749,7 @@ export const previewAgent = action({
         text:
           text?.trim() ||
           "I'm here — ask me something and I'll show you how I'd respond.",
-        costCents: estimateCostCents(usage),
+        costCents: estimateCostCents(usage, previewModelId),
         tokensIn: usage?.inputTokens ?? 0,
         tokensOut: usage?.outputTokens ?? 0,
       };
@@ -762,5 +763,66 @@ export const previewAgent = action({
         failed: true,
       };
     }
+  },
+});
+
+// ---------------------------------------------------------------------------
+// Activity — per-task steps + tool calls + estimated cost for the profile panel.
+// Scoped to company membership (resilient: returns null on stale/bad taskId).
+// ---------------------------------------------------------------------------
+
+/**
+ * Returns the steps, tool-call summary, and aggregated cost for a single task,
+ * scoped to an agent the viewer can access. Used by the AgentProfilePanel
+ * "Activity" breakdown inside the Runs tab.
+ */
+export const getTaskActivity = query({
+  args: { taskId: v.id("tasks") },
+  handler: async (ctx, args) => {
+    const task = await ctx.db.get(args.taskId);
+    if (!task) return null;
+    const access = await tryCompany(ctx, task.companyId);
+    if (!access) return null;
+
+    const steps = await ctx.db
+      .query("taskSteps")
+      .withIndex("by_task", (q) => q.eq("taskId", args.taskId))
+      .collect();
+    steps.sort((a, b) => a.index - b.index);
+
+    const toolCalls = await ctx.db
+      .query("toolCalls")
+      .withIndex("by_task", (q) => q.eq("taskId", args.taskId))
+      .collect();
+
+    const totalCostCents =
+      steps.reduce((s, step) => s + (step.costCents ?? 0), 0) +
+      toolCalls.reduce((s, tc) => s + (tc.costCents ?? 0), 0);
+
+    const totalTokensIn = steps.reduce((s, step) => s + (step.tokensIn ?? 0), 0);
+    const totalTokensOut = steps.reduce((s, step) => s + (step.tokensOut ?? 0), 0);
+
+    return {
+      taskId: task._id,
+      taskTitle: task.title,
+      taskStatus: task.status,
+      steps: steps.map((s) => ({
+        id: s._id,
+        index: s.index,
+        type: s.type,
+        title: s.title,
+        status: s.status,
+        toolName: s.toolName ?? null,
+        costCents: s.costCents ?? null,
+        latencyMs: s.latencyMs ?? null,
+        tokensIn: s.tokensIn ?? null,
+        tokensOut: s.tokensOut ?? null,
+      })),
+      toolCallCount: toolCalls.length,
+      toolCallsFailed: toolCalls.filter((tc) => tc.status === "error").length,
+      totalCostCents,
+      totalTokensIn,
+      totalTokensOut,
+    };
   },
 });

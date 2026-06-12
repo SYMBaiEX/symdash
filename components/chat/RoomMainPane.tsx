@@ -53,6 +53,13 @@ export function RoomMainPane({
 
   const room = useQuery(api.rooms.getRoom, roomId ? { roomId } : "skip");
   const [limit, setLimit] = React.useState(80);
+  // Reset limit when room changes so we don't carry a large limit to a new room.
+  // Render-time adjustment (https://react.dev/reference/react/useState#storing-information-from-previous-renders).
+  const [prevRoomId, setPrevRoomId] = React.useState(roomId);
+  if (roomId !== prevRoomId) {
+    setPrevRoomId(roomId);
+    setLimit(80);
+  }
   const messages = useQuery(
     api.rooms.listMessages,
     roomId ? { roomId, limit } : "skip",
@@ -73,11 +80,6 @@ export function RoomMainPane({
   );
 
   const memberCount = room?.agents.length ?? 0;
-
-  // Reset limit when room changes so we don't carry a large limit to a new room.
-  React.useEffect(() => {
-    setLimit(80);
-  }, [roomId]);
 
   // ---- Auto-scroll + markRead on mount and on every new message ----------
   const count = messages?.length ?? 0;

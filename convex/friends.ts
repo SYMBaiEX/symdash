@@ -125,7 +125,7 @@ export const searchUsers = query({
 
     const found = new Map<string, Id<"users">>();
 
-    // Username prefix match.
+    // Username prefix match (by_username index).
     const byHandle = await ctx.db
       .query("profiles")
       .withIndex("by_username", (qi) =>
@@ -134,22 +134,33 @@ export const searchUsers = query({
       .take(20);
     for (const p of byHandle) found.set(String(p.userId), p.userId);
 
-    // Email exact / display-name contains over a capped scan.
+    // Display-name full-text match — uses the search_displayName index instead
+    // of a .take(400) scan, so this scales with the corpus, not the user table.
     if (found.size < 20) {
-      const profiles = await ctx.db.query("profiles").take(400);
-      for (const p of profiles) {
+      const byName = await ctx.db
+        .query("profiles")
+        .withSearchIndex("search_displayName", (s) =>
+          s.search("displayName", q),
+        )
+        .take(20);
+      for (const p of byName) {
         if (found.size >= 20) break;
-        const dn = (p.displayName ?? "").toLowerCase();
-        if (dn.includes(q)) found.set(String(p.userId), p.userId);
+        found.set(String(p.userId), p.userId);
       }
-      const users = await ctx.db.query("users").take(400);
-      for (const u of users) {
+    }
+
+    // Exact email match — uses the users `email` index (no full scan). `q` is
+    // already lowercased; provider emails are effectively case-insensitive and
+    // arrive normalized, so an exact lowercase lookup is the indexed equivalent
+    // of the old lowercased full-scan compare.
+    if (found.size < 20) {
+      const byEmail = await ctx.db
+        .query("users")
+        .withIndex("email", (qi) => qi.eq("email", q))
+        .take(5);
+      for (const u of byEmail) {
         if (found.size >= 20) break;
-        const email = ((u as { email?: string }).email ?? "").toLowerCase();
-        const name = ((u as { name?: string }).name ?? "").toLowerCase();
-        if (email === q || email.includes(q) || name.includes(q)) {
-          found.set(String(u._id), u._id);
-        }
+        found.set(String(u._id), u._id);
       }
     }
 

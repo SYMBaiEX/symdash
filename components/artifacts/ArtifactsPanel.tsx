@@ -710,10 +710,13 @@ function BrowserFrame({ initialUrl }: { initialUrl: string }) {
   const [draft, setDraft] = React.useState(url);
   const [nonce, setNonce] = React.useState(0);
 
-  // Sync the address bar when history navigation changes the url.
-  React.useEffect(() => {
-    setDraft(history[histIdx] ?? "");
-  }, [histIdx, history]);
+  // Sync the address bar when history navigation (back/forward) changes the url.
+  // Render-time adjustment (https://react.dev/reference/react/useState#storing-information-from-previous-renders).
+  const [prevUrl, setPrevUrl] = React.useState(url);
+  if (url !== prevUrl) {
+    setPrevUrl(url);
+    setDraft(url);
+  }
 
   const navigate = (next: string) => {
     setHistory((h) => {

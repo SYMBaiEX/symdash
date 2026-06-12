@@ -56,6 +56,11 @@ export const GLOBAL_DESTINATIONS: GlobalDestination[] = [
   { key: "command-center", href: "/command-center", icon: "Rocket", label: "Command Center", placement: "top" },
   { key: "dms", href: "/dms", icon: "MessageCircle", label: "Direct Messages", placement: "mid" },
   { key: "discover", href: "/discover", icon: "Compass", label: "Discover", placement: "mid" },
+  { key: "calendar", href: "/calendar", icon: "Calendar", label: "Calendar", placement: "mid" },
+  { key: "notifications", href: "/notifications", icon: "Bell", label: "Notifications", placement: "overflow" },
+  { key: "approvals", href: "/approvals", icon: "ShieldAlert", label: "Approvals", placement: "overflow" },
+  { key: "agents", href: "/agents", icon: "Users", label: "Agents", placement: "overflow" },
+  { key: "workflows", href: "/workflows", icon: "GitBranch", label: "Workflows", placement: "overflow" },
   { key: "settings", href: "/settings", icon: "Settings", label: "Settings", placement: "bottom" },
   { key: "admin", href: "/admin", icon: "ShieldCheck", label: "Admin", placement: "bottom", adminOnly: true },
   { key: "integrations", href: "/integrations", icon: "Workflow", label: "Integrations", placement: "overflow" },
@@ -87,6 +92,21 @@ export function isDestinationActive(href: string, pathname: string): boolean {
     return pathname === "/command-center" || pathname === "/";
   }
   return pathname === href || pathname.startsWith(`${href}/`);
+}
+
+/**
+ * Resolve the current global destination for a pathname, preferring the
+ * longest matching href so nested routes map to the most specific surface.
+ */
+export function currentGlobalDestination(
+  pathname: string,
+  opts?: { isAdmin?: boolean },
+): GlobalDestination | null {
+  const candidates = GLOBAL_DESTINATIONS
+    .filter((d) => !d.adminOnly || opts?.isAdmin)
+    .sort((a, b) => b.href.length - a.href.length);
+
+  return candidates.find((d) => isDestinationActive(d.href, pathname)) ?? null;
 }
 
 // ---------------------------------------------------------------------------

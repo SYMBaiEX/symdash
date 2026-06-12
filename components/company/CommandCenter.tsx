@@ -954,9 +954,10 @@ export function CommandCenter() {
         </div>
       </header>
 
-      <main
+      <section
         id="command-center"
         tabIndex={-1}
+        aria-label="Command center"
         className="flex-1 px-4 pb-12 sm:px-8 focus-visible:outline-none"
       >
         <div
@@ -1179,7 +1180,7 @@ export function CommandCenter() {
             </motion.aside>
           ) : null}
         </div>
-      </main>
+      </section>
 
       {/* Company creation wizard */}
       {workspaceId ? (

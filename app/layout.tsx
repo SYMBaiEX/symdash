@@ -18,9 +18,39 @@ export const metadata: Metadata = {
     process.env.NEXT_PUBLIC_SITE_URL ?? "https://spacecase.app",
   ),
   applicationName: "Space Case",
-  title: "Space Case — AI Command Center",
+  title: {
+    default: "Space Case - AI Command Center",
+    template: "%s - Space Case",
+  },
   description:
     "Create AI-run companies, approve integrations, and watch agents do real work in a living deep-space command center.",
+  keywords: [
+    "AI workspace",
+    "agent command center",
+    "team collaboration",
+    "workflow automation",
+    "AI companies",
+  ],
+  creator: "Space Case",
+  publisher: "Space Case",
+  category: "productivity",
+  alternates: {
+    canonical: "/",
+  },
+  openGraph: {
+    type: "website",
+    siteName: "Space Case",
+    title: "Space Case - AI Command Center",
+    description:
+      "Create AI-run companies, approve integrations, and watch agents do real work in a living deep-space command center.",
+    url: "/",
+  },
+  twitter: {
+    card: "summary",
+    title: "Space Case - AI Command Center",
+    description:
+      "Create AI-run companies, approve integrations, and watch agents do real work in a living deep-space command center.",
+  },
   // The <link rel="manifest"> is injected automatically from app/manifest.ts.
   appleWebApp: {
     capable: true,
@@ -52,12 +82,12 @@ export default async function RootLayout({
   // Fetch auth state server-side for optimized hydration
   const auth = await withAuth();
   // Strip accessToken before passing to client (security)
-  const { accessToken, ...initialAuth } = auth;
+  const { accessToken: _accessToken, ...initialAuth } = auth;
 
   return (
     <html
       lang="en"
-      className={`dark ${geistSans.variable} ${geistMono.variable} ${spaceGrotesk.variable} h-full antialiased`}
+      className={`${geistSans.variable} ${geistMono.variable} ${spaceGrotesk.variable} h-full antialiased`}
       suppressHydrationWarning
     >
       <body className="bg-background text-foreground min-h-full">

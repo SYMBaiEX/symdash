@@ -22,24 +22,25 @@ export function usePushSubscription() {
   const subscribeMut = useMutation(api.push.subscribe);
   const unsubscribeMut = useMutation(api.push.unsubscribe);
 
-  const [supported, setSupported] = useState(false);
-  const [permission, setPermission] = useState<PushPermission>("default");
+  // Reflect the synchronous browser state via lazy initializers — pushSupported()
+  // is SSR-safe (returns false off-window), so this never touches setState in the
+  // effect body. The async PushManager lookup stays in the effect below, writing
+  // state from its promise callback (the allowed subscription pattern).
+  const [supported] = useState(() => pushSupported());
+  const [permission, setPermission] = useState<PushPermission>(() =>
+    pushSupported() ? (Notification.permission as PushPermission) : "unsupported",
+  );
   const [subscribed, setSubscribed] = useState(false);
   const [busy, setBusy] = useState(false);
 
-  // Reflect the current browser state on mount.
+  // Reflect the current PushManager subscription on mount (async read).
   useEffect(() => {
-    if (!pushSupported()) {
-      setPermission("unsupported");
-      return;
-    }
-    setSupported(true);
-    setPermission(Notification.permission as PushPermission);
+    if (!supported) return;
     navigator.serviceWorker.ready
       .then((reg) => reg.pushManager.getSubscription())
       .then((sub) => setSubscribed(Boolean(sub)))
       .catch(() => {});
-  }, []);
+  }, [supported]);
 
   const subscribe = useCallback(async () => {
     if (!supported) return { ok: false, reason: "unsupported" as const };

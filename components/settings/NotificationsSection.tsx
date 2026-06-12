@@ -255,11 +255,22 @@ export function NotificationsSection() {
 
         <PrefToggles />
 
-        <ComingSoon
-          icon={Lucide.Mail}
-          title="Email digests"
-          blurb="Per-company email digests are on the way. The toggles above control push delivery today — in-app alerts always land in your bell."
-        />
+        <div className="glass-inset flex items-start gap-3 rounded-xl px-4 py-3.5">
+          <span
+            aria-hidden
+            className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-muted/40 text-muted-foreground ring-1 ring-border/40"
+          >
+            <Lucide.Mail className="size-4" />
+          </span>
+          <div className="min-w-0">
+            <p className="text-sm font-medium text-foreground">Email digests</p>
+            <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+              Periodic email summaries aren&apos;t available yet — they require an
+              email provider that isn&apos;t wired up. Push and in-app alerts cover
+              you in the meantime.
+            </p>
+          </div>
+        </div>
       </SettingsCardBody>
     </SettingsCard>
   );

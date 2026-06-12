@@ -7,6 +7,13 @@ import { requireViewer, getProfile, tryWorkspaceMember } from "./lib/access";
  * Workspace-wide analytics: aggregates revenue/cost, task throughput, and agent
  * performance across every company in the viewer's active workspace, plus a
  * day-bucketed time series for charts. Read-only; workspace-scoped.
+ *
+ * EVERYTHING here respects the selected `days` window. The KPI headline numbers
+ * (revenue / cost / profit / task counts) and the per-company breakdown are
+ * scoped to the same `since` cutoff the chart series uses — money is counted
+ * from ledger entries dated within the window, tasks from those CREATED within
+ * it — so "last 7 days" headline numbers actually mean the last 7 days instead
+ * of silently showing all-time totals next to a 7-day chart.
  */
 
 const DAY = 86_400_000;
@@ -108,37 +115,42 @@ export const getWorkspaceAnalytics = query({
       for (const e of entries) {
         const isRev = e.type === "revenue";
         const isCost = COST_TYPES.has(e.type);
+        // Headline + per-company money respect the period: only count entries
+        // dated within the window (same cutoff the daily series uses below).
+        if (e.createdAt < since || (!isRev && !isCost)) continue;
         if (isRev) {
           revenueCents += e.amountCents;
           cRevenue += e.amountCents;
-        } else if (isCost) {
+        } else {
           costCents += e.amountCents;
           cCost += e.amountCents;
         }
-        if (e.createdAt >= since && (isRev || isCost)) {
-          const day = Math.floor(e.createdAt / DAY) * DAY;
-          const b = dailyMoney.get(day) ?? { revenueCents: 0, costCents: 0 };
-          if (isRev) b.revenueCents += e.amountCents;
-          else b.costCents += e.amountCents;
-          dailyMoney.set(day, b);
-        }
+        const day = Math.floor(e.createdAt / DAY) * DAY;
+        const b = dailyMoney.get(day) ?? { revenueCents: 0, costCents: 0 };
+        if (isRev) b.revenueCents += e.amountCents;
+        else b.costCents += e.amountCents;
+        dailyMoney.set(day, b);
       }
 
       const tasks = await ctx.db
         .query("tasks")
         .withIndex("by_company", (q) => q.eq("companyId", c._id))
         .collect();
+      // Headline task counts respect the period (tasks CREATED in the window).
+      // The completed-per-day series is keyed by completedAt independently so a
+      // task created before the window but finished inside it still shows on the
+      // throughput chart.
+      let cTasksInWindow = 0;
       for (const t of tasks) {
-        totalTasks++;
-        if (t.status === "completed") {
-          completedTasks++;
-          if (t.completedAt && t.completedAt >= since) {
-            const day = Math.floor(t.completedAt / DAY) * DAY;
-            dailyTasks.set(day, (dailyTasks.get(day) ?? 0) + 1);
-          }
-        } else if (t.status === "running") {
-          runningTasks++;
+        if (t.status === "completed" && t.completedAt && t.completedAt >= since) {
+          const day = Math.floor(t.completedAt / DAY) * DAY;
+          dailyTasks.set(day, (dailyTasks.get(day) ?? 0) + 1);
         }
+        if (t.createdAt < since) continue;
+        cTasksInWindow++;
+        totalTasks++;
+        if (t.status === "completed") completedTasks++;
+        else if (t.status === "running") runningTasks++;
       }
 
       const agents = await ctx.db
@@ -154,7 +166,7 @@ export const getWorkspaceAnalytics = query({
         status: c.status,
         revenueCents: cRevenue,
         costCents: cCost,
-        tasks: tasks.length,
+        tasks: cTasksInWindow,
         agents: agents.length,
       });
     }

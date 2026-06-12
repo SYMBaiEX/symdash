@@ -1,7 +1,8 @@
 "use client";
 
-import { usePathname } from "next/navigation";
-import { Authenticated, AuthLoading, Unauthenticated } from "convex/react";
+import { useEffect, useMemo, useRef } from "react";
+import { usePathname, useSearchParams } from "next/navigation";
+import { Authenticated, AuthLoading, Unauthenticated, useQuery } from "convex/react";
 import { BootstrapGate } from "@/components/shell/BootstrapGate";
 import { VoiceProvider } from "@/components/voice/VoiceProvider";
 import { CallOverlay } from "@/components/voice/CallOverlay";
@@ -17,7 +18,11 @@ import { AgentChat } from "@/components/agents/AgentChat";
 import { CreateCompanyDialog } from "@/components/shell/CreateCompanyDialog";
 import { GlobalCreateTaskDialog } from "@/components/tasks/GlobalCreateTaskDialog";
 import { PresenceHeartbeat } from "@/components/PresenceHeartbeat";
+import { api } from "@/convex/_generated/api";
+import type { Id } from "@/convex/_generated/dataModel";
 import { Skeleton } from "@/components/ui/skeleton";
+import { currentGlobalDestination } from "@/components/shell/PrimaryNav";
+import { announce } from "@/lib/announce";
 import { cn } from "@/lib/utils";
 import { useUIStore } from "@/lib/store";
 
@@ -27,7 +32,12 @@ import { useUIStore } from "@/lib/store";
 
 function AuthSkeleton() {
   return (
-    <div className="relative flex h-dvh w-full bg-background">
+    <div
+      role="status"
+      aria-live="polite"
+      aria-busy="true"
+      className="relative flex h-dvh w-full bg-background"
+    >
       {/* Rail skeleton — tablet + desktop only */}
       <div className="hidden w-14 border-r border-border/40 brushed flex-col items-center py-3 gap-3 md:flex lg:w-16">
         <Skeleton className="h-10 w-10 rounded-xl" />
@@ -44,6 +54,7 @@ function AuthSkeleton() {
           <Skeleton className="h-4 w-32" />
         </div>
         <div className="flex flex-1 flex-col gap-4 p-6 sm:p-8">
+          <p className="sr-only">Loading workspace shell</p>
           <Skeleton className="h-8 w-48 max-w-[70%]" />
           <Skeleton className="h-4 w-80 max-w-[90%]" />
           <div className="mt-4 flex flex-wrap gap-4">
@@ -68,14 +79,73 @@ function AuthSkeleton() {
  */
 function UnauthGate({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  if (pathname?.startsWith("/invite/")) {
+  const isInvite = pathname?.startsWith("/invite/") ?? false;
+
+  // Bounce signed-out visitors to the landing — as a post-render side effect, never
+  // during render. Invite links are public and skip the redirect.
+  useEffect(() => {
+    if (!isInvite) window.location.replace("/");
+  }, [isInvite]);
+
+  if (isInvite) {
     return (
       <div className="relative h-dvh w-full overflow-y-auto bg-background">{children}</div>
     );
   }
-  if (typeof window !== "undefined") {
-    window.location.replace("/");
-  }
+
+  // Minimal blank shell while the redirect lands — no flash of app chrome.
+  return <div className="h-dvh w-full bg-background" aria-hidden />;
+}
+
+const COMPANY_VIEW_LABELS: Record<string, string> = {
+  command: "Command",
+  room: "Rooms",
+  tasks: "Tasks",
+  agents: "Agents",
+  ledger: "Ledger",
+  integrations: "Integrations",
+  traces: "Traces",
+  settings: "Settings",
+};
+
+function ShellRouteAnnouncer() {
+  const pathname = usePathname() ?? "";
+  const searchParams = useSearchParams();
+  const companyMatch = pathname.match(/^\/company\/([^/?]+)/);
+  const companyId =
+    (companyMatch?.[1] as Id<"companies"> | undefined) ?? undefined;
+  const company = useQuery(
+    api.companies.get,
+    companyId ? { companyId } : "skip",
+  );
+
+  const message = useMemo(() => {
+    if (companyId) {
+      if (company === undefined) return null;
+      const view = searchParams.get("view") ?? "room";
+      const label = COMPANY_VIEW_LABELS[view] ?? "Workspace";
+      const companyName = company?.name?.trim() || "Company";
+      return `${companyName}, ${label}`;
+    }
+
+    return currentGlobalDestination(pathname)?.label ?? "Workspace updated";
+  }, [company, companyId, pathname, searchParams]);
+
+  const lastMessage = useRef<string | null>(null);
+  const mounted = useRef(false);
+
+  useEffect(() => {
+    if (!mounted.current) {
+      mounted.current = true;
+      lastMessage.current = message;
+      return;
+    }
+    if (message && message !== lastMessage.current) {
+      announce(message);
+      lastMessage.current = message;
+    }
+  }, [message]);
+
   return null;
 }
 
@@ -105,93 +175,94 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
       <Authenticated>
         <BootstrapGate>
           <VoiceProvider>
-          {/* Presence heartbeat — keeps the viewer marked online (renders null). */}
-          <PresenceHeartbeat />
-          {/*
-            Root shell: full-viewport flex row.
-            Starlight ambiance — faint ice-blue crown glow fading to deep charcoal.
-          */}
-          <div
-            className="relative flex h-dvh w-full overflow-hidden bg-background"
-            style={{
-              background:
-                "radial-gradient(ellipse 90% 45% at 50% -5%, hsl(var(--primary)/0.09) 0%, transparent 70%), hsl(var(--background))",
-            }}
-          >
-            {/* subtle vignette overlay */}
-            <div
-              className="pointer-events-none absolute inset-0 z-0"
-              style={{
-                background:
-                  "radial-gradient(ellipse 120% 100% at 50% 100%, hsl(var(--background)/0.55) 0%, transparent 65%)",
-              }}
-            />
-
-            {/* ── Left rail (icon strip) — tablet + desktop only (≥768) ── */}
-            <CompanyRail />
-
+            {/* Presence heartbeat — keeps the viewer marked online (renders null). */}
+            <PresenceHeartbeat />
+            <ShellRouteAnnouncer />
             {/*
-              Main content column. Offset for the rail width at ≥md (56px) /
-              ≥lg (64px); no offset on mobile where the rail is hidden and the
-              TopBar + bottom MobileTabBar carry navigation instead.
+              Root shell: full-viewport flex row.
+              Starlight ambiance — faint ice-blue crown glow fading to deep charcoal.
             */}
             <div
-              className={cn(
-                "relative z-10 flex flex-1 flex-col min-w-0 overflow-hidden transition-[padding] duration-200",
-                railExpanded ? "md:pl-60" : "md:pl-14 lg:pl-16",
-              )}
+              className="relative flex h-dvh w-full overflow-hidden bg-background"
+              style={{
+                background:
+                  "radial-gradient(ellipse 90% 45% at 50% -5%, hsl(var(--primary)/0.09) 0%, transparent 70%), hsl(var(--background))",
+              }}
             >
-              {/* Global admin announcement — slim dismissible glass strip.
-                  Sits above the mobile TopBar so it tops the column at every
-                  breakpoint; hides itself when no announcement is set. */}
-              <AnnouncementBanner />
+              {/* subtle vignette overlay */}
+              <div
+                className="pointer-events-none absolute inset-0 z-0"
+                style={{
+                  background:
+                    "radial-gradient(ellipse 120% 100% at 50% 100%, hsl(var(--background)/0.55) 0%, transparent 65%)",
+                }}
+              />
 
-              {/* Mobile-only top app-bar (hidden ≥md; tablet+ uses the rail) */}
-              <TopBar />
+              {/* ── Left rail (icon strip) — tablet + desktop only (≥768) ── */}
+              <CompanyRail />
 
               {/*
-                Inner row: full-width page content + inspector. No global
-                second sidebar — every page renders its own in-page chrome.
-                On mobile, reserve the bottom-bar height (56px + safe area) so the
-                office canvas / scroll areas fill the remaining height and are
-                never hidden behind the fixed MobileTabBar.
+                Main content column. Offset for the rail width at ≥md (56px) /
+                ≥lg (64px); no offset on mobile where the rail is hidden and the
+                TopBar + bottom MobileTabBar carry navigation instead.
               */}
-              <div className="flex flex-1 min-h-0 overflow-hidden pb-[calc(2.75rem+env(safe-area-inset-bottom))] md:pb-0">
-                {/* Page content — each page is responsible for its own panel /
-                    sidebar. `min-h-0` + `min-w-0` let this flex child shrink
-                    below its content so pages own their scroll instead of
-                    blowing the box out (no off-shape pages / double scrollbars). */}
-                <main
-                  id="main-content"
-                  tabIndex={-1}
-                  role="main"
-                  className="flex min-h-0 min-w-0 flex-1 overflow-hidden outline-none"
-                >
-                  {children}
-                </main>
+              <div
+                className={cn(
+                  "relative z-10 flex flex-1 flex-col min-w-0 overflow-hidden transition-[padding] duration-200 motion-reduce:transition-none",
+                  railExpanded ? "md:pl-60" : "md:pl-14 lg:pl-16",
+                )}
+              >
+                {/* Global admin announcement — slim dismissible glass strip.
+                    Sits above the mobile TopBar so it tops the column at every
+                    breakpoint; hides itself when no announcement is set. */}
+                <AnnouncementBanner />
 
-                {/* ── Inspector (right panel / Sheet, animated) ── */}
-                <Inspector />
+                {/* Mobile-only top app-bar (hidden ≥md; tablet+ uses the rail) */}
+                <TopBar />
+
+                {/*
+                  Inner row: full-width page content + inspector. No global
+                  second sidebar — every page renders its own in-page chrome.
+                  On mobile, reserve the bottom-bar height (56px + safe area) so the
+                  office canvas / scroll areas fill the remaining height and are
+                  never hidden behind the fixed MobileTabBar.
+                */}
+                <div className="flex flex-1 min-h-0 overflow-hidden pb-[calc(2.75rem+env(safe-area-inset-bottom))] md:pb-0">
+                  {/* Page content — each page is responsible for its own panel /
+                      sidebar. `min-h-0` + `min-w-0` let this flex child shrink
+                      below its content so pages own their scroll instead of
+                      blowing the box out (no off-shape pages / double scrollbars). */}
+                  <main
+                    id="main-content"
+                    tabIndex={-1}
+                    role="main"
+                    className="flex min-h-0 min-w-0 flex-1 overflow-hidden outline-none"
+                  >
+                    {children}
+                  </main>
+
+                  {/* ── Inspector (right panel / Sheet, animated) ── */}
+                  <Inspector />
+                </div>
+
+                {/* Bottom tab bar — primary nav on mobile (hidden ≥md) */}
+                <MobileTabBar />
               </div>
-
-              {/* Bottom tab bar — primary nav on mobile (hidden ≥md) */}
-              <MobileTabBar />
             </div>
-          </div>
 
-          {/* Persistent call dock — floats on the right edge whenever you're in
-              a voice channel or a DM/group call, across every route. */}
-          <CallOverlay />
+            {/* Persistent call dock — floats on the right edge whenever you're in
+                a voice channel or a DM/group call, across every route. */}
+            <CallOverlay />
 
-          {/* ── Global overlays (mounted once, open via UIStore) ── */}
-          <MobileNavDrawer />
-          {/* Edge-swipe to reveal the nav drawer (mobile/tablet) */}
-          <EdgeSwipeOpener />
-          <CommandMenu />
-          <ApprovalsInbox />
-          <AgentChat />
-          <CreateCompanyDialog />
-          <GlobalCreateTaskDialog />
+            {/* ── Global overlays (mounted once, open via UIStore) ── */}
+            <MobileNavDrawer />
+            {/* Edge-swipe to reveal the nav drawer (mobile/tablet) */}
+            <EdgeSwipeOpener />
+            <CommandMenu />
+            <ApprovalsInbox />
+            <AgentChat />
+            <CreateCompanyDialog />
+            <GlobalCreateTaskDialog />
           </VoiceProvider>
         </BootstrapGate>
       </Authenticated>

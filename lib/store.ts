@@ -54,7 +54,6 @@ interface UIState {
    * default icon-only strip. Persisted so the preference sticks.
    */
   railExpanded: boolean;
-  worldPaused: boolean;
   worldSpeed: number;
   hoveredAgentId: string | null;
 
@@ -82,7 +81,6 @@ interface UIState {
   setRailExpanded: (expanded: boolean) => void;
   toggleRailExpanded: () => void;
   setHoveredAgent: (id: string | null) => void;
-  togglePause: () => void;
   setWorldSpeed: (n: number) => void;
   clearSelection: () => void;
 }
@@ -109,7 +107,6 @@ export const useUIStore = create<UIState>()(
       navDrawerOpen: false,
       sidebarCollapsed: false,
       railExpanded: false,
-      worldPaused: false,
       worldSpeed: 1,
       hoveredAgentId: null,
 
@@ -157,7 +154,6 @@ export const useUIStore = create<UIState>()(
       setRailExpanded: (expanded) => set({ railExpanded: expanded }),
       toggleRailExpanded: () => set((s) => ({ railExpanded: !s.railExpanded })),
       setHoveredAgent: (id) => set({ hoveredAgentId: id }),
-      togglePause: () => set((s) => ({ worldPaused: !s.worldPaused })),
       setWorldSpeed: (n) => set({ worldSpeed: n }),
       clearSelection: () =>
         set({

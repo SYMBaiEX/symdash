@@ -130,15 +130,14 @@ export function FriendsPanel({
         </h2>
         <div
           className="scrollbar-thin -mr-1 ml-1 flex min-w-0 flex-1 items-center gap-1 overflow-x-auto pr-1 sm:ml-2 sm:flex-initial"
-          role="tablist"
-          aria-label="Friends"
+          role="group"
+          aria-label="Friend filters"
         >
           {TABS.map((t) => (
             <button
               key={t.key}
               type="button"
-              role="tab"
-              aria-selected={tab === t.key}
+              aria-pressed={tab === t.key}
               onClick={() => setTab(t.key)}
               className={cn(
                 "tactile relative shrink-0 rounded-lg px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",

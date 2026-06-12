@@ -1,10 +1,11 @@
-import { action, internalAction } from "./_generated/server";
+import { action, internalAction, internalQuery } from "./_generated/server";
+import type { ActionCtx } from "./_generated/server";
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { generateObject, generateText, stepCountIs } from "ai";
 import { z } from "zod";
-import { chatModel } from "./lib/ai";
+import { chatModel, resolveModelId } from "./lib/ai";
 import { buildAgentTools, type Teammate } from "./agentTools";
 import { buildFallbackPlan, ALL_ROLE_KEYS } from "./lib/planFallback";
 import { computeRewardScore, rewardToEconomy } from "./lib/scoring";
@@ -67,7 +68,21 @@ export const generateCompanyPlan = action({
       v.literal("high"),
     ),
   },
-  handler: async (_ctx, args) => {
+  handler: async (ctx, args) => {
+    // Authorize: this is a PUBLIC action, so it must verify the caller is a
+    // real, signed-in viewer before spending inference. Company setup runs
+    // before a company row exists, so there's no company/workspace to scope to
+    // yet — requiring a linked WorkOS viewer is the correct gate (mirrors the
+    // action auth pattern in push.ts / authWorkos.ts). Actions have no ctx.db,
+    // so the subject → users id resolution goes through an internal query.
+    const identity = await ctx.auth.getUserIdentity();
+    const userId = identity
+      ? await ctx.runQuery(internal.authWorkos.isLinked, {
+          workosId: identity.subject,
+        })
+      : null;
+    if (!userId) throw new Error("Not authenticated");
+
     const fallback = buildFallbackPlan({
       archetype: args.archetype,
       goal: args.goal,
@@ -100,6 +115,7 @@ export const generateCompanyPlan = action({
         schema: companyPlanSchema,
         system,
         prompt,
+        maxRetries: 2,
       });
 
       // Validate / repair: only keep roles with known role keys.
@@ -196,6 +212,93 @@ const taskOutputSchema = z.object({
   approvalReason: z.string(),
 });
 
+// ---------------------------------------------------------------------------
+// Runtime guards — small internal reads used by the executors.
+// ---------------------------------------------------------------------------
+
+/**
+ * Read just a task's live status. Used for cooperative cancellation: the
+ * executor re-reads this between steps and bails cleanly if the operator
+ * cancelled the task mid-run.
+ */
+export const getTaskRunStatus = internalQuery({
+  args: { taskId: v.id("tasks") },
+  handler: async (ctx, args): Promise<string | null> => {
+    const task = await ctx.db.get(args.taskId);
+    return task?.status ?? null;
+  },
+});
+
+/**
+ * Whether an agent has blown past its per-agent spend cap (agents.spendLimitCents).
+ * Aggregates the agent's model-inference cost from the ledger (the source that
+ * already accumulates every run's cost — runTask and chat replies both record
+ * `model_cost` rows here). Returns the limit, spend so far, and whether the
+ * next run should be refused. A non-positive limit means "no cap".
+ */
+export const checkAgentSpend = internalQuery({
+  args: { agentId: v.id("agents") },
+  handler: async (
+    ctx,
+    args,
+  ): Promise<{
+    overLimit: boolean;
+    limitCents: number;
+    spentCents: number;
+  }> => {
+    const agent = await ctx.db.get(args.agentId);
+    if (!agent) return { overLimit: false, limitCents: 0, spentCents: 0 };
+
+    const limitCents = agent.spendLimitCents ?? 0;
+    if (limitCents <= 0) return { overLimit: false, limitCents: 0, spentCents: 0 };
+
+    const entries = await ctx.db
+      .query("ledgerEntries")
+      .withIndex("by_agent_type", (q) =>
+        q.eq("agentId", args.agentId).eq("type", "model_cost"),
+      )
+      .collect();
+    const spentCents = entries.reduce(
+      (sum, e) => sum + Math.abs(e.amountCents),
+      0,
+    );
+
+    return { overLimit: spentCents >= limitCents, limitCents, spentCents };
+  },
+});
+
+/**
+ * Finalize a task that was cancelled mid-run: log the cancellation, settle the
+ * agent back to idle, and leave the task in its cancelled state (no completion
+ * artifact, no reward). Safe to call more than once.
+ */
+async function finalizeCancelledTask(
+  ctx: ActionCtx,
+  args: {
+    companyId: Id<"companies">;
+    agentId: Id<"agents">;
+    taskId: Id<"tasks">;
+  },
+): Promise<void> {
+  try {
+    await ctx.runMutation(internal.agents.updateState, {
+      agentId: args.agentId,
+      state: "idle",
+    });
+    await ctx.runMutation(internal.telemetry.log, {
+      companyId: args.companyId,
+      agentId: args.agentId,
+      taskId: args.taskId,
+      type: "task",
+      name: "task_cancelled",
+      data: {},
+      severity: "info",
+    });
+  } catch {
+    // Best-effort — the task is already cancelled; nothing more to do.
+  }
+}
+
 export const runTask = internalAction({
   args: { taskId: v.id("tasks") },
   handler: async (ctx, args) => {
@@ -233,6 +336,45 @@ export const runTask = internalAction({
       });
       if (!claimed) return;
 
+      // Spend cap — refuse to dispatch inference once the agent is over its
+      // per-agent budget (agents.spendLimitCents). Fail the task with a clear,
+      // user-visible reason + notification instead of silently burning budget.
+      const spend = await ctx.runQuery(internal.ai.checkAgentSpend, {
+        agentId: agent._id,
+      });
+      if (spend.overLimit) {
+        const overMsg = `${agent.name} has hit its spend cap ($${(
+          spend.limitCents / 100
+        ).toFixed(2)}) — raise the limit to keep this crew working.`;
+        await ctx.runMutation(internal.tasks.setStatus, {
+          taskId: args.taskId,
+          status: "failed",
+          patch: { error: overMsg },
+        });
+        await ctx.runMutation(internal.agents.updateState, {
+          agentId: agent._id,
+          state: "idle",
+        });
+        await ctx.runMutation(internal.telemetry.log, {
+          companyId: company._id,
+          agentId: agent._id,
+          taskId: args.taskId,
+          type: "task",
+          name: "task_spend_capped",
+          data: { limitCents: spend.limitCents, spentCents: spend.spentCents },
+          severity: "warn",
+        });
+        await ctx.runMutation(internal.notifications.createForCompanyMembers, {
+          companyId: company._id,
+          type: "task_failed",
+          title: `${agent.name} is over budget`,
+          body: overMsg,
+          level: "warning",
+          data: { taskId: args.taskId, agentId: agent._id },
+        });
+        return;
+      }
+
       await ctx.runMutation(internal.agents.updateState, {
         agentId: agent._id,
         state: "working",
@@ -261,7 +403,13 @@ export const runTask = internalAction({
       });
 
       // 3. Generate the deliverable.
-      const system = buildSystemPrompt({ agent, company });
+      // Recall the agent's recent/important long-term memories so it builds on
+      // past work instead of repeating it (near-zero cost — a single read).
+      const memories = await ctx.runQuery(internal.agentMemory.recallForAgent, {
+        agentId: agent._id,
+        companyId: company._id,
+      });
+      const system = buildSystemPrompt({ agent, company, memories });
 
       const prompt =
         `Task: ${task.title}\n` +
@@ -280,15 +428,76 @@ export const runTask = internalAction({
         "using an external integration, set `needsApproval` true with the " +
         "matching `approvalType` and a clear `approvalReason`.";
 
-      const { object, usage } = await generateObject({
-        model: chatModel(),
-        schema: taskOutputSchema,
-        system,
-        prompt,
+      // Cooperative cancellation: if the operator cancelled the task before we
+      // dispatched inference, stop cleanly without burning a call.
+      const preStatus = await ctx.runQuery(internal.ai.getTaskRunStatus, {
+        taskId: args.taskId,
       });
+      if (preStatus === "cancelled") {
+        await finalizeCancelledTask(ctx, {
+          companyId: company._id,
+          agentId: agent._id,
+          taskId: args.taskId,
+        });
+        return;
+      }
+
+      // Abort the in-flight inference the moment the task is cancelled. A
+      // self-rescheduling poll (setTimeout is available in Convex actions)
+      // re-reads task status while the model runs and aborts on cancel — AI SDK
+      // v6 honours abortSignal on generateObject.
+      const controller = new AbortController();
+      let watching = true;
+      const watch = () => {
+        if (!watching) return;
+        void ctx
+          .runQuery(internal.ai.getTaskRunStatus, { taskId: args.taskId })
+          .then((s) => {
+            if (s === "cancelled") {
+              controller.abort();
+            } else if (watching) {
+              setTimeout(watch, 1500);
+            }
+          })
+          .catch(() => {
+            if (watching) setTimeout(watch, 1500);
+          });
+      };
+      setTimeout(watch, 1500);
+
+      let object: z.infer<typeof taskOutputSchema>;
+      let usage: { inputTokens?: number; outputTokens?: number } | undefined;
+      try {
+        const gen = await generateObject({
+          model: chatModel(agent.model ?? undefined),
+          schema: taskOutputSchema,
+          system,
+          prompt,
+          maxRetries: 2,
+          abortSignal: controller.signal,
+        });
+        object = gen.object;
+        usage = gen.usage;
+      } finally {
+        watching = false;
+      }
+
+      // If the task was cancelled while the model ran, stop cleanly: finalize
+      // telemetry and leave it cancelled, no completion artifact.
+      const midStatus = await ctx.runQuery(internal.ai.getTaskRunStatus, {
+        taskId: args.taskId,
+      });
+      if (midStatus === "cancelled") {
+        await finalizeCancelledTask(ctx, {
+          companyId: company._id,
+          agentId: agent._id,
+          taskId: args.taskId,
+        });
+        return;
+      }
 
       // 4. Record model cost + output step.
-      const costCents = estimateCostCents(usage);
+      const costCents = estimateCostCents(usage, resolveModelId(agent.model ?? undefined));
 
       await ctx.runMutation(internal.ledger.recordModelCost, {
         companyId: company._id,
@@ -467,6 +676,22 @@ export const runTask = internalAction({
         data: { taskId: args.taskId },
       });
 
+      // Distill a compact long-term memory of this win (no extra model call —
+      // built from the title + the model's own summary), so the agent recalls
+      // it on future runs. Best-effort: never let memory writes fail the task.
+      try {
+        await ctx.runMutation(internal.agentMemory.recordTaskSummary, {
+          companyId: company._id,
+          agentId: agent._id,
+          taskId: args.taskId,
+          title: task.title,
+          summary: object.summary,
+          rewardScore: reward,
+        });
+      } catch {
+        // Memory is a nicety; a failed write must not strand a finished task.
+      }
+
       // Deliver a feedback update back into the chat where it was requested.
       const sourceRoomId = (
         task.inputData as { sourceRoomId?: Id<"chatRooms"> } | undefined | null
@@ -482,6 +707,26 @@ export const runTask = internalAction({
       }
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
+
+      // A cancelled task aborts inference with an AbortError — that is NOT a
+      // failure. Re-read the live status and, if the operator cancelled, settle
+      // cleanly (leave it cancelled, no completion artifact) instead of
+      // stamping it "failed".
+      const liveStatus = await ctx
+        .runQuery(internal.ai.getTaskRunStatus, { taskId: args.taskId })
+        .catch(() => null);
+      const aborted =
+        liveStatus === "cancelled" ||
+        (err instanceof Error &&
+          (err.name === "AbortError" || /abort/i.test(err.message)));
+      if (aborted) {
+        await finalizeCancelledTask(ctx, {
+          companyId: company._id,
+          agentId: agent._id,
+          taskId: args.taskId,
+        });
+        return;
+      }
 
       try {
         await ctx.runMutation(internal.tasks.complete, {
@@ -548,23 +793,51 @@ export const replyToChat = internalAction({
 
     if (!agent || !company) return;
 
+    // Spend cap — DMs go through the same per-agent budget gate as tasks. When
+    // the agent is over its limit, say so plainly instead of running inference.
+    const spend = await ctx.runQuery(internal.ai.checkAgentSpend, {
+      agentId: agent._id,
+    });
+    if (spend.overLimit) {
+      await ctx.runMutation(internal.chat.addMessage, {
+        companyId: company._id,
+        agentId: agent._id,
+        role: "agent",
+        content: `I've hit my spend cap ($${(spend.limitCents / 100).toFixed(
+          2,
+        )}). Raise my budget in my settings and I'll get right back to it.`,
+      });
+      return;
+    }
+
     try {
+      // Same persona composition as the room path: role template + company
+      // context + recalled long-term memories + the safety rule.
+      const memories = await ctx.runQuery(internal.agentMemory.recallForAgent, {
+        agentId: agent._id,
+        companyId: company._id,
+      });
+      const persona = buildSystemPrompt({ agent, company, memories });
+
       const roster = bundle.companyAgents
         .filter((a) => a._id !== agent._id)
-        .map((a) => `${a.name} (${a.role})`)
-        .join(", ");
+        .map((a) => `${a.name} (${a.role}, roleKey:${a.roleKey})`)
+        .join("; ");
 
       const system =
-        `You are ${agent.name}, the ${agent.role} at ${company.name}, ` +
-        `a ${company.archetype} company. Company goal: ${company.goal}. ` +
-        (agent.personality ? `Personality: ${agent.personality}. ` : "") +
-        (roster ? `Teammates: ${roster}. ` : "") +
-        "Reply to the operator concisely and in character. You are chatting, " +
-        "not executing — never claim to have spent money, published, emailed, " +
-        "or used integrations; those require an approved task. Keep it to a " +
-        "few sentences.";
+        `${persona}\n\n` +
+        (roster
+          ? `Teammates (assign or reassign work to them by roleKey): ${roster}.\n`
+          : "") +
+        "You are in a direct message with the operator. You can ACT, not just " +
+        "chat: when they ask you to actually DO real work, call create_task to " +
+        "create and queue it (take it yourself or assign by roleKey). Use " +
+        "list_tasks / get_task_status to check existing work, cancel_task to " +
+        "stop one, and the approval tools to clear gated work. Lead with one " +
+        "short in-character line, then let the tools run; once done, give your " +
+        "answer. If no tools are needed, just reply directly.";
 
-      // Build conversation from recent history (chronological).
+      // Build conversation from recent DM history (chronological).
       const messages = bundle.recentChat.map((m) => ({
         role:
           m.role === "agent"
@@ -574,17 +847,91 @@ export const replyToChat = internalAction({
               : ("user" as const),
         content: m.content,
       }));
+      if (messages.length === 0) {
+        messages.push({ role: "user", content: "Hello" });
+      }
 
-      const { text, usage } = await generateText({
-        model: chatModel(),
-        system,
-        messages:
-          messages.length > 0
-            ? messages
-            : [{ role: "user" as const, content: "Hello" }],
+      // Teammates for the task tools. Delegation is OFF in a DM (no room to
+      // hand the thread to), so isCeo is unused — default it false.
+      const teammates: Teammate[] = bundle.companyAgents
+        .filter((a) => a._id !== agent._id)
+        .map((a) => ({
+          _id: a._id,
+          name: a.name,
+          role: a.role,
+          roleKey: a.roleKey,
+          isCeo: false,
+        }));
+
+      // Same per-agent tool governance as the room path (allow-list, deny rows,
+      // and the per-call requiresApproval / maxCallsPerRun / spendCapCents
+      // limits). No roomId — the DM path has no chat room.
+      const governance = await ctx.runQuery(
+        internal.agentTools.getToolGovernance,
+        { agentId: agent._id },
+      );
+      const tools = buildAgentTools(ctx, {
+        companyId: company._id,
+        agentId: agent._id,
+        agentName: agent.name,
+        teammates,
+        allowDelegation: false,
+        toolsAllowed: governance.toolsAllowed,
+        toolPermissions: governance.permissions,
       });
 
-      const costCents = estimateCostCents(usage);
+      // Capture tool calls so they persist on the legacy chatMessages row
+      // (toolCalls field) — the DM transcript renders them.
+      const toolCallLog: Array<{
+        toolName: string;
+        input: unknown;
+        output?: unknown;
+        error?: string;
+      }> = [];
+
+      const result = await generateText({
+        model: chatModel(agent.model ?? undefined),
+        system,
+        messages,
+        tools,
+        stopWhen: stepCountIs(12),
+        maxRetries: 2,
+        onStepFinish: async ({ toolCalls, toolResults }) => {
+          for (const call of toolCalls ?? []) {
+            const res = (toolResults ?? []).find(
+              (r) => r.toolCallId === call.toolCallId,
+            );
+            const raw: unknown = res
+              ? "output" in res
+                ? res.output
+                : (res as { result?: unknown }).result
+              : undefined;
+            const isError =
+              !!raw && typeof raw === "object" && "error" in raw;
+            toolCallLog.push({
+              toolName: call.toolName,
+              input: call.input,
+              output: isError ? undefined : raw,
+              error: isError
+                ? String((raw as { error: unknown }).error)
+                : undefined,
+            });
+            await ctx.runMutation(internal.tasks.recordToolCall, {
+              companyId: company._id,
+              agentId: agent._id,
+              toolName: call.toolName,
+              args: call.input,
+              result: raw,
+              status: isError ? "error" : "success",
+            });
+          }
+        },
+      });
+
+      const costCents = estimateCostCents(
+        result.usage,
+        resolveModelId(agent.model ?? undefined),
+      );
       if (costCents > 0) {
         await ctx.runMutation(internal.ledger.recordModelCost, {
           companyId: company._id,
@@ -593,13 +940,23 @@ export const replyToChat = internalAction({
         });
       }
 
+      await ctx.runMutation(internal.telemetry.log, {
+        companyId: company._id,
+        agentId: agent._id,
+        type: "chat",
+        name: "dm_reply",
+        data: { costCents, toolCalls: toolCallLog.length },
+        severity: "info",
+      });
+
       await ctx.runMutation(internal.chat.addMessage, {
         companyId: company._id,
         agentId: agent._id,
         role: "agent",
         content:
-          text?.trim() ||
+          result.text?.trim() ||
           "Give me a moment — circling back on that shortly.",
+        toolCalls: toolCallLog.length > 0 ? toolCallLog : undefined,
       });
     } catch {
       await ctx.runMutation(internal.chat.addMessage, {
@@ -634,6 +991,32 @@ export const replyInRoom = internalAction({
     });
     const { room, agent, company, companyAgents, recent, task } = bundle;
     if (!room || !agent || !company) return;
+
+    // Spend cap — refuse to run inference once the agent is over its per-agent
+    // budget. Post a plain message in the room so the operator knows why.
+    const spend = await ctx.runQuery(internal.ai.checkAgentSpend, {
+      agentId: agent._id,
+    });
+    if (spend.overLimit) {
+      const overText = `I've hit my spend cap ($${(
+        spend.limitCents / 100
+      ).toFixed(2)}). Bump my budget and I'll pick this right back up.`;
+      await ctx.runMutation(internal.rooms.postAgentMessage, {
+        roomId: args.roomId,
+        authorAgentId: agent._id,
+        authorType: "agent",
+        content: overText,
+        taskId: task?._id,
+      });
+      if (args.voiceSessionId) {
+        await ctx.runMutation(internal.voiceAgents.completeSession, {
+          sessionId: args.voiceSessionId,
+          response: overText,
+          failed: true,
+        });
+      }
+      return;
+    }
 
     const nameOf = (id: string | null | undefined): string | null => {
       if (!id) return null;
@@ -681,6 +1064,18 @@ export const replyInRoom = internalAction({
         isCeo: a.isCeo,
       }));
 
+    // Recall the agent's recent/important long-term memories (near-zero cost).
+    const memories = await ctx.runQuery(internal.agentMemory.recallForAgent, {
+      agentId: agent._id,
+      companyId: company._id,
+    });
+    const memoryBlock =
+      memories.length > 0
+        ? `What you remember from past work (build on it, don't repeat finished work): ${memories
+            .map((m) => `• ${m}`)
+            .join(" ")} `
+        : "";
+
     const system =
       `You are ${agent.name}, the ${agent.role} at ${company.name}, a ` +
       `${company.archetype} company. Company goal: ${company.goal}. ` +
@@ -688,6 +1083,7 @@ export const replyInRoom = internalAction({
       (roster
         ? `Teammates (assign work or hand off to them by roleKey): ${roster}. `
         : "") +
+      memoryBlock +
       `${roomContext} ` +
       "You can ACT, not just chat. When the operator asks you to actually DO real " +
       "work (research, draft, build, analyze, ship), call the create_task tool to " +
@@ -720,10 +1116,10 @@ export const replyInRoom = internalAction({
     });
 
     // Per-agent tool governance: the Agent Builder writes agents.toolsAllowed
-    // and agentToolPermissions rows; buildAgentTools filters its toolset by
-    // them (allow-list + explicit deny). An empty toolsAllowed means "default
-    // everything". requiresApproval / maxCallsPerRun / spendCapCents are NOT
-    // yet enforced — see agentTools.applyToolGovernance.
+    // and agentToolPermissions rows. buildAgentTools enforces them — the
+    // allow-list + explicit deny rows (an empty toolsAllowed means "default
+    // everything") AND the per-call limits requiresApproval / maxCallsPerRun /
+    // spendCapCents (see agentTools.governExecution).
     const governance = await ctx.runQuery(internal.agentTools.getToolGovernance, {
       agentId: agent._id,
     });
@@ -745,7 +1141,12 @@ export const replyInRoom = internalAction({
         system,
         messages,
         tools,
-        stopWhen: stepCountIs(6),
+        // 12 steps gives the advertised tool menu room to chain (search →
+        // create_task → check status → answer) without runaway loops. If the
+        // budget runs out mid-loop, result.text is still finalized below so the
+        // operator always gets a closing line.
+        stopWhen: stepCountIs(12),
+        maxRetries: 2,
         onStepFinish: async ({ text, toolCalls, toolResults }) => {
           // Stream the agent's words as soon as a step produces them. A step
           // that both speaks AND calls tools (e.g. the opening "on it" line, or
@@ -801,7 +1202,10 @@ export const replyInRoom = internalAction({
         },
       });
 
-      const costCents = estimateCostCents(result.usage);
+      const costCents = estimateCostCents(
+        result.usage,
+        resolveModelId(agent.model ?? undefined),
+      );
       if (costCents > 0) {
         await ctx.runMutation(internal.ledger.recordModelCost, {
           companyId: company._id,
@@ -810,7 +1214,16 @@ export const replyInRoom = internalAction({
         });
       }
 
-      const finalText = result.text?.trim() || "On it.";
+      // Always finalize with a closing line. If the step budget ran out while
+      // the model was still calling tools (finishReason "tool-calls"), the run
+      // has no closing prose — surface an honest hand-off instead of "On it.".
+      const ranOutMidTool =
+        result.finishReason === "tool-calls" && !result.text?.trim();
+      const finalText = result.text?.trim()
+        ? result.text.trim()
+        : ranOutMidTool
+          ? "I've taken it as far as I can in one pass — the work is queued and moving. Ask me for a status check anytime."
+          : "On it.";
       await ctx.runMutation(internal.rooms.finalizeAgentMessage, {
         messageId,
         content: finalText,

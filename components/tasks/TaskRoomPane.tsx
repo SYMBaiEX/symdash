@@ -92,7 +92,7 @@ export function TaskRoomPane({
         {/* Details ⇄ Conversation toggle (only with a linked task) */}
         {hasTask && (
           <div
-            role="tablist"
+            role="group"
             aria-label="Task views"
             className="flex shrink-0 items-center gap-0.5 rounded-xl bg-muted/30 p-0.5"
           >
@@ -184,8 +184,7 @@ function TabButton({
   return (
     <button
       type="button"
-      role="tab"
-      aria-selected={active}
+      aria-pressed={active}
       aria-label={label}
       title={label}
       onClick={onClick}

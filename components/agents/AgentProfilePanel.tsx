@@ -13,7 +13,7 @@
  */
 import * as React from "react";
 import { useQuery, useMutation } from "convex/react";
-import { motion, useReducedMotion } from "motion/react";
+import { motion, AnimatePresence, useReducedMotion } from "motion/react";
 import { toast } from "sonner";
 import * as Lucide from "lucide-react";
 
@@ -118,6 +118,130 @@ function formatLatency(ms: number): string {
 
 function xpForLevel(level: number): number {
   return Math.max(1, level) * 100;
+}
+
+// ---------------------------------------------------------------------------
+// Step type → icon + label
+// ---------------------------------------------------------------------------
+
+const STEP_ICONS: Record<string, keyof typeof Lucide> = {
+  think: "Brain",
+  tool_call: "Wrench",
+  approval: "ShieldCheck",
+  output: "CheckCircle2",
+  handoff: "ArrowRightLeft",
+  error: "AlertCircle",
+};
+
+function stepIcon(type: string): React.ComponentType<{ className?: string }> {
+  const name = STEP_ICONS[type] ?? "Dot";
+  return ((Lucide as Record<string, unknown>)[name] as
+    | React.ComponentType<{ className?: string }>
+    | undefined) ?? Lucide.Dot;
+}
+
+const STEP_STATUS_CLASS: Record<string, string> = {
+  running: "text-primary",
+  completed: "text-[var(--chart-4)]",
+  failed: "text-destructive",
+  skipped: "text-muted-foreground/50",
+};
+
+// ---------------------------------------------------------------------------
+// TaskActivityDrawer — per-task step + cost breakdown (inline expand)
+// ---------------------------------------------------------------------------
+
+function TaskActivityDrawer({ taskId }: { taskId: Id<"tasks"> }) {
+  const activity = useQuery(api.agentBuilder.getTaskActivity, { taskId });
+
+  if (activity === undefined) {
+    return (
+      <div className="flex items-center gap-2 px-3 py-2.5 text-[11px] text-muted-foreground">
+        <Lucide.Loader2 aria-hidden className="size-3 animate-spin" />
+        Loading activity…
+      </div>
+    );
+  }
+
+  if (activity === null || activity.steps.length === 0) {
+    return (
+      <p className="px-3 py-2.5 text-[11px] text-muted-foreground">
+        No step data recorded for this run.
+      </p>
+    );
+  }
+
+  const hasCost = activity.totalCostCents > 0;
+
+  return (
+    <div className="divide-y divide-white/[0.04]">
+      {/* Summary row */}
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 px-3 py-2 text-[11px] text-muted-foreground">
+        <span className="flex items-center gap-1">
+          <Lucide.ListOrdered aria-hidden className="size-3" />
+          {activity.steps.length} step{activity.steps.length !== 1 ? "s" : ""}
+        </span>
+        {activity.toolCallCount > 0 && (
+          <span className="flex items-center gap-1">
+            <Lucide.Wrench aria-hidden className="size-3" />
+            {activity.toolCallCount} tool call{activity.toolCallCount !== 1 ? "s" : ""}
+            {activity.toolCallsFailed > 0 && (
+              <span className="text-destructive">
+                ({activity.toolCallsFailed} failed)
+              </span>
+            )}
+          </span>
+        )}
+        {activity.totalTokensIn + activity.totalTokensOut > 0 && (
+          <span className="flex items-center gap-1">
+            <Lucide.Hash aria-hidden className="size-3" />
+            {(activity.totalTokensIn + activity.totalTokensOut).toLocaleString()} tok
+          </span>
+        )}
+        {hasCost && (
+          <span className="ml-auto flex items-center gap-1 font-mono text-foreground/60">
+            <Lucide.DollarSign aria-hidden className="size-3" />
+            {formatCents(activity.totalCostCents)}
+          </span>
+        )}
+      </div>
+
+      {/* Step list */}
+      {activity.steps.map((step) => {
+        const StepIcon = stepIcon(step.type);
+        const statusClass = STEP_STATUS_CLASS[step.status] ?? "text-muted-foreground";
+        return (
+          <div
+            key={step.id}
+            className="flex items-start gap-2 px-3 py-1.5"
+          >
+            <StepIcon
+              className={cn("mt-px size-3 shrink-0", statusClass)}
+              aria-hidden
+            />
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-[11px] leading-snug text-foreground/80">
+                {step.title}
+              </p>
+              {step.toolName && (
+                <p className="text-[10px] text-muted-foreground/60">
+                  {step.toolName}
+                </p>
+              )}
+            </div>
+            <div className="flex shrink-0 items-center gap-2 text-[10px] text-muted-foreground/50 tabular-nums">
+              {step.latencyMs !== null && (
+                <span>{formatLatency(step.latencyMs)}</span>
+              )}
+              {step.costCents !== null && step.costCents > 0 && (
+                <span className="font-mono">{formatCents(step.costCents)}</span>
+              )}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -241,6 +365,8 @@ export function AgentProfilePanel({ agentId }: { agentId: Id<"agents"> }) {
   const [tab, setTab] = React.useState("overview");
   const [pending, setPending] = React.useState(false);
   const [actionError, setActionError] = React.useState<string | null>(null);
+  /** The task id whose activity breakdown is expanded inline in the Runs tab. */
+  const [expandedTaskId, setExpandedTaskId] = React.useState<string | null>(null);
 
   // Live flash on the morale figure when the Convex subscription pushes a change.
   const moraleValue = profile && profile !== null ? profile.agent.morale : 0;
@@ -689,30 +815,76 @@ export function AgentProfilePanel({ agentId }: { agentId: Id<"agents"> }) {
               )}
             </TabsContent>
 
-            {/* RUNS — recent task history */}
+            {/* RUNS — recent task history with expandable activity breakdown */}
             <TabsContent value="runs">
               {recentTasks.length > 0 ? (
                 <div className="glass-inset divide-y divide-white/[0.05] overflow-hidden rounded-xl">
-                  {recentTasks.slice(0, 8).map((task) => (
-                    <motion.button
-                      key={task._id}
-                      type="button"
-                      whileTap={reduce ? undefined : TAP}
-                      transition={SPRING_SETTLE}
-                      onClick={() => selectTask(task._id)}
-                      aria-label={`Open task: ${task.title}`}
-                      className="group flex w-full items-center gap-2 px-3 py-2 text-left transition-colors hover:bg-primary/[0.08]"
-                    >
-                      <p className="min-w-0 flex-1 truncate text-xs text-foreground/80 transition-colors group-hover:text-foreground">
-                        {task.title}
-                      </p>
-                      <StatusBadge
-                        status={TASK_STATUS[task.status as TaskStatus] ?? "idle"}
-                        size="sm"
-                        className="shrink-0"
-                      />
-                    </motion.button>
-                  ))}
+                  {recentTasks.slice(0, 8).map((task) => {
+                    const isExpanded = expandedTaskId === task._id;
+                    return (
+                      <div key={task._id}>
+                        {/* Task row */}
+                        <div className="group flex w-full items-center gap-2 px-3 py-2">
+                          {/* Expand/collapse activity toggle */}
+                          <motion.button
+                            type="button"
+                            whileTap={reduce ? undefined : TAP}
+                            transition={SPRING_SETTLE}
+                            onClick={() =>
+                              setExpandedTaskId(isExpanded ? null : task._id)
+                            }
+                            aria-label={
+                              isExpanded
+                                ? `Collapse activity for ${task.title}`
+                                : `Show activity for ${task.title}`
+                            }
+                            aria-expanded={isExpanded}
+                            className="flex size-5 shrink-0 items-center justify-center rounded-md text-muted-foreground/50 transition-colors hover:bg-muted/40 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          >
+                            <motion.span
+                              animate={{ rotate: isExpanded ? 90 : 0 }}
+                              transition={SPRING_SETTLE}
+                              className="flex"
+                            >
+                              <Lucide.ChevronRight aria-hidden className="size-3.5" />
+                            </motion.span>
+                          </motion.button>
+
+                          {/* Task title — opens full task inspector */}
+                          <button
+                            type="button"
+                            onClick={() => selectTask(task._id)}
+                            aria-label={`Open task: ${task.title}`}
+                            className="min-w-0 flex-1 truncate text-left text-xs text-foreground/80 transition-colors hover:text-foreground focus-visible:outline-none focus-visible:underline"
+                          >
+                            {task.title}
+                          </button>
+
+                          <StatusBadge
+                            status={TASK_STATUS[task.status as TaskStatus] ?? "idle"}
+                            size="sm"
+                            className="shrink-0"
+                          />
+                        </div>
+
+                        {/* Inline activity breakdown */}
+                        <AnimatePresence initial={false}>
+                          {isExpanded && (
+                            <motion.div
+                              key="activity"
+                              initial={{ height: 0, opacity: 0 }}
+                              animate={{ height: "auto", opacity: 1 }}
+                              exit={{ height: 0, opacity: 0 }}
+                              transition={{ duration: 0.18, ease: "easeInOut" }}
+                              className="overflow-hidden border-t border-white/[0.05] bg-card/20"
+                            >
+                              <TaskActivityDrawer taskId={task._id as Id<"tasks">} />
+                            </motion.div>
+                          )}
+                        </AnimatePresence>
+                      </div>
+                    );
+                  })}
                 </div>
               ) : (
                 <EmptyState

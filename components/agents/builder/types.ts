@@ -94,7 +94,7 @@ export interface BuilderState {
   specialties: string[];
   seniority: Seniority;
   model: string;
-  /** ElevenLabs voice id for spoken (call) replies. "" = inherit default. */
+  /** ElevenLabs voice id for voice call sessions. "" = inherit workspace default. */
   voiceId: string;
   toolsAllowed: string[];
   integrationsAllowed: string[]; // catalog integration KEYS (UI-only; mapped to tool perms)
@@ -102,6 +102,8 @@ export interface BuilderState {
   dmEnabled: boolean;
   statusBehavior: StatusBehavior;
   onBlocked: OnBlocked;
+  /** Agent id to delegate to when onBlocked === 'delegate'. "" = unset. */
+  escalateToAgentId: string;
   autoApproveUnderCents: number;
   isCeo: boolean;
   /** Workflow ids the agent can trigger (granted via grantWorkflow). */
@@ -136,6 +138,7 @@ export function emptyBuilderState(roleKey: string): BuilderState {
     dmEnabled: true,
     statusBehavior: "always_on",
     onBlocked: "escalate_to_ceo",
+    escalateToAgentId: "",
     // High-risk roles default to zero auto-approve (everything gated).
     autoApproveUnderCents: highRisk ? 0 : 100,
     isCeo: tpl?.key === "ceo",
@@ -177,7 +180,7 @@ export interface AgentFullDoc {
   statusBehavior?: StatusBehavior | null;
   escalationBehavior?: {
     onBlocked?: OnBlocked;
-    escalateToAgentId?: string;
+    escalateToAgentId?: string | null;
     autoApproveUnderCents?: number;
   } | null;
 }
@@ -213,6 +216,7 @@ export function builderStateFromAgent(
     dmEnabled: agent.dmEnabled ?? true,
     statusBehavior: agent.statusBehavior ?? "always_on",
     onBlocked: agent.escalationBehavior?.onBlocked ?? "escalate_to_ceo",
+    escalateToAgentId: agent.escalationBehavior?.escalateToAgentId ?? "",
     autoApproveUnderCents: agent.escalationBehavior?.autoApproveUnderCents ?? 0,
     isCeo: agent.isCeo,
     workflowIds: [...workflowIds],
@@ -237,6 +241,10 @@ function buildSkillProfile(s: BuilderState) {
 function buildEscalation(s: BuilderState) {
   return {
     onBlocked: s.onBlocked,
+    // Only include escalateToAgentId when delegate is selected and a target is set.
+    ...(s.onBlocked === "delegate" && s.escalateToAgentId
+      ? { escalateToAgentId: s.escalateToAgentId as never }
+      : {}),
     autoApproveUnderCents: s.autoApproveUnderCents,
   };
 }
@@ -457,6 +465,7 @@ export function builderStateEqual(a: BuilderState, b: BuilderState): boolean {
     a.dmEnabled === b.dmEnabled &&
     a.statusBehavior === b.statusBehavior &&
     a.onBlocked === b.onBlocked &&
+    a.escalateToAgentId === b.escalateToAgentId &&
     a.autoApproveUnderCents === b.autoApproveUnderCents &&
     a.isCeo === b.isCeo &&
     sameArr(a.skills, b.skills) &&

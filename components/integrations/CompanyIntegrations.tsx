@@ -61,6 +61,24 @@ const INLINE_SECTIONS: {
   { id: "runs", icon: Activity, label: "Runs" },
 ];
 
+function WorkflowSection({ companyId }: { companyId: Id<"companies"> }) {
+  const [openWorkflowId, setOpenWorkflowId] =
+    React.useState<Id<"workflows"> | null>(null);
+
+  if (openWorkflowId) {
+    return (
+      <div className="flex h-full min-h-0 w-full flex-col overflow-hidden">
+        <WorkflowBuilder
+          workflowId={openWorkflowId}
+          onBack={() => setOpenWorkflowId(null)}
+        />
+      </div>
+    );
+  }
+
+  return <WorkflowList companyId={companyId} onOpen={setOpenWorkflowId} />;
+}
+
 export function CompanyIntegrations({
   companyId,
   showInlineNav = false,
@@ -76,31 +94,6 @@ export function CompanyIntegrations({
   const storeTab = useUIStore((s) => s.integrationsTab);
   const setIntegrationsTab = useUIStore((s) => s.setIntegrationsTab);
   const section = asSection(storeTab);
-
-  const [openWorkflowId, setOpenWorkflowId] =
-    React.useState<Id<"workflows"> | null>(null);
-
-  // The builder is a Workflows-only overlay. If the active section leaves
-  // Workflows (via the sidebar or the inline strip), drop the open workflow so
-  // returning to Workflows shows the list, not a stale builder.
-  React.useEffect(() => {
-    if (section !== "workflows" && openWorkflowId !== null) {
-      setOpenWorkflowId(null);
-    }
-  }, [section, openWorkflowId]);
-
-  const builderOpen = section === "workflows" && openWorkflowId !== null;
-
-  if (builderOpen) {
-    return (
-      <div className="flex h-full min-h-0 w-full flex-col overflow-hidden">
-        <WorkflowBuilder
-          workflowId={openWorkflowId!}
-          onBack={() => setOpenWorkflowId(null)}
-        />
-      </div>
-    );
-  }
 
   return (
     <div className="flex h-full min-h-0 w-full flex-col overflow-hidden">
@@ -176,7 +169,7 @@ export function CompanyIntegrations({
               className="p-4 sm:p-6"
             >
               {section === "workflows" ? (
-                <WorkflowList companyId={companyId} onOpen={setOpenWorkflowId} />
+                <WorkflowSection companyId={companyId} />
               ) : (
                 <WorkflowRuns companyId={companyId} />
               )}

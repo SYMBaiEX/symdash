@@ -428,11 +428,12 @@ export default function CompanyPage() {
       </div>
 
       {/* ── Column 3: Main pane (a floating glass card matching the rails) ── */}
-      <main
+      <section
         className={cn(
           "glass-panel min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-none sm:rounded-2xl",
           mobileShowChannels ? "hidden md:flex" : "flex",
         )}
+        aria-label="Server workspace"
       >
         <MobileTopBar
           companyId={companyId}
@@ -483,7 +484,7 @@ export default function CompanyPage() {
             </motion.div>
           )}
         </div>
-      </main>
+      </section>
 
       {/* ── Column 4 (desktop xl+): Artifacts viewer OR Members ──
            Opening artifacts replaces the members list; closing brings it back. */}

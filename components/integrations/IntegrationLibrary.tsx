@@ -1,5 +1,6 @@
 "use client";
 
+import * as React from "react";
 import { useState, useMemo, useId, useEffect } from "react";
 import { useQuery, useMutation, useAction } from "convex/react";
 import { api } from "@/convex/_generated/api";
@@ -74,6 +75,8 @@ interface MergedIntegration extends IntegrationDef {
   pendingApproval?: boolean;
   /** OAuth: the connected external account ("@login", workspace name). */
   accountLabel?: string | null;
+  /** True for providers registered via registerCustomProvider (DB-backed). */
+  _isCustom?: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -1064,6 +1067,11 @@ function IntegrationCard({ integration, companyId, onConnect }: IntegrationCardP
                   Core
                 </span>
               )}
+              {integration._isCustom && (
+                <span className="inline-flex h-4 items-center rounded-[4px] border border-[var(--chart-2)]/30 bg-[var(--chart-2)]/10 px-1 text-[9px] font-semibold tracking-[0.08em] text-[var(--chart-2)] uppercase">
+                  Custom
+                </span>
+              )}
             </div>
             <p className="mt-0.5 truncate text-[11px] text-muted-foreground">
               {integration.provider}
@@ -1294,12 +1302,327 @@ function LoadingGrid() {
 }
 
 // ---------------------------------------------------------------------------
+// Register Custom Provider Dialog (Finding #3)
+// ---------------------------------------------------------------------------
+
+/**
+ * RegisterCustomProviderDialog — a dialog that calls registerCustomProvider to
+ * persist a DB-backed integration provider for a company. Required fields:
+ * key, name, provider name, category, auth kind. Optional: baseUrl, description,
+ * tool definitions (JSON editor with parse-time validation feedback).
+ */
+function RegisterCustomProviderDialog({
+  companyId,
+  onClose,
+}: {
+  companyId: Id<"companies">;
+  onClose: () => void;
+}) {
+  const register = useMutation(api.integrations.registerCustomProvider);
+  const [busy, setBusy] = useState(false);
+
+  // Required fields
+  const [providerKey, setProviderKey] = useState("");
+  const [name, setName] = useState("");
+  const [provider, setProvider] = useState("");
+  const [category, setCategory] = useState("ops");
+  const [authMethod, setAuthMethod] = useState<"api_key" | "oauth" | "oauth2" | "builtin" | "none">("api_key");
+  const [baseUrl, setBaseUrl] = useState("");
+  const [description, setDescription] = useState("");
+  const [toolsJson, setToolsJson] = useState("");
+  const [toolsError, setToolsError] = useState<string | null>(null);
+
+  const keyId = useId();
+  const nameId = useId();
+  const providerNameId = useId();
+
+  // Validate tools JSON on change
+  function handleToolsChange(val: string) {
+    setToolsJson(val);
+    if (!val.trim()) {
+      setToolsError(null);
+      return;
+    }
+    try {
+      const parsed = JSON.parse(val);
+      if (!Array.isArray(parsed)) {
+        setToolsError("Must be a JSON array of tool objects.");
+      } else {
+        const invalid = parsed.find(
+          (t) =>
+            typeof t.name !== "string" ||
+            typeof t.description !== "string" ||
+            !["low", "medium", "high"].includes(t.risk),
+        );
+        if (invalid) {
+          setToolsError('Each tool needs: { name, description, risk: "low"|"medium"|"high" }');
+        } else {
+          setToolsError(null);
+        }
+      }
+    } catch {
+      setToolsError("Invalid JSON.");
+    }
+  }
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (busy || toolsError) return;
+    const key = providerKey.trim();
+    const nm = name.trim();
+    const prov = provider.trim();
+    if (!key || !nm || !prov) return;
+
+    let toolDefinitions: Array<{ name: string; description: string; risk: "low" | "medium" | "high" }> | undefined;
+    if (toolsJson.trim()) {
+      try {
+        toolDefinitions = JSON.parse(toolsJson) as typeof toolDefinitions;
+      } catch {
+        setToolsError("Invalid JSON.");
+        return;
+      }
+    }
+
+    setBusy(true);
+    try {
+      await register({
+        companyId,
+        providerKey: key,
+        name: nm,
+        provider: prov,
+        category,
+        authMethod,
+        baseUrl: baseUrl.trim() || undefined,
+        description: description.trim() || undefined,
+        toolDefinitions,
+      });
+      toast.success(`${nm} registered as a custom integration.`, {
+        description: "It now appears in the provider library for your company.",
+      });
+      announce(`Custom integration ${nm} registered.`);
+      onClose();
+    } catch (err) {
+      const detail = err instanceof Error ? err.message : undefined;
+      toast.error("Couldn't register provider", { description: detail });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const isValid =
+    providerKey.trim() &&
+    name.trim() &&
+    provider.trim() &&
+    !toolsError;
+
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="max-w-lg">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-3 font-heading">
+            <span className="flex size-9 shrink-0 items-center justify-center rounded-xl border border-primary/30 bg-primary/10 text-primary ring-1 ring-primary/10">
+              <Lucide.Plug aria-hidden className="size-4" />
+            </span>
+            Register custom integration
+          </DialogTitle>
+          <DialogDescription className="text-sm text-muted-foreground">
+            Add a company-private API integration. Once registered it appears in the
+            provider library badged <span className="font-medium text-foreground">Custom</span>.
+          </DialogDescription>
+        </DialogHeader>
+
+        <form onSubmit={(e) => void handleSubmit(e)} className="flex flex-col gap-4">
+          {/* Key + Name row */}
+          <div className="grid grid-cols-2 gap-3">
+            <div className="grid gap-1.5">
+              <label
+                htmlFor={keyId}
+                className="text-[10px] font-medium uppercase tracking-widest text-muted-foreground"
+              >
+                Provider key <span className="text-destructive">*</span>
+              </label>
+              <input
+                id={keyId}
+                required
+                value={providerKey}
+                onChange={(e) => setProviderKey(e.target.value.replace(/\s+/g, "-").toLowerCase())}
+                placeholder="my-api"
+                aria-label="Unique provider key (slug)"
+                className="glass-inset h-10 rounded-xl bg-transparent px-3 text-sm text-foreground outline-none placeholder:text-muted-foreground/50 focus-visible:ring-2 focus-visible:ring-ring"
+              />
+              <p className="text-[10px] text-muted-foreground/70">Unique slug, no spaces</p>
+            </div>
+            <div className="grid gap-1.5">
+              <label
+                htmlFor={nameId}
+                className="text-[10px] font-medium uppercase tracking-widest text-muted-foreground"
+              >
+                Display name <span className="text-destructive">*</span>
+              </label>
+              <input
+                id={nameId}
+                required
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="My API"
+                className="glass-inset h-10 rounded-xl bg-transparent px-3 text-sm text-foreground outline-none placeholder:text-muted-foreground/50 focus-visible:ring-2 focus-visible:ring-ring"
+              />
+            </div>
+          </div>
+
+          {/* Provider name + category */}
+          <div className="grid grid-cols-2 gap-3">
+            <div className="grid gap-1.5">
+              <label
+                htmlFor={providerNameId}
+                className="text-[10px] font-medium uppercase tracking-widest text-muted-foreground"
+              >
+                Provider / company <span className="text-destructive">*</span>
+              </label>
+              <input
+                id={providerNameId}
+                required
+                value={provider}
+                onChange={(e) => setProvider(e.target.value)}
+                placeholder="Acme Corp"
+                className="glass-inset h-10 rounded-xl bg-transparent px-3 text-sm text-foreground outline-none placeholder:text-muted-foreground/50 focus-visible:ring-2 focus-visible:ring-ring"
+              />
+            </div>
+            <div className="grid gap-1.5">
+              <label className="text-[10px] font-medium uppercase tracking-widest text-muted-foreground">
+                Category
+              </label>
+              <select
+                value={category}
+                onChange={(e) => setCategory(e.target.value)}
+                className="glass-inset h-10 rounded-xl bg-transparent px-3 text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring [&>option]:bg-card"
+                aria-label="Integration category"
+              >
+                {CATEGORY_ORDER.map((c) => (
+                  <option key={c} value={c}>
+                    {CATEGORY_LABELS[c] ?? c}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          {/* Auth method + base URL */}
+          <div className="grid grid-cols-2 gap-3">
+            <div className="grid gap-1.5">
+              <label className="text-[10px] font-medium uppercase tracking-widest text-muted-foreground">
+                Auth method
+              </label>
+              <select
+                value={authMethod}
+                onChange={(e) => setAuthMethod(e.target.value as typeof authMethod)}
+                className="glass-inset h-10 rounded-xl bg-transparent px-3 text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring [&>option]:bg-card"
+                aria-label="Authentication method"
+              >
+                <option value="api_key">API Key</option>
+                <option value="oauth">OAuth 2.0</option>
+                <option value="none">None</option>
+                <option value="builtin">Built-in</option>
+              </select>
+            </div>
+            <div className="grid gap-1.5">
+              <label className="text-[10px] font-medium uppercase tracking-widest text-muted-foreground">
+                Base URL
+              </label>
+              <input
+                type="url"
+                value={baseUrl}
+                onChange={(e) => setBaseUrl(e.target.value)}
+                placeholder="https://api.example.com"
+                aria-label="API base URL (optional)"
+                className="glass-inset h-10 rounded-xl bg-transparent px-3 text-sm text-foreground outline-none placeholder:text-muted-foreground/50 focus-visible:ring-2 focus-visible:ring-ring"
+              />
+            </div>
+          </div>
+
+          {/* Description */}
+          <div className="grid gap-1.5">
+            <label className="text-[10px] font-medium uppercase tracking-widest text-muted-foreground">
+              Description
+            </label>
+            <textarea
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              placeholder="What this integration does…"
+              rows={2}
+              aria-label="Integration description (optional)"
+              className="glass-inset min-h-[64px] w-full resize-y rounded-xl bg-transparent px-3 py-2 text-sm text-foreground outline-none placeholder:text-muted-foreground/50 focus-visible:ring-2 focus-visible:ring-ring"
+            />
+          </div>
+
+          {/* Tool definitions JSON */}
+          <div className="grid gap-1.5">
+            <label className="text-[10px] font-medium uppercase tracking-widest text-muted-foreground">
+              Tool definitions{" "}
+              <span className="normal-case tracking-normal text-muted-foreground/60">
+                (JSON array, optional)
+              </span>
+            </label>
+            <textarea
+              value={toolsJson}
+              onChange={(e) => handleToolsChange(e.target.value)}
+              placeholder={`[\n  { "name": "search", "description": "Search items", "risk": "low" }\n]`}
+              rows={4}
+              aria-label="Tool definitions JSON array (optional)"
+              aria-describedby={toolsError ? "tools-error" : undefined}
+              className={cn(
+                "glass-inset min-h-[88px] w-full resize-y rounded-xl bg-transparent px-3 py-2 font-mono text-xs text-foreground outline-none placeholder:text-muted-foreground/40 focus-visible:ring-2",
+                toolsError
+                  ? "focus-visible:ring-destructive/50 ring-1 ring-destructive/40"
+                  : "focus-visible:ring-ring",
+              )}
+            />
+            {toolsError && (
+              <p id="tools-error" role="alert" className="text-[11px] font-medium text-destructive">
+                {toolsError}
+              </p>
+            )}
+          </div>
+
+          <DialogFooter className="gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={onClose}
+              disabled={busy}
+              className="rounded-xl"
+            >
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              size="sm"
+              disabled={!isValid || busy}
+              className="gap-1.5 rounded-xl"
+            >
+              {busy ? (
+                <Lucide.Loader2 aria-hidden className="size-3.5 animate-spin" />
+              ) : (
+                <Lucide.Plus aria-hidden className="size-3.5" />
+              )}
+              {busy ? "Registering…" : "Register integration"}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+// ---------------------------------------------------------------------------
 // Main component
 // ---------------------------------------------------------------------------
 
 export function IntegrationLibrary({ companyId }: { companyId?: Id<"companies"> }) {
   const [dialogTarget, setDialogTarget] = useState<MergedIntegration | null>(null);
   const [search, setSearch] = useState("");
+  const [registerOpen, setRegisterOpen] = useState(false);
 
   // OAuth callback landing: /integrations?connected=<key> or
   // ?integration_error=<msg> (set by the Convex callback redirect). Toast the
@@ -1325,6 +1648,13 @@ export function IntegrationLibrary({ companyId }: { companyId?: Id<"companies"> 
   }, []);
 
   // Fetch live instances only when we have a company.
+  // listProviders already merges code catalog ∪ DB-backed custom providers.
+  const providers = useQuery(
+    api.integrations.listProviders,
+    companyId ? { companyId } : "skip",
+  );
+  // Keep listForCompany as a lightweight fallback for the "no companyId" browse
+  // mode — but for the real merge we use listProviders when companyId is set.
   const instances = useQuery(
     api.integrations.listForCompany,
     companyId ? { companyId } : "skip",
@@ -1350,7 +1680,78 @@ export function IntegrationLibrary({ companyId }: { companyId?: Id<"companies"> 
   // Merge catalog with live data. DB status "sandbox" means a prod request is
   // parked awaiting approval (connect/setMode write it that way); "connected"
   // splits into live vs sandbox by mode; "error" carries lastErrorMessage.
+  //
+  // When we have a companyId, use listProviders (code ∪ DB-backed custom) so
+  // that custom providers registered via registerCustomProvider appear in the
+  // grid. In browse-only mode (no companyId) fall back to the static catalog.
   const mergedIntegrations = useMemo<MergedIntegration[]>(() => {
+    // Helper: map a ProviderEntry (from listProviders) → MergedIntegration.
+    function fromProvider(p: {
+      providerKey: string;
+      name: string;
+      provider: string;
+      category: string;
+      description: string;
+      authMethod: string;
+      scopes: string[];
+      toolDefinitions: Array<{ name: string; description: string; risk: "low" | "medium" | "high"; inputSchema?: unknown }>;
+      allowedRoles: string[];
+      approvalPolicy: "always" | "production_only" | "never";
+      sandboxSupported: boolean;
+      isCore: boolean;
+      icon: string;
+      docsUrl: string;
+      source: "builtin" | "custom";
+      connectionState: "connected" | "sandbox" | "not_connected";
+      instance: { status?: string; mode?: string; lastErrorMessage?: string | null; accountLabel?: string | null } | null;
+      mode: "sandbox" | "prod";
+    }): MergedIntegration {
+      const inst = p.instance;
+      const rawStatus = inst?.status;
+      const rawMode = inst?.mode ?? p.mode;
+      const status: ConnectionStatus =
+        rawStatus === "connected"
+          ? rawMode === "prod"
+            ? "connected"
+            : "sandbox"
+          : rawStatus === "sandbox"
+            ? "pending_approval"
+            : rawStatus === "error"
+              ? "error"
+              : "not_connected";
+      return {
+        // Map providerKey → key (the IntegrationDef field ConnectDialog expects).
+        key: p.providerKey,
+        name: p.name,
+        provider: p.provider,
+        category: p.category,
+        description: p.description,
+        authMethod: p.authMethod as IntegrationDef["authMethod"],
+        scopes: p.scopes,
+        toolDefinitions: p.toolDefinitions as IntegrationDef["toolDefinitions"],
+        allowedRoles: p.allowedRoles,
+        approvalPolicy: p.approvalPolicy,
+        sandboxSupported: p.sandboxSupported,
+        isCore: p.isCore,
+        icon: p.icon,
+        docsUrl: p.docsUrl,
+        // Extra fields beyond IntegrationDef:
+        status,
+        mode: rawMode as IntegrationMode,
+        lastErrorMessage: inst?.lastErrorMessage ?? null,
+        pendingApproval: pendingIntegrationKeys.has(p.providerKey),
+        accountLabel: inst?.accountLabel ?? null,
+        // Badge custom providers so users know they're DB-defined.
+        _isCustom: p.source === "custom",
+      } as MergedIntegration & { _isCustom?: boolean };
+    }
+
+    if (companyId && providers) {
+      // listProviders already unioned code + DB custom; just map + annotate.
+      return (providers as Parameters<typeof fromProvider>[0][]).map(fromProvider);
+    }
+
+    // Fallback: static catalog (browse mode, no companyId, or still loading).
     return INTEGRATIONS.map((def) => {
       if (!instances) {
         return { ...def, status: "not_connected" as ConnectionStatus };
@@ -1376,7 +1777,7 @@ export function IntegrationLibrary({ companyId }: { companyId?: Id<"companies"> 
         accountLabel: live.instance?.accountLabel ?? null,
       };
     });
-  }, [instances, pendingIntegrationKeys]);
+  }, [companyId, providers, instances, pendingIntegrationKeys]);
 
   // Filter by search.
   const filtered = useMemo(() => {
@@ -1414,12 +1815,13 @@ export function IntegrationLibrary({ companyId }: { companyId?: Id<"companies"> 
   ).length;
   const liveCount = mergedIntegrations.filter((i) => i.status === "connected").length;
   const total = mergedIntegrations.length;
-  const isLoading = Boolean(companyId) && instances === undefined;
-  // `useQuery` returns `undefined` while loading and an array otherwise; a hard
-  // query failure surfaces as a non-array. Guard defensively so a broken read
-  // renders the recoverable ErrorState rather than an empty grid.
+  // Loading: either providers (preferred) or instances (fallback) is still pending.
+  const isLoading = Boolean(companyId) && (providers === undefined && instances === undefined);
+  // Error: a query resolved to a non-array (access failure / server error).
   const isError =
-    Boolean(companyId) && instances !== undefined && !Array.isArray(instances);
+    Boolean(companyId) &&
+    ((providers !== undefined && !Array.isArray(providers)) ||
+      (providers === undefined && instances !== undefined && !Array.isArray(instances)));
 
   return (
     <TooltipProvider>
@@ -1440,7 +1842,23 @@ export function IntegrationLibrary({ companyId }: { companyId?: Id<"companies"> 
               </p>
             </div>
 
-            {/* Connected KPI — alive count, mono, beats on change */}
+            {/* Register custom integration */}
+            {companyId && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setRegisterOpen(true)}
+                className="h-8 shrink-0 gap-1.5 text-xs"
+                aria-label="Register a custom integration provider"
+              >
+                <Lucide.Plus aria-hidden className="size-3.5" />
+                <span className="hidden @sm/library:inline">Register custom</span>
+                <span className="@sm/library:hidden">Custom</span>
+              </Button>
+            )}
+
+          {/* Connected KPI — alive count, mono, beats on change */}
             {companyId && !isError && (
               <KpiCard
                 icon={Lucide.Plug}
@@ -1563,10 +1981,32 @@ export function IntegrationLibrary({ companyId }: { companyId?: Id<"companies"> 
                       title="Connect your first integration"
                       description="Wire up an API or service and it becomes available to every agent in your company."
                       action={
-                        <Button type="button" size="sm" disabled={!companyId}>
-                          <Lucide.Plug aria-hidden className="size-3.5" />
-                          {companyId ? "Browse providers" : "Open a company"}
-                        </Button>
+                        companyId ? (
+                          <div className="flex flex-wrap justify-center gap-2">
+                            <Button
+                              type="button"
+                              size="sm"
+                              onClick={() => setSearch("")}
+                            >
+                              <Lucide.Plug aria-hidden className="size-3.5" />
+                              Browse providers
+                            </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              onClick={() => setRegisterOpen(true)}
+                            >
+                              <Lucide.Plus aria-hidden className="size-3.5" />
+                              Register custom
+                            </Button>
+                          </div>
+                        ) : (
+                          <Button type="button" size="sm" disabled>
+                            <Lucide.Building2 aria-hidden className="size-3.5" />
+                            Open a company first
+                          </Button>
+                        )
                       }
                     />
                   )}
@@ -1602,6 +2042,14 @@ export function IntegrationLibrary({ companyId }: { companyId?: Id<"companies"> 
           integration={dialogTarget}
           companyId={companyId}
           onClose={() => setDialogTarget(null)}
+        />
+      )}
+
+      {/* ── Register custom provider dialog ───────────────────────────────── */}
+      {registerOpen && companyId && (
+        <RegisterCustomProviderDialog
+          companyId={companyId}
+          onClose={() => setRegisterOpen(false)}
         />
       )}
     </TooltipProvider>

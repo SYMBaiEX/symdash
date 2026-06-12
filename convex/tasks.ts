@@ -11,6 +11,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import {
   requireCompany,
   tryCompany,
+  logEvent,
   now,
 } from "./lib/access";
 import { stationForTaskType } from "@/lib/catalog";
@@ -188,6 +189,17 @@ export const create = mutation({
       await ctx.scheduler.runAfter(0, internal.taskWorkflow.startTaskWorkflow, { taskId });
     }
 
+    await logEvent(ctx, {
+      companyId: args.companyId,
+      agentId: args.assignedAgentId,
+      taskId,
+      userId,
+      type: "task",
+      name: "task.created",
+      data: { title: args.title, taskType: args.taskType, status },
+      severity: "info",
+    });
+
     // Event trigger delivery: published workflows listening for task.created
     // fire with the new task as input (fire-and-forget — never blocks create).
     await ctx.scheduler.runAfter(0, internal.workflows.dispatchEventTrigger, {
@@ -251,6 +263,107 @@ export const start = mutation({
     });
 
     return { taskId: args.taskId };
+  },
+});
+
+// ---------------------------------------------------------------------------
+// mutation moveColumn — kanban drag transitions
+//
+// The board lets a human drag a card between columns. Only a small allow-list of
+// HUMAN-sensible column moves is permitted; everything else (e.g. dragging into
+// running/completed/failed, or retrying a finished task) is rejected with a
+// friendly message pointing at the right button. Each allowed move mirrors the
+// side-effects of the existing mutation that owns that transition:
+//   - queued → draft : pull back before it runs (clear scheduling state the way
+//                       `cancel` does — release the holding agent), status draft.
+//   - blocked → queued: release a blocked task back to the queue and re-dispatch
+//                       via the same scheduler call `start`/approvals use.
+//   - queued → blocked / draft → blocked: park it (release the holding agent).
+// ---------------------------------------------------------------------------
+
+/** The exact fromStatus → toStatus pairs a human may drag on the board. */
+const MOVE_ALLOWED: Record<string, Set<string>> = {
+  queued: new Set(["draft", "blocked"]),
+  draft: new Set(["blocked"]),
+  blocked: new Set(["queued"]),
+};
+
+export const moveColumn = mutation({
+  args: {
+    taskId: v.id("tasks"),
+    toStatus: v.union(
+      v.literal("draft"),
+      v.literal("queued"),
+      v.literal("blocked"),
+    ),
+  },
+  handler: async (ctx, args) => {
+    const task = await ctx.db.get(args.taskId);
+    if (!task) throw new Error("Task not found");
+    const { userId } = await requireCompany(ctx, task.companyId);
+
+    const fromStatus = task.status;
+    const toStatus = args.toStatus;
+
+    if (fromStatus === toStatus) {
+      return { taskId: args.taskId, status: toStatus };
+    }
+
+    if (!MOVE_ALLOWED[fromStatus]?.has(toStatus)) {
+      throw new Error(
+        `Can't drag a ${fromStatus} task into ${toStatus}. ` +
+          `Use the Start, Cancel or Retry buttons on the card instead.`,
+      );
+    }
+
+    const ts = now();
+
+    if (toStatus === "queued") {
+      // blocked → queued: release back to the queue and re-dispatch, exactly the
+      // way `start` / the approval flow kick a task into the executor.
+      await ctx.db.patch(args.taskId, {
+        status: "queued",
+        blockedReason: undefined,
+        updatedAt: ts,
+      });
+      if (task.assignedAgentId) {
+        await routeAgentToTask(
+          ctx,
+          task.companyId,
+          task.assignedAgentId,
+          args.taskId,
+          task.stationType,
+          ts,
+        );
+      }
+      await ctx.scheduler.runAfter(0, internal.taskWorkflow.startTaskWorkflow, {
+        taskId: args.taskId,
+      });
+    } else {
+      // queued → draft (pull back) or queued|draft → blocked (park). Both clear
+      // any in-flight scheduling state the way `cancel` does: free the agent if
+      // it's actively holding this task.
+      await ctx.db.patch(args.taskId, {
+        status: toStatus,
+        updatedAt: ts,
+      });
+      if (task.assignedAgentId) {
+        await releaseAgentIfHolding(ctx, task.assignedAgentId, args.taskId, ts);
+      }
+    }
+
+    await logEvent(ctx, {
+      companyId: task.companyId,
+      agentId: task.assignedAgentId,
+      taskId: args.taskId,
+      userId,
+      type: "task",
+      name: "task.moved",
+      data: { title: task.title, fromStatus, toStatus },
+      severity: "info",
+    });
+
+    return { taskId: args.taskId, status: toStatus };
   },
 });
 
@@ -1242,13 +1355,38 @@ export const cancel = mutation({
   handler: async (ctx, args) => {
     const task = await ctx.db.get(args.taskId);
     if (!task) throw new Error("Task not found");
-    await requireCompany(ctx, task.companyId);
+    const { userId } = await requireCompany(ctx, task.companyId);
+
+    // Only cancellable while still in flight. A terminal task (completed /
+    // failed / already-cancelled) has nothing to stop — guard so the UI can't
+    // "cancel" finished work and rewrite its outcome to cancelled.
+    const CANCELLABLE = new Set([
+      "draft",
+      "queued",
+      "running",
+      "waiting_approval",
+      "blocked",
+    ]);
+    if (!CANCELLABLE.has(task.status)) {
+      throw new Error(`Task is already ${task.status}; nothing to cancel.`);
+    }
 
     const ts = now();
 
     await ctx.db.patch(args.taskId, {
       status: "cancelled",
       updatedAt: ts,
+    });
+
+    await logEvent(ctx, {
+      companyId: task.companyId,
+      agentId: task.assignedAgentId,
+      taskId: args.taskId,
+      userId,
+      type: "task",
+      name: "task.cancelled",
+      data: { title: task.title, previousStatus: task.status },
+      severity: "info",
     });
 
     // If the assigned agent is currently working this task, set them idle

@@ -31,6 +31,7 @@ import {
   X,
   RotateCcw,
   MoreHorizontal,
+  GripVertical,
   AlertTriangle,
   Clock,
   CheckCircle2,
@@ -41,6 +42,7 @@ import {
   ChevronRight,
   User as UserIcon,
   Inbox,
+  FilterX,
 } from "lucide-react";
 import {
   DndContext,
@@ -258,9 +260,14 @@ const PRIORITY_WEIGHT: Record<Priority, number> = {
 
 // ---------------------------------------------------------------------------
 // Legal drag-drop transitions.
-// The public API only exposes `start` (draft|queued → queued) and `cancel`.
-// There is no public moveColumn mutation yet — cross-column moves are blocked
-// for other transitions (backend handoff needed: see StructuredOutput handoffs).
+// The board calls one of two public mutations on a cross-column drag:
+//   - `start`  (draft|queued → queued) routes + dispatches the task to run.
+//   - `move`   (api.tasks.moveColumn) covers the HUMAN-sensible column moves the
+//              backend allow-lists: queued→draft (pull back), blocked→queued
+//              (release to the queue + re-dispatch), and queued|draft→blocked
+//              (park it). Everything else has no legal transition.
+// `canDrop` highlighting reads this same function, so the column targets light
+// up exactly when a real transition exists.
 // ---------------------------------------------------------------------------
 
 /** Returns the public mutation key to call when dragging fromStatus → toStatus,
@@ -268,13 +275,22 @@ const PRIORITY_WEIGHT: Record<Priority, number> = {
 function dragTransition(
   fromStatus: TaskStatus,
   toStatus: TaskStatus,
-): "start" | null {
+): "start" | "move" | null {
   if (fromStatus === toStatus) return null; // same column, no-op
   if (
     (fromStatus === "draft" || fromStatus === "queued") &&
     toStatus === "queued"
   ) {
     return "start";
+  }
+  // moveColumn's allow-list (mirrors convex/tasks.ts MOVE_ALLOWED).
+  if (fromStatus === "queued" && toStatus === "draft") return "move";
+  if (fromStatus === "blocked" && toStatus === "queued") return "move";
+  if (
+    (fromStatus === "queued" || fromStatus === "draft") &&
+    toStatus === "blocked"
+  ) {
+    return "move";
   }
   return null; // no public mutation covers this transition
 }
@@ -363,16 +379,11 @@ function TaskCard({ task, agentName, onSelect, isDragOverlay }: TaskCardProps) {
         transition: sortableTransition ?? undefined,
       };
 
-  const stop = (fn: () => void) => (e: React.MouseEvent) => {
-    e.stopPropagation();
-    fn();
-  };
-
   const priority = (task.priority ?? "normal") as Priority;
   const risk = (task.riskLevel ?? "low") as RiskLevel;
 
   return (
-    <motion.div
+    <motion.article
       ref={!isDragOverlay ? setNodeRef : undefined}
       style={style}
       layout={!isDragOverlay}
@@ -380,73 +391,75 @@ function TaskCard({ task, agentName, onSelect, isDragOverlay }: TaskCardProps) {
       animate={{ opacity: isDragging ? 0.35 : 1, y: 0 }}
       exit={{ opacity: 0, scale: 0.96 }}
       transition={{ duration: 0.18, ease: "easeOut" }}
-      onClick={onSelect}
-      whileHover={!isDragging ? { y: -2 } : undefined}
-      role="button"
-      tabIndex={0}
-      onKeyDown={(e) => {
-        if (e.key === "Enter" || e.key === " ") {
-          e.preventDefault();
-          onSelect();
-        }
-      }}
-      aria-label={`Open task: ${task.title}`}
       aria-grabbed={isDragging}
       className={cn(
-        "group relative neu rounded-2xl p-3.5 cursor-grab active:cursor-grabbing",
-        "border border-border/40",
+        "group relative neu rounded-2xl border border-border/40 p-3.5",
+        "motion-safe:transition-[border-color,box-shadow,transform] motion-safe:duration-150 motion-safe:hover:-translate-y-0.5",
         "hover:border-primary/35 hover:shadow-lg hover:ring-1 hover:ring-primary/20",
-        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-        "transition-all duration-150 tactile",
-        isDragOverlay && "shadow-2xl ring-2 ring-primary/40 cursor-grabbing rotate-1",
+        "focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2 focus-within:ring-offset-background",
+        isDragOverlay && "shadow-2xl ring-2 ring-primary/40",
       )}
-      {...(!isDragOverlay ? { ...attributes, ...listeners } : {})}
     >
-      {/* Top row: task type chip + priority */}
-      <div className="flex items-center justify-between gap-2 mb-2.5">
-        <span className="text-[10px] uppercase tracking-widest font-semibold px-2 py-0.5 rounded-xl bg-muted/50 text-muted-foreground border border-border/40 truncate max-w-[60%]">
-          {task.taskType}
-        </span>
-        <div className="flex items-center gap-1.5">
-          <span
-            className={cn(
-              "text-[10px] uppercase tracking-widest font-bold px-2 py-0.5 rounded-xl border",
-              PRIORITY_COLOR[priority]
-            )}
-          >
-            {priorityLabel(priority)}
-          </span>
-          {/* Action overflow */}
+      <div className="mb-2.5 flex items-start justify-between gap-2">
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-2">
+            <span className="max-w-[65%] truncate rounded-xl border border-border/40 bg-muted/50 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-widest text-muted-foreground">
+              {task.taskType}
+            </span>
+            <span
+              className={cn(
+                "rounded-xl border px-2 py-0.5 text-[10px] font-bold uppercase tracking-widest",
+                PRIORITY_COLOR[priority],
+              )}
+            >
+              {priorityLabel(priority)}
+            </span>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-1">
+          {!isDragOverlay ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="size-10 cursor-grab rounded-xl text-muted-foreground active:cursor-grabbing hover:bg-primary/10 hover:text-foreground"
+              aria-label={`Drag task ${task.title}`}
+              {...attributes}
+              {...listeners}
+            >
+              <GripVertical className="size-4" aria-hidden />
+            </Button>
+          ) : null}
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button
                 variant="ghost"
                 size="icon"
-                className="h-5 w-5 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity rounded-lg hover:bg-primary/10"
-                onClick={(e) => e.stopPropagation()}
+                className="size-10 rounded-xl text-muted-foreground hover:bg-primary/10 hover:text-foreground"
                 aria-label="Task actions"
               >
-                <MoreHorizontal className="h-3.5 w-3.5" />
+                <MoreHorizontal className="h-4 w-4" />
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-36 glass-panel border-primary/20">
               {canStart && (
-                <DropdownMenuItem onClick={stop(start)}>
-                  <Play className="h-3.5 w-3.5 mr-2 text-primary" /> Start
+                <DropdownMenuItem onClick={() => void start()}>
+                  <Play className="mr-2 h-3.5 w-3.5 text-primary" /> Start
                 </DropdownMenuItem>
               )}
               {canRetry && (
-                <DropdownMenuItem onClick={stop(retry)}>
-                  <RotateCcw className="h-3.5 w-3.5 mr-2 text-primary" /> Retry
+                <DropdownMenuItem onClick={() => void retry()}>
+                  <RotateCcw className="mr-2 h-3.5 w-3.5 text-primary" /> Retry
                 </DropdownMenuItem>
               )}
               {(canStart || canRetry) && canCancel && <DropdownMenuSeparator />}
               {canCancel && (
                 <DropdownMenuItem
-                  onClick={stop(cancel)}
+                  onClick={() => void cancel()}
                   className="text-destructive focus:text-destructive"
                 >
-                  <X className="h-3.5 w-3.5 mr-2" /> Cancel
+                  <X className="mr-2 h-3.5 w-3.5" /> Cancel
                 </DropdownMenuItem>
               )}
               {!canStart && !canRetry && !canCancel && (
@@ -457,92 +470,111 @@ function TaskCard({ task, agentName, onSelect, isDragOverlay }: TaskCardProps) {
         </div>
       </div>
 
-      {/* Title */}
-      <p className="text-sm font-semibold leading-snug line-clamp-2 mb-3 pr-1 text-foreground">
-        {task.title}
-      </p>
-
-      {/* Footer row: agent + risk + actions */}
-      <div className="flex items-center justify-between gap-2">
-        {agentName ? (
-          <span className="text-[11px] text-muted-foreground truncate max-w-[120px] font-medium">
-            {agentName}
-          </span>
-        ) : (
-          <span className="text-[11px] text-muted-foreground/40 italic">Unassigned</span>
+      <button
+        type="button"
+        onClick={onSelect}
+        className={cn(
+          "block w-full rounded-2xl text-left",
+          "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
         )}
+        aria-label={`Open task: ${task.title}`}
+      >
+        <p className="mb-3 pr-1 text-sm font-semibold leading-snug text-foreground line-clamp-2">
+          {task.title}
+        </p>
 
-        <div className="flex items-center gap-1">
-          {risk !== "low" && (
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <AlertTriangle className={cn("h-3 w-3", RISK_COLOR[risk])} aria-hidden />
-              </TooltipTrigger>
-              <TooltipContent side="top">
-                <span className="text-xs">{risk.charAt(0).toUpperCase() + risk.slice(1)} risk</span>
-              </TooltipContent>
-            </Tooltip>
+        <div className="flex items-center justify-between gap-2">
+          {agentName ? (
+            <span className="truncate text-[11px] font-medium text-muted-foreground">
+              {agentName}
+            </span>
+          ) : (
+            <span className="text-[11px] italic text-muted-foreground/50">Unassigned</span>
           )}
 
-          {/* Quick action icon-buttons — visible on hover/focus */}
-          <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity">
-            {canStart && (
+          <div className="flex items-center gap-1">
+            {risk !== "low" ? (
               <Tooltip>
                 <TooltipTrigger asChild>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="h-6 w-6 rounded-xl bg-primary/10 hover:bg-primary/20 text-primary border border-primary/20 hover:border-primary/40"
-                    onClick={stop(start)}
-                    aria-label="Start task"
-                  >
-                    <Play className="h-3 w-3" />
-                  </Button>
+                  <span className="inline-flex size-6 items-center justify-center rounded-lg">
+                    <AlertTriangle
+                      className={cn("h-3.5 w-3.5", RISK_COLOR[risk])}
+                      aria-hidden
+                    />
+                  </span>
                 </TooltipTrigger>
-                <TooltipContent side="top"><span className="text-xs">Start</span></TooltipContent>
+                <TooltipContent side="top">
+                  <span className="text-xs">
+                    {risk.charAt(0).toUpperCase() + risk.slice(1)} risk
+                  </span>
+                </TooltipContent>
               </Tooltip>
-            )}
-            {canRetry && (
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="h-6 w-6 rounded-xl bg-primary/10 hover:bg-primary/20 text-primary border border-primary/20 hover:border-primary/40"
-                    onClick={stop(retry)}
-                    aria-label="Retry task"
-                  >
-                    <RotateCcw className="h-3 w-3" />
-                  </Button>
-                </TooltipTrigger>
-                <TooltipContent side="top"><span className="text-xs">Retry</span></TooltipContent>
-              </Tooltip>
-            )}
-            {canCancel && (
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="h-6 w-6 rounded-xl bg-destructive/10 hover:bg-destructive/20 text-destructive border border-destructive/20 hover:border-destructive/40"
-                    onClick={stop(cancel)}
-                    aria-label="Cancel task"
-                  >
-                    <Ban className="h-3 w-3" />
-                  </Button>
-                </TooltipTrigger>
-                <TooltipContent side="top"><span className="text-xs">Cancel</span></TooltipContent>
-              </Tooltip>
-            )}
+            ) : null}
+            <ChevronRight
+              aria-hidden
+              className="size-4 shrink-0 text-muted-foreground/40 transition-colors group-hover:text-primary"
+            />
           </div>
         </div>
-      </div>
+      </button>
 
-      {/* Expand indicator */}
-      <div className="absolute right-2.5 bottom-2.5 opacity-0 group-hover:opacity-50 transition-opacity">
-        <ChevronRight className="h-3 w-3 text-primary" aria-hidden />
+      <div className="mt-3 flex flex-wrap items-center gap-1 opacity-100 sm:opacity-0 sm:transition-opacity sm:group-hover:opacity-100 sm:group-focus-within:opacity-100">
+        {canStart && (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="h-10 w-10 rounded-xl border border-primary/20 bg-primary/10 text-primary hover:border-primary/40 hover:bg-primary/20"
+                onClick={() => void start()}
+                aria-label="Start task"
+              >
+                <Play className="h-3.5 w-3.5" />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent side="top">
+              <span className="text-xs">Start</span>
+            </TooltipContent>
+          </Tooltip>
+        )}
+        {canRetry && (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="h-10 w-10 rounded-xl border border-primary/20 bg-primary/10 text-primary hover:border-primary/40 hover:bg-primary/20"
+                onClick={() => void retry()}
+                aria-label="Retry task"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent side="top">
+              <span className="text-xs">Retry</span>
+            </TooltipContent>
+          </Tooltip>
+        )}
+        {canCancel && (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="h-10 w-10 rounded-xl border border-destructive/20 bg-destructive/10 text-destructive hover:border-destructive/40 hover:bg-destructive/20"
+                onClick={() => void cancel()}
+                aria-label="Cancel task"
+              >
+                <Ban className="h-3.5 w-3.5" />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent side="top">
+              <span className="text-xs">Cancel</span>
+            </TooltipContent>
+          </Tooltip>
+        )}
       </div>
-    </motion.div>
+    </motion.article>
   );
 }
 
@@ -690,107 +722,109 @@ function TaskListRow({
   const priority = (task.priority ?? "normal") as Priority;
   const risk = (task.riskLevel ?? "low") as RiskLevel;
 
-  const stop = (fn: () => void) => (e: React.MouseEvent) => {
-    e.stopPropagation();
-    fn();
-  };
-
   return (
-    <motion.div
+    <motion.article
       layout
       initial={{ opacity: 0, y: 6 }}
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, scale: 0.98 }}
       transition={{ duration: 0.16, ease: "easeOut" }}
-      onClick={onSelect}
-      role="button"
-      tabIndex={0}
-      onKeyDown={(e) => {
-        if (e.key === "Enter" || e.key === " ") {
-          e.preventDefault();
-          onSelect();
-        }
-      }}
-      aria-label={`Open task: ${task.title}`}
       className={cn(
-        "group neu flex items-center gap-3 rounded-2xl border border-border/40 px-3.5 py-3 cursor-pointer",
+        "group neu flex items-center gap-3 rounded-2xl border border-border/40 px-3.5 py-3",
+        "motion-safe:transition-[border-color,box-shadow,transform] motion-safe:duration-150 motion-safe:hover:-translate-y-0.5",
         "hover:border-primary/35 hover:ring-1 hover:ring-primary/20",
-        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-        "transition-all duration-150 tactile",
+        "focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2 focus-within:ring-offset-background",
       )}
     >
-      {/* Status dot + icon */}
-      <span
-        aria-hidden
-        className="flex size-8 shrink-0 items-center justify-center rounded-xl border"
-        style={{
-          background: `color-mix(in oklch, ${meta.tint} 14%, transparent)`,
-          borderColor: `color-mix(in oklch, ${meta.tint} 30%, transparent)`,
-          color: meta.tint,
-        }}
+      <button
+        type="button"
+        onClick={onSelect}
+        aria-label={`Open task: ${task.title}`}
+        className="flex min-w-0 flex-1 items-center gap-3 rounded-2xl text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
       >
-        {meta.icon}
-      </span>
+        <span
+          aria-hidden
+          className="flex size-8 shrink-0 items-center justify-center rounded-xl border"
+          style={{
+            background: `color-mix(in oklch, ${meta.tint} 14%, transparent)`,
+            borderColor: `color-mix(in oklch, ${meta.tint} 30%, transparent)`,
+            color: meta.tint,
+          }}
+        >
+          {meta.icon}
+        </span>
 
-      {/* Title + meta line */}
-      <div className="min-w-0 flex-1">
-        <p className="truncate text-sm font-semibold text-foreground">{task.title}</p>
-        <div className="mt-0.5 flex items-center gap-2 text-[11px] text-muted-foreground">
-          <span className="truncate" style={{ color: meta.tint }}>
-            {meta.label}
-          </span>
-          <span aria-hidden className="text-muted-foreground/40">·</span>
-          <span className="truncate capitalize">{task.taskType.replace(/_/g, " ")}</span>
-          {agentName ? (
-            <>
-              <span aria-hidden className="text-muted-foreground/40">·</span>
-              <span className="inline-flex min-w-0 items-center gap-1 truncate">
-                <UserIcon className="size-3 shrink-0" aria-hidden />
-                {agentName}
-              </span>
-            </>
-          ) : null}
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-sm font-semibold text-foreground">{task.title}</p>
+          <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
+            <span className="truncate" style={{ color: meta.tint }}>
+              {meta.label}
+            </span>
+            <span aria-hidden className="text-muted-foreground/40">·</span>
+            <span className="truncate capitalize">{task.taskType.replace(/_/g, " ")}</span>
+            {agentName ? (
+              <>
+                <span aria-hidden className="text-muted-foreground/40">·</span>
+                <span className="inline-flex min-w-0 items-center gap-1 truncate">
+                  <UserIcon className="size-3 shrink-0" aria-hidden />
+                  {agentName}
+                </span>
+              </>
+            ) : null}
+          </div>
         </div>
-      </div>
 
-      {/* Risk */}
-      {risk !== "low" ? (
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <AlertTriangle className={cn("size-3.5 shrink-0", RISK_COLOR[risk])} aria-hidden />
-          </TooltipTrigger>
-          <TooltipContent side="top">
-            <span className="text-xs">{risk.charAt(0).toUpperCase() + risk.slice(1)} risk</span>
-          </TooltipContent>
-        </Tooltip>
-      ) : null}
+        <div className="flex items-center gap-1.5">
+          {risk !== "low" ? (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <span className="inline-flex size-6 items-center justify-center rounded-lg">
+                  <AlertTriangle
+                    className={cn("size-3.5 shrink-0", RISK_COLOR[risk])}
+                    aria-hidden
+                  />
+                </span>
+              </TooltipTrigger>
+              <TooltipContent side="top">
+                <span className="text-xs">
+                  {risk.charAt(0).toUpperCase() + risk.slice(1)} risk
+                </span>
+              </TooltipContent>
+            </Tooltip>
+          ) : null}
+          <ChevronRight
+            aria-hidden
+            className="size-4 shrink-0 text-muted-foreground/40 transition-colors group-hover:text-primary"
+          />
+        </div>
+      </button>
 
-      {/* Priority chip */}
       <span
         className={cn(
-          "hidden shrink-0 rounded-xl border px-2 py-0.5 text-[10px] font-bold uppercase tracking-widest sm:inline-block",
+          "hidden shrink-0 rounded-xl border px-2 py-0.5 text-[10px] font-bold uppercase tracking-widest md:inline-block",
           PRIORITY_COLOR[priority],
         )}
       >
         {priorityLabel(priority)}
       </span>
 
-      {/* Quick actions (hover/focus) */}
-      <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
+      <div className="flex shrink-0 items-center gap-1 opacity-100 sm:opacity-0 sm:transition-opacity sm:group-hover:opacity-100 sm:group-focus-within:opacity-100">
         {canStart && (
           <Tooltip>
             <TooltipTrigger asChild>
               <Button
                 variant="ghost"
                 size="icon"
-                className="h-7 w-7 rounded-xl bg-primary/10 text-primary hover:bg-primary/20"
-                onClick={stop(start)}
+                className="h-10 w-10 rounded-xl bg-primary/10 text-primary hover:bg-primary/20"
+                onClick={() => void start()}
                 aria-label="Start task"
               >
                 <Play className="h-3.5 w-3.5" />
               </Button>
             </TooltipTrigger>
-            <TooltipContent side="top"><span className="text-xs">Start</span></TooltipContent>
+            <TooltipContent side="top">
+              <span className="text-xs">Start</span>
+            </TooltipContent>
           </Tooltip>
         )}
         {canRetry && (
@@ -799,14 +833,16 @@ function TaskListRow({
               <Button
                 variant="ghost"
                 size="icon"
-                className="h-7 w-7 rounded-xl bg-primary/10 text-primary hover:bg-primary/20"
-                onClick={stop(retry)}
+                className="h-10 w-10 rounded-xl bg-primary/10 text-primary hover:bg-primary/20"
+                onClick={() => void retry()}
                 aria-label="Retry task"
               >
                 <RotateCcw className="h-3.5 w-3.5" />
               </Button>
             </TooltipTrigger>
-            <TooltipContent side="top"><span className="text-xs">Retry</span></TooltipContent>
+            <TooltipContent side="top">
+              <span className="text-xs">Retry</span>
+            </TooltipContent>
           </Tooltip>
         )}
         {canCancel && (
@@ -815,23 +851,20 @@ function TaskListRow({
               <Button
                 variant="ghost"
                 size="icon"
-                className="h-7 w-7 rounded-xl bg-destructive/10 text-destructive hover:bg-destructive/20"
-                onClick={stop(cancel)}
+                className="h-10 w-10 rounded-xl bg-destructive/10 text-destructive hover:bg-destructive/20"
+                onClick={() => void cancel()}
                 aria-label="Cancel task"
               >
                 <Ban className="h-3.5 w-3.5" />
               </Button>
             </TooltipTrigger>
-            <TooltipContent side="top"><span className="text-xs">Cancel</span></TooltipContent>
+            <TooltipContent side="top">
+              <span className="text-xs">Cancel</span>
+            </TooltipContent>
           </Tooltip>
         )}
       </div>
-
-      <ChevronRight
-        aria-hidden
-        className="size-4 shrink-0 text-muted-foreground/40 transition-colors group-hover:text-primary"
-      />
-    </motion.div>
+    </motion.article>
   );
 }
 
@@ -850,6 +883,7 @@ function TaskListView({
 }) {
   const selectTask = useUIStore((s) => s.selectTask);
   const openCreateTask = useUIStore((s) => s.openCreateTask);
+  const setTasksView = useUIStore((s) => s.setTasksView);
 
   // Status-filtered views push the filter into the indexed query; the broader
   // views fetch all and filter client-side.
@@ -916,6 +950,20 @@ function TaskListView({
         subtitle={subtitle}
         count={loading ? undefined : rows!.length}
         onCreate={() => openCreateTask()}
+        secondaryAction={
+          parsed.kind !== "list" ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="min-h-10 rounded-xl text-muted-foreground hover:text-foreground"
+              onClick={() => setTasksView("list")}
+            >
+              <FilterX className="h-3.5 w-3.5" />
+              Show all
+            </Button>
+          ) : null
+        }
       />
 
       <div className="min-h-0 flex-1 overflow-hidden">
@@ -952,7 +1000,17 @@ function TaskListView({
                       <Plus className="h-3.5 w-3.5" />
                       New Task
                     </Button>
-                  ) : undefined
+                  ) : (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="rounded-xl"
+                      onClick={() => setTasksView("list")}
+                    >
+                      Clear filter
+                    </Button>
+                  )
                 }
               />
             </div>
@@ -991,12 +1049,14 @@ function ViewHeader({
   count,
   countLabel = "tasks",
   onCreate,
+  secondaryAction,
 }: {
   title: string;
   subtitle?: string;
   count?: number;
   countLabel?: string;
   onCreate: () => void;
+  secondaryAction?: React.ReactNode;
 }) {
   return (
     <div className="mb-3 flex flex-shrink-0 items-center justify-between gap-3 sm:mb-5">
@@ -1013,16 +1073,19 @@ function ViewHeader({
           </span>
         ) : null}
       </div>
-      <Button
-        size="sm"
-        className="h-11 shrink-0 gap-1.5 rounded-xl ring-glow sm:h-9"
-        onClick={onCreate}
-        aria-label="Create new task"
-      >
-        <Plus className="h-3.5 w-3.5" />
-        <span className="hidden sm:inline">New Task</span>
-        <span className="sm:hidden">New</span>
-      </Button>
+      <div className="flex shrink-0 items-center gap-2">
+        {secondaryAction}
+        <Button
+          size="sm"
+          className="h-11 gap-1.5 rounded-xl ring-glow sm:h-9"
+          onClick={onCreate}
+          aria-label="Create new task"
+        >
+          <Plus className="h-3.5 w-3.5" />
+          <span className="hidden sm:inline">New Task</span>
+          <span className="sm:hidden">New</span>
+        </Button>
+      </div>
     </div>
   );
 }
@@ -1036,6 +1099,7 @@ function BoardView({ companyId, agents }: { companyId: Id<"companies">; agents: 
   const openCreateTask = useUIStore((s) => s.openCreateTask);
   const board = useQuery(api.tasks.board, { companyId });
   const startTask = useMutation(api.tasks.start);
+  const moveTask = useMutation(api.tasks.moveColumn);
 
   const agentMap = useMemo(() => {
     const map = new Map<string, string>();
@@ -1121,18 +1185,37 @@ function BoardView({ companyId, agents }: { companyId: Id<"companies">; agents: 
         if (transition === "start") {
           await startTask({ taskId: task._id });
           toast.success(`"${task.title}" queued to run`);
+        } else {
+          // `dragTransition` only returns "move" for moveColumn's allow-list, so
+          // toStatus is guaranteed to be one of draft | queued | blocked here.
+          await moveTask({
+            taskId: task._id,
+            toStatus: toStatus as "draft" | "queued" | "blocked",
+          });
+          // The board is a live query, so the card re-homes itself on the next
+          // server tick — no manual cache surgery. We just confirm the move.
+          toast.success(
+            toStatus === "queued"
+              ? `"${task.title}" released to the queue`
+              : toStatus === "blocked"
+                ? `"${task.title}" parked as blocked`
+                : `"${task.title}" pulled back to draft`,
+          );
         }
       } catch (err) {
+        // Live query means no optimistic mutation to undo — the card stays put.
+        // Just surface the backend's friendly rejection message.
         toast.error(err instanceof Error ? err.message : "Failed to move task");
       }
     },
-    [taskStatusMap, startTask],
+    [taskStatusMap, startTask, moveTask],
   );
 
   return (
     <div className="flex h-full min-h-0 flex-col">
       <ViewHeader
         title="Task Board"
+        subtitle="Drag between queue, draft, and blocked when the lane allows it."
         count={loading ? undefined : totalActive}
         countLabel="active"
         onCreate={() => openCreateTask()}
@@ -1148,6 +1231,24 @@ function BoardView({ companyId, agents }: { companyId: Id<"companies">; agents: 
               ))}
             </div>
           ))}
+        </div>
+      ) : totalActive === 0 ? (
+        <div className="flex flex-1 items-center justify-center py-8">
+          <EmptyState
+            icon={Inbox}
+            title="No active tasks on deck"
+            description="Create a task to start filling the queue, or move back here once agents begin running work."
+            action={
+              <Button
+                size="sm"
+                className="gap-1.5 rounded-xl ring-glow"
+                onClick={() => openCreateTask()}
+              >
+                <Plus className="h-3.5 w-3.5" />
+                New Task
+              </Button>
+            }
+          />
         </div>
       ) : (
         <DndContext

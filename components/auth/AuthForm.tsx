@@ -52,9 +52,10 @@ export function AuthForm({ defaultMode = "signin" }: { defaultMode?: AuthMode } 
   // app/auth/google/route.ts.
   const googleHref = `/auth/google?returnTo=${encodeURIComponent(redirectTo)}`;
   const isSignUp = view === "signup";
+  const authError = isSignUp ? signUpState.error : signInState.error;
 
   return (
-    <div className="relative min-h-screen w-full bg-starfield flex items-center justify-center px-4 py-12 overflow-hidden">
+    <main className="relative min-h-screen w-full bg-starfield flex items-center justify-center px-4 py-12 overflow-hidden">
       <div className="pointer-events-none absolute inset-0 overflow-hidden">
         <div className="absolute -top-40 left-1/2 -translate-x-1/2 w-[600px] h-[400px] rounded-full bg-primary/12 blur-[120px]" />
         <div className="absolute bottom-0 right-0 w-[400px] h-[300px] rounded-full bg-primary/6 blur-[100px]" />
@@ -107,10 +108,12 @@ export function AuthForm({ defaultMode = "signin" }: { defaultMode?: AuthMode } 
                   autoComplete="one-time-code"
                   autoFocus
                   placeholder="123456"
+                  aria-invalid={!!verifyState.error}
+                  aria-describedby={verifyState.error ? "verification-code-error" : undefined}
                   className={cn(inputCls, "text-center text-lg tracking-[0.3em]")}
                 />
               </div>
-              {verifyState.error && <ErrorNote>{verifyState.error}</ErrorNote>}
+              {verifyState.error && <ErrorNote id="verification-code-error">{verifyState.error}</ErrorNote>}
               <SubmitButton pending={verifyPending}>Verify &amp; continue</SubmitButton>
             </form>
           ) : view === "forgot" ? (
@@ -118,9 +121,19 @@ export function AuthForm({ defaultMode = "signin" }: { defaultMode?: AuthMode } 
             <form action={forgotAction} className="space-y-4">
               <div>
                 <label htmlFor="fp-email" className={labelCls}>Email</label>
-                <input id="fp-email" name="email" type="email" autoComplete="email" autoFocus placeholder="you@company.com" className={inputCls} />
+                <input
+                  id="fp-email"
+                  name="email"
+                  type="email"
+                  autoComplete="email"
+                  autoFocus
+                  placeholder="you@company.com"
+                  aria-invalid={!!forgotState.error}
+                  aria-describedby={forgotState.error ? "forgot-password-error" : undefined}
+                  className={inputCls}
+                />
               </div>
-              {forgotState.error && <ErrorNote>{forgotState.error}</ErrorNote>}
+              {forgotState.error && <ErrorNote id="forgot-password-error">{forgotState.error}</ErrorNote>}
               {forgotState.notice ? (
                 <div className="flex items-center gap-2 rounded-xl bg-emerald-500/10 px-3 py-2.5 text-xs text-emerald-300 ring-1 ring-emerald-500/20">
                   <CheckCircle2 className="size-4 shrink-0" aria-hidden />
@@ -151,7 +164,17 @@ export function AuthForm({ defaultMode = "signin" }: { defaultMode?: AuthMode } 
                 )}
                 <div>
                   <label htmlFor="email" className={labelCls}>Email</label>
-                  <input id="email" name="email" type="email" autoComplete="email" required placeholder="you@company.com" className={inputCls} />
+                  <input
+                    id="email"
+                    name="email"
+                    type="email"
+                    autoComplete="email"
+                    required
+                    placeholder="you@company.com"
+                    aria-invalid={!!authError}
+                    aria-describedby={authError ? "auth-form-error" : undefined}
+                    className={inputCls}
+                  />
                 </div>
                 <div>
                   <div className="flex items-center justify-between">
@@ -162,15 +185,25 @@ export function AuthForm({ defaultMode = "signin" }: { defaultMode?: AuthMode } 
                       </button>
                     )}
                   </div>
-                  <input id="password" name="password" type="password" autoComplete={isSignUp ? "new-password" : "current-password"} required placeholder={isSignUp ? "At least 8 characters" : "••••••••"} className={inputCls} />
+                  <input
+                    id="password"
+                    name="password"
+                    type="password"
+                    autoComplete={isSignUp ? "new-password" : "current-password"}
+                    required
+                    placeholder={isSignUp ? "At least 8 characters" : "Password"}
+                    aria-invalid={!!authError}
+                    aria-describedby={authError ? "auth-form-error" : undefined}
+                    className={inputCls}
+                  />
                 </div>
                 {justReset && !isSignUp && (
                   <div className="flex items-center gap-2 rounded-xl bg-emerald-500/10 px-3 py-2 text-xs text-emerald-300 ring-1 ring-emerald-500/20">
                     <CheckCircle2 className="size-4 shrink-0" aria-hidden /> Password updated — sign in below.
                   </div>
                 )}
-                {(isSignUp ? signUpState.error : signInState.error) && (
-                  <ErrorNote>{isSignUp ? signUpState.error : signInState.error}</ErrorNote>
+                {authError && (
+                  <ErrorNote id="auth-form-error">{authError}</ErrorNote>
                 )}
                 <SubmitButton pending={isSignUp ? signUpPending : signInPending}>
                   <Rocket className="w-4 h-4 mr-2" />
@@ -208,7 +241,7 @@ export function AuthForm({ defaultMode = "signin" }: { defaultMode?: AuthMode } 
           Secure authentication powered by WorkOS
         </p>
       </motion.div>
-    </div>
+    </main>
   );
 }
 
@@ -220,9 +253,9 @@ function SubmitButton({ pending, children }: { pending: boolean; children: React
   );
 }
 
-function ErrorNote({ children }: { children: React.ReactNode }) {
+function ErrorNote({ children, id }: { children: React.ReactNode; id?: string }) {
   return (
-    <p className="rounded-xl bg-destructive/10 px-3 py-2 text-xs text-destructive ring-1 ring-destructive/20" role="alert">
+    <p id={id} className="rounded-xl bg-destructive/10 px-3 py-2 text-xs text-destructive ring-1 ring-destructive/20" role="alert">
       {children}
     </p>
   );

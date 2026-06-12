@@ -212,8 +212,11 @@ export const listRooms = query({
         lastMessageAt: r.lastMessageAt ?? r.createdAt,
         lastMessagePreview: r.lastMessagePreview ?? null,
         messageCount: r.messageCount,
+        // Self-author guard (mirrors directThreads.listDirectThreads): the
+        // viewer's own last message never counts as unread.
         unread:
-          (r.lastMessageAt ?? 0) > (lastReadByRoom.get(String(r._id)) ?? 0),
+          (r.lastMessageAt ?? 0) > (lastReadByRoom.get(String(r._id)) ?? 0) &&
+          String(r.lastMessageByUserId ?? "") !== String(userId),
       }))
       .sort((a, b) => b.lastMessageAt - a.lastMessageAt);
   },
@@ -274,8 +277,10 @@ export const listDms = query({
             lastMessageAt,
             lastMessagePreview: r.lastMessagePreview ?? null,
             messageCount: r.messageCount,
+            // Self-author guard: the viewer's own last message isn't unread.
             unread:
-              (r.lastMessageAt ?? 0) > (lastReadByRoom.get(String(r._id)) ?? 0),
+              (r.lastMessageAt ?? 0) > (lastReadByRoom.get(String(r._id)) ?? 0) &&
+              String(r.lastMessageByUserId ?? "") !== String(userId),
           };
         }),
     );
@@ -376,7 +381,10 @@ export const listAllDms = query({
           lastMessageAt,
           lastMessagePreview: r.lastMessagePreview ?? null,
           messageCount: r.messageCount,
-          unread: (r.lastMessageAt ?? 0) > (lastReadByRoom.get(String(r._id)) ?? 0),
+          // Self-author guard: the viewer's own last message isn't unread.
+          unread:
+            (r.lastMessageAt ?? 0) > (lastReadByRoom.get(String(r._id)) ?? 0) &&
+            String(r.lastMessageByUserId ?? "") !== String(userId),
         });
       }
     }
@@ -1187,6 +1195,7 @@ export const send = mutation({
       args.roomId,
       previewText(content, attachments.length, false),
       ts,
+      userId,
     );
 
     // Mark the room read for the sender (their own message shouldn't be unread).
@@ -1328,12 +1337,21 @@ async function touchRoomImpl(
   roomId: Id<"chatRooms">,
   preview: string,
   ts: number,
+  /**
+   * Author of this message when a human posted it (undefined for agent/system
+   * messages). Denormalized onto the room so listRooms can suppress the unread
+   * badge on the viewer's own last message — mirrors directThreads.
+   */
+  byUserId?: Id<"users">,
 ): Promise<void> {
   const room = await ctx.db.get(roomId);
   if (!room) return;
   await ctx.db.patch(roomId, {
     lastMessageAt: ts,
     lastMessagePreview: preview.slice(0, 140),
+    // Set on human posts, cleared (undefined) on agent/system posts so a later
+    // agent reply doesn't keep crediting the human as the last author.
+    lastMessageByUserId: byUserId,
     messageCount: (room.messageCount ?? 0) + 1,
     updatedAt: ts,
   });

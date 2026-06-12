@@ -130,8 +130,7 @@ export function LandingShell({ children }: LandingShellProps) {
 
 function LandingTabs({ pathname }: { pathname: string }) {
   return (
-    <div
-      role="tablist"
+    <nav
       aria-label="Sections"
       className="glass-inset mx-auto flex items-center gap-0.5 rounded-xl p-1 sm:mx-0"
     >
@@ -141,8 +140,6 @@ function LandingTabs({ pathname }: { pathname: string }) {
           <Link
             key={tab.href}
             href={tab.href}
-            role="tab"
-            aria-selected={active}
             aria-current={active ? "page" : undefined}
             className={cn(
               "relative inline-flex min-h-9 items-center justify-center rounded-lg px-3.5 py-1.5 text-[11px] font-semibold uppercase tracking-widest transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring",
@@ -163,7 +160,7 @@ function LandingTabs({ pathname }: { pathname: string }) {
           </Link>
         );
       })}
-    </div>
+    </nav>
   );
 }
 

@@ -38,9 +38,9 @@ export default function AnalyticsPage() {
       </header>
 
       <ScrollArea className="min-h-0 flex-1">
-        <main aria-label="Workspace analytics">
+        <section aria-label="Workspace analytics">
           <AnalyticsDashboard />
-        </main>
+        </section>
       </ScrollArea>
     </section>
   );

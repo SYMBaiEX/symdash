@@ -99,6 +99,7 @@ import { PermissionBoundaryCard } from "./builder/PermissionBoundaryCard";
 import { AgentPreviewPanel } from "./builder/AgentPreviewPanel";
 import {
   type BuilderState,
+  type BuilderErrors,
   emptyBuilderState,
   builderStateFromAgent,
   toCreateArgs,
@@ -128,30 +129,41 @@ import { VOICES } from "@/lib/voices";
 /** Avatar load status for a remote URL — verifies the image actually loads. */
 type AvatarStatus = "idle" | "loading" | "ok" | "error";
 function useAvatarStatus(url: string): AvatarStatus {
-  const [status, setStatus] = useState<AvatarStatus>("idle");
+  const trimmed = url.trim();
+  const candidate = trimmed && isLikelyImageUrl(trimmed) ? trimmed : null;
+  // Result of loading the *current* candidate URL ("ok" | "error"), or null
+  // while still loading. The effect below subscribes to the image loader and
+  // reports the outcome via its async callbacks (the allowed pattern). `idle`
+  // and `loading` are derived purely from render inputs, so no setState runs in
+  // the synchronous effect body.
+  const [loadResult, setLoadResult] = useState<"ok" | "error" | null>(null);
   useEffect(() => {
-    const trimmed = url.trim();
-    if (!trimmed || !isLikelyImageUrl(trimmed)) {
-      setStatus("idle");
-      return;
-    }
-    setStatus("loading");
+    if (!candidate) return;
     let alive = true;
     const img = new window.Image();
     img.onload = () => {
-      if (alive) setStatus("ok");
+      if (alive) setLoadResult("ok");
     };
     img.onerror = () => {
-      if (alive) setStatus("error");
+      if (alive) setLoadResult("error");
     };
-    img.src = trimmed;
+    img.src = candidate;
     return () => {
       alive = false;
       img.onload = null;
       img.onerror = null;
     };
-  }, [url]);
-  return status;
+  }, [candidate]);
+  // Reset the result when the candidate changes so we report "loading" for the
+  // new URL instead of leaking the previous outcome (render-time adjustment:
+  // https://react.dev/reference/react/useState#storing-information-from-previous-renders).
+  const [prevCandidate, setPrevCandidate] = useState(candidate);
+  if (candidate !== prevCandidate) {
+    setPrevCandidate(candidate);
+    setLoadResult(null);
+  }
+  if (!candidate) return "idle";
+  return loadResult ?? "loading";
 }
 
 /**
@@ -400,9 +412,9 @@ function ChipMultiSelect({
             aria-pressed={on}
             disabled={o.disabled}
             title={o.title}
-            onClick={() => onToggle(o.value)}
-            className={cn(
-              "tactile inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-all",
+          onClick={() => onToggle(o.value)}
+          className={cn(
+              "tactile inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors motion-safe:duration-150",
               "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
               "disabled:cursor-not-allowed disabled:opacity-40",
               on
@@ -461,6 +473,142 @@ function SectionTrigger({
         </span>
       </span>
     </span>
+  );
+}
+
+type BuilderSectionId = "identity" | "brain" | "capabilities" | "governance";
+
+const FIELD_TO_SECTION: Record<keyof BuilderErrors, BuilderSectionId> = {
+  name: "identity",
+  roleKey: "identity",
+  tagline: "identity",
+  personality: "identity",
+  avatarUrl: "identity",
+  systemPrompt: "brain",
+  skills: "capabilities",
+  specialties: "capabilities",
+};
+
+const SECTION_ORDER: BuilderSectionId[] = [
+  "identity",
+  "brain",
+  "capabilities",
+  "governance",
+];
+
+const SECTION_LABEL: Record<BuilderSectionId, string> = {
+  identity: "Identity",
+  brain: "Brain",
+  capabilities: "Capabilities",
+  governance: "Governance",
+};
+
+function BuilderStatusSummary({
+  errors,
+  isDirty,
+  saving,
+  isEdit,
+  activeTab,
+}: {
+  errors: BuilderErrors;
+  isDirty: boolean;
+  saving: boolean;
+  isEdit: boolean;
+  activeTab: "configure" | "test";
+}) {
+  const entries = Object.entries(errors) as [keyof BuilderErrors, string][];
+  const issueCount = entries.length;
+  const sectionSummaries = SECTION_ORDER.map((section) => {
+    const count = entries.filter(([field]) => FIELD_TO_SECTION[field] === section).length;
+    return count > 0 ? `${SECTION_LABEL[section]} ${count}` : null;
+  }).filter((value): value is string => value !== null);
+
+  const headline = saving
+    ? "Saving agent changes…"
+    : issueCount > 0
+      ? `${issueCount} blocker${issueCount === 1 ? "" : "s"} to fix before ${isEdit ? "saving" : "creating"}`
+      : isDirty
+        ? activeTab === "test"
+          ? "Testing the current draft"
+          : "Draft is ready to save"
+        : isEdit
+          ? "Agent is up to date"
+          : "Set the basics, then create the agent";
+
+  const detail = issueCount > 0
+    ? entries
+        .slice(0, 2)
+        .map(([, message]) => message)
+        .join(" ")
+    : activeTab === "test"
+      ? "Preview uses the current draft, including unsaved instruction changes."
+      : isDirty
+        ? "Save updates the roster entry, workflow grants, and tool permissions together."
+        : "Identity, brain, capabilities, and governance stay grouped here so the build stays manageable.";
+
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      className={cn(
+        "glass-panel rounded-2xl border px-3.5 py-3 sm:px-4",
+        issueCount > 0
+          ? "border-destructive/20 bg-destructive/[0.04]"
+          : isDirty
+            ? "border-primary/20 bg-primary/[0.04]"
+            : "border-white/[0.08] bg-white/[0.02]",
+      )}
+    >
+      <div className="flex items-start gap-3">
+        <span
+          aria-hidden
+          className={cn(
+            "mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-xl ring-1",
+            issueCount > 0
+              ? "bg-destructive/10 text-destructive ring-destructive/25"
+              : isDirty
+                ? "bg-primary/10 text-primary ring-primary/25"
+                : "bg-[var(--chart-4)]/10 text-[var(--chart-4)] ring-[var(--chart-4)]/25",
+          )}
+        >
+          {saving ? (
+            <Lucide.Loader2 className="size-4 animate-spin" />
+          ) : issueCount > 0 ? (
+            <Lucide.TriangleAlert className="size-4" />
+          ) : isDirty ? (
+            <Lucide.Sparkles className="size-4" />
+          ) : (
+            <Lucide.CheckCircle2 className="size-4" />
+          )}
+        </span>
+
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="text-sm font-semibold text-foreground">{headline}</p>
+            {isDirty ? (
+              <span className="rounded-full border border-amber-400/25 bg-amber-400/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.16em] text-amber-400">
+                Unsaved
+              </span>
+            ) : null}
+          </div>
+          <p className="mt-1 text-[11px] leading-snug text-muted-foreground">
+            {detail}
+          </p>
+          {sectionSummaries.length > 0 ? (
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {sectionSummaries.map((summary) => (
+                <span
+                  key={summary}
+                  className="rounded-full border border-destructive/20 bg-destructive/[0.08] px-2 py-0.5 text-[10px] font-medium text-destructive"
+                >
+                  {summary}
+                </span>
+              ))}
+            </div>
+          ) : null}
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -1191,6 +1339,10 @@ export function AgentBuilder({
   useEffect(() => {
     if (!embedded) return;
     if (builderAgentId === (activeAgentId ?? null)) return;
+    // startNew/selectAgent run router.replace() and may open the discard dialog —
+    // both are side effects that can't run during render, so this sync must stay
+    // in an effect rather than the render-time adjustment pattern.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     if (builderAgentId === null) startNew();
     else selectAgent(builderAgentId);
   }, [embedded, builderAgentId, activeAgentId, startNew, selectAgent]);
@@ -1226,32 +1378,40 @@ export function AgentBuilder({
           onRetry={startNew}
         />
       ) : (
-        <Accordion
-          // Lazy-expand only the first section on small screens (P1 #8); open
-          // everything on larger viewports. `key` re-seeds the default once the
-          // breakpoint resolves on the client (SSR default = desktop).
-          key={isMobile ? "accordion-mobile" : "accordion-desktop"}
-          type="multiple"
-          defaultValue={
-            isMobile
-              ? ["identity"]
-              : ["identity", "brain", "capabilities", "governance"]
-          }
-          className="space-y-3"
-        >
-          {/* ---- IDENTITY ---- */}
-          <AccordionItem
-            value="identity"
-            className="glass-panel overflow-hidden rounded-2xl border-white/[0.08] px-4"
+        <>
+          <BuilderStatusSummary
+            errors={errors}
+            isDirty={isDirty}
+            saving={saving}
+            isEdit={isEdit}
+            activeTab={activeTab}
+          />
+          <Accordion
+            // Lazy-expand only the first section on small screens (P1 #8); open
+            // everything on larger viewports. `key` re-seeds the default once the
+            // breakpoint resolves on the client (SSR default = desktop).
+            key={isMobile ? "accordion-mobile" : "accordion-desktop"}
+            type="multiple"
+            defaultValue={
+              isMobile
+                ? ["identity"]
+                : ["identity", "brain", "capabilities", "governance"]
+            }
+            className="space-y-3"
           >
-            <AccordionTrigger className="py-3.5 hover:no-underline">
-              <SectionTrigger
-                icon={Lucide.IdCard}
-                title="Identity"
-                subtitle="Name, avatar, role & personality"
-              />
-            </AccordionTrigger>
-            <AccordionContent className="space-y-4 pb-4">
+            {/* ---- IDENTITY ---- */}
+            <AccordionItem
+              value="identity"
+              className="glass-panel overflow-hidden rounded-2xl border-white/[0.08] px-4"
+            >
+              <AccordionTrigger className="py-3.5 hover:no-underline">
+                <SectionTrigger
+                  icon={Lucide.IdCard}
+                  title="Identity"
+                  subtitle="Name, avatar, role & personality"
+                />
+              </AccordionTrigger>
+              <AccordionContent className="space-y-4 pb-4">
               <div className="flex items-start gap-3">
                 <AvatarTile
                   roleKey={state.roleKey}
@@ -1313,7 +1473,7 @@ export function AgentBuilder({
                     aria-label="Default accent from role"
                     onClick={() => patch({ accentColor: "" })}
                     className={cn(
-                      "flex size-7 items-center justify-center rounded-full border text-[10px] transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                      "flex size-7 items-center justify-center rounded-full border text-[10px] transition-colors motion-safe:duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                       state.accentColor === ""
                         ? "border-primary text-primary ring-2 ring-primary/40"
                         : "border-white/15 text-muted-foreground",
@@ -1330,10 +1490,10 @@ export function AgentBuilder({
                       title={sw.label}
                       onClick={() => patch({ accentColor: sw.value })}
                       className={cn(
-                        "size-7 rounded-full border transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                        "size-7 rounded-full border transition-transform motion-safe:duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                         state.accentColor === sw.value
                           ? "border-white ring-2 ring-primary/50"
-                          : "border-white/15 hover:scale-110",
+                          : "border-white/15 motion-safe:hover:scale-110",
                       )}
                       style={{
                         background: sw.value,
@@ -1449,8 +1609,8 @@ export function AgentBuilder({
                   className="glass-inset resize-none rounded-xl border-white/[0.08]"
                 />
               </Field>
-            </AccordionContent>
-          </AccordionItem>
+              </AccordionContent>
+            </AccordionItem>
 
           {/* ---- BRAIN ---- */}
           <AccordionItem
@@ -1496,7 +1656,7 @@ export function AgentBuilder({
                 label="Voice"
                 htmlFor="ab-voice"
                 optional
-                hint="Spoken voice for live calls. Default uses the workspace voice."
+                hint="Used during voice call sessions only — DM replies are always text."
               >
                 <Select
                   value={state.voiceId || "__default__"}
@@ -1860,6 +2020,60 @@ export function AgentBuilder({
                 </Field>
               </div>
 
+              {/* Delegate-to picker — only shown when onBlocked === 'delegate'. */}
+              {state.onBlocked === "delegate" && (
+                <Field
+                  label="Delegate to"
+                  htmlFor="ab-delegate-agent"
+                  hint="The agent that receives the blocked task. Must be in the same company."
+                >
+                  <Select
+                    value={state.escalateToAgentId || "__none__"}
+                    onValueChange={(v) =>
+                      patch({ escalateToAgentId: v === "__none__" ? "" : v })
+                    }
+                  >
+                    <SelectTrigger
+                      id="ab-delegate-agent"
+                      className="glass-inset w-full rounded-xl border-white/[0.08]"
+                    >
+                      <SelectValue placeholder="Pick an agent…" />
+                    </SelectTrigger>
+                    <SelectContent className="glass-panel rounded-2xl border-white/[0.1]">
+                      <SelectItem value="__none__" className="rounded-xl">
+                        <span className="flex items-center gap-2 text-muted-foreground">
+                          <Lucide.UserX aria-hidden className="size-3.5" />
+                          None selected
+                        </span>
+                      </SelectItem>
+                      {(agents ?? [])
+                        .filter(
+                          (a) =>
+                            a.status !== "archived" &&
+                            a.id !== activeAgentId,
+                        )
+                        .map((a) => (
+                          <SelectItem key={a.id} value={a.id} className="rounded-xl">
+                            <span className="flex items-center gap-2">
+                              <Lucide.UserCheck aria-hidden className="size-3.5 text-primary/70" />
+                              <span className="font-medium">{a.name}</span>
+                              <span className="text-[10px] text-muted-foreground/60">
+                                {a.role}
+                              </span>
+                            </span>
+                          </SelectItem>
+                        ))}
+                    </SelectContent>
+                  </Select>
+                  {state.escalateToAgentId === "" && (
+                    <p className="flex items-center gap-1 text-[11px] text-amber-400">
+                      <Lucide.TriangleAlert aria-hidden className="size-3 shrink-0" />
+                      Pick a delegate — otherwise blocked tasks will halt.
+                    </p>
+                  )}
+                </Field>
+              )}
+
               {/* DM availability */}
               <div className="glass-inset flex items-center justify-between gap-3 rounded-xl border border-white/[0.06] p-3">
                 <div className="min-w-0">
@@ -1918,7 +2132,8 @@ export function AgentBuilder({
               </div>
             </AccordionContent>
           </AccordionItem>
-        </Accordion>
+          </Accordion>
+        </>
       )}
     </div>
   );

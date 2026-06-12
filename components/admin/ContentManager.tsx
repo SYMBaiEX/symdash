@@ -393,8 +393,11 @@ function ArtifactRow({ artifact }: { artifact: Artifact }) {
 
 // ── main component ───────────────────────────────────────────────────────────
 
+const PAGE_SIZE = 100;
+
 export function ContentManager() {
-  const data = useQuery(api.artifacts.adminListContent, { limit: 200 });
+  const [limit, setLimit] = React.useState(PAGE_SIZE);
+  const data = useQuery(api.artifacts.adminListContent, { limit });
   const [filter, setFilter] = React.useState<Kind | "all">("all");
 
   // Loading — skeleton ribbon + skeleton rows, no layout shift.
@@ -562,6 +565,28 @@ export function ContentManager() {
                   <ArtifactRow key={a.id} artifact={a} />
                 ))}
               </motion.ul>
+            )}
+
+            {/* Load more — show when there are more rows on the server */}
+            {artifacts.length < total && filter === "all" && (
+              <div className="flex justify-center pt-2">
+                <button
+                  type="button"
+                  onClick={() => setLimit((prev) => prev + PAGE_SIZE)}
+                  className={cn(
+                    "inline-flex h-9 items-center gap-2 rounded-xl border border-white/[0.08] bg-white/[0.03] px-4",
+                    "text-xs font-medium text-muted-foreground transition-colors",
+                    "hover:border-primary/30 hover:bg-primary/8 hover:text-primary",
+                    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  )}
+                >
+                  <ChevronDown aria-hidden className="size-3.5" />
+                  Load more
+                  <span className="tabular-nums text-muted-foreground/60">
+                    ({total - artifacts.length} remaining)
+                  </span>
+                </button>
+              </div>
             )}
           </HudPanel.Body>
         </HudPanel>

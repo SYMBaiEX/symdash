@@ -10,8 +10,8 @@ import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
 import { generateText } from "ai";
-import { chatModel, DEFAULT_MODEL } from "./lib/ai";
-import { estimateCostCents } from "./lib/agentContext";
+import { chatModel, DEFAULT_MODEL, resolveModelId } from "./lib/ai";
+import { buildSystemPrompt, estimateCostCents } from "./lib/agentContext";
 import { resolveApiKey } from "./lib/integrationAuth";
 import {
   requireCompany,
@@ -403,13 +403,22 @@ export const createWorkflow = mutation({
     });
 
     // Seed graph: trigger → output.
+    // The builder UI (components/workflows/lib/nodeCatalog.ts + BaseNode +
+    // dispatchEventTrigger) keys the trigger node off `data.triggerKind`, NOT
+    // `triggerType`. Seed the kind the rest of the system reads so event
+    // triggers actually fire on a freshly-created workflow. We map the
+    // definition-level `triggerType` ("event"/"manual"/…) onto the node kind:
+    // a bare "event" trigger uses the named-event flavor, everything else
+    // collapses to "manual" (schedule/webhook live in their own node types).
+    const triggerKind = triggerType === "event" ? "event" : "manual";
     const triggerNode: WorkflowNode = {
       id: "trigger-1",
       type: "trigger",
       position: { x: 0, y: 0 },
       data: {
         label: "Trigger",
-        triggerType,
+        triggerKind,
+        companyEvent: "",
       },
     };
     const outputNode: WorkflowNode = {
@@ -854,6 +863,75 @@ export const loadRunnableVersion = internalQuery({
   },
 });
 
+/**
+ * loadDecisionPersona — resolve the system prompt + display name for the
+ * agent_decision node's configured `agentRoleKey` (the persona the operator
+ * picked to make the routing call). Looks up the first agent in the company
+ * whose `roleKey` matches, then builds its full system prompt via the same
+ * helper the chat runtime uses (role template + company charter + safety rule).
+ * Returns null when no roleKey is configured or no matching agent exists, so
+ * the engine falls back to a generic deterministic router.
+ */
+export const loadDecisionPersona = internalQuery({
+  args: {
+    companyId: v.id("companies"),
+    roleKey: v.string(),
+  },
+  handler: async (ctx, args) => {
+    const key = args.roleKey.trim().toLowerCase();
+    if (!key) return null;
+    const company = await ctx.db.get(args.companyId);
+    if (!company) return null;
+
+    const agents = await ctx.db
+      .query("agents")
+      .withIndex("by_company", (q) => q.eq("companyId", args.companyId))
+      .collect();
+    const agent = agents.find((a) => a.roleKey?.toLowerCase() === key);
+    if (!agent) return null;
+
+    return {
+      agentId: agent._id,
+      name: agent.name,
+      roleKey: agent.roleKey,
+      systemPrompt: buildSystemPrompt({ agent, company }),
+    };
+  },
+});
+
+/**
+ * loadRunCheckpoint — durable-resume support (#2). Returns the steps already
+ * recorded for a run (terminal ones are reusable) plus the run's current
+ * status. The interpreter calls this when re-dispatched (`resume: true`) so it
+ * can REPLAY the deterministic graph walk while SKIPPING any node whose step
+ * row already reached a terminal state — re-using its persisted output instead
+ * of re-executing the handler. That makes a crash/redeploy mid-run resumable
+ * from the last completed step without repeating expensive or side-effectful
+ * work (LLM calls, HTTP writes). No schema change needed: the existing
+ * `workflowRunSteps` rows ARE the journal.
+ */
+export const loadRunCheckpoint = internalQuery({
+  args: { runId: v.id("workflowRuns") },
+  handler: async (ctx, args) => {
+    const run = await ctx.db.get(args.runId);
+    if (!run) return null;
+    const steps = await ctx.db
+      .query("workflowRunSteps")
+      .withIndex("by_run_index", (q) => q.eq("runId", args.runId))
+      .order("asc")
+      .collect();
+    return {
+      status: run.status,
+      steps: steps.map((s) => ({
+        nodeId: s.nodeId,
+        index: s.index,
+        status: s.status,
+        output: s.output,
+      })),
+    };
+  },
+});
+
 /** Create the run row in `running` state. */
 export const insertRun = internalMutation({
   args: {
@@ -1093,13 +1171,18 @@ export const finalizeRun = internalMutation({
 /**
  * reapStaleRuns — cron sweeper (every 10 min, see convex/crons.ts). A run can
  * orphan in "running" if its action died mid-flight (deploy, crash, isolate
- * kill); anything older than 30 minutes is marked "timed_out" so dashboards
- * and the runs list don't show phantom in-flight work forever.
+ * kill). Durability (#2): rather than just tombstoning orphans, a stale run
+ * that has made real progress (≥1 completed step) and hasn't exhausted its
+ * resume budget is RE-DISPATCHED with `resume: true` — the interpreter replays
+ * the walk and skips already-completed steps, finishing the run instead of
+ * losing it. Runs with no progress, or that have burned their resume budget,
+ * are marked "timed_out" so dashboards don't show phantom in-flight work.
  */
 export const reapStaleRuns = internalMutation({
   args: {},
   handler: async (ctx) => {
     const STALE_AFTER_MS = 30 * 60 * 1000;
+    const MAX_RESUMES = 3;
     const ts = now();
     const cutoff = ts - STALE_AFTER_MS;
     // There is no global by-status index on workflowRuns; .filter keeps the
@@ -1109,17 +1192,54 @@ export const reapStaleRuns = internalMutation({
       .filter((q) => q.eq(q.field("status"), "running"))
       .collect();
     let reaped = 0;
+    let resumed = 0;
     for (const run of running) {
       const startedAt = run.startedAt ?? run.createdAt;
       if (startedAt > cutoff) continue;
+
+      // Has this run made durable progress we can resume from?
+      const completed = await ctx.db
+        .query("workflowRunSteps")
+        .withIndex("by_run_index", (q) => q.eq("runId", run._id))
+        .collect();
+      const hasProgress = completed.some(
+        (s) => s.status === "succeeded" || s.status === "skipped",
+      );
+      const resumeCount = run.retryCount ?? 0;
+
+      if (hasProgress && resumeCount < MAX_RESUMES) {
+        // Re-dispatch the interpreter to resume from the last completed step.
+        await ctx.db.patch(run._id, {
+          retryCount: resumeCount + 1,
+          // Refresh startedAt so the next sweep gives the resume its own window.
+          startedAt: ts,
+        });
+        await ctx.scheduler.runAfter(0, internal.workflows.runWorkflow, {
+          workflowId: run.workflowId,
+          versionId: run.versionId,
+          runId: run._id,
+          resume: true,
+          triggeredBy: run.triggeredBy,
+          triggeredByUserId: run.triggeredByUserId,
+          triggeredByAgentId: run.triggeredByAgentId,
+          roomId: run.roomId,
+          taskId: run.taskId,
+          input: run.input,
+        });
+        resumed += 1;
+        continue;
+      }
+
       await ctx.db.patch(run._id, {
         status: "timed_out",
-        error: "Timed out / orphaned",
+        error: hasProgress
+          ? "Timed out — resume budget exhausted"
+          : "Timed out / orphaned",
         finishedAt: ts,
       });
       reaped += 1;
     }
-    return { reaped };
+    return { reaped, resumed };
   },
 });
 
@@ -1314,8 +1434,15 @@ export const dispatchEventTrigger = internalMutation({
       if (!triggerNode) continue;
 
       const data = (triggerNode.data ?? {}) as Record<string, unknown>;
+      // `triggerKind` is the canonical key the builder writes. Tolerate the
+      // legacy `triggerType` key on older seeded rows (the seed used to write
+      // the wrong key, so event triggers never fired for those workflows).
       const kind =
-        typeof data.triggerKind === "string" ? data.triggerKind : "manual";
+        typeof data.triggerKind === "string"
+          ? data.triggerKind
+          : typeof data.triggerType === "string"
+            ? data.triggerType
+            : "manual";
       const named =
         typeof data.companyEvent === "string" ? data.companyEvent.trim() : "";
       const matches =
@@ -1545,6 +1672,63 @@ function sleep(ms: number): Promise<void> {
 }
 
 /**
+ * Heuristic: is this error worth a quick retry? Transient = network blips,
+ * timeouts, rate limits, and 5xx gateway errors. A deterministic error (bad
+ * request, auth failure, parse error) is NOT retried — re-running it would just
+ * fail again and waste budget.
+ */
+function isTransientError(err: unknown): boolean {
+  const msg = (err instanceof Error ? err.message : String(err)).toLowerCase();
+  return (
+    /\b(429|500|502|503|504)\b/.test(msg) ||
+    msg.includes("timeout") ||
+    msg.includes("timed out") ||
+    msg.includes("etimedout") ||
+    msg.includes("econnreset") ||
+    msg.includes("econnrefused") ||
+    msg.includes("network") ||
+    msg.includes("fetch failed") ||
+    msg.includes("socket hang up") ||
+    msg.includes("rate limit") ||
+    msg.includes("overloaded") ||
+    msg.includes("temporarily unavailable")
+  );
+}
+
+/**
+ * Run an async step body with automatic retry on TRANSIENT failures (#2). This
+ * is the per-step durability layer beneath the graph-level `retry` node: a
+ * momentary gateway/network blip on an LLM or HTTP call is retried in-place
+ * (short exponential backoff) so a single flaky response doesn't fail the whole
+ * run. Deterministic errors bubble immediately. `onRetry` lets the caller log
+ * each attempt onto the step.
+ */
+async function withTransientRetry<T>(
+  fn: () => Promise<T>,
+  opts: {
+    maxAttempts?: number;
+    baseDelayMs?: number;
+    onRetry?: (attempt: number, err: unknown, delayMs: number) => void;
+  } = {},
+): Promise<T> {
+  const maxAttempts = opts.maxAttempts ?? 3;
+  const baseDelayMs = opts.baseDelayMs ?? 400;
+  let lastErr: unknown;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      return await fn();
+    } catch (err) {
+      lastErr = err;
+      if (attempt >= maxAttempts || !isTransientError(err)) throw err;
+      const delay = Math.min(baseDelayMs * 2 ** (attempt - 1), 8000);
+      opts.onRetry?.(attempt, err, delay);
+      await sleep(delay);
+    }
+  }
+  throw lastErr;
+}
+
+/**
  * Map an integration key to its platform env-var fallback name, matching the
  * convention used elsewhere (e.g. "tinyfish" → "TINYFISH_API_KEY"). The
  * company's stored vault credential is preferred by resolveApiKey; this env
@@ -1725,6 +1909,21 @@ function evalCondition(
 }
 
 /**
+ * Node types whose persisted output is REUSED on a durable resume (#2) instead
+ * of re-executing the handler — the side-effectful / costly ones (external
+ * calls, model spend). The cheap pure-passthrough and BRANCHING node types
+ * (trigger/output/auth/webhook/schedule, condition/agent_decision/retry) are
+ * re-executed deterministically on resume so branch routing stays correct; they
+ * have no external side effects, so re-running them is free and safe.
+ */
+const RESUMABLE_REUSE_TYPES = new Set<WorkflowNode["type"]>([
+  "llm_prompt",
+  "api_request",
+  "action",
+  "transform",
+]);
+
+/**
  * runWorkflow — sequential interpreter.
  *
  * ASYNC EXECUTION: dispatchers (testRun, the schedule/webhook dispatchers)
@@ -1787,6 +1986,13 @@ export const runWorkflow = internalAction({
     versionId: v.optional(v.id("workflowVersions")),
     /** Pre-created run row (async dispatch). Created here when absent. */
     runId: v.optional(v.id("workflowRuns")),
+    /**
+     * Durable resume (#2): when true the interpreter loads the run's existing
+     * step journal and REPLAYS the deterministic walk, re-using each completed
+     * step's persisted output instead of re-executing its handler. Set by
+     * reapStaleRuns when re-dispatching an orphaned run. Requires `runId`.
+     */
+    resume: v.optional(v.boolean()),
     triggeredBy: v.union(
       v.literal("user"),
       v.literal("agent"),
@@ -1919,6 +2125,28 @@ export const runWorkflow = internalAction({
       return { ok: false, runId, error: "Empty graph." };
     }
 
+    // --- Durable resume (#2): rebuild the reusable journal from prior steps. ---
+    // On a re-dispatch we REPLAY the deterministic walk but skip any node whose
+    // step row already reached a terminal state, re-using its persisted output.
+    // The map is keyed by nodeId; a node is only consumed ONCE (deleted on
+    // reuse) so a retry-replay of the same node still re-executes after the
+    // checkpoint is spent. Failed checkpoints are NOT reused (we want a fresh
+    // attempt on resume), so we only carry succeeded/skipped outputs forward.
+    const reusable = new Map<string, unknown>();
+    if (args.resume && args.runId) {
+      const checkpoint = await ctx.runQuery(
+        internal.workflows.loadRunCheckpoint,
+        { runId: args.runId },
+      );
+      if (checkpoint) {
+        for (const s of checkpoint.steps) {
+          if (s.status === "succeeded" || s.status === "skipped") {
+            reusable.set(s.nodeId, s.output);
+          }
+        }
+      }
+    }
+
     // --- Sequential walk. ---
     let payload: unknown = args.input ?? {};
     let runOutput: unknown = undefined;
@@ -2025,6 +2253,32 @@ export const runWorkflow = internalAction({
         // recorded input: undefined.)
         const stepInput: unknown = payload;
 
+        // --- Durable resume reuse (#2) -------------------------------------
+        // On a re-dispatch, a node whose step already completed is re-used
+        // from its persisted output INSTEAD of re-executing the handler — so
+        // expensive/side-effectful work (LLM calls, HTTP writes) never repeats.
+        // We only reuse for the side-effectful / costly node types; the cheap,
+        // pure passthrough + BRANCHING nodes re-execute deterministically so
+        // branch routing stays correct (they have no external side effects).
+        // The checkpoint is consumed once (deleted) so a retry-replay of the
+        // same node still re-runs after the checkpoint is spent.
+        if (
+          !isRetryReplay &&
+          RESUMABLE_REUSE_TYPES.has(node.type) &&
+          reusable.has(node.id)
+        ) {
+          const reusedOutput = reusable.get(node.id);
+          reusable.delete(node.id);
+          stepsOutputs[node.id] = reusedOutput;
+          payload = reusedOutput;
+          stepIndex += 1;
+          // Advance via the first outgoing edge (these node types don't branch).
+          const next: WorkflowEdge | undefined = (outgoing.get(node.id) ??
+            [])[0];
+          cursor = next ? nodeById.get(next.target) : undefined;
+          continue;
+        }
+
         // #2: live step telemetry — the row exists in "running" state BEFORE
         // the handler executes, so the builder overlays + RunDetail stream in
         // real time; it is patched to its terminal status below.
@@ -2088,17 +2342,29 @@ export const runWorkflow = internalAction({
                 : "") +
               `Input context (JSON):\n${JSON.stringify(payload).slice(0, 4000)}`;
 
-            const { text, usage } = await generateText({
-              model: chatModel(
-                typeof nodeData?.model === "string"
-                  ? (nodeData.model as string)
-                  : undefined,
-              ),
-              system,
-              temperature,
-              messages: [{ role: "user", content: userContent }],
-            });
-            stepCost = estimateCostCents(usage);
+            const llmModelId = resolveModelId(
+              typeof nodeData?.model === "string"
+                ? (nodeData.model as string)
+                : undefined,
+            );
+            const { text, usage } = await withTransientRetry(
+              () =>
+                generateText({
+                  model: chatModel(llmModelId),
+                  system,
+                  temperature,
+                  messages: [{ role: "user", content: userContent }],
+                }),
+              {
+                onRetry: (attempt, err, delayMs) =>
+                  log(
+                    "warn",
+                    `LLM call hit a transient error (attempt ${attempt}) — retrying in ${delayMs}ms.`,
+                    { error: err instanceof Error ? err.message : String(err) },
+                  ),
+              },
+            );
+            stepCost = estimateCostCents(usage, llmModelId);
             stepTokensIn = usage?.inputTokens;
             stepTokensOut = usage?.outputTokens;
 
@@ -2159,46 +2425,98 @@ export const runWorkflow = internalAction({
               break;
             }
 
+            // Honor the configured agent persona (#3): the node lets the
+            // operator pick WHICH agent role decides. Load that agent's full
+            // system prompt (role template + company charter + safety rule) and
+            // prepend it so the persona actually colors the routing call. Falls
+            // back gracefully to the generic deterministic router when the node
+            // has no agentRoleKey or no matching agent exists in the company.
+            const roleKey =
+              typeof nodeData?.agentRoleKey === "string" &&
+              nodeData.agentRoleKey.trim()
+                ? nodeData.agentRoleKey.trim()
+                : "";
+            let persona: {
+              agentId: Id<"agents">;
+              name: string;
+              roleKey: string;
+              systemPrompt: string;
+            } | null = null;
+            if (roleKey) {
+              persona = await ctx.runQuery(
+                internal.workflows.loadDecisionPersona,
+                { companyId: workflow.companyId, roleKey },
+              );
+              if (persona) {
+                log("info", `Deciding as agent persona "${persona.name}".`, {
+                  roleKey: persona.roleKey,
+                });
+              } else {
+                log(
+                  "warn",
+                  `No "${roleKey}" agent in this company — deciding with the generic router.`,
+                );
+              }
+            }
+
             const menu = branches
               .map((b) => `  • ${b.id} — ${b.label}`)
               .join("\n");
             const idList = branches.map((b) => b.id).join(", ");
-            const system =
-              "You are a deterministic routing step inside an automation " +
-              "workflow. Read the instruction and the input context, then " +
-              "choose ONE branch. Respond with EXACTLY that branch id — " +
-              "nothing else: no prose, no punctuation, no quotes.";
+            const routingRule =
+              "You are a routing step inside an automation workflow. Read the " +
+              "instruction and the input context, then choose ONE branch. " +
+              "Respond with EXACTLY that branch id — nothing else: no prose, " +
+              "no punctuation, no quotes.";
+            const system = persona
+              ? `${persona.systemPrompt}\n\n---\n\n${routingRule}`
+              : routingRule;
             const userContent =
               `Instruction:\n${prompt}\n\n` +
               `Branches (respond with exactly one id):\n${menu}\n\n` +
               `Input context (JSON):\n${JSON.stringify(payload).slice(0, 4000)}`;
-            const model = chatModel(
+            const decisionModelId = resolveModelId(
               typeof nodeData?.model === "string"
                 ? (nodeData.model as string)
                 : undefined,
             );
+            const model = chatModel(decisionModelId);
 
             let chosen: string | undefined;
             let rawText = "";
             for (let attempt = 0; attempt < 2 && !chosen; attempt++) {
-              const { text, usage } = await generateText({
-                model,
-                system,
-                messages:
-                  attempt === 0
-                    ? [{ role: "user", content: userContent }]
-                    : [
-                        { role: "user", content: userContent },
-                        { role: "assistant", content: rawText },
-                        {
-                          role: "user",
-                          content:
-                            "That was not a valid branch id. Reply with " +
-                            `exactly one of: ${idList}`,
-                        },
-                      ],
-              });
-              stepCost += estimateCostCents(usage);
+              const { text, usage } = await withTransientRetry(
+                () =>
+                  generateText({
+                    model,
+                    system,
+                    messages:
+                      attempt === 0
+                        ? [{ role: "user", content: userContent }]
+                        : [
+                            { role: "user", content: userContent },
+                            { role: "assistant", content: rawText },
+                            {
+                              role: "user",
+                              content:
+                                "That was not a valid branch id. Reply with " +
+                                `exactly one of: ${idList}`,
+                            },
+                          ],
+                  }),
+                {
+                  onRetry: (a, err, delayMs) =>
+                    log(
+                      "warn",
+                      `Decision call hit a transient error (attempt ${a}) — retrying in ${delayMs}ms.`,
+                      {
+                        error:
+                          err instanceof Error ? err.message : String(err),
+                      },
+                    ),
+                },
+              );
+              stepCost += estimateCostCents(usage, decisionModelId);
               stepTokensIn = (stepTokensIn ?? 0) + (usage?.inputTokens ?? 0);
               stepTokensOut = (stepTokensOut ?? 0) + (usage?.outputTokens ?? 0);
               rawText = (text ?? "").trim();
@@ -2238,12 +2556,19 @@ export const runWorkflow = internalAction({
                 { chosen },
               );
             }
-            stepOutput = { decision: chosen, text: rawText, input: payload };
+            stepOutput = {
+              decision: chosen,
+              text: rawText,
+              decidedByRole: persona?.roleKey ?? (roleKey || null),
+              decidedByAgent: persona?.name ?? null,
+              input: payload,
+            };
             payload = stepOutput;
             log("info", `Agent decision → ${chosen}`, {
               costCents: stepCost,
               tokensIn: stepTokensIn,
               tokensOut: stepTokensOut,
+              decidedByRole: persona?.roleKey ?? (roleKey || null),
             });
             break;
           }
@@ -2561,16 +2886,36 @@ export const runWorkflow = internalAction({
                   : undefined;
 
             try {
-              const result = await sendHttpRequest({
-                method,
-                url,
-                body: bodyTemplate,
-                headers,
-                bearerToken,
-                payload,
-                steps: stepsOutputs,
-                query: queryParams,
-              });
+              // Auto-retry transient failures only for SAFE/idempotent methods
+              // (GET/HEAD) — retrying a POST/PUT/PATCH/DELETE on a network blip
+              // could double-apply a write, so those get a single attempt and
+              // lean on the explicit `retry` node when re-tries are intended.
+              const isIdempotent = method === "GET" || method === "HEAD";
+              const result = await withTransientRetry(
+                () =>
+                  sendHttpRequest({
+                    method,
+                    url,
+                    body: bodyTemplate,
+                    headers,
+                    bearerToken,
+                    payload,
+                    steps: stepsOutputs,
+                    query: queryParams,
+                  }),
+                {
+                  maxAttempts: isIdempotent ? 3 : 1,
+                  onRetry: (attempt, err, delayMs) =>
+                    log(
+                      "warn",
+                      `${method} ${url} hit a transient error (attempt ${attempt}) — retrying in ${delayMs}ms.`,
+                      {
+                        error:
+                          err instanceof Error ? err.message : String(err),
+                      },
+                    ),
+                },
+              );
               stepOutput = {
                 status: result.status,
                 ok: result.ok,

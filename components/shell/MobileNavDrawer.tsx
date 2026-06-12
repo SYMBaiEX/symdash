@@ -26,6 +26,7 @@ import {
 import { Separator } from "@/components/ui/separator";
 import { ChannelSidebar } from "@/components/shell/ChannelSidebar";
 import { HomeSidebar } from "@/components/shell/HomeSidebar";
+import { isDestinationActive } from "@/components/shell/PrimaryNav";
 import {
   ServerRailItem,
   type RailCompany,
@@ -59,22 +60,23 @@ function MobileServerRail({
   const setCreateCompanyOpen = useUIStore((s) => s.setCreateCompanyOpen);
 
   const onServer = pathname.startsWith("/company/");
-  const homeActive = !onServer;
+  const homeActive = !onServer && isDestinationActive("/command-center", pathname);
   const entries = layout?.entries ?? [];
 
   return (
     <nav
-      aria-label="Servers"
+      aria-label="Server switcher"
+      aria-busy={layout === undefined}
       className="brushed flex w-[64px] shrink-0 flex-col items-center gap-2 overflow-y-auto border-r border-border/40 py-3"
     >
       {/* Home */}
       <Link
         href="/command-center"
         onClick={onNavigate}
-        aria-label="Home"
+        aria-label="Command Center"
         aria-current={homeActive ? "page" : undefined}
         className={cn(
-          "relative flex size-11 items-center justify-center rounded-2xl transition-all",
+          "relative flex size-11 items-center justify-center rounded-2xl transition-all motion-reduce:transition-none",
           homeActive
             ? "bg-primary/20 text-primary ring-2 ring-primary/55"
             : "text-muted-foreground hover:bg-primary/10 hover:text-primary",
@@ -130,7 +132,7 @@ function MobileServerRail({
           onNavigate();
         }}
         aria-label="Add a server"
-        className="flex size-11 items-center justify-center rounded-2xl border border-dashed border-border/40 text-muted-foreground transition-all hover:border-emerald-400/50 hover:bg-emerald-400/10 hover:text-emerald-400"
+        className="flex size-11 items-center justify-center rounded-2xl border border-dashed border-border/40 text-muted-foreground transition-all hover:border-emerald-400/50 hover:bg-emerald-400/10 hover:text-emerald-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
       >
         <Lucide.Plus className="size-4" />
       </button>
@@ -201,11 +203,15 @@ function DrawerChannelNav({
 // ---------------------------------------------------------------------------
 
 export function MobileNavDrawer() {
+  const pathname = usePathname() ?? "";
   const params = useParams();
+  const searchParams = useSearchParams();
   const companyId =
     (params?.companyId as Id<"companies"> | undefined) ?? undefined;
 
   const { navDrawerOpen, setNavDrawerOpen, toggleNavDrawer } = useUIStore();
+  const routeKey = `${pathname}?${searchParams.toString()}`;
+  const previousRouteKey = React.useRef(routeKey);
 
   // cmd/ctrl+b toggles the drawer on mobile only (mirrors the desktop sidebar
   // convention). At tablet+ the inline rail + sidebar are the nav, so the
@@ -222,6 +228,13 @@ export function MobileNavDrawer() {
     return () => window.removeEventListener("keydown", onKey);
   }, [toggleNavDrawer]);
 
+  React.useEffect(() => {
+    if (previousRouteKey.current !== routeKey && navDrawerOpen) {
+      setNavDrawerOpen(false);
+    }
+    previousRouteKey.current = routeKey;
+  }, [navDrawerOpen, routeKey, setNavDrawerOpen]);
+
   const close = React.useCallback(
     () => setNavDrawerOpen(false),
     [setNavDrawerOpen],
@@ -229,7 +242,10 @@ export function MobileNavDrawer() {
 
   return (
     <Drawer direction="left" open={navDrawerOpen} onOpenChange={setNavDrawerOpen}>
-      <DrawerContent className="w-[20rem] max-w-[90vw] p-0 md:hidden">
+      <DrawerContent
+        id="mobile-nav-drawer"
+        className="w-[min(22rem,100vw)] max-w-[100vw] p-0 md:hidden"
+      >
         <DrawerHeader className="sr-only">
           <DrawerTitle>Navigation</DrawerTitle>
           <DrawerDescription>

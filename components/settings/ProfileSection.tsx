@@ -57,30 +57,41 @@ type AvatarStatus = "idle" | "loading" | "ok" | "error";
 
 /** Verifies a remote avatar URL actually loads (mirrors AgentBuilder). */
 function useAvatarStatus(url: string): AvatarStatus {
-  const [status, setStatus] = useState<AvatarStatus>("idle");
+  const trimmed = url.trim();
+  const candidate = trimmed && isValidHttpUrl(trimmed) ? trimmed : null;
+  // Result of loading the *current* candidate URL ("ok" | "error"), or null
+  // while still loading. The effect below subscribes to the image loader and
+  // reports the outcome via its async callbacks (the allowed pattern). `idle`
+  // and `loading` are derived purely from render inputs, so no setState runs in
+  // the synchronous effect body.
+  const [loadResult, setLoadResult] = useState<"ok" | "error" | null>(null);
   useEffect(() => {
-    const trimmed = url.trim();
-    if (!trimmed || !isValidHttpUrl(trimmed)) {
-      setStatus("idle");
-      return;
-    }
-    setStatus("loading");
+    if (!candidate) return;
     let alive = true;
     const img = new window.Image();
     img.onload = () => {
-      if (alive) setStatus("ok");
+      if (alive) setLoadResult("ok");
     };
     img.onerror = () => {
-      if (alive) setStatus("error");
+      if (alive) setLoadResult("error");
     };
-    img.src = trimmed;
+    img.src = candidate;
     return () => {
       alive = false;
       img.onload = null;
       img.onerror = null;
     };
-  }, [url]);
-  return status;
+  }, [candidate]);
+  // Reset the result when the candidate changes so we report "loading" for the
+  // new URL instead of leaking the previous outcome (render-time adjustment:
+  // https://react.dev/reference/react/useState#storing-information-from-previous-renders).
+  const [prevCandidate, setPrevCandidate] = useState(candidate);
+  if (candidate !== prevCandidate) {
+    setPrevCandidate(candidate);
+    setLoadResult(null);
+  }
+  if (!candidate) return "idle";
+  return loadResult ?? "loading";
 }
 
 export function ProfileSection() {

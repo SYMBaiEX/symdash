@@ -9,7 +9,9 @@ import {
   requireCompanyRole,
   tryCompany,
   tryWorkspaceMember,
+  tryCompanyRoleTier,
   getViewerId,
+  logEvent,
   now,
   generateAgentName,
 } from "./lib/access";
@@ -685,6 +687,18 @@ export const joinPublicServer = mutation({
 });
 
 // ---------------------------------------------------------------------------
+// getViewerTier — viewer's effective company role tier (or null if no access).
+// Used by the DangerSection to gate Transfer Ownership to the owner only.
+// ---------------------------------------------------------------------------
+
+export const getViewerTier = query({
+  args: { companyId: v.id("companies") },
+  handler: async (ctx, args) => {
+    return await tryCompanyRoleTier(ctx, args.companyId);
+  },
+});
+
+// ---------------------------------------------------------------------------
 // get
 // ---------------------------------------------------------------------------
 
@@ -765,10 +779,18 @@ export const update = mutation({
     }),
   },
   handler: async (ctx, args) => {
-    await requireCompany(ctx, args.companyId);
+    const { userId } = await requireCompany(ctx, args.companyId);
     await ctx.db.patch(args.companyId, {
       ...args.patch,
       updatedAt: now(),
+    });
+    await logEvent(ctx, {
+      companyId: args.companyId,
+      userId,
+      type: "company",
+      name: "company.updated",
+      data: { fields: Object.keys(args.patch) },
+      severity: "info",
     });
   },
 });
@@ -792,7 +814,7 @@ export const updateCompanySettings = mutation({
     isPublic: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
-    await requireCompanyRole(ctx, args.companyId, "admin");
+    const { userId } = await requireCompanyRole(ctx, args.companyId, "admin");
 
     const patch: {
       name?: string;
@@ -817,6 +839,17 @@ export const updateCompanySettings = mutation({
     }
 
     await ctx.db.patch(args.companyId, patch);
+    await logEvent(ctx, {
+      companyId: args.companyId,
+      userId,
+      type: "company",
+      name: "company.settings_updated",
+      data: {
+        fields: Object.keys(patch).filter((k) => k !== "updatedAt"),
+        isPublic: args.isPublic,
+      },
+      severity: "info",
+    });
     return { ok: true };
   },
 });
@@ -868,8 +901,16 @@ export const setStatus = mutation({
     ),
   },
   handler: async (ctx, args) => {
-    await requireCompany(ctx, args.companyId);
+    const { userId } = await requireCompany(ctx, args.companyId);
     await ctx.db.patch(args.companyId, { status: args.status, updatedAt: now() });
+    await logEvent(ctx, {
+      companyId: args.companyId,
+      userId,
+      type: "company",
+      name: "company.status_changed",
+      data: { status: args.status },
+      severity: "info",
+    });
   },
 });
 
@@ -882,7 +923,131 @@ export const archive = mutation({
   handler: async (ctx, args) => {
     // Archiving is destructive (hides the server from everyone) — gate it to
     // owner/admin, matching the other server-settings mutations.
-    await requireCompanyRole(ctx, args.companyId, "admin");
+    const { userId } = await requireCompanyRole(ctx, args.companyId, "admin");
     await ctx.db.patch(args.companyId, { status: "archived", updatedAt: now() });
+    await logEvent(ctx, {
+      companyId: args.companyId,
+      userId,
+      type: "company",
+      name: "company.archived",
+      severity: "warn",
+    });
+  },
+});
+
+// ---------------------------------------------------------------------------
+// transferOwnership
+// ---------------------------------------------------------------------------
+
+/**
+ * Transfer server ownership to another human member.
+ *
+ * Rules:
+ *  - Caller must be the current owner (tier === "owner").
+ *  - The target must be a human member (companyMembers row) — not the caller.
+ *  - The company must not be archived.
+ *
+ * After transfer:
+ *  - companies.createdBy is updated to the new owner.
+ *  - The new owner's companyMembers row is upserted to role "owner".
+ *  - The old owner's companyMembers row is demoted to "admin" (upserted).
+ *  - A notification is created for the new owner.
+ *  - The action is logged as a telemetry event.
+ */
+export const transferOwnership = mutation({
+  args: {
+    companyId: v.id("companies"),
+    newOwnerUserId: v.id("users"),
+  },
+  handler: async (ctx, args) => {
+    const { userId, company, tier } = await requireCompanyRole(
+      ctx,
+      args.companyId,
+      "owner",
+    );
+
+    // Must actually be owner, not just admin.
+    if (tier !== "owner") {
+      throw new Error("TRANSFER_DENIED: only the current owner can transfer ownership");
+    }
+
+    // Guard against self-transfer.
+    if (userId === args.newOwnerUserId) {
+      throw new Error("TRANSFER_SELF: cannot transfer ownership to yourself");
+    }
+
+    // Guard against archived company.
+    if (company.status === "archived") {
+      throw new Error("TRANSFER_ARCHIVED: cannot transfer ownership of an archived server");
+    }
+
+    // Target must be an existing companyMember (human, not agent).
+    const targetMember = await ctx.db
+      .query("companyMembers")
+      .withIndex("by_company_user", (q) =>
+        q.eq("companyId", args.companyId).eq("userId", args.newOwnerUserId),
+      )
+      .unique();
+
+    if (!targetMember) {
+      throw new Error("TRANSFER_NOT_MEMBER: target user is not a member of this server");
+    }
+
+    const ts = now();
+
+    // 1. Update the canonical owner on the company row.
+    await ctx.db.patch(args.companyId, { createdBy: args.newOwnerUserId, updatedAt: ts });
+
+    // 2. Promote target member to "owner".
+    await ctx.db.patch(targetMember._id, { role: "owner" });
+
+    // 3. Demote the old owner to "admin" — upsert their companyMembers row.
+    const oldOwnerMember = await ctx.db
+      .query("companyMembers")
+      .withIndex("by_company_user", (q) =>
+        q.eq("companyId", args.companyId).eq("userId", userId),
+      )
+      .unique();
+
+    if (oldOwnerMember) {
+      await ctx.db.patch(oldOwnerMember._id, { role: "admin" });
+    } else {
+      // The old owner may not have had a companyMembers row (workspace-owner
+      // path) — create one so they keep admin access.
+      await ctx.db.insert("companyMembers", {
+        companyId: args.companyId,
+        workspaceId: company.workspaceId,
+        userId,
+        role: "admin",
+        invitedByUserId: undefined,
+        createdAt: ts,
+      });
+    }
+
+    // 4. Notify the new owner.
+    await ctx.db.insert("notifications", {
+      companyId: args.companyId,
+      userId: args.newOwnerUserId,
+      type: "ownership_transferred",
+      level: "success",
+      title: `You are now the owner of ${company.name}`,
+      body: "Server ownership was transferred to you.",
+      read: false,
+      createdAt: ts,
+    });
+
+    // 5. Audit log.
+    await logEvent(ctx, {
+      companyId: args.companyId,
+      userId,
+      type: "company",
+      name: "company.ownership_transferred",
+      data: {
+        fromUserId: userId,
+        toUserId: args.newOwnerUserId,
+        companyName: company.name,
+      },
+      severity: "warn",
+    });
   },
 });

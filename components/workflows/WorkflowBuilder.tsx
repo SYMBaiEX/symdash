@@ -10,9 +10,15 @@ import {
   type OnConnect,
 } from "@xyflow/react";
 import { useQuery, useMutation, useAction } from "convex/react";
-import { motion, AnimatePresence } from "motion/react";
+import { motion, AnimatePresence, useReducedMotion } from "motion/react";
 import { toast } from "sonner";
-import { Smartphone, Loader2, Play } from "lucide-react";
+import {
+  Smartphone,
+  Loader2,
+  Play,
+  CheckCircle2,
+  TriangleAlert,
+} from "lucide-react";
 
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
@@ -114,7 +120,81 @@ function exampleInputFromSchema(schema: unknown): string {
   return JSON.stringify(example, null, 2);
 }
 
+function WorkflowHealthStrip({
+  empty,
+  selectedNodeLabel,
+  errorCount,
+  warningCount,
+}: {
+  empty: boolean;
+  selectedNodeLabel: string | null;
+  errorCount: number;
+  warningCount: number;
+}) {
+  const issueCount = errorCount + warningCount;
+  const headline = empty
+    ? "Add a starting node"
+    : errorCount > 0
+      ? `${errorCount} publish blocker${errorCount === 1 ? "" : "s"}`
+      : warningCount > 0
+        ? `${warningCount} workflow warning${warningCount === 1 ? "" : "s"}`
+        : selectedNodeLabel
+          ? `Inspecting ${selectedNodeLabel}`
+          : "Flow is ready for editing";
+  const detail = empty
+    ? "Start with a Trigger, Schedule, or Webhook, then chain actions from there."
+    : errorCount > 0
+      ? "Highlighted nodes are missing required config. Select one to fix it before publishing."
+      : warningCount > 0
+        ? "Warnings will still run, but they usually mean dead ends or disconnected branches."
+        : selectedNodeLabel
+          ? "Use the config rail to tune this node’s fields, notes, and auth links."
+          : "Select a node to configure its fields. The palette stays on the left and validation follows the graph.";
+
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      className="border-b border-border/60 bg-card/20 px-3 py-2 sm:px-4"
+    >
+      <div className="flex flex-wrap items-start gap-3">
+        <span
+          aria-hidden
+          className={cn(
+            "mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-xl ring-1",
+            empty || errorCount > 0
+              ? "bg-destructive/10 text-destructive ring-destructive/25"
+              : warningCount > 0
+                ? "bg-[var(--color-status-warning)]/12 text-[var(--color-status-warning)] ring-[var(--color-status-warning)]/25"
+                : "bg-[var(--chart-4)]/10 text-[var(--chart-4)] ring-[var(--chart-4)]/25",
+          )}
+        >
+          {empty || errorCount > 0 ? (
+            <TriangleAlert className="size-4" />
+          ) : (
+            <CheckCircle2 className="size-4" />
+          )}
+        </span>
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="text-sm font-semibold text-foreground">{headline}</p>
+            {issueCount > 0 ? (
+              <span className="rounded-full border border-white/[0.08] bg-white/[0.03] px-2 py-0.5 text-[10px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
+                {issueCount} issue{issueCount === 1 ? "" : "s"}
+              </span>
+            ) : null}
+          </div>
+          <p className="mt-1 text-[11px] leading-snug text-muted-foreground">
+            {detail}
+          </p>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function BuilderInner({ workflowId, onBack }: WorkflowBuilderProps) {
+  const prefersReducedMotion = useReducedMotion();
   const data = useQuery(api.workflows.getWorkflow, { workflowId });
 
   const [nodes, setNodes, onNodesChange] = useNodesState<AppNode>([]);
@@ -666,9 +746,26 @@ function BuilderInner({ workflowId, onBack }: WorkflowBuilderProps) {
   // ── Loading / not-found ──
   if (data === undefined) {
     return (
-      <div className="flex flex-1 items-center justify-center">
-        <Loader2 className="size-5 animate-spin text-muted-foreground" aria-hidden />
-        <span className="sr-only">Loading workflow…</span>
+      <div className="flex flex-1 p-4 sm:p-6">
+        <div
+          role="status"
+          aria-busy="true"
+          className="glass-panel flex w-full flex-col gap-4 rounded-2xl border border-white/[0.08] p-4 sm:p-5"
+        >
+          <span className="sr-only">Loading workflow…</span>
+          <div className="flex items-center gap-3">
+            <div className="size-10 rounded-xl bg-white/[0.06] motion-safe:animate-pulse" />
+            <div className="space-y-2">
+              <div className="h-4 w-40 rounded bg-white/[0.06] motion-safe:animate-pulse" />
+              <div className="h-3 w-28 rounded bg-white/[0.05] motion-safe:animate-pulse" />
+            </div>
+          </div>
+          <div className="grid gap-3 lg:grid-cols-[16rem_minmax(0,1fr)_18rem]">
+            <div className="h-52 rounded-2xl border border-white/[0.06] bg-white/[0.03] motion-safe:animate-pulse" />
+            <div className="h-52 rounded-2xl border border-white/[0.06] bg-white/[0.03] motion-safe:animate-pulse lg:h-[22rem]" />
+            <div className="hidden h-52 rounded-2xl border border-white/[0.06] bg-white/[0.03] motion-safe:animate-pulse lg:block" />
+          </div>
+        </div>
       </div>
     );
   }
@@ -713,6 +810,13 @@ function BuilderInner({ workflowId, onBack }: WorkflowBuilderProps) {
         onTestRun={openTestDialog}
         onToggleStatus={doToggleStatus}
         togglingStatus={togglingStatus}
+      />
+
+      <WorkflowHealthStrip
+        empty={nodes.length === 0}
+        selectedNodeLabel={selectedNode?.data.label ?? null}
+        errorCount={validation.errorCount}
+        warningCount={validation.warningCount}
       />
 
       {/* Mobile control bar (palette/config toggles + test run). */}
@@ -761,7 +865,7 @@ function BuilderInner({ workflowId, onBack }: WorkflowBuilderProps) {
         </aside>
 
         {/* Canvas. */}
-        <main className="relative min-h-0 min-w-0 flex-1">
+        <section className="relative min-h-0 min-w-0 flex-1" aria-label="Workflow canvas">
           <WorkflowCanvas
             nodes={nodes}
             edges={edges}
@@ -803,7 +907,7 @@ function BuilderInner({ workflowId, onBack }: WorkflowBuilderProps) {
             validation={validation}
             empty={nodes.length === 0}
           />
-        </main>
+        </section>
 
         {/* Config — desktop rail. */}
         <aside className="hidden w-72 shrink-0 border-l border-border/60 xl:flex xl:flex-col">
@@ -836,10 +940,14 @@ function BuilderInner({ workflowId, onBack }: WorkflowBuilderProps) {
                 className="absolute inset-0 bg-background/60 backdrop-blur-sm"
               />
               <motion.div
-                initial={{ x: mobilePanel === "palette" ? "-100%" : "100%" }}
+                initial={{ x: prefersReducedMotion ? 0 : mobilePanel === "palette" ? "-100%" : "100%" }}
                 animate={{ x: 0 }}
-                exit={{ x: mobilePanel === "palette" ? "-100%" : "100%" }}
-                transition={{ type: "spring", stiffness: 380, damping: 38 }}
+                exit={{ x: prefersReducedMotion ? 0 : mobilePanel === "palette" ? "-100%" : "100%" }}
+                transition={
+                  prefersReducedMotion
+                    ? { duration: 0 }
+                    : { type: "spring", stiffness: 380, damping: 38 }
+                }
                 className={cn(
                   "glass-panel relative z-10 h-full w-[min(20rem,82vw)] shadow-2xl",
                   mobilePanel === "palette" ? "mr-auto" : "ml-auto",

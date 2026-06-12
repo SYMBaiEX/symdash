@@ -18,6 +18,7 @@ import {
   encryptTokenBlob,
   decryptTokenBlob,
   type OAuthProviderConfig,
+  type OAuthTokens,
 } from "./lib/integrationOAuth";
 
 // ---------------------------------------------------------------------------
@@ -1060,6 +1061,104 @@ function oauthRedirectUri(): string {
   return `${site.replace(/\/$/, "")}/integrations/callback`;
 }
 
+// ── PKCE (RFC 7636, S256) ────────────────────────────────────────────────────
+// The Convex V8 runtime ships Web Crypto, so the verifier/challenge derive
+// without any node:crypto shim. base64url has no padding and uses -/_ .
+
+function base64UrlEncode(bytes: Uint8Array): string {
+  let bin = "";
+  for (const b of bytes) bin += String.fromCharCode(b);
+  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+/** 43-char code_verifier from 32 random bytes (unreserved base64url charset). */
+function generateCodeVerifier(): string {
+  const bytes = new Uint8Array(32);
+  crypto.getRandomValues(bytes);
+  return base64UrlEncode(bytes);
+}
+
+/** code_challenge = base64url(SHA-256(verifier)) for the S256 method. */
+async function deriveCodeChallenge(verifier: string): Promise<string> {
+  const digest = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(verifier),
+  );
+  return base64UrlEncode(new Uint8Array(digest));
+}
+
+/**
+ * Authorization-code → token exchange. Delegates to the shared `exchangeCode`
+ * when there's no PKCE verifier (in-flight rows minted before PKCE shipped);
+ * otherwise POSTs the same body plus `code_verifier` so the provider can match
+ * the `code_challenge` from startOAuth. The shared helper's body shape is
+ * mirrored here because it doesn't accept an extra-params override.
+ */
+async function exchangeCodeWithPkce(
+  cfg: OAuthProviderConfig,
+  args: {
+    code: string;
+    clientId: string;
+    clientSecret: string;
+    redirectUri: string;
+    codeVerifier?: string;
+  },
+): Promise<OAuthTokens> {
+  if (!args.codeVerifier) {
+    return exchangeCode(cfg, {
+      code: args.code,
+      clientId: args.clientId,
+      clientSecret: args.clientSecret,
+      redirectUri: args.redirectUri,
+    });
+  }
+
+  const res = await fetch(cfg.tokenUrl, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/x-www-form-urlencoded",
+      Accept: "application/json", // GitHub returns form-encoding without this
+    },
+    body: new URLSearchParams({
+      grant_type: "authorization_code",
+      code: args.code,
+      client_id: args.clientId,
+      client_secret: args.clientSecret,
+      redirect_uri: args.redirectUri,
+      code_verifier: args.codeVerifier,
+    }).toString(),
+  });
+  const data = (await res.json().catch(() => ({}))) as {
+    ok?: boolean;
+    error?: string;
+    error_description?: string;
+    access_token?: string;
+    refresh_token?: string;
+    token_type?: string;
+    scope?: string;
+    expires_in?: number;
+    refresh_token_expires_in?: number;
+  };
+  if (!res.ok || data.error || data.ok === false || !data.access_token) {
+    throw new Error(
+      data.error_description ??
+        data.error ??
+        `${cfg.integrationKey} token endpoint returned HTTP ${res.status}`,
+    );
+  }
+  const ts = Date.now();
+  return {
+    accessToken: data.access_token,
+    refreshToken: data.refresh_token,
+    tokenType: data.token_type,
+    scope: data.scope,
+    expiresAt: data.expires_in ? ts + data.expires_in * 1000 : undefined,
+    refreshExpiresAt: data.refresh_token_expires_in
+      ? ts + data.refresh_token_expires_in * 1000
+      : undefined,
+  };
+}
+
 /**
  * Resolve a provider's OAuth config: the static registry covers catalog
  * providers; DB-registered custom providers (integrationProviders.oauth)
@@ -1115,6 +1214,7 @@ export const createOAuthState = internalMutation({
     integrationKey: v.string(),
     userId: v.id("users"),
     returnOrigin: v.string(),
+    codeVerifier: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     await ctx.db.insert("integrationOAuthStates", {
@@ -1140,6 +1240,8 @@ export const consumeOAuthState = internalMutation({
       integrationKey: row.integrationKey,
       userId: row.userId,
       returnOrigin: row.returnOrigin,
+      // Absent on in-flight rows minted before PKCE shipped (backward compat).
+      codeVerifier: row.codeVerifier,
     };
   },
 });
@@ -1190,12 +1292,15 @@ export const startOAuth = action({
     if (!userId) throw new Error("Not signed in.");
 
     const state = `${crypto.randomUUID()}${crypto.randomUUID()}`.replace(/-/g, "");
+    const codeVerifier = generateCodeVerifier();
+    const codeChallenge = await deriveCodeChallenge(codeVerifier);
     await ctx.runMutation(internal.integrations.createOAuthState, {
       state,
       companyId: args.companyId,
       integrationKey: args.integrationKey,
       userId,
       returnOrigin: args.returnOrigin,
+      codeVerifier,
     });
 
     const params = new URLSearchParams({
@@ -1204,6 +1309,8 @@ export const startOAuth = action({
       scope: cfg.scopes.join(cfg.scopeDelimiter),
       state,
       response_type: "code",
+      code_challenge: codeChallenge,
+      code_challenge_method: "S256",
     });
     return { configured: true, url: `${cfg.authorizationUrl}?${params.toString()}` };
   },
@@ -1220,6 +1327,9 @@ export const completeOAuth = internalAction({
     companyId: v.id("companies"),
     integrationKey: v.string(),
     code: v.string(),
+    // PKCE verifier from the consumed state row; absent on in-flight rows
+    // minted before PKCE shipped, so the exchange stays backward compatible.
+    codeVerifier: v.optional(v.string()),
   },
   handler: async (ctx, args): Promise<{ ok: boolean; error?: string }> => {
     const cfg = OAUTH_PROVIDERS[args.integrationKey];
@@ -1229,11 +1339,12 @@ export const completeOAuth = internalAction({
     if (!clientId || !clientSecret) return { ok: false, error: "not_configured" };
 
     try {
-      const tokens = await exchangeCode(cfg, {
+      const tokens = await exchangeCodeWithPkce(cfg, {
         code: args.code,
         clientId,
         clientSecret,
         redirectUri: oauthRedirectUri(),
+        codeVerifier: args.codeVerifier,
       });
       const account = await cfg.identify(tokens.accessToken).catch(() => null);
       await ctx.runMutation(internal.credentials.storeOAuthCredential, {

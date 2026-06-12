@@ -17,7 +17,7 @@ export function ResetPasswordForm() {
   const [state, action, pending] = useActionState(submitPasswordReset, AUTH_INITIAL);
 
   return (
-    <div className="relative min-h-screen w-full bg-starfield flex items-center justify-center px-4 py-12 overflow-hidden">
+    <main className="relative min-h-screen w-full bg-starfield flex items-center justify-center px-4 py-12 overflow-hidden">
       <div className="pointer-events-none absolute inset-0 overflow-hidden">
         <div className="absolute -top-40 left-1/2 -translate-x-1/2 w-[600px] h-[400px] rounded-full bg-primary/12 blur-[120px]" />
       </div>
@@ -62,11 +62,13 @@ export function ResetPasswordForm() {
                   autoFocus
                   required
                   placeholder="At least 8 characters"
+                  aria-invalid={!!state.error}
+                  aria-describedby={state.error ? "reset-password-error" : undefined}
                   className={inputCls}
                 />
               </div>
               {state.error && (
-                <p className="rounded-xl bg-destructive/10 px-3 py-2 text-xs text-destructive ring-1 ring-destructive/20" role="alert">
+                <p id="reset-password-error" className="rounded-xl bg-destructive/10 px-3 py-2 text-xs text-destructive ring-1 ring-destructive/20" role="alert">
                   {state.error}
                 </p>
               )}
@@ -77,7 +79,7 @@ export function ResetPasswordForm() {
           )}
         </div>
       </motion.div>
-    </div>
+    </main>
   );
 }
 
