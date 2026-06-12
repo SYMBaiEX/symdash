@@ -1645,6 +1645,23 @@ export default defineSchema({
     .index("by_scope", ["scope", "scopeId"]),
 
   /**
+   * Per-user RealtimeKit participant authToken cache. Tokens are reusable JWTs
+   * ("a participant can join multiple live sessions of the same meeting over
+   * time"), so `voice.getToken` mints ONCE per (user, meeting) and reuses the
+   * cached token until its JWT `exp` — skipping the Add-Participant REST
+   * round-trip on repeat joins. Access is still re-checked on every getToken;
+   * only the mint is cached. `preset` (host↔member) changes invalidate the row;
+   * a recreated meeting gets a new meetingId, so its cache misses and re-mints.
+   */
+  voiceParticipantTokens: defineTable({
+    userId: v.id("users"),
+    meetingId: v.string(),
+    preset: v.string(),
+    token: v.string(),
+    expiresAt: v.number(), // ms epoch, decoded from the token's JWT `exp`
+  }).index("by_user_meeting", ["userId", "meetingId"]),
+
+  /**
    * Post-call AI summaries (RealtimeKit `summarize_on_end` → webhook). Stored
    * per call target so the conversation can surface "what was discussed".
    */

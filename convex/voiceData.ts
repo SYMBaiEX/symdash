@@ -162,6 +162,55 @@ export const resolveCallTarget = internalQuery({
 });
 
 /**
+ * Per-user RealtimeKit participant-token cache (schema: voiceParticipantTokens).
+ * Read by the getToken action to reuse a still-valid token instead of re-minting
+ * via the Add-Participant REST call on every join. Returns the row or null;
+ * expiry is judged by the caller (an action, where Date.now() is available).
+ */
+export const getCachedVoiceToken = internalQuery({
+  args: { userId: v.id("users"), meetingId: v.string() },
+  handler: async (ctx, args) => {
+    const row = await ctx.db
+      .query("voiceParticipantTokens")
+      .withIndex("by_user_meeting", (q) =>
+        q.eq("userId", args.userId).eq("meetingId", args.meetingId),
+      )
+      .first();
+    return row
+      ? { token: row.token, preset: row.preset, expiresAt: row.expiresAt }
+      : null;
+  },
+});
+
+/** Upsert the cached participant token for a (user, meeting). */
+export const cacheVoiceToken = internalMutation({
+  args: {
+    userId: v.id("users"),
+    meetingId: v.string(),
+    preset: v.string(),
+    token: v.string(),
+    expiresAt: v.number(),
+  },
+  handler: async (ctx, args) => {
+    const existing = await ctx.db
+      .query("voiceParticipantTokens")
+      .withIndex("by_user_meeting", (q) =>
+        q.eq("userId", args.userId).eq("meetingId", args.meetingId),
+      )
+      .first();
+    if (existing) {
+      await ctx.db.patch(existing._id, {
+        preset: args.preset,
+        token: args.token,
+        expiresAt: args.expiresAt,
+      });
+    } else {
+      await ctx.db.insert("voiceParticipantTokens", args);
+    }
+  },
+});
+
+/**
  * Bind a freshly-created RealtimeKit meeting id to a call target. Idempotent:
  * if a meeting is already bound (a concurrent joiner won the race) we keep the
  * existing one. Also records a `callMeetings` mapping for webhook reconciliation.

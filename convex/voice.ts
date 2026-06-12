@@ -34,6 +34,23 @@ function unwrap<T>(json: unknown): T {
   return (j?.data ?? j?.result ?? (j as T)) as T;
 }
 
+/**
+ * Decode a JWT's `exp` claim (seconds) to epoch ms. Returns null if the token
+ * isn't a parseable JWT — callers then skip caching and re-mint next time.
+ */
+function jwtExpMs(token: string): number | null {
+  const parts = token.split(".");
+  if (parts.length < 2) return null;
+  try {
+    const b64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+    const padded = b64 + "=".repeat((4 - (b64.length % 4)) % 4);
+    const exp = (JSON.parse(atob(padded)) as { exp?: number }).exp;
+    return typeof exp === "number" ? exp * 1000 : null;
+  } catch {
+    return null;
+  }
+}
+
 export const getToken = action({
   args: {
     scope: v.union(v.literal("room"), v.literal("dm"), v.literal("group")),
@@ -132,15 +149,40 @@ export const getToken = action({
       meetingId = bound.meetingId;
     }
 
-    // 2) Add this user as a participant → returns their join authToken.
+    // 2) Reuse a still-valid cached participant token, or mint a new one.
+    //    RealtimeKit tokens are reusable JWTs ("a participant can join multiple
+    //    live sessions of the same meeting over time"), so we mint ONCE per
+    //    (user, meeting) and skip the Add-Participant REST call on repeat joins.
+    //    Access is still re-checked above on EVERY call (resolveCallTarget);
+    //    only the token mint is cached. A recreated meeting has a new meetingId,
+    //    so its cache misses and re-mints; a preset (host↔member) change too.
     const preset = resolved.isHost ? hostPreset : memberPreset;
+    const identity = String(resolved.userId);
+
+    const cached = await ctx.runQuery(internal.voiceData.getCachedVoiceToken, {
+      userId: resolved.userId,
+      meetingId,
+    });
+    if (
+      cached &&
+      cached.preset === preset &&
+      cached.expiresAt > Date.now() + 5 * 60_000
+    ) {
+      return {
+        configured: true,
+        token: cached.token,
+        identity,
+        displayName: resolved.displayName,
+      };
+    }
+
     const res = await fetch(`${base}/meetings/${meetingId}/participants`, {
       method: "POST",
       headers,
       body: JSON.stringify({
         name: resolved.displayName,
         preset_name: preset,
-        custom_participant_id: String(resolved.userId),
+        custom_participant_id: identity,
       }),
     });
     if (!res.ok) {
@@ -150,10 +192,23 @@ export const getToken = action({
     }
     const participant = unwrap<{ token: string }>(await res.json());
 
+    // Cache the token until its JWT `exp` so future joins reuse it. If the exp
+    // can't be decoded we simply don't cache (next join re-mints — safe).
+    const expiresAt = jwtExpMs(participant.token);
+    if (expiresAt) {
+      await ctx.runMutation(internal.voiceData.cacheVoiceToken, {
+        userId: resolved.userId,
+        meetingId,
+        preset,
+        token: participant.token,
+        expiresAt,
+      });
+    }
+
     return {
       configured: true,
       token: participant.token,
-      identity: String(resolved.userId),
+      identity,
       displayName: resolved.displayName,
     };
   },
