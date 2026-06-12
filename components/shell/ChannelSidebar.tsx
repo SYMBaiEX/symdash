@@ -812,9 +812,6 @@ export function ChannelSidebar({
                     <button
                       type="button"
                       onClick={() => enterVoice(room.id, room.name)}
-                      onPointerEnter={() =>
-                        voice.prewarm({ scope: "room", id: room.id })
-                      }
                       aria-current={selected ? "page" : undefined}
                       className={cn(
                         "group flex min-h-10 w-full items-center gap-2.5 rounded-xl py-2 pl-2.5 pr-8 text-left text-sm font-medium transition-colors",
