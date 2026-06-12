@@ -700,9 +700,30 @@ function normalizeUrl(input: string): string | null {
 }
 
 function BrowserFrame({ initialUrl }: { initialUrl: string }) {
-  const [url, setUrl] = React.useState(initialUrl);
-  const [draft, setDraft] = React.useState(initialUrl);
+  // Simple history stack: back/forward navigate within it; navigating to a new
+  // URL pushes a new entry (truncating any forward history, browser-style).
+  const [history, setHistory] = React.useState<string[]>(
+    initialUrl ? [initialUrl] : [],
+  );
+  const [histIdx, setHistIdx] = React.useState(0);
+  const url = history[histIdx] ?? "";
+  const [draft, setDraft] = React.useState(url);
   const [nonce, setNonce] = React.useState(0);
+
+  // Sync the address bar when history navigation changes the url.
+  React.useEffect(() => {
+    setDraft(history[histIdx] ?? "");
+  }, [histIdx, history]);
+
+  const navigate = (next: string) => {
+    setHistory((h) => {
+      const truncated = h.slice(0, histIdx + 1);
+      return [...truncated, next];
+    });
+    setHistIdx((i) => i + 1);
+    setDraft(next);
+    setNonce((n) => n + 1);
+  };
 
   const go = (e: React.FormEvent) => {
     e.preventDefault();
@@ -711,10 +732,26 @@ function BrowserFrame({ initialUrl }: { initialUrl: string }) {
       toast.error("Enter a valid http(s) URL.");
       return;
     }
-    setUrl(next);
-    setDraft(next);
-    setNonce((n) => n + 1);
+    if (next === url) {
+      // Reload same URL.
+      setNonce((n) => n + 1);
+      return;
+    }
+    navigate(next);
   };
+
+  const canBack = histIdx > 0;
+  const canForward = histIdx < history.length - 1;
+
+  const goBack = () => {
+    if (canBack) setHistIdx((i) => i - 1);
+  };
+  const goForward = () => {
+    if (canForward) setHistIdx((i) => i + 1);
+  };
+
+  const navBtnCls =
+    "flex size-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted/40 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-30";
 
   return (
     <div className="flex h-full flex-col">
@@ -723,11 +760,32 @@ function BrowserFrame({ initialUrl }: { initialUrl: string }) {
         onSubmit={go}
         className="flex items-center gap-1 border-b border-border/60 px-2 py-1.5"
       >
+        {/* Back */}
+        <button
+          type="button"
+          onClick={goBack}
+          disabled={!canBack}
+          aria-label="Back"
+          className={navBtnCls}
+        >
+          <Lucide.ArrowLeft className="size-3.5" aria-hidden />
+        </button>
+        {/* Forward */}
+        <button
+          type="button"
+          onClick={goForward}
+          disabled={!canForward}
+          aria-label="Forward"
+          className={navBtnCls}
+        >
+          <Lucide.ArrowRight className="size-3.5" aria-hidden />
+        </button>
+        {/* Reload */}
         <button
           type="button"
           onClick={() => setNonce((n) => n + 1)}
           aria-label="Reload"
-          className="flex size-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted/40 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className={navBtnCls}
         >
           <Lucide.RotateCw className="size-3.5" aria-hidden />
         </button>
@@ -744,9 +802,9 @@ function BrowserFrame({ initialUrl }: { initialUrl: string }) {
         <button
           type="submit"
           aria-label="Go"
-          className="flex size-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted/40 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className={navBtnCls}
         >
-          <Lucide.ArrowRight className="size-3.5" aria-hidden />
+          <Lucide.CornerDownLeft className="size-3.5" aria-hidden />
         </button>
         {url && (
           <a
@@ -754,7 +812,7 @@ function BrowserFrame({ initialUrl }: { initialUrl: string }) {
             target="_blank"
             rel="noopener noreferrer"
             aria-label="Open in new tab"
-            className="flex size-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted/40 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className={navBtnCls}
           >
             <Lucide.ExternalLink className="size-3.5" aria-hidden />
           </a>
@@ -768,7 +826,7 @@ function BrowserFrame({ initialUrl }: { initialUrl: string }) {
             key={`${url}#${nonce}`}
             title="Built-in browser"
             src={url}
-            sandbox="allow-scripts allow-same-origin allow-popups allow-forms allow-presentation"
+            sandbox="allow-scripts allow-popups allow-forms allow-presentation"
             referrerPolicy="no-referrer"
             className="h-full w-full border-0"
           />

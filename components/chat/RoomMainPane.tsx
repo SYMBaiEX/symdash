@@ -3,7 +3,7 @@
 import * as React from "react";
 import { motion, useReducedMotion } from "motion/react";
 import { useQuery, useMutation } from "convex/react";
-import { Hash, Users, MessagesSquare, Loader2, Sparkles } from "lucide-react";
+import { Hash, Users, MessagesSquare, Loader2, Sparkles, ChevronUp } from "lucide-react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { cn } from "@/lib/utils";
@@ -52,9 +52,10 @@ export function RoomMainPane({
   const artifacts = useArtifactViewer();
 
   const room = useQuery(api.rooms.getRoom, roomId ? { roomId } : "skip");
+  const [limit, setLimit] = React.useState(80);
   const messages = useQuery(
     api.rooms.listMessages,
-    roomId ? { roomId, limit: 80 } : "skip",
+    roomId ? { roomId, limit } : "skip",
   ) as MessageLite[] | undefined;
   const crew = useQuery(api.world.agentViews, { companyId });
   const markRead = useMutation(api.rooms.markRead);
@@ -73,11 +74,42 @@ export function RoomMainPane({
 
   const memberCount = room?.agents.length ?? 0;
 
+  // Reset limit when room changes so we don't carry a large limit to a new room.
+  React.useEffect(() => {
+    setLimit(80);
+  }, [roomId]);
+
   // ---- Auto-scroll + markRead on mount and on every new message ----------
   const count = messages?.length ?? 0;
   const lastMsgId =
     messages && messages.length ? messages[messages.length - 1].id : null;
   const { scrollRef, contentRef } = useStickyScroll(count, roomId);
+
+  // Stable scroll position when older messages prepend: record scroll offset
+  // before expanding, then restore it after React commits the new DOM.
+  const prevScrollHeight = React.useRef<number | null>(null);
+
+  const loadEarlier = React.useCallback(() => {
+    // Snapshot scroll height before the state change so we can restore position
+    // after Convex returns extra messages and React re-renders.
+    if (scrollRef.current) {
+      prevScrollHeight.current = scrollRef.current.scrollHeight;
+    }
+    setLimit((l) => l + 80);
+  }, [scrollRef]);
+
+  // After messages prepend, push the viewport down by the height delta so the
+  // previously-visible content stays on screen.
+  React.useEffect(() => {
+    if (prevScrollHeight.current == null) return;
+    const el = scrollRef.current;
+    if (!el) return;
+    const delta = el.scrollHeight - prevScrollHeight.current;
+    if (delta > 0) {
+      el.scrollTop += delta;
+    }
+    prevScrollHeight.current = null;
+  }, [messages, scrollRef]);
 
   React.useEffect(() => {
     if (roomId) void markRead({ roomId }).catch(() => {});
@@ -179,6 +211,19 @@ export function RoomMainPane({
         aria-label="Message transcript"
       >
         <div ref={contentRef} className="flex min-h-full flex-col">
+        {/* Load Earlier — shown when we've loaded the max and might have more */}
+        {!loadingMessages && messages && messages.length >= limit && (
+          <div className="flex justify-center py-2">
+            <button
+              type="button"
+              onClick={loadEarlier}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-primary/25 bg-primary/8 px-3 py-1.5 text-xs font-medium text-primary/80 transition-colors hover:bg-primary/15 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <ChevronUp className="size-3.5" aria-hidden />
+              Load earlier
+            </button>
+          </div>
+        )}
         {loadingMessages ? (
           <TranscriptSkeleton reduceMotion={!!reduceMotion} />
         ) : count === 0 ? (

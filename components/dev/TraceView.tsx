@@ -540,7 +540,8 @@ function FilteredEmpty() {
 // ---------------------------------------------------------------------------
 
 function TelemetryTab({ companyId }: { companyId: Id<"companies"> }) {
-  const events = useQuery(api.telemetry.recent, { companyId, limit: 200 }) as
+  const [limit, setLimit] = React.useState(200);
+  const events = useQuery(api.telemetry.recent, { companyId, limit }) as
     | TelemetryEvent[]
     | undefined;
   const reduce = useReducedMotion();
@@ -793,6 +794,19 @@ function TelemetryTab({ companyId }: { companyId: Id<"companies"> }) {
                 <kbd className="rounded-[4px] border border-white/10 bg-white/[0.04] px-1">esc</kbd>
                 <span>collapse</span>
               </div>
+              {/* Load More — only shown when there might be more events */}
+              {events && events.length >= limit && (
+                <div className="flex justify-center px-3 pb-3">
+                  <button
+                    type="button"
+                    onClick={() => setLimit((l) => l + 200)}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-primary/30 bg-primary/10 px-3 py-1.5 text-sm font-medium text-primary transition-colors hover:bg-primary/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <Layers aria-hidden className="size-3.5" />
+                    Load more
+                  </button>
+                </div>
+              )}
             </motion.div>
           )}
         </AnimatePresence>

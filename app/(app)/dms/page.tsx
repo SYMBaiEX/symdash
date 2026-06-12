@@ -585,6 +585,13 @@ function AgentPicker({
     workspaceId ? { workspaceId } : "skip",
   ) as Array<{ _id: Id<"companies">; name: string }> | undefined;
 
+  // Pre-load the crew for the selected server so we can resolve the real agent
+  // name/role when a new DM room is created (fixing the "Direct message" stub).
+  const serverCrew = useQuery(
+    api.world.agentViews,
+    serverId ? { companyId: serverId } : "skip",
+  ) as Array<{ id: Id<"agents">; name: string; roleKey: string; isCeo: boolean; state: string | null }> | undefined;
+
   const servers = React.useMemo(() => {
     const byId = new Map<string, { id: Id<"companies">; name: string }>();
     for (const d of agentDms) {
@@ -624,17 +631,21 @@ function AgentPicker({
               onStarted(existing);
               return;
             }
-            // New room — synthesize a minimal row from the picked server.
+            // New room — look up the real agent from the pre-loaded crew so we
+            // show the agent's actual name instead of the "Direct message" stub.
             const server = servers.find((s) => String(s.id) === String(serverId));
+            const crewAgent = agentId
+              ? (serverCrew ?? []).find((a) => String(a.id) === String(agentId))
+              : undefined;
             onStarted({
               id: roomId,
               companyId: serverId,
               companyName: server?.name ?? "Server",
               agentId,
-              agentName: "Direct message",
-              agentRole: null,
-              agentIsCeo: false,
-              agentState: null,
+              agentName: crewAgent?.name ?? "Agent",
+              agentRole: crewAgent?.roleKey ?? null,
+              agentIsCeo: crewAgent?.isCeo ?? false,
+              agentState: crewAgent?.state ?? null,
               avatarUrl: null,
               accentColor: null,
               lastMessageAt: Date.now(),

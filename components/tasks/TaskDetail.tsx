@@ -370,6 +370,8 @@ const ARTIFACT_ICON: Record<string, React.ComponentType<{ className?: string }>>
   text: FileText,
   markdown: FileText,
   json: Code2,
+  html: Code2,
+  code: Code2,
   report: FileText,
   url: ExternalLink,
   listing: FileText,
@@ -448,6 +450,22 @@ function ArtifactCard({ artifact }: { artifact: Doc<"artifacts"> }) {
                     }
                   })()}
                 </pre>
+              ) : null}
+              {artifact.kind === "code" && artifact.content ? (
+                <pre className="max-h-48 overflow-x-auto whitespace-pre-wrap rounded-xl bg-black/20 p-3 font-mono text-xs leading-relaxed text-muted-foreground">
+                  {artifact.content}
+                </pre>
+              ) : null}
+              {artifact.kind === "html" && artifact.content ? (
+                <div className="flex flex-col gap-2">
+                  <p className="text-[11px] text-muted-foreground/70 italic">
+                    HTML — open in Artifacts panel to preview
+                  </p>
+                  <pre className="max-h-48 overflow-x-auto whitespace-pre-wrap rounded-xl bg-black/20 p-3 font-mono text-xs leading-relaxed text-muted-foreground">
+                    {artifact.content.slice(0, 800)}
+                    {artifact.content.length > 800 ? "\n…" : ""}
+                  </pre>
+                </div>
               ) : null}
               {(artifact.kind === "markdown" ||
                 artifact.kind === "report" ||
@@ -834,13 +852,16 @@ export function TaskDetail({ taskId }: { taskId: Id<"tasks"> }) {
   const statusKind = TASK_STATUS_KIND[task.status] ?? "idle";
   const statusLabel = TASK_STATUS_LABEL[task.status] ?? task.status;
 
+  // Backend (tasks.cancel) allows cancel from any non-terminal status.
+  // Backend (tasks.start) accepts draft OR queued.
   const canCancel =
     task.status === "draft" ||
     task.status === "queued" ||
     task.status === "running" ||
+    task.status === "waiting_approval" ||
     task.status === "blocked";
   const canRetry = task.status === "failed" || task.status === "cancelled";
-  const canStart = task.status === "draft";
+  const canStart = task.status === "draft" || task.status === "queued";
   const isTerminal =
     task.status === "completed" ||
     task.status === "failed" ||

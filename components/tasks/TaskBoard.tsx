@@ -19,7 +19,7 @@
  * `selectTask` from both the board cards and the list rows.
  */
 
-import { useMemo } from "react";
+import { useMemo, useState, useCallback } from "react";
 import { useQuery, useMutation } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import type { Id, Doc } from "@/convex/_generated/dataModel";
@@ -42,6 +42,25 @@ import {
   User as UserIcon,
   Inbox,
 } from "lucide-react";
+import {
+  DndContext,
+  DragOverlay,
+  KeyboardSensor,
+  PointerSensor,
+  useSensor,
+  useSensors,
+  closestCenter,
+  type DragStartEvent,
+  type DragEndEvent,
+  type DragOverEvent,
+} from "@dnd-kit/core";
+import {
+  SortableContext,
+  sortableKeyboardCoordinates,
+  useSortable,
+  verticalListSortingStrategy,
+} from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
 
 import { cn } from "@/lib/utils";
 import type { TaskStatus, Priority, RiskLevel } from "@/lib/types";
@@ -238,6 +257,29 @@ const PRIORITY_WEIGHT: Record<Priority, number> = {
 };
 
 // ---------------------------------------------------------------------------
+// Legal drag-drop transitions.
+// The public API only exposes `start` (draft|queued → queued) and `cancel`.
+// There is no public moveColumn mutation yet — cross-column moves are blocked
+// for other transitions (backend handoff needed: see StructuredOutput handoffs).
+// ---------------------------------------------------------------------------
+
+/** Returns the public mutation key to call when dragging fromStatus → toStatus,
+ *  or null if no legal public transition exists. */
+function dragTransition(
+  fromStatus: TaskStatus,
+  toStatus: TaskStatus,
+): "start" | null {
+  if (fromStatus === toStatus) return null; // same column, no-op
+  if (
+    (fromStatus === "draft" || fromStatus === "queued") &&
+    toStatus === "queued"
+  ) {
+    return "start";
+  }
+  return null; // no public mutation covers this transition
+}
+
+// ---------------------------------------------------------------------------
 // useTaskActions — the shared start / cancel / retry mutation trio (one hook so
 // the card and the list row stay behaviorally identical).
 // ---------------------------------------------------------------------------
@@ -247,10 +289,14 @@ function useTaskActions(task: TaskDoc) {
   const cancelTask = useMutation(api.tasks.cancel);
   const retryTask = useMutation(api.tasks.retry);
 
+  // Backend (tasks.start) accepts draft OR queued.
+  // Backend (tasks.cancel) allows cancel from any non-terminal status.
   const canStart = task.status === "draft" || task.status === "queued";
   const canCancel =
+    task.status === "draft" ||
     task.status === "queued" ||
     task.status === "running" ||
+    task.status === "waiting_approval" ||
     task.status === "blocked";
   const canRetry = task.status === "failed" || task.status === "cancelled";
 
@@ -290,10 +336,32 @@ interface TaskCardProps {
   task: TaskDoc;
   agentName?: string;
   onSelect: () => void;
+  /** When true the card is the DragOverlay ghost — no sortable wiring. */
+  isDragOverlay?: boolean;
 }
 
-function TaskCard({ task, agentName, onSelect }: TaskCardProps) {
+function TaskCard({ task, agentName, onSelect, isDragOverlay }: TaskCardProps) {
   const { canStart, canCancel, canRetry, start, cancel, retry } = useTaskActions(task);
+
+  const {
+    attributes,
+    listeners,
+    setNodeRef,
+    transform,
+    transition: sortableTransition,
+    isDragging,
+  } = useSortable({
+    id: task._id,
+    disabled: isDragOverlay,
+    data: { task },
+  });
+
+  const style = isDragOverlay
+    ? undefined
+    : {
+        transform: CSS.Transform.toString(transform),
+        transition: sortableTransition ?? undefined,
+      };
 
   const stop = (fn: () => void) => (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -305,13 +373,15 @@ function TaskCard({ task, agentName, onSelect }: TaskCardProps) {
 
   return (
     <motion.div
-      layout
+      ref={!isDragOverlay ? setNodeRef : undefined}
+      style={style}
+      layout={!isDragOverlay}
       initial={{ opacity: 0, y: 8 }}
-      animate={{ opacity: 1, y: 0 }}
+      animate={{ opacity: isDragging ? 0.35 : 1, y: 0 }}
       exit={{ opacity: 0, scale: 0.96 }}
       transition={{ duration: 0.18, ease: "easeOut" }}
       onClick={onSelect}
-      whileHover={{ y: -2 }}
+      whileHover={!isDragging ? { y: -2 } : undefined}
       role="button"
       tabIndex={0}
       onKeyDown={(e) => {
@@ -321,13 +391,16 @@ function TaskCard({ task, agentName, onSelect }: TaskCardProps) {
         }
       }}
       aria-label={`Open task: ${task.title}`}
+      aria-grabbed={isDragging}
       className={cn(
-        "group relative neu rounded-2xl p-3.5 cursor-pointer",
+        "group relative neu rounded-2xl p-3.5 cursor-grab active:cursor-grabbing",
         "border border-border/40",
         "hover:border-primary/35 hover:shadow-lg hover:ring-1 hover:ring-primary/20",
         "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-        "transition-all duration-150 tactile"
+        "transition-all duration-150 tactile",
+        isDragOverlay && "shadow-2xl ring-2 ring-primary/40 cursor-grabbing rotate-1",
       )}
+      {...(!isDragOverlay ? { ...attributes, ...listeners } : {})}
     >
       {/* Top row: task type chip + priority */}
       <div className="flex items-center justify-between gap-2 mb-2.5">
@@ -482,16 +555,36 @@ interface KanbanColumnProps {
   tasks: TaskDoc[];
   agentMap: Map<string, string>;
   onSelectTask: (id: Id<"tasks">) => void;
+  isDropTarget: boolean;
+  canDrop: boolean;
 }
 
-function KanbanColumn({ column, tasks, agentMap, onSelectTask }: KanbanColumnProps) {
+function KanbanColumn({
+  column,
+  tasks,
+  agentMap,
+  onSelectTask,
+  isDropTarget,
+  canDrop,
+}: KanbanColumnProps) {
+  const taskIds = tasks.map((t) => t._id);
+
   return (
     <div className="flex flex-col min-h-0 h-full w-[82vw] max-w-[300px] shrink-0 snap-start sm:w-auto sm:min-w-[260px]">
       {/* Column header — neumorphic pill */}
       <div className="mb-3">
         <div
-          className="flex items-center justify-between px-3 py-2 rounded-2xl neu border"
-          style={{ borderColor: `color-mix(in oklch, ${column.tint} 25%, transparent)` }}
+          className={cn(
+            "flex items-center justify-between px-3 py-2 rounded-2xl neu border transition-colors duration-150",
+            isDropTarget && canDrop && "ring-2",
+            isDropTarget && !canDrop && "opacity-50",
+          )}
+          style={{
+            borderColor: `color-mix(in oklch, ${column.tint} 25%, transparent)`,
+            ...(isDropTarget && canDrop
+              ? { boxShadow: `0 0 0 2px color-mix(in oklch, ${column.tint} 50%, transparent)` }
+              : {}),
+          }}
         >
           <div className="flex items-center gap-2">
             <span
@@ -524,38 +617,56 @@ function KanbanColumn({ column, tasks, agentMap, onSelectTask }: KanbanColumnPro
         </div>
       </div>
 
-      {/* Lane — glass-inset trough */}
-      <div className="glass-inset rounded-2xl p-2 flex-1 min-h-0 overflow-hidden border border-border/20">
-        <ScrollArea className="h-full">
-          <div className="space-y-2.5 pr-0.5 pb-1">
-            <AnimatePresence initial={false} mode="popLayout">
-              {tasks.length === 0 ? (
-                <motion.div
-                  key="empty"
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  exit={{ opacity: 0 }}
-                  className="text-[11px] text-muted-foreground/35 text-center py-10 italic"
-                >
-                  {column.emptyMsg}
-                </motion.div>
-              ) : (
-                tasks.map((task) => (
-                  <TaskCard
-                    key={task._id}
-                    task={task}
-                    agentName={
-                      task.assignedAgentId
-                        ? agentMap.get(task.assignedAgentId)
-                        : undefined
-                    }
-                    onSelect={() => onSelectTask(task._id)}
-                  />
-                ))
-              )}
-            </AnimatePresence>
-          </div>
-        </ScrollArea>
+      {/* Lane — glass-inset trough, highlighted when valid drop target */}
+      <div
+        className={cn(
+          "glass-inset rounded-2xl p-2 flex-1 min-h-0 overflow-hidden border transition-colors duration-150",
+          isDropTarget && canDrop
+            ? "border-primary/40 bg-primary/[0.04]"
+            : isDropTarget && !canDrop
+              ? "border-destructive/30 bg-destructive/[0.03]"
+              : "border-border/20",
+        )}
+      >
+        <SortableContext items={taskIds} strategy={verticalListSortingStrategy}>
+          <ScrollArea className="h-full">
+            <div className="space-y-2.5 pr-0.5 pb-1">
+              <AnimatePresence initial={false} mode="popLayout">
+                {tasks.length === 0 ? (
+                  <motion.div
+                    key="empty"
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    className={cn(
+                      "text-[11px] text-center py-10 italic transition-colors",
+                      isDropTarget && canDrop
+                        ? "text-primary/50"
+                        : "text-muted-foreground/35",
+                    )}
+                  >
+                    {isDropTarget && canDrop
+                      ? "Drop here"
+                      : column.emptyMsg}
+                  </motion.div>
+                ) : (
+                  tasks.map((task) => (
+                    <TaskCard
+                      key={task._id}
+                      task={task}
+                      agentName={
+                        task.assignedAgentId
+                          ? agentMap.get(task.assignedAgentId)
+                          : undefined
+                      }
+                      onSelect={() => onSelectTask(task._id)}
+                    />
+                  ))
+                )}
+              </AnimatePresence>
+            </div>
+          </ScrollArea>
+        </SortableContext>
       </div>
     </div>
   );
@@ -924,6 +1035,7 @@ function BoardView({ companyId, agents }: { companyId: Id<"companies">; agents: 
   const selectTask = useUIStore((s) => s.selectTask);
   const openCreateTask = useUIStore((s) => s.openCreateTask);
   const board = useQuery(api.tasks.board, { companyId });
+  const startTask = useMutation(api.tasks.start);
 
   const agentMap = useMemo(() => {
     const map = new Map<string, string>();
@@ -933,13 +1045,89 @@ function BoardView({ companyId, agents }: { companyId: Id<"companies">; agents: 
 
   const loading = board === undefined || agents === undefined;
 
+  // Count only the statuses that are actually rendered as board columns so the
+  // header badge matches the visible cards.
   const totalActive = useMemo(() => {
     if (!board) return 0;
-    return (["queued", "running", "waiting_approval", "blocked"] as TaskStatus[]).reduce(
+    return BOARD_STATUSES.reduce(
       (sum, s) => sum + (board[s]?.length ?? 0),
       0,
     );
   }, [board]);
+
+  // ── Drag-and-drop state ──────────────────────────────────────────────────
+  const [activeTask, setActiveTask] = useState<TaskDoc | null>(null);
+  const [overColumnStatus, setOverColumnStatus] = useState<TaskStatus | null>(null);
+
+  // Build a taskId → current status map for quick lookup during drag.
+  const taskStatusMap = useMemo(() => {
+    const map = new Map<string, TaskStatus>();
+    if (!board) return map;
+    for (const status of BOARD_STATUSES) {
+      for (const t of board[status] ?? []) map.set(String(t._id), status);
+    }
+    return map;
+  }, [board]);
+
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 8 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+  );
+
+  const onDragStart = useCallback((event: DragStartEvent) => {
+    const task = event.active.data.current?.task as TaskDoc | undefined;
+    setActiveTask(task ?? null);
+  }, []);
+
+  const onDragOver = useCallback(
+    (event: DragOverEvent) => {
+      const { over } = event;
+      if (!over) { setOverColumnStatus(null); return; }
+      const overId = String(over.id);
+      if ((BOARD_STATUSES as readonly string[]).includes(overId)) {
+        setOverColumnStatus(overId as TaskStatus);
+      } else {
+        setOverColumnStatus(taskStatusMap.get(overId) ?? null);
+      }
+    },
+    [taskStatusMap],
+  );
+
+  const onDragEnd = useCallback(
+    async (event: DragEndEvent) => {
+      const { active, over } = event;
+      setActiveTask(null);
+      setOverColumnStatus(null);
+      if (!over || !active) return;
+
+      const task = active.data.current?.task as TaskDoc | undefined;
+      if (!task) return;
+
+      const fromStatus = task.status as TaskStatus;
+      const overId = String(over.id);
+      const toStatus: TaskStatus = (BOARD_STATUSES as readonly string[]).includes(overId)
+        ? (overId as TaskStatus)
+        : (taskStatusMap.get(overId) ?? fromStatus);
+
+      if (fromStatus === toStatus) return;
+
+      const transition = dragTransition(fromStatus, toStatus);
+      if (!transition) {
+        toast.error(`No action available to move from ${fromStatus} to ${toStatus}.`);
+        return;
+      }
+
+      try {
+        if (transition === "start") {
+          await startTask({ taskId: task._id });
+          toast.success(`"${task.title}" queued to run`);
+        }
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : "Failed to move task");
+      }
+    },
+    [taskStatusMap, startTask],
+  );
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -962,17 +1150,47 @@ function BoardView({ companyId, agents }: { companyId: Id<"companies">; agents: 
           ))}
         </div>
       ) : (
-        <div className="flex flex-1 min-h-0 gap-3 overflow-x-auto pb-3 snap-x snap-mandatory sm:gap-4">
-          {COLUMNS.map((col) => (
-            <KanbanColumn
-              key={col.status}
-              column={col}
-              tasks={board?.[col.status] ?? []}
-              agentMap={agentMap}
-              onSelectTask={selectTask}
-            />
-          ))}
-        </div>
+        <DndContext
+          sensors={sensors}
+          collisionDetection={closestCenter}
+          onDragStart={onDragStart}
+          onDragOver={onDragOver}
+          onDragEnd={onDragEnd}
+        >
+          <div className="flex flex-1 min-h-0 gap-3 overflow-x-auto pb-3 snap-x snap-mandatory sm:gap-4">
+            {COLUMNS.map((col) => {
+              const isDropTarget = overColumnStatus === col.status;
+              const canDrop = activeTask
+                ? dragTransition(activeTask.status as TaskStatus, col.status) !== null
+                : false;
+              return (
+                <KanbanColumn
+                  key={col.status}
+                  column={col}
+                  tasks={board?.[col.status] ?? []}
+                  agentMap={agentMap}
+                  onSelectTask={selectTask}
+                  isDropTarget={isDropTarget}
+                  canDrop={canDrop}
+                />
+              );
+            })}
+          </div>
+          <DragOverlay dropAnimation={{ duration: 150, easing: "ease" }}>
+            {activeTask ? (
+              <TaskCard
+                task={activeTask}
+                agentName={
+                  activeTask.assignedAgentId
+                    ? agentMap.get(activeTask.assignedAgentId)
+                    : undefined
+                }
+                onSelect={() => {}}
+                isDragOverlay
+              />
+            ) : null}
+          </DragOverlay>
+        </DndContext>
       )}
     </div>
   );

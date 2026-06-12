@@ -56,10 +56,10 @@ const TASK_TYPES: { value: string; label: string; icon: string }[] = [
 ];
 
 const PRIORITY_OPTIONS = [
-  { value: "low",      label: "Low",      color: "text-muted-foreground/60" },
-  { value: "normal",   label: "Normal",   color: "text-muted-foreground" },
-  { value: "high",     label: "High",     color: "text-primary" },
-  { value: "critical", label: "Critical", color: "text-destructive" },
+  { value: "low",    label: "Low",    color: "text-muted-foreground/60" },
+  { value: "normal", label: "Normal", color: "text-muted-foreground" },
+  { value: "high",   label: "High",   color: "text-primary" },
+  { value: "urgent", label: "Urgent", color: "text-destructive" },
 ];
 
 const RISK_OPTIONS = [
