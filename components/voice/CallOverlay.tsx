@@ -192,7 +192,7 @@ function OverlayTile({ p, w, h }: { p: VoiceParticipant; w: number; h: number })
   return (
     <div
       data-no-drag
-      className="relative overflow-hidden rounded-lg bg-black"
+      className="relative overflow-hidden rounded-lg bg-background"
       style={{
         width: w,
         height: h,
@@ -213,7 +213,7 @@ function OverlayTile({ p, w, h }: { p: VoiceParticipant; w: number; h: number })
           </span>
         </div>
       )}
-      <span className="absolute bottom-0.5 left-0.5 flex max-w-[calc(100%-0.5rem)] items-center gap-0.5 rounded bg-black/55 px-1 py-px text-[10px] font-medium text-white">
+      <span className="absolute bottom-0.5 left-0.5 flex max-w-[calc(100%-0.5rem)] items-center gap-0.5 rounded bg-background/55 px-1 py-px text-[10px] font-medium text-foreground">
         {p.isMuted && <MicOff className="size-2.5 shrink-0" aria-hidden />}
         <span className="truncate">{p.isLocal ? "You" : p.name}</span>
       </span>
@@ -299,16 +299,16 @@ export function CallOverlay() {
       >
         {/* Glowy-green, depth-y restore pill. */}
         <div
-          className="flex items-center gap-1.5 rounded-full border border-emerald-400/40 py-1.5 pl-2 pr-2.5 backdrop-blur"
+          className="flex items-center gap-1.5 rounded-full border border-primary/40 py-1.5 pl-2 pr-2.5 backdrop-blur"
           style={{
             background:
-              "linear-gradient(145deg, color-mix(in oklch, var(--background) 78%, #10b981 12%), color-mix(in oklch, var(--background) 90%, #059669 6%))",
+              "linear-gradient(145deg, color-mix(in oklch, var(--background) 78%, var(--primary) 12%), color-mix(in oklch, var(--background) 90%, var(--primary) 6%))",
             boxShadow:
-              "0 0 16px rgba(16,185,129,0.5), 0 6px 14px rgba(0,0,0,0.45), inset 0 1px 0 rgba(255,255,255,0.18), inset 0 -1px 2px rgba(0,0,0,0.35)",
+              "0 0 16px color-mix(in oklch, var(--glow) 50%, transparent), 0 6px 14px color-mix(in oklch, var(--background) 0%, transparent 55%), inset 0 1px 0 rgba(255,255,255,0.18), inset 0 -1px 2px rgba(0,0,0,0.35)",
           }}
         >
-          <ChevronLeft className="size-4 text-emerald-300 drop-shadow-[0_0_4px_rgba(16,185,129,0.7)]" aria-hidden />
-          <Video className="size-4 text-emerald-300 drop-shadow-[0_0_4px_rgba(16,185,129,0.7)]" aria-hidden />
+          <ChevronLeft className="size-4 text-primary drop-shadow-[0_0_4px_var(--glow)]" aria-hidden />
+          <Video className="size-4 text-primary drop-shadow-[0_0_4px_var(--glow)]" aria-hidden />
           <span className="text-xs font-semibold tabular-nums text-foreground">
             {voice.participants.length}
           </span>
@@ -436,7 +436,7 @@ export function CallOverlay() {
           onClick={() => void voice.leave()}
           aria-label="Leave call"
           title="Leave call"
-          className="flex size-8 items-center justify-center rounded-lg bg-destructive/90 text-white transition-colors hover:bg-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="flex size-8 items-center justify-center rounded-lg bg-destructive/90 text-destructive-foreground transition-colors hover:bg-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <PhoneOff className="size-4" />
         </button>
@@ -469,7 +469,7 @@ function OverlayCtrl({
         "flex size-8 items-center justify-center rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
         active
           ? accent
-            ? "bg-emerald-500/20 text-emerald-400 hover:bg-emerald-500/30"
+            ? "bg-primary/15 text-primary hover:bg-primary/25"
             : "bg-destructive/15 text-destructive hover:bg-destructive/25"
           : "bg-muted/40 text-muted-foreground hover:bg-muted/70 hover:text-foreground",
       )}

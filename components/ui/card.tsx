@@ -13,7 +13,7 @@ function Card({
       data-size={size}
       className={cn(
         "group/card flex flex-col gap-4 overflow-hidden rounded-2xl bg-card/70 py-4 text-sm text-card-foreground backdrop-blur-sm has-data-[slot=card-footer]:pb-0 has-[>img:first-child]:pt-0 data-[size=sm]:gap-3 data-[size=sm]:py-3 data-[size=sm]:has-data-[slot=card-footer]:pb-0 *:[img:first-child]:rounded-t-2xl *:[img:last-child]:rounded-b-2xl",
-        "border border-white/[0.08] shadow-[inset_0_1px_0_0_color-mix(in_oklch,var(--foreground)_12%,transparent),inset_0_-1px_0_0_oklch(0_0_0/0.3),0_4px_24px_-8px_oklch(0_0_0/0.55),0_1px_0_0_oklch(0_0_0/0.4)]",
+        "border border-border shadow-[inset_0_1px_0_0_color-mix(in_oklch,var(--foreground)_12%,transparent),inset_0_-1px_0_0_black/30,0_4px_24px_-8px_black/55,0_1px_0_0_black/40]",
         className
       )}
       {...props}

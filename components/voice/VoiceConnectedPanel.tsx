@@ -53,21 +53,21 @@ export function VoiceConnectedPanel({ className }: { className?: string }) {
   return (
     <div
       className={cn(
-        "mx-2 mb-2 rounded-lg border border-emerald-500/25 bg-emerald-500/5 p-1.5",
+        "mx-2 mb-2 rounded-lg border border-primary/25 bg-primary/[0.05] p-1.5",
         className,
       )}
     >
       <div className="flex items-center gap-2 px-1">
         {connecting ? (
           <Loader2
-            className="size-4 shrink-0 animate-spin text-emerald-400"
+            className="size-4 shrink-0 animate-spin text-primary"
             aria-hidden
           />
         ) : (
-          <Signal className="size-4 shrink-0 text-emerald-400" aria-hidden />
+          <Signal className="size-4 shrink-0 text-primary" aria-hidden />
         )}
         <div className="min-w-0 flex-1">
-          <p className="truncate text-[11px] font-semibold text-emerald-400">
+          <p className="truncate text-[11px] font-semibold text-primary">
             {connecting ? "Connecting…" : "Voice Connected"}
           </p>
           <p className="truncate text-[11px] text-muted-foreground">
@@ -85,7 +85,7 @@ export function VoiceConnectedPanel({ className }: { className?: string }) {
       </div>
 
       {/* Call controls — their own row under the status. */}
-      <div className="mt-1.5 flex items-center justify-center gap-1.5 border-t border-emerald-500/15 pt-1.5">
+      <div className="mt-1.5 flex items-center justify-center gap-1.5 border-t border-primary/15 pt-1.5">
         <Ctrl
           label={muted ? "Unmute" : "Mute"}
           onClick={() => void toggleMute()}
@@ -139,7 +139,7 @@ function Ctrl({
   label: string;
   onClick: () => void;
   active: boolean;
-  /** When set, the active state reads as positive (emerald) not destructive. */
+  /** When set, the active state reads as positive (primary) not destructive. */
   accent?: boolean;
   children: React.ReactNode;
 }) {
@@ -155,7 +155,7 @@ function Ctrl({
             "flex size-8 shrink-0 items-center justify-center rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
             active
               ? accent
-                ? "bg-emerald-500/15 text-emerald-400 hover:bg-emerald-500/25"
+                ? "bg-primary/15 text-primary hover:bg-primary/25"
                 : "bg-destructive/15 text-destructive hover:bg-destructive/25"
               : "text-muted-foreground hover:bg-muted/50 hover:text-foreground",
           )}

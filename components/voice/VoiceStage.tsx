@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { motion } from "motion/react";
+import { motion, useReducedMotion } from "motion/react";
 import { useQuery } from "convex/react";
 import {
   Headphones,
@@ -267,12 +267,12 @@ export function CallStage({
               className={cn(
                 "flex h-11 items-center gap-2.5 rounded-2xl px-6 text-sm font-semibold transition-all",
                 "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
-                "bg-emerald-500/90 text-white shadow-lg shadow-emerald-500/20 hover:bg-emerald-500 disabled:opacity-60",
+                "bg-emerald-500/90 text-primary-foreground shadow-lg shadow-emerald-500/20 hover:bg-emerald-500 disabled:opacity-60",
               )}
             >
               {hereConnecting ? (
                 <>
-                  <Loader2 className="size-5 animate-spin" /> Connecting…
+                  <Loader2 className="size-5 motion-safe:animate-spin" /> Connecting…
                 </>
               ) : (
                 <>
@@ -340,11 +340,7 @@ export function CallStage({
           onClick={() => setChatOpen(true)}
           aria-label="Open channel chat"
           title="Open channel chat"
-          className="absolute right-0 top-1/2 z-20 flex -translate-y-1/2 items-center gap-1 rounded-l-xl border border-r-0 border-emerald-400/40 bg-card/90 py-2.5 pl-2.5 pr-1.5 text-emerald-300 backdrop-blur transition-colors hover:text-emerald-200"
-          style={{
-            boxShadow:
-              "0 0 14px rgba(16,185,129,0.35), -3px 0 10px rgba(0,0,0,0.45), inset 0 1px 0 rgba(255,255,255,0.12)",
-          }}
+          className="absolute right-0 top-1/2 z-20 flex -translate-y-1/2 items-center gap-1 rounded-l-xl border border-r-0 border-primary/40 bg-card/90 py-2.5 pl-2.5 pr-1.5 text-emerald-300 ring-glow backdrop-blur transition-colors hover:text-emerald-200"
         >
           <ChevronLeft className="size-3.5" aria-hidden />
           <MessageSquare className="size-4" aria-hidden />
@@ -360,9 +356,9 @@ export function CallStage({
             embedded ? "top-2" : "top-[3.75rem]",
           )}
         >
-          <div className="max-w-2xl space-y-0.5 rounded-xl bg-black/70 px-4 py-2 text-center backdrop-blur-sm">
+          <div className="max-w-2xl space-y-0.5 rounded-xl bg-background/80 px-4 py-2 text-center backdrop-blur-md">
             {voice.captions.map((c) => (
-              <p key={c.id} className="text-sm leading-snug text-white">
+              <p key={c.id} className="text-sm leading-snug text-foreground">
                 <span className="font-semibold text-emerald-400">{c.name}: </span>
                 {c.text}
               </p>
@@ -407,7 +403,7 @@ export function ControlBar() {
         type="button"
         onClick={() => void voice.leave()}
         aria-label="Disconnect"
-        className="ml-1 flex h-10 items-center gap-2 rounded-xl bg-destructive/90 px-4 text-sm font-semibold text-white transition-colors hover:bg-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="ml-1 flex h-10 items-center gap-2 rounded-xl bg-destructive/90 px-4 text-sm font-semibold text-primary-foreground transition-colors hover:bg-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         <PhoneOff className="size-4" /> Leave
       </button>
@@ -568,6 +564,7 @@ function Tile({
   const { name, speaking, muted, videoTrack, weak } = tile;
   const hue = agentHue(name);
   const sized = Boolean(width && height);
+  const reducedMotion = useReducedMotion();
   const style: React.CSSProperties | undefined = sized ? { width, height } : undefined;
 
   // Stable so MediaSurface's effect doesn't re-attach the stream every render.
@@ -580,13 +577,15 @@ function Tile({
     return (
       <motion.div
         animate={
-          speaking
+          reducedMotion
+            ? { boxShadow: speaking ? `0 0 0 3px ${hue}` : "0 0 0 1px color-mix(in oklch, var(--border) 80%, transparent)" }
+            : speaking
             ? { boxShadow: `0 0 0 3px ${hue}` }
             : { boxShadow: "0 0 0 1px color-mix(in oklch, var(--border) 80%, transparent)" }
         }
-        transition={{ duration: 0.15 }}
+        transition={{ duration: reducedMotion ? 0 : 0.15 }}
         className={cn(
-          "relative overflow-hidden rounded-xl bg-black",
+          "relative overflow-hidden rounded-xl bg-card",
           !sized && "aspect-video w-56",
         )}
         style={style}
@@ -598,10 +597,10 @@ function Tile({
           className="size-full object-cover -scale-x-100"
           onAspect={onAspect ? handleAspect : undefined}
         />
-        <span className="absolute bottom-1.5 left-1.5 flex max-w-[calc(100%-0.75rem)] items-center gap-1 rounded-md bg-black/60 px-1.5 py-0.5 text-[11px] font-medium text-white">
+        <span className="absolute bottom-1.5 left-1.5 flex max-w-[calc(100%-0.75rem)] items-center gap-1 rounded-md bg-background/70 px-1.5 py-0.5 text-[11px] font-medium text-foreground backdrop-blur-sm">
           {muted && <MicOff className="size-3 shrink-0" aria-label="muted" />}
           {weak && (
-            <WifiOff className="size-3 shrink-0 text-amber-400" aria-label="weak connection" />
+            <WifiOff className="size-3 shrink-0 text-warning" aria-label="weak connection" />
           )}
           <span className="truncate">{name}</span>
         </span>
@@ -614,11 +613,13 @@ function Tile({
   return (
     <motion.div
       animate={
-        speaking
+        reducedMotion
+          ? { boxShadow: speaking ? `0 0 0 3px ${hue}` : "0 0 0 1px color-mix(in oklch, var(--border) 80%, transparent)" }
+          : speaking
           ? { boxShadow: `0 0 0 3px ${hue}, 0 0 22px color-mix(in oklch, ${hue} 45%, transparent)` }
           : { boxShadow: "0 0 0 1px color-mix(in oklch, var(--border) 80%, transparent)" }
       }
-      transition={{ duration: 0.15 }}
+      transition={{ duration: reducedMotion ? 0 : 0.15 }}
       className={cn(
         "relative flex flex-col items-center justify-center gap-2 overflow-hidden rounded-xl bg-card/40",
         !sized && "h-32 w-28",
@@ -637,12 +638,12 @@ function Tile({
       >
         {name.charAt(0).toUpperCase()}
         {muted && (
-          <span className="absolute -bottom-0.5 -right-0.5 flex size-6 items-center justify-center rounded-full bg-destructive text-white ring-2 ring-background">
+          <span className="absolute -bottom-0.5 -right-0.5 flex size-6 items-center justify-center rounded-full bg-destructive text-primary-foreground ring-2 ring-background">
             <MicOff className="size-3.5" aria-label="muted" />
           </span>
         )}
         {weak && (
-          <span className="absolute -top-0.5 -right-0.5 flex size-5 items-center justify-center rounded-full bg-amber-500 text-white ring-2 ring-background">
+          <span className="absolute -top-0.5 -right-0.5 flex size-5 items-center justify-center rounded-full bg-warning text-primary-foreground ring-2 ring-background">
             <WifiOff className="size-3" aria-label="weak connection" />
           </span>
         )}
@@ -787,7 +788,7 @@ function ScreenShareStage({
             <p className="text-xs text-muted-foreground/70">Join to watch</p>
           </div>
         )}
-        <span className="absolute bottom-2 left-2 flex items-center gap-1.5 rounded-md bg-black/60 px-2 py-1 text-[11px] font-medium text-white">
+        <span className="absolute bottom-2 left-2 flex items-center gap-1.5 rounded-md bg-background/70 px-2 py-1 text-[11px] font-medium text-foreground backdrop-blur-sm">
           <ScreenShare className="size-3.5" /> {sharer.name}
         </span>
       </div>

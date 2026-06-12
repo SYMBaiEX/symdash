@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { useQuery } from "convex/react";
-import { motion } from "motion/react";
+import { motion, useReducedMotion } from "motion/react";
 import * as Lucide from "lucide-react";
 
 import { api } from "@/convex/_generated/api";
@@ -45,12 +45,12 @@ function GridSkeleton() {
           key={i}
           className="glass-panel h-[14.5rem] overflow-hidden rounded-2xl border border-border/60"
         >
-          <div className="h-14 w-full animate-pulse bg-muted/30" />
+          <div className="h-14 w-full motion-safe:animate-pulse bg-muted/30" />
           <div className="space-y-3 p-4">
-            <div className="-mt-10 size-14 animate-pulse rounded-2xl bg-muted/40 ring-4 ring-background" />
-            <div className="h-4 w-2/3 animate-pulse rounded bg-muted/40" />
-            <div className="h-3 w-1/2 animate-pulse rounded bg-muted/30" />
-            <div className="mt-4 h-9 w-full animate-pulse rounded-xl bg-muted/30" />
+            <div className="-mt-10 size-14 motion-safe:animate-pulse rounded-2xl bg-muted/40 ring-4 ring-background" />
+            <div className="h-4 w-2/3 motion-safe:animate-pulse rounded bg-muted/40" />
+            <div className="h-3 w-1/2 motion-safe:animate-pulse rounded bg-muted/30" />
+            <div className="mt-4 h-9 w-full motion-safe:animate-pulse rounded-xl bg-muted/30" />
           </div>
         </div>
       ))}
@@ -91,6 +91,8 @@ export function ServerHome() {
   // apart client-side, so we mark a server invited only when its workspace
   // differs from the viewer's active workspace AND we have that signal.
   const activeWorkspaceId = viewer?.activeWorkspaceId ?? null;
+
+  const reducedMotion = useReducedMotion();
 
   const openWizard = () => setCreateCompanyOpen(true);
 
@@ -182,7 +184,7 @@ export function ServerHome() {
         <motion.div
           variants={listContainer}
           initial="initial"
-          animate="animate"
+          animate={reducedMotion ? false : "animate"}
           className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3"
         >
           {filtered.map((c) => (

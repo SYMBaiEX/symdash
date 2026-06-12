@@ -20,7 +20,9 @@ export function CreateCompanyDialog() {
   const viewer = useQuery(api.users.viewer);
   const workspaceId = viewer?.activeWorkspaceId ?? null;
 
-  // No workspace yet → nothing to create into (BootstrapGate provisions one).
+  // Still loading — viewer undefined means the query is in flight; suppress silently.
+  if (viewer === undefined) return null;
+  // No workspace provisioned yet — BootstrapGate handles setup.
   if (!workspaceId) return null;
 
   return (

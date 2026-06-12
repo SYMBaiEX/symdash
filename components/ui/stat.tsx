@@ -87,7 +87,7 @@ export const DeltaPill = React.forwardRef<HTMLSpanElement, DeltaPillProps>(
         className={cn(
           "inline-flex w-fit items-center gap-1 rounded-[4px] border px-1.5 py-0.5 text-[11px] font-semibold tabular-nums [&>svg]:size-3",
           good === null &&
-            "border-white/12 bg-white/[0.05] text-muted-foreground",
+            "border-foreground/12 bg-foreground/[0.05] text-muted-foreground",
           good === true &&
             "border-[var(--chart-4)]/30 bg-[var(--chart-4)]/12 text-[var(--chart-4)]",
           good === false &&

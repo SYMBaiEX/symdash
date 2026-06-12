@@ -1,4 +1,4 @@
-import { Search, CalendarClock, ShieldCheck, Globe, type LucideIcon } from "lucide-react";
+import { Search, CalendarClock, ShieldCheck, Globe, Brain, type LucideIcon } from "lucide-react";
 
 import { makeNode } from "./nodeCatalog";
 import type { AppNode, AppEdge, BaseNodeData, WorkflowNodeType } from "./types";
@@ -193,7 +193,7 @@ export const TEMPLATES: WorkflowTemplate[] = [
     key: "agent-route",
     name: "Agent decision routing",
     blurb: "An agent reads the input and routes to one of two paths.",
-    icon: ShieldCheck,
+    icon: Brain,
     build: () => {
       const trigger = node("trigger", 0, 1, {
         label: "Manual trigger",

@@ -66,12 +66,12 @@ function TabsTrigger({
       className={cn(
         "tactile relative inline-flex h-[calc(100%-2px)] flex-1 items-center justify-center gap-1.5 rounded-lg border border-transparent px-3 text-sm font-medium whitespace-nowrap text-muted-foreground transition-all outline-none",
         "group-data-vertical/tabs:w-full group-data-vertical/tabs:justify-start",
-        "hover:bg-white/[0.07] hover:text-foreground",
+        "hover:bg-foreground/[0.07] hover:text-foreground",
         "focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/50",
         "disabled:pointer-events-none disabled:opacity-50",
         "[&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
         // Active pill state
-        "data-active:bg-white/[0.08] data-active:text-foreground data-active:shadow-sm data-active:border-white/10",
+        "data-active:bg-foreground/[0.08] data-active:text-foreground data-active:shadow-sm data-active:border-foreground/10",
         // Line variant
         "group-data-[variant=line]/tabs-list:rounded-none group-data-[variant=line]/tabs-list:data-active:bg-transparent group-data-[variant=line]/tabs-list:data-active:border-transparent group-data-[variant=line]/tabs-list:data-active:shadow-none",
         // Line variant underline indicator
@@ -93,7 +93,7 @@ function TabsContent({
   return (
     <TabsPrimitive.Content
       data-slot="tabs-content"
-      className={cn("flex-1 text-sm outline-none", className)}
+      className={cn("flex-1 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50", className)}
       {...props}
     />
   )

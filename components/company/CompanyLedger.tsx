@@ -165,7 +165,7 @@ function CustomTooltip({
 }) {
   if (!active || !payload?.length) return null;
   return (
-    <div className="glass-panel rounded-[var(--radius-hud)] border border-white/12 px-3 py-2 shadow-xl">
+    <div className="glass-panel rounded-[var(--radius-hud)] border border-border/40 px-3 py-2 shadow-xl">
       <p className="hud-meta mb-1.5">
         {typeof label === "number" ? formatDate(label) : label}
       </p>

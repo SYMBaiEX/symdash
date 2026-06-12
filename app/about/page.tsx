@@ -1,6 +1,6 @@
 "use client";
 
-import { motion } from "motion/react";
+import { motion, useReducedMotion } from "motion/react";
 import { Bot, BadgeCheck, Plug, type LucideIcon } from "lucide-react";
 import { LandingShell } from "@/components/landing/LandingShell";
 import { cn } from "@/lib/utils";
@@ -34,12 +34,13 @@ const PILLARS: {
 ];
 
 export default function AboutPage() {
+  const prefersReducedMotion = useReducedMotion();
   return (
     <LandingShell>
       <section className="mx-auto flex min-h-full w-full max-w-3xl flex-col justify-center px-6 py-12">
         <motion.p
-          initial={{ opacity: 0, y: -6 }}
-          animate={{ opacity: 1, y: 0 }}
+          initial={prefersReducedMotion ? false : { opacity: 0, y: -6 }}
+          animate={prefersReducedMotion ? false : { opacity: 1, y: 0 }}
           transition={{ duration: 0.4 }}
           className="mb-2 text-[10px] font-medium uppercase tracking-widest text-muted-foreground"
         >
@@ -47,8 +48,8 @@ export default function AboutPage() {
         </motion.p>
 
         <motion.h1
-          initial={{ opacity: 0, y: 12 }}
-          animate={{ opacity: 1, y: 0 }}
+          initial={prefersReducedMotion ? false : { opacity: 0, y: 12 }}
+          animate={prefersReducedMotion ? false : { opacity: 1, y: 0 }}
           transition={{ delay: 0.06, duration: 0.5 }}
           className="mb-4 font-heading text-3xl font-bold tracking-tight text-glow sm:text-4xl"
         >
@@ -56,8 +57,8 @@ export default function AboutPage() {
         </motion.h1>
 
         <motion.p
-          initial={{ opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
+          initial={prefersReducedMotion ? false : { opacity: 0, y: 10 }}
+          animate={prefersReducedMotion ? false : { opacity: 1, y: 0 }}
           transition={{ delay: 0.12, duration: 0.45 }}
           className="mb-9 max-w-xl text-base leading-relaxed text-muted-foreground"
         >
@@ -73,8 +74,8 @@ export default function AboutPage() {
             return (
               <motion.div
                 key={p.title}
-                initial={{ opacity: 0, y: 16 }}
-                animate={{ opacity: 1, y: 0 }}
+                initial={prefersReducedMotion ? false : { opacity: 0, y: 16 }}
+                animate={prefersReducedMotion ? false : { opacity: 1, y: 0 }}
                 transition={{ delay: 0.2 + i * 0.08, duration: 0.4 }}
                 className={cn(
                   "glass-panel specular relative isolate overflow-hidden rounded-2xl p-5",
@@ -82,7 +83,7 @@ export default function AboutPage() {
                 )}
               >
                 <div className="relative z-10">
-                  <span className="mb-3 inline-flex size-9 items-center justify-center rounded-xl bg-primary/12 ring-1 ring-primary/25">
+                  <span className="mb-3 inline-flex size-9 items-center justify-center rounded-xl bg-primary/10 ring-1 ring-primary/25">
                     <Icon className="size-4.5 text-primary" aria-hidden />
                   </span>
                   <h2 className="mb-1.5 font-heading text-sm font-semibold text-foreground">

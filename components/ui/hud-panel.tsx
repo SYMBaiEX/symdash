@@ -118,7 +118,7 @@ const HudPanelFooter = React.forwardRef<HTMLElement, React.ComponentProps<"foote
         ref={ref}
         data-slot="hud-panel-footer"
         className={cn(
-          "relative z-10 mt-4 flex items-center justify-between gap-3 border-t border-white/[0.06] pt-3",
+          "relative z-10 mt-4 flex items-center justify-between gap-3 border-t border-border/30 pt-3",
           className,
         )}
         {...props}

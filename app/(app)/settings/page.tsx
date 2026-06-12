@@ -81,7 +81,7 @@ export default function SettingsPage() {
           role="tabpanel"
           aria-labelledby={`settings-tab-${active}`}
           tabIndex={0}
-          className="min-h-0 flex-1 overflow-y-auto focus-visible:outline-none"
+          className="min-h-0 flex-1 overflow-y-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
         >
           <div className="mx-auto w-full max-w-2xl px-4 py-5 sm:px-6 sm:py-7">
             <SettingsContent active={active} />

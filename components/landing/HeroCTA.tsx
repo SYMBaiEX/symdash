@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { motion } from "motion/react";
+import { motion, useReducedMotion } from "motion/react";
 import { Authenticated, Unauthenticated, AuthLoading } from "convex/react";
 import { Rocket, Zap } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 // ---------------------------------------------------------------------------
 
 export function HeroCTA() {
+  const reduceMotion = useReducedMotion();
   return (
     <>
       <AuthLoading>
@@ -25,8 +26,8 @@ export function HeroCTA() {
 
       <Unauthenticated>
         <motion.div
-          initial={{ opacity: 0, y: 8 }}
-          animate={{ opacity: 1, y: 0 }}
+          initial={reduceMotion ? false : { opacity: 0, y: 8 }}
+          animate={reduceMotion ? {} : { opacity: 1, y: 0 }}
           transition={{ delay: 0.3, duration: 0.4 }}
           className="flex flex-col items-center gap-3 sm:flex-row"
         >
@@ -36,7 +37,7 @@ export function HeroCTA() {
             className="gap-2 rounded-2xl px-8 text-base font-semibold tracking-wide ring-glow tactile"
           >
             <Link href="/signup">
-              <Rocket className="size-5" />
+              <Rocket className="size-5" aria-hidden />
               Sign up
             </Link>
           </Button>
@@ -47,7 +48,7 @@ export function HeroCTA() {
             className="gap-2 rounded-2xl px-8 text-base font-semibold tracking-wide tactile"
           >
             <Link href="/signin">
-              <Zap className="size-5" />
+              <Zap className="size-5" aria-hidden />
               Sign in
             </Link>
           </Button>
@@ -56,8 +57,8 @@ export function HeroCTA() {
 
       <Authenticated>
         <motion.div
-          initial={{ opacity: 0, y: 8 }}
-          animate={{ opacity: 1, y: 0 }}
+          initial={reduceMotion ? false : { opacity: 0, y: 8 }}
+          animate={reduceMotion ? {} : { opacity: 1, y: 0 }}
           transition={{ delay: 0.3, duration: 0.4 }}
         >
           <Button
@@ -66,7 +67,7 @@ export function HeroCTA() {
             className="gap-2 rounded-2xl px-8 text-base font-semibold tracking-wide ring-glow tactile"
           >
             <Link href="/command-center">
-              <Rocket className="size-5" />
+              <Rocket className="size-5" aria-hidden />
               Enter Command Center
             </Link>
           </Button>

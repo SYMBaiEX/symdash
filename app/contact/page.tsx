@@ -1,6 +1,6 @@
 "use client";
 
-import { motion } from "motion/react";
+import { motion, useReducedMotion } from "motion/react";
 import { Mail, MessageSquare } from "lucide-react";
 import { LandingShell } from "@/components/landing/LandingShell";
 import { ContactForm } from "@/components/landing/ContactForm";
@@ -14,14 +14,15 @@ import { ContactForm } from "@/components/landing/ContactForm";
 const CONTACT_EMAIL = "hello@spacecase.app";
 
 export default function ContactPage() {
+  const prefersReducedMotion = useReducedMotion();
   return (
     <LandingShell>
       <section className="mx-auto flex min-h-full w-full max-w-4xl flex-col justify-center px-6 py-12">
         <div className="grid grid-cols-1 items-center gap-8 lg:grid-cols-2">
           {/* Left — intro + direct details */}
           <motion.div
-            initial={{ opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
+            initial={prefersReducedMotion ? false : { opacity: 0, y: 12 }}
+            animate={prefersReducedMotion ? false : { opacity: 1, y: 0 }}
             transition={{ duration: 0.45 }}
           >
             <p className="mb-2 text-[10px] font-medium uppercase tracking-widest text-muted-foreground">
@@ -35,7 +36,7 @@ export default function ContactPage() {
               line and a human will get back to you.
             </p>
 
-            <ul className="space-y-3">
+            <ul className="space-y-3" aria-label="Contact channels">
               <li>
                 <a
                   href={`mailto:${CONTACT_EMAIL}`}
@@ -72,8 +73,8 @@ export default function ContactPage() {
 
           {/* Right — the form */}
           <motion.div
-            initial={{ opacity: 0, y: 16 }}
-            animate={{ opacity: 1, y: 0 }}
+            initial={prefersReducedMotion ? false : { opacity: 0, y: 16 }}
+            animate={prefersReducedMotion ? false : { opacity: 1, y: 0 }}
             transition={{ delay: 0.1, duration: 0.45 }}
           >
             <ContactForm />

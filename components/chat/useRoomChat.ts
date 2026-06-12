@@ -71,10 +71,19 @@ export function useRoomChat() {
               setEditing({ id: m.id, value: m.content });
               setReply(null);
             },
-            onDelete: () =>
-              void deleteMessage({ messageId: m.id }).catch(() =>
-                toast.error("Couldn't delete."),
-              ),
+            onDelete: () => {
+              const tid = setTimeout(() => {
+                void deleteMessage({ messageId: m.id }).catch(() =>
+                  toast.error("Couldn't delete."),
+                );
+              }, 5000);
+              toast("Message deleted", {
+                action: {
+                  label: "Undo",
+                  onClick: () => clearTimeout(tid),
+                },
+              });
+            },
           }
         : {}),
     }),

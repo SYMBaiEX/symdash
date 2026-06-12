@@ -23,9 +23,9 @@ function Progress({
       <ProgressPrimitive.Indicator
         data-slot="progress-indicator"
         className={cn(
-          "size-full flex-1 transition-transform duration-500 ease-out",
+          "size-full flex-1 motion-safe:transition-transform motion-safe:duration-500 motion-safe:ease-out",
           // Gloss + primary→glow gradient as layered background-image
-          "[background-image:linear-gradient(180deg,color-mix(in_oklch,white_22%,transparent),transparent_52%),linear-gradient(90deg,var(--color-primary),color-mix(in_oklch,var(--glow)_80%,var(--color-primary)))]",
+          "[background-image:linear-gradient(180deg,color-mix(in_oklch,var(--color-primary-foreground)_22%,transparent),transparent_52%),linear-gradient(90deg,var(--color-primary),color-mix(in_oklch,var(--glow)_80%,var(--color-primary)))]",
           // Ambient outer glow
           "shadow-[0_0_10px_1px_color-mix(in_oklch,var(--glow)_45%,transparent)]",
         )}

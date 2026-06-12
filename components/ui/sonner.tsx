@@ -40,13 +40,13 @@ const Toaster = ({ ...props }: ToasterProps) => {
       toastOptions={{
         classNames: {
           toast:
-            "cn-toast !rounded-2xl !border-white/[0.10] !backdrop-blur-2xl !shadow-[inset_0_1px_0_0_color-mix(in_oklch,var(--foreground)_16%,transparent),inset_0_-1px_0_0_oklch(0_0_0/0.35),0_8px_32px_-8px_oklch(0_0_0/0.7),0_0_40px_-12px_color-mix(in_oklch,var(--glow)_18%,transparent)]",
+            "cn-toast !rounded-2xl !border-foreground/[0.10] !backdrop-blur-2xl !shadow-[inset_0_1px_0_0_color-mix(in_oklch,var(--foreground)_16%,transparent),inset_0_-1px_0_0_oklch(0_0_0/0.35),0_8px_32px_-8px_oklch(0_0_0/0.7),0_0_40px_-12px_color-mix(in_oklch,var(--glow)_18%,transparent)]",
           title: "!font-medium !text-sm !tracking-tight",
           description: "!text-xs !text-muted-foreground",
           actionButton: "!rounded-lg !text-xs !font-medium",
           cancelButton: "!rounded-lg !text-xs !font-medium",
           closeButton:
-            "!rounded-full !border-white/10 !bg-white/[0.06] hover:!bg-white/[0.12]",
+            "!rounded-full !border-foreground/10 !bg-foreground/[0.06] hover:!bg-foreground/[0.12]",
         },
       }}
       {...props}

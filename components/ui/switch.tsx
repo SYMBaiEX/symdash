@@ -16,6 +16,12 @@ function Switch({
     <SwitchPrimitive.Root
       data-slot="switch"
       data-size={size}
+      style={
+        {
+          "--switch-thumb-shadow": "0 1px 3px oklch(0 0 0/0.45),inset 0 1px 0 0 oklch(1 0 0/0.55)",
+          "--switch-thumb-shadow-checked": "0 1px 3px oklch(0 0 0/0.4),0 0 6px -1px color-mix(in oklch,var(--glow) 60%,transparent),inset 0 1px 0 0 oklch(1 0 0/0.5)",
+        } as React.CSSProperties
+      }
       className={cn(
         // Base: bigger track, glass-inset unchecked, primary glow checked, tactile
         "tactile peer group/switch relative inline-flex shrink-0 items-center rounded-full border border-transparent outline-none",
@@ -44,9 +50,9 @@ function Switch({
         className={cn(
           "pointer-events-none block shrink-0 rounded-full transition-transform duration-200",
           // Glossy thumb
-          "bg-white shadow-[0_1px_3px_oklch(0_0_0/0.45),inset_0_1px_0_0_oklch(1_0_0/0.55)]",
+          "bg-background shadow-[var(--switch-thumb-shadow)]",
           // Checked thumb gets a subtle primary tint glow
-          "group-data-checked/switch:shadow-[0_1px_3px_oklch(0_0_0/0.4),0_0_6px_-1px_color-mix(in_oklch,var(--glow)_60%,transparent),inset_0_1px_0_0_oklch(1_0_0/0.5)]",
+          "group-data-checked/switch:shadow-[var(--switch-thumb-shadow-checked)]",
           // Default size thumb
           "group-data-[size=default]/switch:size-[20px]",
           "group-data-[size=default]/switch:data-unchecked:translate-x-[3px]",

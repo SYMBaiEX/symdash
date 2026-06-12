@@ -81,7 +81,7 @@ export const STATE_LABEL: Record<AgentState, string> = {
 };
 
 export const STATE_COLOR: Record<AgentState, string> = {
-  idle: "#94a3b8",
+  idle: "var(--muted-foreground)",
   queued: "#a78bfa",
   routing: "#38bdf8",
   working: "#fbbf24",
@@ -91,7 +91,7 @@ export const STATE_COLOR: Record<AgentState, string> = {
   resting: "#60a5fa",
   completed: "#4ade80",
   failed: "#ef4444",
-  paused: "#64748b",
+  paused: "var(--muted-foreground)",
 };
 
 // ---------------------------------------------------------------------------

@@ -71,6 +71,7 @@ export function BaseNode({ data, selected }: NodeProps<AppNode>) {
   const reduceMotion = useReducedMotion();
   const type = data.nodeType;
   const spec = NODE_SPECS[type];
+  if (!spec) return null;
   const Icon = spec.icon;
   const accent = `var(${spec.accentVar})`;
   const status = data.status ?? "idle";
@@ -91,6 +92,8 @@ export function BaseNode({ data, selected }: NodeProps<AppNode>) {
 
   return (
     <motion.div
+      role="group"
+      aria-label={`${data.label} — ${status}`}
       animate={
         running
           ? {
@@ -104,8 +107,8 @@ export function BaseNode({ data, selected }: NodeProps<AppNode>) {
       }
       transition={running ? { duration: 1.6, repeat: Infinity, ease: "easeInOut" } : undefined}
       className={cn(
-        "glass-panel relative min-w-[200px] max-w-[260px] rounded-2xl px-3 py-2.5 transition-shadow",
-        selected && "ring-1 ring-[color-mix(in_oklch,var(--glow)_55%,transparent)]",
+        "glass-panel relative min-w-[200px] max-w-[260px] rounded-2xl px-3 py-2.5 motion-safe:transition-shadow",
+        selected && "ring-glow",
         error && "ring-1 ring-destructive/60",
       )}
       style={
@@ -142,11 +145,11 @@ export function BaseNode({ data, selected }: NodeProps<AppNode>) {
             {data.label}
           </div>
           {summary ? (
-            <div className="truncate text-[11px] leading-tight text-muted-foreground">
+            <div className="truncate text-[10px] uppercase tracking-widest leading-tight text-muted-foreground">
               {summary}
             </div>
           ) : (
-            <div className="truncate text-[11px] leading-tight text-muted-foreground/70">
+            <div className="truncate text-[10px] uppercase tracking-widest leading-tight text-muted-foreground/70">
               {spec.label}
             </div>
           )}
@@ -184,14 +187,14 @@ export function BaseNode({ data, selected }: NodeProps<AppNode>) {
         <div className="mt-2 flex flex-col gap-1.5 pr-1">
           {sourceHandles.map((h, i) => (
             <div key={h.id ?? i} className="relative flex items-center justify-end gap-1.5">
-              <span className="text-[10px] uppercase tracking-wide text-muted-foreground">
+              <span className="text-[10px] uppercase tracking-widest text-muted-foreground">
                 {h.label}
               </span>
               <Handle
                 type="source"
                 id={h.id}
                 position={Position.Right}
-                aria-label={`${data.label} output: ${h.label ?? h.id}`}
+                aria-label={`${data.label} output: ${h.label || h.id || 'output'}`}
                 // Stack handles vertically: place each at its row center.
                 style={{ position: "relative", right: "-12px", top: 0, transform: "none" }}
                 className={HANDLE_CLASS}

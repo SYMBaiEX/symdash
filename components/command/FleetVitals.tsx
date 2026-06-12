@@ -33,8 +33,9 @@ function VitalsProbe({
 
   useEffect(() => {
     const id = String(companyId);
-    // `undefined` = loading; `null` = stale/inaccessible id → report null.
-    if (!overview) {
+    // `undefined` = still loading; `null` = stale/inaccessible id → report null.
+    if (overview === undefined) return;
+    if (overview === null) {
       onReport(id, null);
       return;
     }
@@ -70,7 +71,7 @@ function StatCell({
         {label}
       </span>
       {loading ? (
-        <span className="h-5 w-10 animate-pulse rounded bg-muted/50" />
+        <span className="h-5 w-10 motion-safe:animate-pulse rounded bg-muted/50" />
       ) : (
         <span
           className={cn(

@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { useQuery } from "convex/react";
-import { motion } from "motion/react";
+import { motion, useReducedMotion } from "motion/react";
 import {
   Activity,
   Clock,
@@ -102,6 +102,7 @@ export function WorkflowRuns({ companyId }: WorkflowRunsProps) {
   const [openRunId, setOpenRunId] = React.useState<Id<"workflowRuns"> | null>(
     null,
   );
+  const shouldReduce = useReducedMotion();
 
   if (openRunId) {
     return <RunDetail runId={openRunId} onBack={() => setOpenRunId(null)} />;
@@ -131,7 +132,7 @@ export function WorkflowRuns({ companyId }: WorkflowRunsProps) {
         />
       ) : (
         <motion.ul
-          variants={listContainer}
+          variants={shouldReduce ? undefined : listContainer}
           initial="initial"
           animate="animate"
           className="space-y-2.5"
@@ -142,7 +143,7 @@ export function WorkflowRuns({ companyId }: WorkflowRunsProps) {
             const latency = formatLatency(run.latencyMs);
             const cost = formatCost(run.costCents);
             return (
-              <motion.li key={run._id} variants={listItem}>
+              <motion.li key={run._id} variants={shouldReduce ? undefined : listItem}>
                 <motion.button
                   type="button"
                   whileTap={TAP}
@@ -177,7 +178,7 @@ export function WorkflowRuns({ companyId }: WorkflowRunsProps) {
                     </div>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 pl-11.5 sm:pl-0">
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 pl-[2.875rem] sm:pl-0">
                     {run.stepCount != null ? (
                       <span className="inline-flex items-center gap-1 text-[11px] text-muted-foreground">
                         <Hash className="size-3" aria-hidden />

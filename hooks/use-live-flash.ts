@@ -48,6 +48,8 @@ export function useLiveFlash(
     if (now - lastFlash.current < debounce) return; // debounce window
     lastFlash.current = now;
 
+    if (typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+
     setFlashing(true);
     if (offTimer.current) clearTimeout(offTimer.current);
     offTimer.current = setTimeout(() => setFlashing(false), duration);

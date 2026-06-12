@@ -71,7 +71,7 @@ const STATUS: Record<StatusKind, StatusSpec> = {
     label: "Idle",
     icon: Minus,
     shape: "square",
-    className: "text-muted-foreground border-white/12 bg-white/[0.05]",
+    className: "text-muted-foreground border-foreground/12 bg-foreground/[0.05]",
   },
   queued: {
     label: "Queued",
@@ -120,7 +120,7 @@ const STATUS: Record<StatusKind, StatusSpec> = {
     label: "Paused",
     icon: Pause,
     shape: "square",
-    className: "text-muted-foreground border-white/12 bg-white/[0.05]",
+    className: "text-muted-foreground border-foreground/12 bg-foreground/[0.05]",
   },
   warning: {
     label: "Attention",
@@ -132,7 +132,7 @@ const STATUS: Record<StatusKind, StatusSpec> = {
     label: "Offline",
     icon: Power,
     shape: "square",
-    className: "text-muted-foreground/60 border-white/10 bg-white/[0.03]",
+    className: "text-muted-foreground/60 border-foreground/10 bg-foreground/[0.03]",
   },
 };
 

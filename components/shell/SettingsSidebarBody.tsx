@@ -108,7 +108,7 @@ export function SettingsSidebarBody({
                 onClick={() => select(item.key)}
                 aria-current={isActive ? "page" : undefined}
                 className={cn(
-                  "group flex min-h-10 w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-sm transition-colors",
+                  "group flex min-h-11 w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-sm transition-colors",
                   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                   isActive
                     ? item.danger

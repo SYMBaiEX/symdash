@@ -41,9 +41,7 @@ export function useTypingNames(
   surface: TypingSurface,
   surfaceId: string,
 ): string[] {
-  const rows = useQuery(api.typing.listTyping, { surface, surfaceId }) as
-    | Array<{ userId: string; name: string; updatedAt: number }>
-    | undefined;
+  const rows = useQuery(api.typing.listTyping, { surface, surfaceId });
   const now = useNowTick(2_000);
   return React.useMemo(
     () =>

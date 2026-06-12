@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { motion } from "motion/react";
+import { motion, useReducedMotion } from "motion/react";
 import { useMutation } from "convex/react";
 import { Hash, ClipboardList, AtSign, X, Plus, Megaphone } from "lucide-react";
 import { api } from "@/convex/_generated/api";
@@ -43,6 +43,7 @@ export function RoomsRail({
   const createRoom = useMutation(api.rooms.createRoom);
   const [creating, setCreating] = React.useState(false);
   const [newName, setNewName] = React.useState("");
+  const reduceMotion = useReducedMotion();
 
   const grouped = React.useMemo(() => {
     const by: Record<RoomLite["kind"], RoomLite[]> = {
@@ -69,9 +70,9 @@ export function RoomsRail({
 
   return (
     <motion.aside
-      initial={{ x: -16, opacity: 0 }}
-      animate={{ x: 0, opacity: 1 }}
-      exit={{ x: -16, opacity: 0 }}
+      initial={reduceMotion ? false : { x: -16, opacity: 0 }}
+      animate={reduceMotion ? false : { x: 0, opacity: 1 }}
+      exit={reduceMotion ? { opacity: 0 } : { x: -16, opacity: 0 }}
       transition={{ duration: 0.2, ease: "easeOut" }}
       className="glass-panel pointer-events-auto flex h-full w-64 shrink-0 flex-col overflow-hidden rounded-2xl"
       aria-label="Chat rooms"
@@ -139,7 +140,7 @@ export function RoomsRail({
                           <span
                             className="size-2 shrink-0 rounded-full bg-primary"
                             style={{ boxShadow: "0 0 8px var(--glow)" }}
-                            aria-label="unread"
+                            aria-hidden="true"
                           />
                         )}
                       </button>
@@ -153,22 +154,31 @@ export function RoomsRail({
 
         {creating && (
           <div className="px-2">
-            <input
-              autoFocus
-              value={newName}
-              onChange={(e) => setNewName(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") void submitNew();
-                if (e.key === "Escape") {
-                  setCreating(false);
-                  setNewName("");
-                }
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void submitNew();
               }}
-              onBlur={() => void submitNew()}
-              placeholder="new-channel"
-              aria-label="New channel name"
-              className="w-full rounded-lg bg-muted/40 px-2.5 py-1.5 text-sm outline-none ring-1 ring-border/60 focus-visible:ring-2 focus-visible:ring-ring"
-            />
+            >
+              <input
+                autoFocus
+                value={newName}
+                onChange={(e) => setNewName(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Escape") {
+                    setCreating(false);
+                    setNewName("");
+                  }
+                }}
+                onBlur={() => void submitNew()}
+                placeholder="new-channel"
+                aria-label="New channel name"
+                className="w-full rounded-lg bg-muted/40 px-2.5 py-1.5 text-sm outline-none ring-1 ring-border/60 focus-visible:ring-2 focus-visible:ring-ring"
+              />
+              <button type="submit" className="sr-only" tabIndex={-1}>
+                Create channel
+              </button>
+            </form>
           </div>
         )}
 

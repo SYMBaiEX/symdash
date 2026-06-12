@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { useQuery, useAction } from "convex/react";
-import { motion } from "motion/react";
+import { motion, useReducedMotion } from "motion/react";
 import {
   ArrowLeft,
   ChevronRight,
@@ -114,6 +114,7 @@ export function RunDetail({ runId, onBack }: RunDetailProps) {
   const data = useQuery(api.workflows.getRun, { runId });
   const testRun = useAction(api.workflows.testRun);
   const [replaying, setReplaying] = React.useState(false);
+  const shouldReduce = useReducedMotion();
 
   const doReplay = React.useCallback(async () => {
     if (!data?.run) return;
@@ -249,7 +250,7 @@ export function RunDetail({ runId, onBack }: RunDetailProps) {
           </p>
         ) : (
           <motion.ol
-            variants={listContainer}
+            variants={shouldReduce ? undefined : listContainer}
             initial="initial"
             animate="animate"
             className="relative space-y-2 pl-5"
@@ -260,7 +261,7 @@ export function RunDetail({ runId, onBack }: RunDetailProps) {
               className="absolute left-[7px] top-1 bottom-1 w-px bg-border/60"
             />
             {steps.map((step) => (
-              <motion.li key={step._id} variants={listItem}>
+              <motion.li key={step._id} variants={shouldReduce ? undefined : listItem}>
                 <StepRow step={step as unknown as StepDoc} />
               </motion.li>
             ))}

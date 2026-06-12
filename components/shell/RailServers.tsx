@@ -25,6 +25,7 @@ import {
   arrayMove,
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
+import { toast } from "sonner";
 
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
@@ -46,6 +47,25 @@ import {
   ContextMenuSubTrigger,
   ContextMenuSubContent,
 } from "@/components/ui/context-menu";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogFooter,
+} from "@/components/ui/dialog";
+import {
+  AlertDialog,
+  AlertDialogContent,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogAction,
+  AlertDialogCancel,
+} from "@/components/ui/alert-dialog";
+import { Input } from "@/components/ui/input";
+import { Button } from "@/components/ui/button";
 import { FolderPlus, FolderInput, FolderMinus, Pencil, Trash2 } from "lucide-react";
 
 // ---------------------------------------------------------------------------
@@ -120,6 +140,13 @@ export function RailServers({
   }
 
   const [activeId, setActiveId] = React.useState<string | null>(null);
+  const [renamingFolder, setRenamingFolder] = React.useState<{
+    id: Id<"serverFolders">;
+    name: string;
+  } | null>(null);
+  const [renameValue, setRenameValue] = React.useState("");
+  const [deletingFolderId, setDeletingFolderId] =
+    React.useState<Id<"serverFolders"> | null>(null);
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
@@ -326,11 +353,10 @@ export function RailServers({
               void createServerFolder({ companyIds: [companyId] })
             }
             onRenameFolder={(fid, current) => {
-              const name = window.prompt("Folder name", current);
-              if (name && name.trim())
-                void renameServerFolder({ folderId: fid, name: name.trim() });
+              setRenameValue(current);
+              setRenamingFolder({ id: fid, name: current });
             }}
-            onDeleteFolder={(fid) => void deleteServerFolder({ folderId: fid })}
+            onDeleteFolder={(fid) => setDeletingFolderId(fid)}
           />
         ))}
       </SortableContext>
@@ -359,6 +385,91 @@ export function RailServers({
           )
         ) : null}
       </DragOverlay>
+
+      <Dialog
+        open={renamingFolder !== null}
+        onOpenChange={(open) => {
+          if (!open) setRenamingFolder(null);
+        }}
+      >
+        <DialogContent showCloseButton={false}>
+          <DialogHeader>
+            <DialogTitle>Rename folder</DialogTitle>
+          </DialogHeader>
+          <Input
+            autoFocus
+            value={renameValue}
+            onChange={(e) => setRenameValue(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                const trimmed = renameValue.trim();
+                if (trimmed && renamingFolder) {
+                  renameServerFolder({ folderId: renamingFolder.id, name: trimmed }).catch(
+                    () => toast.error("Failed to rename folder"),
+                  );
+                  setRenamingFolder(null);
+                }
+              }
+            }}
+            placeholder="Folder name"
+            className="mt-1"
+          />
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setRenamingFolder(null)}>
+              Cancel
+            </Button>
+            <Button
+              disabled={!renameValue.trim() || renameValue.trim() === renamingFolder?.name}
+              onClick={() => {
+                const trimmed = renameValue.trim();
+                if (trimmed && renamingFolder) {
+                  renameServerFolder({ folderId: renamingFolder.id, name: trimmed }).catch(
+                    () => toast.error("Failed to rename folder"),
+                  );
+                  setRenamingFolder(null);
+                }
+              }}
+            >
+              Rename
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <AlertDialog
+        open={deletingFolderId !== null}
+        onOpenChange={(open) => {
+          if (!open) setDeletingFolderId(null);
+        }}
+      >
+        <AlertDialogContent size="sm">
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete folder?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Servers inside will be moved out. This can&apos;t be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel onClick={() => setDeletingFolderId(null)}>
+              Cancel
+            </AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              onClick={() => {
+                if (deletingFolderId) {
+                  deleteServerFolder({ folderId: deletingFolderId }).catch(
+                    () => toast.error("Failed to delete folder"),
+                  );
+                  setDeletingFolderId(null);
+                }
+              }}
+            >
+              Delete
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </DndContext>
   );
 }

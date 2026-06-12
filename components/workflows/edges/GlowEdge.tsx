@@ -14,6 +14,10 @@ import {
  * blurred wider underlay path beneath the main stroke for a Starlight bloom.
  * The dash animation is disabled under prefers-reduced-motion via the CSS file.
  */
+const prefersReducedMotion =
+  typeof window !== "undefined" &&
+  window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
 function GlowEdgeComponent({
   id,
   sourceX,
@@ -37,7 +41,7 @@ function GlowEdgeComponent({
 
   return (
     <>
-      {selected ? (
+      {selected && !prefersReducedMotion ? (
         <path
           d={edgePath}
           fill="none"

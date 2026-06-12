@@ -56,7 +56,7 @@ const components: Components = {
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
           src={url}
-          alt={alt ?? ""}
+          alt={alt || "Agent-provided image"}
           loading="lazy"
           className="max-h-80 w-auto max-w-full object-contain"
         />
@@ -161,7 +161,7 @@ const components: Components = {
       return (
         <code
           {...props}
-          className="rounded bg-muted/50 px-1 py-0.5 font-mono text-[0.85em]"
+          className="rounded bg-muted/50 px-1 py-0.5 font-mono text-xs text-foreground"
         >
           {children}
         </code>

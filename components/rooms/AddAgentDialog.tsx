@@ -4,6 +4,7 @@ import * as React from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useQuery, useMutation } from "convex/react";
 import { Search, Check, UserPlus, Loader2, Crown } from "lucide-react";
+import { toast } from "sonner";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { cn } from "@/lib/utils";
@@ -136,6 +137,7 @@ function AddAgentBody({
       onOpenChange(false);
     } catch {
       // Leave the dialog open with the selection intact so the user can retry.
+      toast.error("Couldn't add agents. Try again.");
       setSubmitting(false);
     }
   };
@@ -163,7 +165,7 @@ function AddAgentBody({
 
         {/* Search */}
         <div className="px-5 pt-4">
-          <div className="glass-inset flex h-10 items-center gap-2 rounded-xl px-3">
+          <div className="glass-inset flex h-10 items-center gap-2 rounded-xl px-3 focus-within:ring-2 focus-within:ring-ring">
             <Search className="size-4 shrink-0 text-muted-foreground" aria-hidden />
             <input
               autoFocus

@@ -278,7 +278,7 @@ export const NODE_SPECS: Record<WorkflowNodeType, NodeSpec> = {
         ],
       },
       // Live configured/missing indicator for integrationKey (NodeConfigPanel).
-      { key: "integrationKey", label: "Credential status", kind: "auth-status" },
+      { key: "_authStatus", label: "Credential status", kind: "auth-status" },
     ],
   },
   condition: {
@@ -322,7 +322,7 @@ export const NODE_SPECS: Record<WorkflowNodeType, NodeSpec> = {
       },
       { key: "value", label: "Right value", kind: "text", placeholder: "expected…" },
       // Live true/false against an editable sample payload (NodeConfigPanel).
-      { key: "expression", label: "Live preview", kind: "condition-preview" },
+      { key: "_conditionPreview", label: "Live preview", kind: "condition-preview" },
     ],
   },
   transform: {
@@ -355,7 +355,7 @@ export const NODE_SPECS: Record<WorkflowNodeType, NodeSpec> = {
         hint: "JSONata expression; the result REPLACES the payload.",
       },
       // Live transformed output against editable sample JSON (NodeConfigPanel).
-      { key: "code", label: "Live preview", kind: "transform-preview" },
+      { key: "_transformPreview", label: "Live preview", kind: "transform-preview" },
     ],
   },
   agent_decision: {

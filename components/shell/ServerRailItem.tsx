@@ -301,7 +301,7 @@ export function ServerFolderItem({
           onClick={onToggle}
           aria-expanded={!collapsed}
           aria-label={`${name} folder`}
-          className="group relative flex size-12 items-center justify-center outline-none"
+          className="group relative flex size-12 items-center justify-center rounded-[22px] outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <PillIndicator
             active={containsActive && collapsed}

@@ -47,7 +47,7 @@ export function AdminTabs() {
             href={tab.href}
             aria-current={active ? "page" : undefined}
             className={cn(
-              "group flex min-h-9 items-center gap-2 rounded-lg px-3 text-sm font-medium transition-colors",
+              "group flex min-h-11 items-center gap-2 rounded-lg px-3 text-sm font-medium transition-colors",
               "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
               active
                 ? "bg-primary/15 text-foreground"

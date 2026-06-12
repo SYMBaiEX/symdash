@@ -141,15 +141,15 @@ function SettingsBody({ companyId }: { companyId: Id<"companies"> }) {
       <div className="px-5 pt-4">
         <TabsList className="w-full">
           <TabsTrigger value="overview">
-            <Building2 className="size-3.5" />
+            <Building2 className="size-3.5" aria-hidden />
             Overview
           </TabsTrigger>
           <TabsTrigger value="members">
-            <Users className="size-3.5" />
+            <Users className="size-3.5" aria-hidden />
             Members
           </TabsTrigger>
           <TabsTrigger value="roles">
-            <Shield className="size-3.5" />
+            <Shield className="size-3.5" aria-hidden />
             Roles
           </TabsTrigger>
         </TabsList>

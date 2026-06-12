@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { motion } from "motion/react";
+import { motion, useReducedMotion } from "motion/react";
 import { Search, LayoutTemplate, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Input } from "@/components/ui/input";
@@ -38,6 +38,7 @@ export function NodePalette({
   className,
 }: NodePaletteProps) {
   const setDragType = useDnDStore((s) => s.setType);
+  const prefersReduced = useReducedMotion();
   const [q, setQ] = React.useState("");
   const query = q.trim().toLowerCase();
 
@@ -97,9 +98,9 @@ export function NodePalette({
 
       <ScrollArea className="min-h-0 flex-1">
         <motion.div
-          variants={listContainer}
-          initial="initial"
-          animate="animate"
+          variants={prefersReduced ? undefined : listContainer}
+          initial={prefersReduced ? false : "initial"}
+          animate={prefersReduced ? undefined : "animate"}
           className="space-y-4 px-3 pb-6"
         >
           {groups.map((group) => (
@@ -113,7 +114,7 @@ export function NodePalette({
                   const Icon = spec.icon;
                   const accent = `var(${spec.accentVar})`;
                   return (
-                    <motion.div key={type} variants={listItem}>
+                    <motion.div key={type} variants={prefersReduced ? undefined : listItem}>
                       {/* Native <button> so HTML5 drag types resolve correctly
                           (motion.button overrides onDragStart with its own pan
                           gesture signature). Keyboard: Enter/Space → add. */}
@@ -179,7 +180,7 @@ export function NodePalette({
                 {TEMPLATES.map((tpl) => {
                   const Icon = tpl.icon;
                   return (
-                    <motion.div key={tpl.key} variants={listItem}>
+                    <motion.div key={tpl.key} variants={prefersReduced ? undefined : listItem}>
                       <button
                         type="button"
                         onClick={() => !disabled && onApplyTemplate(tpl)}

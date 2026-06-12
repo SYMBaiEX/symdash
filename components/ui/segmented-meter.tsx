@@ -7,7 +7,7 @@
  * destructive + `status-pulse` below 25%. `role="meter"` for AT.
  */
 import * as React from "react";
-import { motion } from "motion/react";
+import { motion, useReducedMotion } from "motion/react";
 
 import { cn } from "@/lib/utils";
 import { SPRING_DIAL } from "@/lib/motion";
@@ -45,6 +45,7 @@ export const SegmentedMeter = React.forwardRef<HTMLDivElement, SegmentedMeterPro
     },
     ref,
   ) {
+    const prefersReducedMotion = useReducedMotion();
     const segs = Math.max(1, Math.round(segments));
     const ratio = max > 0 ? Math.min(1, Math.max(0, value / max)) : 0;
     const isLow = ratio > 0 && ratio < LOW_RATIO;
@@ -111,15 +112,15 @@ export const SegmentedMeter = React.forwardRef<HTMLDivElement, SegmentedMeterPro
                   }}
                   initial={false}
                   animate={{ scaleX: segFill }}
-                  transition={SPRING_DIAL}
+                  transition={prefersReducedMotion ? { duration: 0 } : SPRING_DIAL}
                 />
                 {/* Threshold white-flash overlay when this segment first lights. */}
                 {flashIndex === i ? (
                   <motion.span
-                    className="pointer-events-none absolute inset-0 rounded-[2px] bg-white"
+                    className="pointer-events-none absolute inset-0 rounded-[2px] bg-foreground"
                     initial={{ opacity: 0 }}
                     animate={{ opacity: [0, 0.85, 0] }}
-                    transition={{ duration: 0.2, ease: [0.4, 0, 1, 1] }}
+                    transition={prefersReducedMotion ? { duration: 0 } : { duration: 0.2, ease: [0.4, 0, 1, 1] }}
                     onAnimationComplete={() => setFlashIndex(null)}
                   />
                 ) : null}

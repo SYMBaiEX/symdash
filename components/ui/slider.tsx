@@ -67,12 +67,12 @@ function Slider({
           key={index}
           className={cn(
             "tactile relative block size-5 shrink-0 rounded-full select-none",
-            // Glossy white thumb
-            "bg-white",
-            "shadow-[0_1px_4px_oklch(0_0_0/0.5),inset_0_1px_0_0_oklch(1_0_0/0.6)]",
+            // Glossy thumb
+            "bg-background",
+            "shadow-[0_1px_4px_color-mix(in_oklch,var(--foreground)_20%,transparent),inset_0_1px_0_0_color-mix(in_oklch,var(--background)_60%,transparent)]",
             // Subtle primary-glow ring at rest
             "ring-1 ring-primary/30",
-            "transition-[box-shadow,ring] duration-150",
+            "motion-safe:transition-[box-shadow,ring] motion-safe:duration-150",
             // Extended tap target
             "after:absolute after:-inset-2.5",
             // Hover / focus / active: stronger glow ring

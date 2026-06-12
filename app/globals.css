@@ -60,6 +60,18 @@
   --color-status-idle: var(--muted-foreground);
   --color-status-error: var(--destructive);
   --color-status-warning: var(--sc-warning);
+
+  /* Motion duration tokens (mirror :root --dur-* constants as Tailwind utilities). */
+  --duration-instant: var(--dur-instant);
+  --duration-ultra: var(--dur-ultra);
+  --duration-fast: var(--dur-fast);
+  --duration-normal: var(--dur-normal);
+  --duration-slow: var(--dur-slow);
+  --duration-slower: var(--dur-slower);
+  --duration-scene: var(--dur-scene);
+
+  /* Note: ease-* Tailwind utilities are already provided by the direct cubic-bezier
+     values above (--ease-enter / --ease-exit / etc.) — no var() aliases needed. */
 }
 
 /*

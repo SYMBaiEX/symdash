@@ -11,6 +11,7 @@ import { ServiceWorkerRegistrar } from "@/components/pwa/ServiceWorkerRegistrar"
 import { InstallPrompt } from "@/components/pwa/InstallPrompt";
 import { MediaViewer } from "@/components/common/MediaViewer";
 import { RouteTitleManager } from "@/components/common/RouteTitleManager";
+import ShortcutsOverlay from "@/components/shell/ShortcutsOverlay";
 import { SPRING_SETTLE } from "@/lib/motion";
 
 // Convex client. Auth tokens come from WorkOS AuthKit (see useWorkosConvexAuth).
@@ -80,6 +81,9 @@ export function Providers({ children }: { children: React.ReactNode }) {
 
         {/* Global media lightbox — opened via useMediaViewerStore. */}
         <MediaViewer />
+
+        {/* Keyboard-shortcuts cheat-sheet — opened by pressing "?". */}
+        <ShortcutsOverlay />
 
         {/* PWA: service-worker lifecycle + add-to-home-screen prompt. */}
         <ServiceWorkerRegistrar />

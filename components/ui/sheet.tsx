@@ -36,7 +36,7 @@ function SheetOverlay({
     <SheetPrimitive.Overlay
       data-slot="sheet-overlay"
       className={cn(
-        "fixed inset-0 z-50 bg-black/65 duration-200 supports-backdrop-filter:backdrop-blur-md data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0",
+        "fixed inset-0 z-50 bg-background/80 duration-200 supports-backdrop-filter:backdrop-blur-md data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0",
         className
       )}
       {...props}
@@ -67,10 +67,10 @@ function SheetContent({
           // the status bar / home indicator. Resolve to 0 on desktop/non-PWA.
           "pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]",
           // Side positioning + glowing inner edge on the attached side + chunky exposed corner radius
-          "data-[side=right]:inset-y-0 data-[side=right]:right-0 data-[side=right]:h-full data-[side=right]:w-3/4 data-[side=right]:sm:max-w-sm data-[side=right]:rounded-l-3xl data-[side=right]:border-r-0 data-[side=right]:border-l data-[side=right]:border-l-white/12",
-          "data-[side=left]:inset-y-0 data-[side=left]:left-0 data-[side=left]:h-full data-[side=left]:w-3/4 data-[side=left]:sm:max-w-sm data-[side=left]:rounded-r-3xl data-[side=left]:border-l-0 data-[side=left]:border-r data-[side=left]:border-r-white/12",
-          "data-[side=top]:inset-x-0 data-[side=top]:top-0 data-[side=top]:h-auto data-[side=top]:rounded-b-3xl data-[side=top]:border-t-0 data-[side=top]:border-b data-[side=top]:border-b-white/12",
-          "data-[side=bottom]:inset-x-0 data-[side=bottom]:bottom-0 data-[side=bottom]:h-auto data-[side=bottom]:rounded-t-3xl data-[side=bottom]:border-b-0 data-[side=bottom]:border-t data-[side=bottom]:border-t-white/12",
+          "data-[side=right]:inset-y-0 data-[side=right]:right-0 data-[side=right]:h-full data-[side=right]:w-3/4 data-[side=right]:sm:max-w-sm data-[side=right]:rounded-l-3xl data-[side=right]:border-r-0 data-[side=right]:border-l data-[side=right]:border-l-border",
+          "data-[side=left]:inset-y-0 data-[side=left]:left-0 data-[side=left]:h-full data-[side=left]:w-3/4 data-[side=left]:sm:max-w-sm data-[side=left]:rounded-r-3xl data-[side=left]:border-l-0 data-[side=left]:border-r data-[side=left]:border-r-border",
+          "data-[side=top]:inset-x-0 data-[side=top]:top-0 data-[side=top]:h-auto data-[side=top]:rounded-b-3xl data-[side=top]:border-t-0 data-[side=top]:border-b data-[side=top]:border-b-border",
+          "data-[side=bottom]:inset-x-0 data-[side=bottom]:bottom-0 data-[side=bottom]:h-auto data-[side=bottom]:rounded-t-3xl data-[side=bottom]:border-b-0 data-[side=bottom]:border-t data-[side=bottom]:border-t-border",
           // Slide entrance/exit (sheets slide from an edge — no centering conflict)
           "data-open:animate-in data-open:fade-in-0 data-open:duration-300 data-open:ease-[cubic-bezier(0.2,0.9,0.25,1.1)]",
           "data-[side=right]:data-open:slide-in-from-right-10",
@@ -90,7 +90,7 @@ function SheetContent({
         {showCloseButton && (
           <SheetPrimitive.Close
             data-slot="sheet-close"
-            className="tactile absolute top-[calc(0.875rem+env(safe-area-inset-top))] right-3.5 flex size-9 items-center justify-center rounded-full text-muted-foreground outline-none ring-1 ring-white/10 transition-colors hover:bg-white/10 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+            className="tactile absolute top-[calc(0.875rem+env(safe-area-inset-top))] right-3.5 flex size-9 items-center justify-center rounded-full text-muted-foreground outline-none ring-1 ring-border transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
           >
             <XIcon className="size-4" />
             <span className="sr-only">Close</span>

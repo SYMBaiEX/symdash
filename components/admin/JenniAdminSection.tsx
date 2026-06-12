@@ -8,7 +8,7 @@
  */
 import * as React from "react";
 import { useMutation, useQuery } from "convex/react";
-import { motion } from "motion/react";
+import { motion, useReducedMotion } from "motion/react";
 import { Loader2, Wand2, Lock } from "lucide-react";
 import { toast } from "sonner";
 
@@ -56,7 +56,16 @@ export function JenniAdminSection() {
     }
   }, [data, dirty]);
 
-  if (data === undefined || form === null) return null;
+  const prefersReducedMotion = useReducedMotion();
+
+  if (data === undefined || form === null)
+    return (
+      <div
+        className="h-48 animate-pulse rounded-2xl bg-muted/30"
+        aria-busy
+        aria-label="Loading Jenni config"
+      />
+    );
   const canEdit = data.canEdit;
 
   const set = (patch: Partial<JenniForm>) => {
@@ -104,7 +113,7 @@ export function JenniAdminSection() {
   };
 
   return (
-    <motion.section variants={fadeRise} initial="initial" animate="animate">
+    <motion.section variants={prefersReducedMotion ? {} : fadeRise} initial="initial" animate="animate">
       <HudPanel size="lg">
         <HudPanel.Header
           eyebrow="System agent"
@@ -117,7 +126,7 @@ export function JenniAdminSection() {
               <img
                 src={form.avatarUrl}
                 alt="Jenni"
-                className="size-12 shrink-0 rounded-full border border-white/10 object-cover"
+                className="size-12 shrink-0 rounded-full border border-border/20 object-cover"
                 style={{ boxShadow: `0 0 0 2px ${form.accentColor}40` }}
               />
             ) : (
@@ -146,7 +155,7 @@ export function JenniAdminSection() {
           </div>
 
           {!canEdit && (
-            <p className="flex items-center gap-1.5 rounded-md border border-white/10 bg-white/[0.03] px-3 py-2 text-xs text-muted-foreground">
+            <p className="flex items-center gap-1.5 rounded-md border border-border/20 bg-muted/5 px-3 py-2 text-xs text-muted-foreground">
               <Lock className="size-3.5" aria-hidden />
               Only the owner ({data.seedAdminEmail}) can modify Jenni.
             </p>
@@ -212,7 +221,7 @@ export function JenniAdminSection() {
                     value={/^#[0-9a-f]{6}$/i.test(form.accentColor) ? form.accentColor : "#059669"}
                     onChange={(e) => set({ accentColor: e.target.value })}
                     disabled={!canEdit || saving}
-                    className="size-9 shrink-0 cursor-pointer rounded-md border border-white/10 bg-transparent"
+                    className="size-9 shrink-0 cursor-pointer rounded-md border border-border/30 bg-transparent"
                     aria-label="Accent color"
                   />
                   <Input

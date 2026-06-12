@@ -27,6 +27,15 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Button } from "@/components/ui/button";
 import InviteDialog from "@/components/social/InviteDialog";
 import type { MemberRole } from "./index";
 
@@ -48,6 +57,56 @@ const ROLE_OPTIONS: { value: MemberRole; label: string }[] = [
   { value: "guest", label: "Guest" },
 ];
 
+function RemoveMemberDialog({
+  open,
+  onOpenChange,
+  label,
+  busy,
+  onConfirm,
+}: {
+  open: boolean;
+  onOpenChange: (o: boolean) => void;
+  label: string;
+  busy: boolean;
+  onConfirm: () => void;
+}) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="glass-panel max-w-sm rounded-2xl border border-white/[0.08]">
+        <DialogHeader>
+          <DialogTitle className="font-heading text-base">Remove member?</DialogTitle>
+          <DialogDescription className="text-sm leading-relaxed text-muted-foreground">
+            <span className="font-medium text-foreground">{label}</span> will lose
+            access to this server immediately. You can re-invite them later.
+          </DialogDescription>
+        </DialogHeader>
+        <DialogFooter className="gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => onOpenChange(false)}
+            disabled={busy}
+            className="rounded-xl"
+          >
+            Cancel
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            disabled={busy}
+            onClick={onConfirm}
+            className="rounded-xl bg-destructive text-destructive-foreground hover:brightness-110"
+          >
+            {busy ? <Loader2 className="size-3.5 animate-spin" aria-hidden /> : null}
+            Remove
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 export function MembersSection({
   companyId,
   canManage,
@@ -65,6 +124,10 @@ export function MembersSection({
   const removeMember = useMutation(api.invites.removeMember);
   const [inviteOpen, setInviteOpen] = React.useState(false);
   const [busy, setBusy] = React.useState<string | null>(null);
+  const [removeTarget, setRemoveTarget] = React.useState<{
+    userId: Id<"users">;
+    label: string;
+  } | null>(null);
 
   const changeRole = async (userId: Id<"users">, role: MemberRole) => {
     setBusy(`role:${userId}`);
@@ -83,17 +146,14 @@ export function MembersSection({
     }
   };
 
-  const remove = async (userId: Id<"users">, label: string) => {
-    if (
-      typeof window !== "undefined" &&
-      !window.confirm(`Remove ${label} from this server?`)
-    ) {
-      return;
-    }
+  const confirmRemove = async () => {
+    if (!removeTarget) return;
+    const { userId, label } = removeTarget;
     setBusy(`remove:${userId}`);
     try {
       await removeMember({ companyId, userId });
       toast.success(`${label} removed`);
+      setRemoveTarget(null);
     } catch (err) {
       const msg = String((err as Error)?.message ?? "");
       toast.error(
@@ -208,7 +268,7 @@ export function MembersSection({
               {canManage && !m.isOwner && (
                 <button
                   type="button"
-                  onClick={() => void remove(m.userId, label)}
+                  onClick={() => setRemoveTarget({ userId: m.userId, label })}
                   disabled={removeBusy}
                   aria-label={`Remove ${label}`}
                   className="flex size-9 shrink-0 items-center justify-center rounded-lg text-muted-foreground/70 transition-colors hover:bg-destructive/15 hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -230,7 +290,11 @@ export function MembersSection({
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex items-center justify-between gap-3 pb-2">
-        <p className="text-xs text-muted-foreground">
+        <p
+          className="text-xs text-muted-foreground"
+          aria-live="polite"
+          aria-atomic="true"
+        >
           {loading
             ? "Loading members…"
             : `${count} member${count === 1 ? "" : "s"}`}
@@ -259,6 +323,14 @@ export function MembersSection({
         companyId={companyId}
         open={inviteOpen}
         onOpenChange={setInviteOpen}
+      />
+
+      <RemoveMemberDialog
+        open={removeTarget !== null}
+        onOpenChange={(o) => { if (!o) setRemoveTarget(null); }}
+        label={removeTarget?.label ?? ""}
+        busy={busy === `remove:${removeTarget?.userId}`}
+        onConfirm={() => void confirmRemove()}
       />
     </div>
   );

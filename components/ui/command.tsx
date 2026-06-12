@@ -74,13 +74,13 @@ function CommandInput({
   return (
     <div
       data-slot="command-input-wrapper"
-      className="border-b border-white/8 px-1 pb-0"
+      className="border-b border-border/40 px-1 pb-0"
     >
       <InputGroup className="glass-inset h-12! rounded-xl! border-transparent! shadow-none! *:data-[slot=input-group-addon]:pl-3!">
         <CommandPrimitive.Input
           data-slot="command-input"
           className={cn(
-            "w-full bg-transparent text-sm outline-hidden placeholder:text-muted-foreground/60 disabled:cursor-not-allowed disabled:opacity-50",
+            "w-full bg-transparent text-sm outline-hidden placeholder:text-muted-foreground/60 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-ring/50",
             className
           )}
           {...props}
@@ -145,7 +145,7 @@ function CommandSeparator({
   return (
     <CommandPrimitive.Separator
       data-slot="command-separator"
-      className={cn("-mx-1 h-px bg-white/8", className)}
+      className={cn("-mx-1 h-px bg-border/60", className)}
       {...props}
     />
   )
@@ -160,7 +160,7 @@ function CommandItem({
     <CommandPrimitive.Item
       data-slot="command-item"
       className={cn(
-        "tactile group/command-item relative flex h-10 cursor-default items-center gap-2.5 rounded-xl px-3 text-sm outline-hidden select-none transition-colors data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-50 data-selected:bg-white/[0.07] data-selected:text-foreground hover:bg-white/[0.07] hover:text-foreground [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 data-selected:*:[svg]:text-foreground",
+        "tactile group/command-item relative flex h-10 cursor-default items-center gap-2.5 rounded-xl px-3 text-sm outline-hidden select-none transition-colors data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-50 data-selected:bg-primary/10 data-selected:text-foreground hover:bg-primary/10 hover:text-foreground [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 data-selected:*:[svg]:text-foreground",
         className
       )}
       {...props}
@@ -179,7 +179,7 @@ function CommandShortcut({
     <span
       data-slot="command-shortcut"
       className={cn(
-        "ml-auto rounded-md bg-white/[0.06] px-1.5 py-0.5 text-[10px] tracking-widest text-muted-foreground ring-1 ring-white/10 group-data-selected/command-item:text-foreground",
+        "ml-auto rounded-md bg-muted/60 px-1.5 py-0.5 text-[10px] tracking-widest text-muted-foreground ring-1 ring-border/40 group-data-selected/command-item:text-foreground",
         className
       )}
       {...props}

@@ -76,7 +76,7 @@ export function SignupStatusGate({ children }: { children: React.ReactNode }) {
 
             <Link
               href="/signin"
-              className="flex items-center gap-1.5 text-sm font-medium text-primary transition-colors hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="flex items-center gap-1.5 py-2.5 px-1 -mx-1 text-sm font-medium text-primary transition-colors hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <ArrowLeft className="size-4" aria-hidden />
               Sign in to an existing account

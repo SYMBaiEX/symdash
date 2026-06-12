@@ -62,11 +62,7 @@ export default function InvitePage() {
       {/* Starlight ambient glow */}
       <div
         aria-hidden
-        className="pointer-events-none absolute inset-0 z-0"
-        style={{
-          background:
-            "radial-gradient(ellipse 70% 50% at 50% 0%, hsl(var(--primary)/0.12) 0%, transparent 70%)",
-        }}
+        className="pointer-events-none absolute inset-0 z-0 [background:radial-gradient(ellipse_70%_50%_at_50%_0%,color-mix(in_oklch,var(--primary)_12%,transparent)_0%,transparent_70%)]"
       />
       <div className="relative z-10 w-full max-w-md">
         <AuthLoading>
@@ -193,7 +189,7 @@ function AcceptFlow({ code }: { code: string }) {
       >
         {joining || autoJoining ? (
           <>
-            <Loader2 className="size-4 animate-spin" />
+            <Loader2 className="size-4 motion-safe:animate-spin" />
             Joining…
           </>
         ) : (
@@ -316,7 +312,7 @@ function ServerCrest({ name }: { name: string }) {
 function CenteredSpinner({ label }: { label: string }) {
   return (
     <div className="flex flex-col items-center justify-center gap-3 py-6">
-      <Loader2 className="size-6 animate-spin text-primary" />
+      <Loader2 className="size-6 motion-safe:animate-spin text-primary" />
       <p className="text-sm text-muted-foreground">{label}</p>
     </div>
   );

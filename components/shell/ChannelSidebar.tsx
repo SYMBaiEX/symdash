@@ -93,6 +93,16 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 
 // ---------------------------------------------------------------------------
 // Types — mirror the exact return shapes of the rooms queries we consume.
@@ -235,8 +245,12 @@ export function ChannelSidebar({
     viewer?.userId != null && company?.createdBy === viewer.userId;
   const handleLeaveServer = async () => {
     if (!viewer?.userId || isOwner) return;
-    await removeMember({ companyId, userId: viewer.userId });
-    router.push("/command-center");
+    try {
+      await removeMember({ companyId, userId: viewer.userId });
+      router.push("/command-center");
+    } catch {
+      toast.error("Couldn't leave server");
+    }
   };
   const voicePresence = useQuery(api.voiceData.listCompanyVoicePresence, {
     companyId,
@@ -814,7 +828,7 @@ export function ChannelSidebar({
                         className={cn(
                           "size-4 shrink-0",
                           connectedHere
-                            ? "text-emerald-400"
+                            ? "text-[hsl(var(--chart-3))]"
                             : selected
                               ? "text-primary"
                               : "text-muted-foreground/70 group-hover:text-foreground",
@@ -886,10 +900,13 @@ export function ChannelSidebar({
                                 {m.displayName}
                               </span>
                               {m.muted && (
-                                <MicOff
-                                  className="size-3 shrink-0 text-destructive/80"
-                                  aria-label="muted"
-                                />
+                                <>
+                                  <MicOff
+                                    className="size-3 shrink-0 text-destructive/80"
+                                    aria-hidden
+                                  />
+                                  <span className="sr-only">muted</span>
+                                </>
                               )}
                             </li>
                           );
@@ -1174,7 +1191,7 @@ function CategoryHeaderBar({
         <ChevronDown
           aria-hidden
           className={cn(
-            "size-3 shrink-0 text-muted-foreground/60 transition-transform duration-150 group-hover:text-muted-foreground",
+            "size-3 shrink-0 text-muted-foreground/60 motion-safe:transition-transform motion-safe:duration-150 group-hover:text-muted-foreground",
             collapsed && "-rotate-90",
           )}
         />
@@ -1277,22 +1294,12 @@ function FolderCategory({
   );
   const [renaming, setRenaming] = React.useState(false);
   const [draftName, setDraftName] = React.useState(folder.name);
+  const [deleteOpen, setDeleteOpen] = React.useState(false);
 
   const submitRename = () => {
     const name = draftName.trim();
     if (name && name !== folder.name) onRename(name);
     setRenaming(false);
-  };
-
-  const confirmDelete = () => {
-    if (
-      typeof window === "undefined" ||
-      window.confirm(
-        `Delete category "${folder.name}"? Its channels move to Uncategorized.`,
-      )
-    ) {
-      onDelete();
-    }
   };
 
   return (
@@ -1323,7 +1330,7 @@ function FolderCategory({
                 Rename
               </DropdownMenuItem>
               <DropdownMenuSeparator />
-              <DropdownMenuItem variant="destructive" onSelect={confirmDelete}>
+              <DropdownMenuItem variant="destructive" onSelect={() => setDeleteOpen(true)}>
                 <Trash2 className="size-4" />
                 Delete
               </DropdownMenuItem>
@@ -1378,6 +1385,24 @@ function FolderCategory({
           </SortableContext>
         </div>
       )}
+
+      <AlertDialog open={deleteOpen} onOpenChange={setDeleteOpen}>
+        <AlertDialogContent size="sm">
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete category?</AlertDialogTitle>
+            <AlertDialogDescription>
+              &ldquo;{folder.name}&rdquo; will be removed. Its channels move to
+              Uncategorized.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction variant="destructive" onClick={onDelete}>
+              Delete
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }
@@ -1484,22 +1509,14 @@ function ChannelRow({
   const [addOpen, setAddOpen] = React.useState(false);
   const [rolesOpen, setRolesOpen] = React.useState(false);
   const [renameOpen, setRenameOpen] = React.useState(false);
+  const [archiveOpen, setArchiveOpen] = React.useState(false);
 
-  // Channel lifecycle — rename + archive (company-gated server-side, mirrors
-  // the folder rename/delete pattern above). Only wired when roomId is known.
   const archiveRoomMutation = useMutation(api.rooms.archiveRoom);
-  const confirmArchive = () => {
+  const doArchive = () => {
     if (!roomId) return;
-    if (
-      typeof window === "undefined" ||
-      window.confirm(
-        `Archive #${name}? It disappears from the channel list (messages are kept).`,
-      )
-    ) {
-      void archiveRoomMutation({ roomId })
-        .then(() => toast.success(`Archived #${name}`))
-        .catch(() => toast.error("Couldn't archive the channel."));
-    }
+    void archiveRoomMutation({ roomId })
+      .then(() => toast.success(`Archived #${name}`))
+      .catch(() => toast.error("Couldn't archive the channel."));
   };
 
   return (
@@ -1614,7 +1631,7 @@ function ChannelRow({
                 </DropdownMenuItem>
                 <DropdownMenuItem
                   variant="destructive"
-                  onSelect={confirmArchive}
+                  onSelect={() => setArchiveOpen(true)}
                 >
                   <Archive className="size-4" />
                   Archive
@@ -1632,6 +1649,25 @@ function ChannelRow({
           open={renameOpen}
           onOpenChange={setRenameOpen}
         />
+      )}
+
+      {!!roomId && (
+        <AlertDialog open={archiveOpen} onOpenChange={setArchiveOpen}>
+          <AlertDialogContent size="sm">
+            <AlertDialogHeader>
+              <AlertDialogTitle>Archive #{name}?</AlertDialogTitle>
+              <AlertDialogDescription>
+                It disappears from the channel list. Messages are kept.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>Cancel</AlertDialogCancel>
+              <AlertDialogAction variant="destructive" onClick={doArchive}>
+                Archive
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
       )}
 
       {canAddAgents && (

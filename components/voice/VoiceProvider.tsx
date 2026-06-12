@@ -875,9 +875,11 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
           (window as unknown as { __voiceTimings?: typeof timings }).__voiceTimings =
             timings;
         }
-        console.info(
-          `[voice] join ${timings.scope}${prewarmed ? " (prewarmed)" : ""}: token=${timings.token}ms init=${timings.init}ms join=${timings.join}ms total=${timings.total}ms`,
-        );
+        if (process.env.NODE_ENV === "development") {
+          console.info(
+            `[voice] join ${timings.scope}${prewarmed ? " (prewarmed)" : ""}: token=${timings.token}ms init=${timings.init}ms join=${timings.join}ms total=${timings.total}ms`,
+          );
+        }
 
         // Now that we're connected, turn the mic on in the BACKGROUND. The
         // self "audioUpdate" listener re-syncs + heartbeats when it lands; if
@@ -885,9 +887,11 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
         const tMic = perfNow();
         void meeting.self
           .enableAudio()
-          .then(() =>
-            console.info(`[voice] mic ready in ${Math.round(perfNow() - tMic)}ms`),
-          )
+          .then(() => {
+            if (process.env.NODE_ENV === "development") {
+              console.info(`[voice] mic ready in ${Math.round(perfNow() - tMic)}ms`);
+            }
+          })
           .catch(() => {});
 
         try {

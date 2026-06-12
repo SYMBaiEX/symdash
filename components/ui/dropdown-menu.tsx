@@ -81,9 +81,9 @@ function DropdownMenuItem({
       data-variant={variant}
       className={cn(
         "tactile group/dropdown-menu-item relative flex cursor-default items-center gap-2.5 rounded-xl px-3 h-9 text-sm outline-hidden select-none",
-        "hover:bg-white/[0.07] hover:text-foreground",
-        "focus:bg-white/[0.07] focus:text-foreground",
-        "data-[highlighted]:bg-white/[0.07] data-[highlighted]:text-foreground",
+        "hover:bg-muted/50 hover:text-foreground",
+        "focus:bg-muted/50 focus:text-foreground",
+        "data-[highlighted]:bg-muted/50 data-[highlighted]:text-foreground",
         "not-data-[variant=destructive]:focus:**:text-foreground",
         "data-inset:pl-8",
         "data-[variant=destructive]:text-destructive data-[variant=destructive]:hover:bg-destructive/10 data-[variant=destructive]:focus:bg-destructive/10 data-[variant=destructive]:focus:text-destructive data-[variant=destructive]:data-[highlighted]:bg-destructive/10",
@@ -112,9 +112,9 @@ function DropdownMenuCheckboxItem({
       data-inset={inset}
       className={cn(
         "tactile relative flex cursor-default items-center gap-2.5 rounded-xl py-0 h-9 pr-9 pl-3 text-sm outline-hidden select-none",
-        "hover:bg-white/[0.07] hover:text-foreground",
-        "focus:bg-white/[0.07] focus:text-foreground",
-        "data-[highlighted]:bg-white/[0.07] data-[highlighted]:text-foreground",
+        "hover:bg-muted/50 hover:text-foreground",
+        "focus:bg-muted/50 focus:text-foreground",
+        "data-[highlighted]:bg-muted/50 data-[highlighted]:text-foreground",
         "data-[state=checked]:bg-primary/15 data-[state=checked]:text-primary",
         "data-inset:pl-8",
         "data-disabled:pointer-events-none data-disabled:opacity-40",
@@ -162,9 +162,9 @@ function DropdownMenuRadioItem({
       data-inset={inset}
       className={cn(
         "tactile relative flex cursor-default items-center gap-2.5 rounded-xl py-0 h-9 pr-9 pl-3 text-sm outline-hidden select-none",
-        "hover:bg-white/[0.07] hover:text-foreground",
-        "focus:bg-white/[0.07] focus:text-foreground",
-        "data-[highlighted]:bg-white/[0.07] data-[highlighted]:text-foreground",
+        "hover:bg-muted/50 hover:text-foreground",
+        "focus:bg-muted/50 focus:text-foreground",
+        "data-[highlighted]:bg-muted/50 data-[highlighted]:text-foreground",
         "data-[state=checked]:bg-primary/15 data-[state=checked]:text-primary",
         "data-inset:pl-8",
         "data-disabled:pointer-events-none data-disabled:opacity-40",
@@ -198,7 +198,7 @@ function DropdownMenuLabel({
       data-slot="dropdown-menu-label"
       data-inset={inset}
       className={cn(
-        "px-3 py-1.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground data-inset:pl-8",
+        "px-3 py-1.5 text-[10px] font-medium uppercase tracking-widest text-muted-foreground data-inset:pl-8",
         className
       )}
       {...props}
@@ -213,7 +213,7 @@ function DropdownMenuSeparator({
   return (
     <DropdownMenuPrimitive.Separator
       data-slot="dropdown-menu-separator"
-      className={cn("-mx-1.5 my-1 h-px bg-white/8", className)}
+      className={cn("-mx-1.5 my-1 h-px bg-border", className)}
       {...props}
     />
   )
@@ -255,10 +255,10 @@ function DropdownMenuSubTrigger({
       data-inset={inset}
       className={cn(
         "tactile flex cursor-default items-center gap-2.5 rounded-xl px-3 h-9 text-sm outline-hidden select-none",
-        "hover:bg-white/[0.07] hover:text-foreground",
-        "focus:bg-white/[0.07] focus:text-foreground",
-        "data-[highlighted]:bg-white/[0.07] data-[highlighted]:text-foreground",
-        "data-open:bg-white/[0.07] data-open:text-foreground",
+        "hover:bg-muted/50 hover:text-foreground",
+        "focus:bg-muted/50 focus:text-foreground",
+        "data-[highlighted]:bg-muted/50 data-[highlighted]:text-foreground",
+        "data-open:bg-muted/50 data-open:text-foreground",
         "data-inset:pl-8",
         "[&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
         className

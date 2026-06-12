@@ -101,7 +101,7 @@ interface StatePillProps {
  * Color is sourced from STATE_COLOR; label from STATE_LABEL.
  */
 export function StatePill({ state }: StatePillProps) {
-  const color = STATE_COLOR[state] ?? "#94a3b8";
+  const color = STATE_COLOR[state] ?? "var(--muted-foreground)";
   const label = STATE_LABEL[state] ?? state;
 
   return (
@@ -132,17 +132,17 @@ const RISK_CONFIG: Record<
 > = {
   low: {
     label: "Low Risk",
-    dotColor: "#4ade80",
-    className: "border-emerald-500/30 text-emerald-400 bg-emerald-500/8",
+    dotColor: "var(--chart-4)",
+    className: "border-[var(--chart-4)]/30 text-[var(--chart-4)] bg-[var(--chart-4)]/8",
   },
   medium: {
     label: "Medium Risk",
-    dotColor: "#f59e0b",
+    dotColor: "var(--primary)",
     className: "border-primary/40 text-primary bg-primary/10",
   },
   high: {
     label: "High Risk",
-    dotColor: "#f87171",
+    dotColor: "var(--destructive)",
     className: "border-destructive/40 text-destructive bg-destructive/8",
   },
 };

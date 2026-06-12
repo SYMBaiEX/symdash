@@ -12,7 +12,7 @@ const toggleVariants = cva(
     "tactile group/toggle inline-flex items-center justify-center gap-2 rounded-xl text-sm font-medium whitespace-nowrap outline-none",
     "transition-all duration-150",
     // Hover: subtle glass brightening
-    "hover:bg-white/[0.07] hover:text-foreground",
+    "hover:bg-foreground/[0.07] hover:text-foreground",
     // Focus
     "focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50",
     // Active/pressed state: primary tint — game-HUD selection highlight
@@ -31,7 +31,7 @@ const toggleVariants = cva(
       variant: {
         default: "bg-transparent",
         outline:
-          "border border-white/12 bg-transparent hover:bg-white/[0.07] data-[state=on]:border-primary/30",
+          "border border-foreground/12 bg-transparent hover:bg-foreground/[0.07] data-[state=on]:border-primary/30",
       },
       size: {
         default:

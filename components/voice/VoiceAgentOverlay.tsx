@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { useQuery } from "convex/react";
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { Sparkles } from "lucide-react";
 
 import { api } from "@/convex/_generated/api";
@@ -69,7 +69,7 @@ export function VoiceAgentOverlay({
           exit={{ opacity: 0, y: -6 }}
           className="pointer-events-none absolute left-1/2 top-3 z-30 -translate-x-1/2"
         >
-          <div className="flex items-center gap-2 rounded-full border border-white/10 bg-black/70 px-3 py-1.5 text-xs font-medium text-white shadow-lg backdrop-blur-sm">
+          <div className="flex items-center gap-2 rounded-full border border-border/30 bg-background/70 px-3 py-1.5 text-xs font-medium text-foreground shadow-lg backdrop-blur-sm">
             <Orb accent={accent} state="listening" size={18} />
             <span>{session.agentName} is in the channel · listening</span>
           </div>
@@ -90,12 +90,12 @@ export function VoiceAgentOverlay({
             animate={{ scale: 1, y: 0 }}
             exit={{ scale: 0.92, y: -8 }}
             transition={{ type: "spring", stiffness: 320, damping: 26 }}
-            className="pointer-events-auto flex w-full max-w-md flex-col items-center gap-4 rounded-3xl border border-white/10 bg-black/75 px-6 py-6 text-center shadow-2xl backdrop-blur-md"
+            className="pointer-events-auto flex w-full max-w-md flex-col items-center gap-4 rounded-3xl border border-border/30 bg-background/75 px-6 py-6 text-center shadow-2xl backdrop-blur-md"
           >
             <Orb accent={accent} state={session.state} size={92} />
 
             <div className="space-y-0.5">
-              <p className="text-base font-semibold text-white">
+              <p className="text-base font-semibold text-foreground">
                 {session.agentName}
               </p>
               <p
@@ -107,18 +107,18 @@ export function VoiceAgentOverlay({
             </div>
 
             {session.request && (
-              <p className="max-w-sm text-sm italic text-white/70">
+              <p className="max-w-sm text-sm italic text-foreground/70">
                 “{session.request}”
               </p>
             )}
 
             {session.response && session.state !== "thinking" && (
-              <div className="max-h-40 w-full overflow-y-auto rounded-2xl bg-white/5 px-4 py-3 text-left">
-                <p className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-white/40">
+              <div className="max-h-40 w-full overflow-y-auto rounded-2xl bg-foreground/5 px-4 py-3 text-left">
+                <p className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-widest text-muted-foreground">
                   <Sparkles className="size-3" style={{ color: accent }} />
                   {session.agentName}
                 </p>
-                <p className="mt-1 whitespace-pre-wrap text-sm leading-snug text-white/90">
+                <p className="mt-1 whitespace-pre-wrap text-sm leading-snug text-foreground/90">
                   {session.response}
                 </p>
               </div>
@@ -140,6 +140,7 @@ function Orb({
   state: SessionState;
   size: number;
 }) {
+  const shouldReduceMotion = useReducedMotion();
   const ring = `color-mix(in oklch, ${accent} 70%, transparent)`;
   return (
     <div
@@ -154,13 +155,12 @@ function Orb({
             className="absolute inset-0 rounded-full"
             style={{ border: `2px solid ${ring}` }}
             initial={{ scale: 0.7, opacity: 0.6 }}
-            animate={{ scale: 1.8, opacity: 0 }}
-            transition={{
-              duration: 1.8,
-              delay,
-              repeat: Infinity,
-              ease: "easeOut",
-            }}
+            animate={shouldReduceMotion ? { scale: 1, opacity: 0 } : { scale: 1.8, opacity: 0 }}
+            transition={
+              shouldReduceMotion
+                ? { duration: 0 }
+                : { duration: 1.8, delay, repeat: Infinity, ease: "easeOut" }
+            }
           />
         ))}
 
@@ -174,8 +174,12 @@ function Orb({
             WebkitMaskImage:
               "radial-gradient(circle, transparent 56%, black 60%)",
           }}
-          animate={{ rotate: 360 }}
-          transition={{ duration: 1.4, repeat: Infinity, ease: "linear" }}
+          animate={shouldReduceMotion ? { rotate: 0 } : { rotate: 360 }}
+          transition={
+            shouldReduceMotion
+              ? { duration: 0 }
+              : { duration: 1.4, repeat: Infinity, ease: "linear" }
+          }
         />
       )}
 
@@ -189,17 +193,19 @@ function Orb({
           boxShadow: `0 0 ${size * 0.3}px ${ring}`,
         }}
         animate={
-          state === "speaking"
-            ? { scale: [1, 1.14, 0.96, 1.08, 1] }
-            : state === "thinking"
-              ? { scale: [1, 1.05, 1] }
-              : { scale: [1, 1.08, 1] }
+          shouldReduceMotion
+            ? { scale: 1 }
+            : state === "speaking"
+              ? { scale: [1, 1.14, 0.96, 1.08, 1] }
+              : state === "thinking"
+                ? { scale: [1, 1.05, 1] }
+                : { scale: [1, 1.08, 1] }
         }
-        transition={{
-          duration: state === "speaking" ? 0.7 : 2,
-          repeat: Infinity,
-          ease: "easeInOut",
-        }}
+        transition={
+          shouldReduceMotion
+            ? { duration: 0 }
+            : { duration: state === "speaking" ? 0.7 : 2, repeat: Infinity, ease: "easeInOut" }
+        }
       />
     </div>
   );

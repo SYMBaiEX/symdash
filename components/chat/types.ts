@@ -100,12 +100,12 @@ export function agentHue(seed: string): string {
 
 /**
  * Deterministic accent hue for a human teammate, derived from their user id.
- * Biased to the warm amber/gold end so other people read as visually distinct
- * from the cool-hued agents sharing the same transcript.
+ * Biased to the magenta/rose arc so teammates read as visually distinct from
+ * the cool-hued agents without entering warm amber territory.
  */
 export function userHue(seed: string): string {
   let h = 0;
   for (let i = 0; i < seed.length; i++) h = (h * 31 + seed.charCodeAt(i)) % 360;
-  const hue = 20 + (h % 70); // 20–90: amber / orange / gold
+  const hue = 330 + (h % 60); // 330–390 (wraps): magenta / rose
   return `oklch(0.74 0.12 ${hue})`;
 }

@@ -241,7 +241,7 @@ function ChannelRolesBody({
                   {/* Role color dot */}
                   <span
                     aria-hidden
-                    className="size-3 shrink-0 rounded-full ring-1 ring-inset ring-black/10"
+                    className="size-3 shrink-0 rounded-full ring-1 ring-inset ring-foreground/10"
                     style={{ background: dot }}
                   />
 

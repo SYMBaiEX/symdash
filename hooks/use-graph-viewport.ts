@@ -428,16 +428,26 @@ export function useGraphViewport(
     [endPointer],
   );
 
-  const onWheel = React.useCallback(
-    (e: React.WheelEvent) => {
-      const p = relativePoint(e);
-      // Exponential step keyed to wheel delta — matches the cursor-anchored
-      // wheel zoom in OfficeScene (zoom changes about the cursor world point).
+  // onWheel kept for API compat (React Flow spreads handlers onto the SVG).
+  // The actual zoom logic lives in the native listener below — React's synthetic
+  // wheel events are passive in React 17+ so preventDefault() has no effect here.
+  const onWheel = React.useCallback((_e: React.WheelEvent) => {}, []);
+
+  // Attach a non-passive native wheel listener so we can call preventDefault()
+  // and prevent the page container from scrolling while zooming the canvas.
+  React.useEffect(() => {
+    const el = frameRef.current;
+    if (!el) return;
+    const handler = (e: WheelEvent) => {
+      e.preventDefault();
+      const rect = el.getBoundingClientRect();
+      const p = { x: e.clientX - rect.left, y: e.clientY - rect.top };
       const factor = Math.exp(-e.deltaY * WHEEL_ZOOM_STEP);
       zoomAbout(transformRef.current.zoom * factor, p.x, p.y);
-    },
-    [relativePoint, zoomAbout],
-  );
+    };
+    el.addEventListener("wheel", handler, { passive: false });
+    return () => el.removeEventListener("wheel", handler);
+  }, [zoomAbout]);
 
   const handlers = React.useMemo<GraphViewportHandlers>(
     () => ({ onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onWheel }),

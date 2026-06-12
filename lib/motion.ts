@@ -3,7 +3,7 @@
  * springs/durations in components; import from here so motion stays cohesive.
  * For the `motion` library (formerly framer-motion): `import { motion } from "motion/react"`.
  */
-import type { Transition, Variants } from "motion/react";
+import { useReducedMotion, type Transition, type Variants } from "motion/react";
 
 type Bezier = [number, number, number, number];
 
@@ -79,3 +79,60 @@ export const slideUpSheet: Variants = {
 /** Standard interactive feedback for any tactile surface. */
 export const TAP = { scale: 0.965, y: 1 } as const;
 export const HOVER_LIFT = { scale: 1.012 } as const;
+
+// ── Reduced-motion infrastructure ───────────────────────────────────────────
+
+/**
+ * Reduced-motion baseline — opacity crossfade only (no transform/scale).
+ * Use as the `reduced` argument to `makeVariants` when you want the
+ * STARLIGHT-standard degraded animation: presence is still communicated,
+ * spatial movement is suppressed.
+ */
+export const reducedFadeOnly: Variants = {
+  initial: { opacity: 0 },
+  animate: { opacity: 1, transition: { duration: 0.15, ease: "easeOut" } },
+  exit: { opacity: 0, transition: { duration: 0.1, ease: "easeIn" } },
+};
+
+/**
+ * makeVariants — produce a motion-aware variant pair.
+ * Under prefers-reduced-motion the `reduced` variant is returned;
+ * otherwise the `full` variant. Both are plain Framer Variants objects
+ * so they can be passed directly to `<motion.div variants={…}>`.
+ *
+ * @param full     The full animated variant (transforms allowed).
+ * @param reduced  Optional degraded variant; defaults to `reducedFadeOnly`.
+ */
+export function makeVariants(
+  full: Variants,
+  reduced: Variants = reducedFadeOnly,
+): { full: Variants; reduced: Variants } {
+  return { full, reduced };
+}
+
+/**
+ * useMotionVariants — React hook that picks the correct variant set.
+ * Returns the `full` variant under normal motion preferences,
+ * `reduced` under prefers-reduced-motion.
+ *
+ * @example
+ * const vars = useMotionVariants(panelEnterPair);
+ * return <motion.div variants={vars} initial="initial" animate="animate" exit="exit">…</motion.div>;
+ */
+export function useMotionVariants(
+  pair: { full: Variants; reduced: Variants },
+): Variants {
+  const reduce = useReducedMotion();
+  return reduce ? pair.reduced : pair.full;
+}
+
+// ── Pre-built reduced-motion-aware variant pairs ────────────────────────────
+
+/** Panel enter/exit — standard glass surface arrival. */
+export const panelEnterPair = makeVariants(panelEnter);
+
+/** Fade-rise — list items, inline content. */
+export const fadeRisePair = makeVariants(fadeRise);
+
+/** List item — used with AnimatePresence stagger containers. */
+export const listItemPair = makeVariants(listItem);

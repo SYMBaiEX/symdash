@@ -34,8 +34,8 @@ export function ChartFrame({
   }, []);
 
   return (
-    <div ref={ref} className={cn("relative", className)}>
-      {ready ? children : null}
+    <div ref={ref} role="status" aria-busy={!ready} className={cn("relative", className)}>
+      {ready ? children : <div aria-hidden className="animate-pulse rounded-md bg-muted/40" style={{ height: "100%", width: "100%" }} />}
     </div>
   );
 }

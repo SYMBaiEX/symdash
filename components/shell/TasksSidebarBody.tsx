@@ -169,7 +169,7 @@ export function TasksSidebarBody({ companyId }: { companyId: Id<"companies"> }) 
         type="button"
         onClick={createTask}
         className={cn(
-          "group mb-1.5 flex min-h-10 w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-sm font-semibold transition-colors",
+          "group mb-1.5 flex min-h-11 w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-sm font-semibold transition-colors",
           "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
           "text-primary hover:bg-primary/10",
         )}
@@ -271,7 +271,7 @@ export function TasksSidebarBody({ companyId }: { companyId: Id<"companies"> }) 
                     {agent.isCeo ? (
                       <Crown
                         className="size-3 shrink-0 text-primary"
-                        aria-label="Founder"
+                        aria-hidden
                       />
                     ) : null}
                   </span>

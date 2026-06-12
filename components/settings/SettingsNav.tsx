@@ -195,7 +195,7 @@ export function SettingsTabStrip({
             tabIndex={isActive ? 0 : -1}
             onClick={() => onSelect(section.key)}
             className={cn(
-              "group inline-flex min-h-9 shrink-0 items-center gap-2 rounded-lg px-3 text-sm font-medium transition-colors",
+              "group inline-flex min-h-11 shrink-0 items-center gap-2 rounded-lg px-3 text-sm font-medium transition-colors",
               "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
               isActive
                 ? "bg-primary/15 text-foreground"

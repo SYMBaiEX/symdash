@@ -73,8 +73,8 @@ function CallIconButton({
       className={cn(
         "flex size-9 items-center justify-center rounded-xl transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
         disabled
-          ? "text-emerald-400/60"
-          : "text-muted-foreground hover:bg-emerald-500/10 hover:text-emerald-400",
+          ? "text-muted-foreground/60"
+          : "text-muted-foreground hover:bg-primary/10 hover:text-primary",
       )}
     >
       {children}

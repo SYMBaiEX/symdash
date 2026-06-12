@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { useQuery, useMutation } from "convex/react";
-import { motion } from "motion/react";
+import { motion, useReducedMotion } from "motion/react";
 import {
   Plus,
   Workflow as WorkflowIcon,
@@ -27,6 +27,16 @@ import type { Id } from "@/convex/_generated/dataModel";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { StatusBadge } from "@/components/ui/status-badge";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -94,6 +104,8 @@ export function WorkflowList({ companyId, onOpen }: WorkflowListProps) {
   const archiveWorkflow = useMutation(api.workflows.archiveWorkflow);
   const setWorkflowStatus = useMutation(api.workflows.setWorkflowStatus);
   const [creating, setCreating] = React.useState(false);
+  const [archiveTarget, setArchiveTarget] = React.useState<{ id: Id<"workflows">; name: string } | null>(null);
+  const shouldReduce = useReducedMotion();
 
   const handleCreate = React.useCallback(async () => {
     setCreating(true);
@@ -128,19 +140,21 @@ export function WorkflowList({ companyId, onOpen }: WorkflowListProps) {
   );
 
   // Soft-archive (kept for run history); the list re-queries live via Convex.
-  const handleArchive = React.useCallback(
-    async (workflowId: Id<"workflows">, name: string) => {
-      try {
-        await archiveWorkflow({ workflowId });
-        toast.success(`Archived "${name}"`);
-      } catch (err) {
-        toast.error(
-          err instanceof Error ? err.message : "Failed to archive workflow",
-        );
-      }
-    },
-    [archiveWorkflow],
-  );
+  // Confirmed via AlertDialog before firing — archive removes the workflow from
+  // the list and stops all future trigger runs.
+  const handleArchive = React.useCallback(async () => {
+    if (!archiveTarget) return;
+    const { id: workflowId, name } = archiveTarget;
+    setArchiveTarget(null);
+    try {
+      await archiveWorkflow({ workflowId });
+      toast.success(`Archived "${name}"`);
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Failed to archive workflow",
+      );
+    }
+  }, [archiveWorkflow, archiveTarget]);
 
   // Pause toggle (active ⇄ paused). While paused, schedule/webhook triggers
   // stop firing and runWorkflow refuses to start; the badge flips live.
@@ -204,7 +218,7 @@ export function WorkflowList({ companyId, onOpen }: WorkflowListProps) {
         />
       ) : (
         <motion.ul
-          variants={listContainer}
+          variants={shouldReduce ? undefined : listContainer}
           initial="initial"
           animate="animate"
           className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3"
@@ -212,7 +226,7 @@ export function WorkflowList({ companyId, onOpen }: WorkflowListProps) {
           {workflows.map((wf) => {
             const TriggerIcon = TRIGGER_ICON[wf.triggerType] ?? Zap;
             return (
-              <motion.li key={wf._id} variants={listItem}>
+              <motion.li key={wf._id} variants={shouldReduce ? undefined : listItem}>
                 <motion.div
                   whileTap={TAP}
                   className={cn(
@@ -295,7 +309,7 @@ export function WorkflowList({ companyId, onOpen }: WorkflowListProps) {
                         aria-label={`${wf.name} options`}
                         onClick={(e) => e.stopPropagation()}
                         className={cn(
-                          "absolute right-2 top-2 flex size-7 items-center justify-center rounded-lg",
+                          "absolute right-1.5 top-1.5 flex size-8 items-center justify-center rounded-lg p-1.5",
                           "text-muted-foreground/70 opacity-0 transition-opacity",
                           "hover:bg-muted/50 hover:text-foreground",
                           "focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
@@ -335,7 +349,7 @@ export function WorkflowList({ companyId, onOpen }: WorkflowListProps) {
                       <DropdownMenuSeparator />
                       <DropdownMenuItem
                         variant="destructive"
-                        onSelect={() => void handleArchive(wf._id, wf.name)}
+                        onSelect={() => setArchiveTarget({ id: wf._id, name: wf.name })}
                       >
                         <Archive className="size-4" />
                         Archive
@@ -348,6 +362,28 @@ export function WorkflowList({ companyId, onOpen }: WorkflowListProps) {
           })}
         </motion.ul>
       )}
+
+      <AlertDialog open={!!archiveTarget} onOpenChange={(open) => { if (!open) setArchiveTarget(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Archive workflow?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {archiveTarget
+                ? `"${archiveTarget.name}" will be removed from the list and all future trigger runs will stop. Run history is preserved.`
+                : null}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              onClick={() => void handleArchive()}
+            >
+              Archive
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

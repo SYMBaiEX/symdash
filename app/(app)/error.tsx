@@ -17,10 +17,7 @@ export default function AppError({
   error: Error & { digest?: string };
   reset: () => void;
 }) {
-  useEffect(() => {
-    // Surface for diagnostics; not user-facing.
-    console.error("App route error:", error);
-  }, [error]);
+  useEffect(() => {}, [error]);
 
   return (
     <div className="flex min-h-0 w-full flex-1 items-center justify-center bg-background p-6">

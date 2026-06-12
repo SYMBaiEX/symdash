@@ -22,6 +22,8 @@ import * as Lucide from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { HUB_RADIUS, NODE_RADIUS, type CommandNode as CommandNodeData } from "@/lib/commandGraph";
 
+const AMBIENT_BREATHE_DUR = 3.2;
+
 const LucideIcons = Lucide as unknown as Record<string, LucideIcon>;
 
 export interface CommandNodeProps {
@@ -76,11 +78,10 @@ function CommandNodeImpl({
           ? ` — ${agentCount} ${agentCount === 1 ? "agent" : "agents"}`
           : " — empty"
       }`}
-      aria-pressed={false}
       transform={`translate(${node.x} ${node.y})`}
       onClick={handleActivate}
       onKeyDown={handleKeyDown}
-      className="cursor-pointer outline-none [&:focus-visible_.cmd-node-disc]:stroke-[var(--glow)]"
+      className="cursor-pointer outline-none [&:focus-visible_.cmd-node-focus-ring]:opacity-100"
     >
       {/* Inner group: breathing scale (CSS transform), pivoting on the disc. */}
       <motion.g
@@ -92,11 +93,23 @@ function CommandNodeImpl({
         }
         transition={
           lit && !reduceMotion && !isHub
-            ? { duration: 3.2, ease: "easeInOut", repeat: Infinity }
+            ? { duration: AMBIENT_BREATHE_DUR, ease: "easeInOut", repeat: Infinity }
             : { duration: 0.3, ease: "easeOut" }
         }
         style={{ transformBox: "fill-box", transformOrigin: "center" }}
       >
+      {/* Keyboard focus ring — visible only on :focus-visible via parent selector. */}
+      <circle
+        className="cmd-node-focus-ring"
+        r={r + 8}
+        fill="none"
+        stroke="var(--glow)"
+        strokeWidth={2}
+        opacity={0}
+        pointerEvents="none"
+        style={{ transition: "opacity 0.13s" }}
+      />
+
       {/* Glow ring (active / hub). */}
       {lit ? (
         <circle
@@ -129,8 +142,8 @@ function CommandNodeImpl({
         style={{
           // Specular contact + ambient depth, mirrors .neu / .glass-panel.
           filter: lit
-            ? "drop-shadow(0 2px 6px oklch(0 0 0 / 0.5))"
-            : "drop-shadow(0 1px 3px oklch(0 0 0 / 0.4))",
+            ? "drop-shadow(0 2px 6px color-mix(in oklch, var(--background) 50%, transparent))"
+            : "drop-shadow(0 1px 3px color-mix(in oklch, var(--background) 40%, transparent))",
         }}
       />
 
@@ -138,7 +151,7 @@ function CommandNodeImpl({
       <circle
         r={r - 1}
         fill="none"
-        stroke="color-mix(in oklch, white 10%, transparent)"
+        stroke="color-mix(in oklch, var(--foreground) 10%, transparent)"
         strokeWidth={1}
         opacity={0.6}
         pointerEvents="none"

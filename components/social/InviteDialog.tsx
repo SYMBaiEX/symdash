@@ -383,7 +383,7 @@ function InviteBody({ companyId }: { companyId: Id<"companies"> }) {
                 !displayCode
                   ? "cursor-not-allowed text-muted-foreground/50"
                   : copied
-                    ? "bg-emerald-500/15 text-emerald-400"
+                    ? "bg-primary/15 text-primary"
                     : "bg-primary text-primary-foreground hover:brightness-110",
               )}
             >
@@ -484,7 +484,7 @@ function InviteBody({ companyId }: { companyId: Id<"companies"> }) {
               }}
               placeholder="friend@example.com"
               aria-label="Recipient email address"
-              className="h-full min-w-0 flex-1 bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground/60"
+              className="h-full min-w-0 flex-1 bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground/60 focus-visible:ring-2 focus-visible:ring-ring rounded-sm"
             />
             <button
               type="button"
@@ -500,7 +500,7 @@ function InviteBody({ companyId }: { companyId: Id<"companies"> }) {
               )}
             >
               {sending ? (
-                <Loader2 className="size-3.5 animate-spin" />
+                <Loader2 className="size-3.5 motion-safe:animate-spin" />
               ) : (
                 <SendHorizonal className="size-3.5" />
               )}
@@ -611,7 +611,7 @@ function InviteBody({ companyId }: { companyId: Id<"companies"> }) {
               >
                 {invitingFriends ? (
                   <>
-                    <Loader2 className="size-4 animate-spin" />
+                    <Loader2 className="size-4 motion-safe:animate-spin" />
                     Sending…
                   </>
                 ) : (
@@ -645,7 +645,7 @@ function InviteBody({ companyId }: { companyId: Id<"companies"> }) {
         >
           {generating ? (
             <>
-              <Loader2 className="size-4 animate-spin" />
+              <Loader2 className="size-4 motion-safe:animate-spin" />
               Generating…
             </>
           ) : (
@@ -733,7 +733,7 @@ function InviteBody({ companyId }: { companyId: Id<"companies"> }) {
                       )}
                     >
                       {revoking === inv.id ? (
-                        <Loader2 className="size-4 animate-spin" />
+                        <Loader2 className="size-4 motion-safe:animate-spin" />
                       ) : (
                         <Trash2 className="size-4" />
                       )}

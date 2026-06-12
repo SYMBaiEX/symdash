@@ -163,7 +163,7 @@ export function OverviewSection({
           >
             {iconUrl ? (
               // eslint-disable-next-line @next/next/no-img-element
-              <img src={iconUrl} alt="" className="size-full object-cover" />
+              <img src={iconUrl} alt={`${company?.name ?? "Server"} icon`} className="size-full object-cover" />
             ) : (
               initial
             )}

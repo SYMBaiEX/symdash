@@ -14,6 +14,7 @@ import {
   CircleCheck,
   TriangleAlert,
   CircleX,
+  MoreVertical,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -26,6 +27,13 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 
 /**
  * Top bar for the builder: back, editable name, dirty indicator, an on/off
@@ -177,7 +185,7 @@ export function WorkflowToolbar({
 
       {!readOnly ? (
         <div className="flex shrink-0 items-center gap-1.5">
-          {/* Undo / Redo (P0 #1). */}
+          {/* Undo / Redo — full buttons on sm+, overflow menu on xs. */}
           <div className="hidden items-center sm:flex">
             <Tooltip>
               <TooltipTrigger asChild>
@@ -212,6 +220,38 @@ export function WorkflowToolbar({
               <TooltipContent>Redo · ⌘⇧Z</TooltipContent>
             </Tooltip>
           </div>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="size-9 sm:hidden"
+                aria-label="More actions"
+              >
+                <MoreVertical className="size-4" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="min-w-40">
+              <DropdownMenuItem onClick={onUndo} disabled={!canUndo}>
+                <Undo2 className="size-4" />
+                Undo
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={onRedo} disabled={!canRedo}>
+                <Redo2 className="size-4" />
+                Redo
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onClick={onTestRun} disabled={testing}>
+                {testing ? (
+                  <Loader2 className="size-4 animate-spin" aria-hidden />
+                ) : (
+                  <Play className="size-4" aria-hidden />
+                )}
+                Test run
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
           <Button
             type="button"
             variant="outline"
@@ -297,7 +337,7 @@ function ValidationSummary({
             "hidden items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium md:inline-flex",
             errorCount > 0
               ? "bg-destructive/12 text-destructive"
-              : "bg-[var(--color-status-warning)]/12 text-[var(--color-status-warning)]",
+              : "bg-primary/12 text-primary",
           )}
         >
           {errorCount > 0 ? (
