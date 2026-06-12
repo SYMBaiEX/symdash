@@ -293,9 +293,9 @@ export function AttachmentTray({
             type="button"
             onClick={() => onRemove(it.id)}
             aria-label={`Remove ${it.name}`}
-            className="absolute right-1 top-1 flex size-5 items-center justify-center rounded-full bg-background/80 text-foreground opacity-0 transition-opacity hover:bg-background group-hover:opacity-100"
+            className="absolute right-1 top-1 flex size-7 items-center justify-center rounded-full bg-background/80 text-foreground opacity-0 transition-opacity hover:bg-background group-hover:opacity-100"
           >
-            <X className="size-3" />
+            <X className="size-4" />
           </button>
         </div>
       ))}

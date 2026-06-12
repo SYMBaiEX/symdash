@@ -21,6 +21,7 @@ import type { Id } from "@/convex/_generated/dataModel";
 import { cn } from "@/lib/utils";
 import { StatusBadge, type StatusKind } from "@/components/ui/status-badge";
 import { EmptyState, SkeletonCard } from "@/components/common/states";
+import { RelativeTime } from "@/components/common/RelativeTime";
 import { listContainer, listItem, TAP } from "@/lib/motion";
 import { RunDetail } from "./RunDetail";
 
@@ -66,24 +67,6 @@ function runStatusToBadge(status: string): { kind: StatusKind; label: string } {
     default:
       return { kind: "idle", label: status };
   }
-}
-
-/** Compact relative time ("3m ago", "2h ago", "Apr 12"). */
-function relativeTime(ts: number | undefined): string {
-  if (!ts) return "—";
-  const diff = Date.now() - ts;
-  const sec = Math.round(diff / 1000);
-  if (sec < 60) return "just now";
-  const min = Math.round(sec / 60);
-  if (min < 60) return `${min}m ago`;
-  const hr = Math.round(min / 60);
-  if (hr < 24) return `${hr}h ago`;
-  const day = Math.round(hr / 24);
-  if (day < 7) return `${day}d ago`;
-  return new Date(ts).toLocaleDateString(undefined, {
-    month: "short",
-    day: "numeric",
-  });
 }
 
 function formatLatency(ms: number | undefined): string | null {
@@ -171,7 +154,9 @@ export function WorkflowRuns({ companyId }: WorkflowRunsProps) {
                       </p>
                       <p className="flex items-center gap-1 truncate text-[11px] text-muted-foreground">
                         <Clock className="size-3 shrink-0" aria-hidden />
-                        {relativeTime(run.startedAt ?? run.createdAt)}
+                        {(run.startedAt ?? run.createdAt) != null ? (
+                          <RelativeTime value={run.startedAt ?? run.createdAt!} />
+                        ) : "—"}
                         <span aria-hidden>·</span>
                         <span className="capitalize">{run.triggeredBy} trigger</span>
                       </p>

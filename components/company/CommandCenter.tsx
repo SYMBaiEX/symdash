@@ -39,6 +39,7 @@ import {
   type AgentEvent,
 } from "@/components/common/AgentEventStream";
 import { formatCents } from "@/components/common/Money";
+import { RelativeTime } from "@/components/common/RelativeTime";
 import { useIsMobile, useIsTablet } from "@/hooks/use-media-query";
 import { useLiveFlash } from "@/hooks/use-live-flash";
 import { announce } from "@/lib/announce";
@@ -58,7 +59,7 @@ import { CreateCompanyWizard } from "@/components/company/CreateCompanyWizard";
 const LucideIcons = Lucide as unknown as Record<string, LucideIcon>;
 
 // ---------------------------------------------------------------------------
-// Formatting helpers — compact numbers / credits / relative time
+// Formatting helpers — compact numbers / credits
 // (formatCents reused from Money; these cover the compact + credit cases)
 // ---------------------------------------------------------------------------
 
@@ -75,16 +76,6 @@ function formatMoney(cents: number): string {
 
 function formatCredits(n: number): string {
   return compactNum.format(n);
-}
-
-function timeAgo(ts: number): string {
-  const diff = Date.now() - ts;
-  const mins = Math.floor(diff / 60_000);
-  if (mins < 1) return "just now";
-  if (mins < 60) return `${mins}m ago`;
-  const hrs = Math.floor(mins / 60);
-  if (hrs < 24) return `${hrs}h ago`;
-  return `${Math.floor(hrs / 24)}d ago`;
 }
 
 // ---------------------------------------------------------------------------
@@ -460,12 +451,10 @@ function ApprovalRow({ approval }: ApprovalRowProps) {
               />
             ) : null}
             <span aria-hidden className="text-muted-foreground/30">·</span>
-            <time
+            <RelativeTime
+              value={approval._creationTime}
               className="hud-stat text-[10px] text-muted-foreground/60"
-              dateTime={new Date(approval._creationTime).toISOString()}
-            >
-              {timeAgo(approval._creationTime)}
-            </time>
+            />
           </div>
           {approval.description ? (
             <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-muted-foreground/70">
@@ -597,12 +586,10 @@ function NotificationRow({ notif }: { notif: NotificationLike }) {
               {notif.companyName}
             </HudMeta>
           ) : null}
-          <time
+          <RelativeTime
+            value={notif._creationTime}
             className="hud-stat text-[10px] text-muted-foreground/50"
-            dateTime={new Date(notif._creationTime).toISOString()}
-          >
-            {timeAgo(notif._creationTime)}
-          </time>
+          />
         </div>
       </div>
       {!notif.read ? (

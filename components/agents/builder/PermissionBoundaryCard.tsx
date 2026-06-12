@@ -50,9 +50,9 @@ const LANE_META: Record<
   gated: {
     label: "Approval-gated",
     icon: Lucide.ShieldAlert,
-    tone: "text-amber-400",
-    dot: "bg-amber-400",
-    ring: "ring-amber-400/30",
+    tone: "text-[var(--sc-warning)]",
+    dot: "bg-[var(--sc-warning)]",
+    ring: "ring-[var(--sc-warning)]/30",
   },
   blocked: {
     label: "Blocked",

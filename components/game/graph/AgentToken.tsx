@@ -90,7 +90,7 @@ function AgentTokenImpl({
   const indicatorColor = failed
     ? "var(--destructive, #ef4444)"
     : waiting
-      ? "#fb923c" // amber — mirrors waiting_approval STATE_COLOR
+      ? "var(--color-status-warning)"
       : "var(--primary)";
   const activityText = activityDescriptor(activity);
 

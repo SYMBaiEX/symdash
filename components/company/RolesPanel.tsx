@@ -90,19 +90,19 @@ const PERMISSIONS: { key: string; label: string; hint: string }[] = [
 
 /** A small, friendly palette for the role color picker. */
 const ROLE_COLORS = [
-  "#f59e0b",
-  "#ef4444",
-  "#ec4899",
-  "#a855f7",
-  "#6366f1",
-  "#3b82f6",
-  "#06b6d4",
-  "#10b981",
-  "#84cc16",
-  "#6b7280",
+  "oklch(0.72 0.18 246)",   // azure
+  "oklch(0.68 0.22 292)",   // violet
+  "oklch(0.76 0.17 195)",   // cyan
+  "oklch(0.74 0.19 162)",   // mint
+  "oklch(0.72 0.19 26)",    // coral
+  "oklch(0.70 0.20 325)",   // magenta
+  "oklch(0.78 0.18 135)",   // lime
+  "oklch(0.74 0.17 178)",   // teal
+  "oklch(0.66 0.22 270)",   // indigo
+  "oklch(0.56 0.135 246)",  // muted azure
 ];
 
-const DEFAULT_SWATCH = "#6b7280";
+const DEFAULT_SWATCH = "oklch(0.56 0.135 246)";
 
 // ---------------------------------------------------------------------------
 // RolesPanel
@@ -180,7 +180,7 @@ export function RolesPanel({ companyId }: { companyId: Id<"companies"> }) {
 
       {!canManage && !loading && (
         <div className="mb-3 flex items-center gap-2 rounded-xl border border-border/60 bg-muted/20 px-3 py-2 text-xs text-muted-foreground">
-          <ShieldAlert className="size-3.5 shrink-0 text-amber-400" aria-hidden />
+          <ShieldAlert className="size-3.5 shrink-0 text-[var(--sc-warning)]" aria-hidden />
           You need admin access to manage roles. Viewing read-only.
         </div>
       )}
@@ -359,7 +359,7 @@ function RoleCard({
               <ChevronRight
                 className={cn(
                   "size-3.5 transition-transform",
-                  assignOpen && "rotate-90",
+                  assignOpen && "motion-safe:rotate-90",
                 )}
                 aria-hidden
               />

@@ -250,8 +250,8 @@ export function AdminConsole() {
                 className={cn(
                   "inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-widest",
                   config.signupsLocked
-                    ? "border-[var(--sc-warning)]/40 bg-[var(--sc-warning)]/10 text-[var(--sc-warning)]"
-                    : "border-[var(--chart-4)]/30 bg-[var(--chart-4)]/10 text-[var(--chart-4)]",
+                    ? "border-status-warning/40 bg-status-warning/10 text-status-warning"
+                    : "border-chart-4/30 bg-chart-4/10 text-chart-4",
                 )}
               >
                 {config.signupsLocked ? (
@@ -304,7 +304,7 @@ export function AdminConsole() {
                   className="h-9"
                 >
                   {savingAnnounce && (
-                    <Loader2 className="size-4 animate-spin" aria-hidden />
+                    <Loader2 className="size-4 motion-safe:animate-spin" aria-hidden />
                   )}
                   Save announcement
                 </Button>
@@ -498,7 +498,7 @@ export function AdminConsole() {
                           className={cn(
                             "size-8",
                             u.banned
-                              ? "text-[var(--chart-4)] hover:bg-[var(--chart-4)]/10"
+                              ? "text-chart-4 hover:bg-chart-4/10"
                               : "text-destructive hover:bg-destructive/10",
                           )}
                           aria-label={

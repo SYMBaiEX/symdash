@@ -3,7 +3,7 @@
 import { useEffect, useRef } from "react";
 import { useQuery, useMutation, useAction } from "convex/react";
 import { api } from "@/convex/_generated/api";
-import { motion } from "motion/react";
+import { motion, useReducedMotion } from "motion/react";
 import * as Lucide from "lucide-react";
 
 // ---------------------------------------------------------------------------

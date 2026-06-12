@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { motion } from "motion/react";
+import { motion, useReducedMotion } from "motion/react";
 import { Pin, Ban } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { agentHue, userHue, type MessageLite, type MessagePart } from "./types";
@@ -54,6 +54,8 @@ export const RoomMessage = React.memo(function RoomMessage({
   grouped?: boolean;
   className?: string;
 }) {
+  const shouldReduce = useReducedMotion();
+
   if (message.authorType === "system") {
     return (
       <div className="flex justify-center py-1">
@@ -107,8 +109,8 @@ export const RoomMessage = React.memo(function RoomMessage({
 
   return (
     <motion.div
-      initial={{ opacity: 0, y: 6 }}
-      animate={{ opacity: 1, y: 0 }}
+      initial={shouldReduce ? false : { opacity: 0, y: 6 }}
+      animate={shouldReduce ? {} : { opacity: 1, y: 0 }}
       transition={{ duration: 0.22, ease: "easeOut" }}
       className={cn(
         "flex w-full gap-2.5",
@@ -167,7 +169,7 @@ export const RoomMessage = React.memo(function RoomMessage({
         {message.pinned && !message.deleted && (
           <span
             className={cn(
-              "flex items-center gap-1 px-0.5 text-[10px] font-medium text-amber-400/90",
+              "flex items-center gap-1 px-0.5 text-[10px] font-medium text-primary",
               isOwn && "flex-row-reverse",
             )}
           >
@@ -275,7 +277,7 @@ export const RoomMessage = React.memo(function RoomMessage({
                   {message.pending && (
                     <span className="inline-flex items-center gap-1.5 align-middle text-muted-foreground">
                       {"  "}
-                      <PendingDots />
+                      <PendingDots reduceMotion={!!shouldReduce} />
                     </span>
                   )}
                 </div>
@@ -317,15 +319,15 @@ export const RoomMessage = React.memo(function RoomMessage({
   );
 });
 
-function PendingDots() {
+function PendingDots({ reduceMotion }: { reduceMotion: boolean }) {
   return (
     <span className="inline-flex gap-1" aria-label="typing">
       {[0, 1, 2].map((i) => (
         <motion.span
           key={i}
           className="inline-block size-1.5 rounded-full bg-current"
-          animate={{ opacity: [0.3, 1, 0.3] }}
-          transition={{ duration: 1, repeat: Infinity, delay: i * 0.18, ease: "easeInOut" }}
+          animate={reduceMotion ? { opacity: 0.7 } : { opacity: [0.3, 1, 0.3] }}
+          transition={reduceMotion ? {} : { duration: 1, repeat: Infinity, delay: i * 0.18, ease: "easeInOut" }}
         />
       ))}
     </span>

@@ -22,7 +22,7 @@ import { useLiveFlash } from "@/hooks/use-live-flash";
 import { announce } from "@/lib/announce";
 import { cn } from "@/lib/utils";
 import { Send, Loader2, Zap, Wrench, MessageSquarePlus } from "lucide-react";
-import { motion, AnimatePresence } from "motion/react";
+import { motion, AnimatePresence, useReducedMotion } from "motion/react";
 import {
   fadeRise,
   listContainer,
@@ -211,6 +211,7 @@ function MessageBubble({
 /** Animated "agent is composing" indicator (§4.4 dot bounce). */
 function TypingIndicator({ agent }: { agent: Agent }) {
   const sprite = spriteForRole(agent.roleKey);
+  const reduceMotion = useReducedMotion();
   return (
     <motion.div
       initial={{ opacity: 0, y: 8 }}
@@ -231,13 +232,17 @@ function TypingIndicator({ agent }: { agent: Agent }) {
             key={i}
             aria-hidden
             className="size-1.5 rounded-full bg-primary/60"
-            animate={{ y: [0, -5, 0] }}
-            transition={{
-              duration: 0.72,
-              repeat: Infinity,
-              delay: i * 0.16,
-              ease: "easeInOut",
-            }}
+            animate={reduceMotion ? {} : { y: [0, -5, 0] }}
+            transition={
+              reduceMotion
+                ? {}
+                : {
+                    duration: 0.72,
+                    repeat: Infinity,
+                    delay: i * 0.16,
+                    ease: "easeInOut",
+                  }
+            }
           />
         ))}
       </div>
@@ -418,6 +423,11 @@ export function AgentChat() {
   }
 
   function handleKeyDown(e: React.KeyboardEvent<HTMLTextAreaElement>) {
+    if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+      e.preventDefault();
+      void submit(input);
+      return;
+    }
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
       void submit(input);
@@ -537,6 +547,7 @@ export function AgentChat() {
               className="shrink-0 overflow-hidden px-4"
             >
               <ErrorState
+                id="agent-chat-error"
                 title="Message failed to send"
                 description="Your message wasn’t delivered. Check the channel and try again."
                 onRetry={() => void submit(input)}
@@ -552,8 +563,10 @@ export function AgentChat() {
           <div className="flex items-end gap-2">
             <div
               className={cn(
-                "glass-inset flex-1 overflow-hidden rounded-2xl border border-white/[0.06] transition-colors",
-                "focus-within:border-primary/40 focus-within:ring-1 focus-within:ring-primary/30",
+                "glass-inset flex-1 overflow-hidden rounded-2xl border transition-colors",
+                sendError
+                  ? "border-destructive/40 focus-within:border-destructive/60 focus-within:ring-1 focus-within:ring-destructive/30"
+                  : "border-white/[0.06] focus-within:border-primary/40 focus-within:ring-1 focus-within:ring-primary/30",
               )}
             >
               <label htmlFor="agent-chat-input" className="sr-only">
@@ -571,6 +584,8 @@ export function AgentChat() {
                 placeholder={agent ? `Message ${agent.name}…` : "Loading agent…"}
                 disabled={!agent}
                 rows={1}
+                aria-invalid={sendError || undefined}
+                aria-describedby={sendError ? "agent-chat-error" : undefined}
                 className={cn(
                   "min-h-[44px] max-h-[140px] w-full resize-none bg-transparent px-4 py-3 leading-relaxed",
                   "text-sm text-foreground placeholder:text-muted-foreground/45",
@@ -597,7 +612,7 @@ export function AgentChat() {
           </div>
           <p className="mt-1.5 flex items-center justify-center gap-1.5 text-center text-[10px] tracking-wide text-muted-foreground/45">
             <MessageSquarePlus aria-hidden className="size-2.5" />
-            <span>Enter to send · Shift + Enter for newline</span>
+            <span>Enter to send · Shift+Enter for newline · ⌘↵ also sends</span>
           </p>
         </div>
       </SheetContent>

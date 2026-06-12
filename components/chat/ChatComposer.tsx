@@ -1,8 +1,9 @@
 "use client";
 
 import * as React from "react";
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useMutation } from "convex/react";
+import { toast } from "sonner";
 import { Send, Reply, X } from "lucide-react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
@@ -46,6 +47,7 @@ export function ChatComposer({
   const send = useMutation(api.rooms.send);
   const typing = useTypingPing("room", roomId ?? "");
   const uploads = useAttachmentUploads();
+  const reduceMotion = useReducedMotion();
   const [value, setValue] = React.useState("");
   const [sending, setSending] = React.useState(false);
   const [mentionQuery, setMentionQuery] = React.useState<string | null>(null);
@@ -129,7 +131,7 @@ export function ChatComposer({
       onClearReply?.();
       typing.clear();
     } catch {
-      // Restore the draft so the user doesn't lose it.
+      toast.error("Failed to send message");
       setValue(content);
     } finally {
       setSending(false);
@@ -182,7 +184,7 @@ export function ChatComposer({
             initial={{ opacity: 0, y: 8, scale: 0.98 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 8, scale: 0.98 }}
-            transition={{ duration: 0.14, ease: "easeOut" }}
+            transition={reduceMotion ? {} : { duration: 0.14, ease: "easeOut" }}
             className="glass-panel absolute bottom-[calc(100%+8px)] left-2 z-20 w-64 overflow-hidden rounded-xl p-1"
             role="listbox"
             aria-label="Mention a crew member"

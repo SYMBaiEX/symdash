@@ -274,7 +274,7 @@ export function DmList(props: DmListProps) {
                           {dm.agentName}
                         </span>
                         {dm.agentIsCeo && (
-                          <Crown className="size-3 shrink-0 text-primary" aria-label="CEO" />
+                          <Crown className="size-3 shrink-0 text-primary" aria-hidden="true" />
                         )}
                         <span className="ml-auto shrink-0 text-[10px] tabular-nums text-muted-foreground/70">
                           {dm.messageCount > 0 ? relTime(dm.lastMessageAt, now) : ""}
@@ -441,7 +441,7 @@ function StartDmPickerBody({
           initial={reduceMotion ? false : { opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          transition={{ duration: 0.15 }}
+          transition={reduceMotion ? { duration: 0 } : { duration: 0.15 }}
         >
           {/* Scrim */}
           <button
@@ -457,7 +457,7 @@ function StartDmPickerBody({
             initial={reduceMotion ? false : { opacity: 0, y: 12, scale: 0.98 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 12, scale: 0.98 }}
-            transition={{ duration: 0.2, ease: "easeOut" }}
+            transition={reduceMotion ? { duration: 0 } : { duration: 0.2, ease: "easeOut" }}
             className="glass-panel relative z-10 mt-6 flex max-h-[min(70vh,520px)] w-full max-w-sm flex-col overflow-hidden rounded-2xl shadow-2xl shadow-black/50 sm:mt-0"
           >
             <header className="flex items-center gap-2 border-b border-border/60 px-4 py-3">
@@ -521,7 +521,7 @@ function StartDmPickerBody({
                         <button
                           type="button"
                           onClick={() => void start(a)}
-                          disabled={Boolean(pending)}
+                          disabled={pending !== null && pending !== String(a.id)}
                           className={cn(
                             "group flex w-full items-center gap-3 rounded-xl px-2.5 py-2.5 text-left transition-colors",
                             "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60",
@@ -535,7 +535,7 @@ function StartDmPickerBody({
                                 {a.name}
                               </span>
                               {a.isCeo && (
-                                <Crown className="size-3 shrink-0 text-primary" aria-label="CEO" />
+                                <Crown className="size-3 shrink-0 text-primary" aria-hidden="true" />
                               )}
                             </span>
                             <span className="truncate text-xs capitalize text-muted-foreground">

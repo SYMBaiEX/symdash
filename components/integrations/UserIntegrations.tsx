@@ -112,7 +112,7 @@ export function UserIntegrations() {
           return (
             <div
               key={a.provider}
-              className="flex items-center gap-3 rounded-2xl border border-white/[0.07] bg-white/[0.02] px-4 py-3"
+              className="flex items-center gap-3 rounded-2xl border border-border bg-card/50 px-4 py-3"
             >
               <span
                 className="flex size-9 shrink-0 items-center justify-center rounded-xl"

@@ -31,11 +31,11 @@ export function TypingIndicator({
       }
       aria-live="polite"
     >
-      <span className="flex items-end gap-0.5" aria-hidden>
+      <span className="motion-reduce:hidden flex items-end gap-0.5" aria-hidden>
         {[0, 1, 2].map((i) => (
           <span
             key={i}
-            className="size-1 animate-bounce rounded-full bg-muted-foreground/60"
+            className="size-1 motion-safe:animate-bounce rounded-full bg-muted-foreground/60"
             style={{ animationDelay: `${i * 0.15}s` }}
           />
         ))}

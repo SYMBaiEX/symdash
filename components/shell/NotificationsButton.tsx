@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useQuery, useMutation } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
-import { formatDistanceToNow } from "date-fns";
+
 import { Bell, CheckCheck, Info, CheckCircle2, AlertTriangle, XCircle, ClipboardCheck, ArrowRight } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 import { Button } from "@/components/ui/button";
@@ -20,6 +20,7 @@ import {
   SheetTrigger,
 } from "@/components/ui/sheet";
 import { useIsMobile } from "@/hooks/use-media-query";
+import { RelativeTime } from "@/components/common/RelativeTime";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 
@@ -251,11 +252,10 @@ export function NotificationsButton() {
                             {n.body}
                           </p>
                         )}
-                        <p className="text-[10px] text-muted-foreground/50 uppercase tracking-widest mt-1">
-                          {formatDistanceToNow(new Date(n.createdAt), {
-                            addSuffix: true,
-                          })}
-                        </p>
+                        <RelativeTime
+                          value={n.createdAt}
+                          className="text-[10px] text-muted-foreground/50 uppercase tracking-widest mt-1"
+                        />
                       </div>
 
                       {/* Arrow hint for linked items */}

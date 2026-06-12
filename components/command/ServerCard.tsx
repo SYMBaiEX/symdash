@@ -23,8 +23,8 @@ const LucideIcons = Lucide as unknown as Record<string, LucideIcon>;
 const STATUS_PILL: Record<string, { label: string; className: string; dot: string }> = {
   active: {
     label: "Online",
-    className: "border-emerald-500/30 bg-emerald-500/12 text-emerald-400",
-    dot: "bg-emerald-400",
+    className: "border-accent/30 bg-accent/12 text-accent",
+    dot: "bg-accent",
   },
   setup: {
     label: "Setting up",
@@ -194,7 +194,7 @@ export function ServerCard({
               {blockers}
             </span>
           ) : pending > 0 ? (
-            <span className="ml-auto inline-flex items-center gap-1 font-medium text-[var(--color-status-warning,var(--sc-warning))]">
+            <span className="ml-auto inline-flex items-center gap-1 font-medium" style={{ color: "var(--color-status-warning)" }}>
               <Lucide.Clock aria-hidden className="size-3" />
               {pending}
             </span>

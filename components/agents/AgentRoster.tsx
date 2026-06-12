@@ -181,7 +181,7 @@ function CrewTile({
               <TooltipTrigger asChild>
                 <span
                   className="absolute -bottom-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[9px] font-bold tabular-nums ring-2 ring-card"
-                  style={{ background: sprite.body, color: "#0B0C0E" }}
+                  style={{ background: sprite.body, color: "var(--card)" }}
                 >
                   {agent.level}
                 </span>

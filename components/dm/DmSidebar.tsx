@@ -181,10 +181,10 @@ export function DmSidebar({
             <ul className="space-y-1">
               {Array.from({ length: 6 }).map((_, i) => (
                 <li key={i} className="flex items-center gap-3 rounded-xl px-2 py-2">
-                  <span className="size-9 shrink-0 animate-pulse rounded-full bg-muted/50" />
+                  <span className="size-9 shrink-0 motion-safe:animate-pulse rounded-full bg-muted/50" />
                   <span className="flex-1 space-y-1.5">
-                    <span className="block h-3 w-1/2 animate-pulse rounded bg-muted/50" />
-                    <span className="block h-2.5 w-2/3 animate-pulse rounded bg-muted/40" />
+                    <span className="block h-3 w-1/2 motion-safe:animate-pulse rounded bg-muted/50" />
+                    <span className="block h-2.5 w-2/3 motion-safe:animate-pulse rounded bg-muted/40" />
                   </span>
                 </li>
               ))}
@@ -342,7 +342,7 @@ function ConvoRow({
               aria-hidden
               className={cn(
                 "absolute -bottom-0.5 -right-0.5 size-3 rounded-full ring-2 ring-background",
-                online ? "bg-emerald-400" : "bg-muted-foreground/50",
+                online ? "bg-primary" : "bg-muted-foreground/50",
               )}
             />
           )}

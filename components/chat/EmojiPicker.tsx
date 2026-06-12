@@ -134,9 +134,9 @@ function Section({
         <p className="px-1 py-2 text-xs text-muted-foreground">{empty}</p>
       ) : (
         <div className="grid grid-cols-8 gap-0.5">
-          {emojis.map((emoji, i) => (
+          {emojis.map((emoji) => (
             <button
-              key={`${emoji}-${i}`}
+              key={emoji}
               type="button"
               onClick={() => onPick(emoji)}
               className={cn(

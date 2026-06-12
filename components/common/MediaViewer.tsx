@@ -116,7 +116,7 @@ export function MediaViewer() {
   return (
     <DialogPrimitive.Root open={open} onOpenChange={(o) => !o && close()}>
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className="fixed inset-0 z-[60] bg-black/85 duration-200 supports-backdrop-filter:backdrop-blur-lg data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0" />
+        <DialogPrimitive.Overlay className="fixed inset-0 z-[60] bg-background/85 duration-200 supports-backdrop-filter:backdrop-blur-lg data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0" />
         <DialogPrimitive.Content
           onKeyDown={onKeyDown}
           // h-dvh (not inset-0 stretch) so the installed PWA never hides the
@@ -138,10 +138,10 @@ export function MediaViewer() {
           {/* Header — filename, meta, actions. */}
           <div className="flex shrink-0 items-center gap-2 px-3 py-2 sm:px-4">
             <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-medium text-white/90">
+              <p className="truncate text-sm font-medium text-foreground">
                 {item?.name ?? ""}
               </p>
-              <p className="text-[11px] text-white/50">
+              <p className="text-[11px] text-muted-foreground">
                 {[formatBytes(item?.size), multi ? `${index + 1} / ${items.length}` : null]
                   .filter(Boolean)
                   .join(" · ")}
@@ -203,14 +203,14 @@ export function MediaViewer() {
                       "relative size-12 shrink-0 overflow-hidden rounded-lg ring-1 transition-all",
                       active
                         ? "ring-2 ring-primary"
-                        : "opacity-60 ring-white/15 hover:opacity-100",
+                        : "opacity-60 ring-border hover:opacity-100",
                     )}
                   >
                     {mediaKind(m.mime) === "image" ? (
                       // eslint-disable-next-line @next/next/no-img-element
                       <img src={m.url} alt="" className="h-full w-full object-cover" />
                     ) : (
-                      <span className="flex h-full w-full items-center justify-center bg-white/10 text-white/70">
+                      <span className="flex h-full w-full items-center justify-center bg-muted/20 text-muted-foreground">
                         <FileGlyph mime={m.mime} className="size-5" />
                       </span>
                     )}
@@ -236,7 +236,7 @@ const HeaderButton = React.forwardRef<
       aria-label={label}
       title={label}
       className={cn(
-        "flex size-9 shrink-0 items-center justify-center rounded-full text-white/80 ring-1 ring-white/15 transition-colors hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        "flex size-9 shrink-0 items-center justify-center rounded-full text-muted-foreground ring-1 ring-border transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
         className,
       )}
       {...props}
@@ -263,7 +263,7 @@ function NavButton({
       disabled={disabled}
       aria-label={side === "left" ? "Previous" : "Next"}
       className={cn(
-        "absolute top-1/2 z-10 flex size-10 -translate-y-1/2 items-center justify-center rounded-full bg-black/40 text-white/90 ring-1 ring-white/15 backdrop-blur transition-all hover:bg-black/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        "absolute top-1/2 z-10 flex size-10 -translate-y-1/2 items-center justify-center rounded-full bg-background/40 text-foreground ring-1 ring-border backdrop-blur transition-all hover:bg-background/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
         side === "left" ? "left-2 sm:left-3" : "right-2 sm:right-3",
         disabled && "pointer-events-none opacity-30",
       )}

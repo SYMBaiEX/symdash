@@ -17,6 +17,7 @@ import { motion, AnimatePresence } from "motion/react";
 
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { EmptyState, SkeletonCard } from "@/components/common/states";
+import { RelativeTime } from "@/components/common/RelativeTime";
 import { cn } from "@/lib/utils";
 import { TWEEN_EXIT, SPRING_SETTLE, SPRING_BOUNCE, listContainer } from "@/lib/motion";
 import { useState } from "react";
@@ -73,16 +74,6 @@ const RISK_RAIL: Record<string, string> = {
   medium: "before:bg-[var(--color-status-warning)]/55",
   high: "before:bg-destructive/60",
 };
-
-function timeAgo(ts: number): string {
-  const diff = Date.now() - ts;
-  const mins = Math.floor(diff / 60_000);
-  if (mins < 1) return "just now";
-  if (mins < 60) return `${mins}m ago`;
-  const hrs = Math.floor(mins / 60);
-  if (hrs < 24) return `${hrs}h ago`;
-  return `${Math.floor(hrs / 24)}d ago`;
-}
 
 // ---------------------------------------------------------------------------
 // ApprovalCard (inlined — identical to the one in ApprovalsInbox)
@@ -187,9 +178,9 @@ function ApprovalCard({
             <Tag aria-hidden className="size-2.5" />
             {approval.type}
           </span>
-          <span className="flex items-center gap-1 font-mono text-[10px] tabular-nums text-muted-foreground/70">
+          <span className="flex items-center gap-1 text-muted-foreground/70">
             <Clock aria-hidden className="size-3" />
-            {timeAgo(approval.requestedAt)}
+            <RelativeTime value={approval.requestedAt} className="font-mono text-[10px] tabular-nums" />
           </span>
         </div>
 

@@ -271,7 +271,7 @@ function ServerCard({
 
           <div className="mt-6 flex min-w-0 flex-1 items-center justify-end">
             {server.isMember ? (
-              <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/12 px-2 py-0.5 text-[10px] font-medium uppercase tracking-wider text-emerald-400">
+              <span className="inline-flex items-center gap-1 rounded-full border border-primary/30 bg-primary/12 px-2 py-0.5 text-[10px] font-medium uppercase tracking-wider text-primary">
                 <Lucide.Check aria-hidden className="size-3" />
                 Joined
               </span>

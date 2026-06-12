@@ -209,7 +209,7 @@ function ToolGroup({
             {errorCount} failed
           </span>
         ) : (
-          <span className="flex shrink-0 items-center gap-1 text-[11px] text-emerald-400">
+          <span className="flex shrink-0 items-center gap-1 text-[11px] text-primary">
             <CheckCircle2 className="size-3.5" /> done
           </span>
         )}
@@ -378,7 +378,7 @@ function ToolPart({
             <AlertTriangle className="size-3.5" /> error
           </span>
         ) : (
-          <span className="flex shrink-0 items-center gap-1 text-[11px] text-emerald-400">
+          <span className="flex shrink-0 items-center gap-1 text-[11px] text-primary">
             <CheckCircle2 className="size-3.5" /> done
           </span>
         )}

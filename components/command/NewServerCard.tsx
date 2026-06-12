@@ -1,6 +1,6 @@
 "use client";
 
-import { motion } from "motion/react";
+import { motion, useReducedMotion } from "motion/react";
 import * as Lucide from "lucide-react";
 
 import { cn } from "@/lib/utils";
@@ -11,13 +11,14 @@ import { HOVER_LIFT, SPRING_SETTLE, listItem } from "@/lib/motion";
  * Discord's dashed "＋" guild button. Opens the global create-company wizard.
  */
 export function NewServerCard({ onClick }: { onClick: () => void }) {
+  const reduced = useReducedMotion();
   return (
-    <motion.div variants={listItem} whileHover={HOVER_LIFT} className="h-full">
+    <motion.div variants={reduced ? undefined : listItem} whileHover={reduced ? undefined : HOVER_LIFT} className="h-full">
       <motion.button
         type="button"
         onClick={onClick}
-        whileTap={{ scale: 0.99 }}
-        transition={SPRING_SETTLE}
+        whileTap={reduced ? undefined : { scale: 0.99 }}
+        transition={reduced ? undefined : SPRING_SETTLE}
         aria-label="Create a new server"
         className={cn(
           "group flex h-full min-h-[14rem] w-full flex-col items-center justify-center gap-3 rounded-2xl border-2 border-dashed border-border/70 bg-muted/10 p-6 text-center",

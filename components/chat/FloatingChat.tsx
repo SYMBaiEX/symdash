@@ -119,6 +119,7 @@ export function FloatingChat({ companyId }: { companyId: Id<"companies"> }) {
               initial={{ opacity: 0, x: -8 }}
               animate={{ opacity: 1, x: 0 }}
               exit={{ opacity: 0, x: -8 }}
+              transition={reduceMotion ? {} : { duration: 0.15, ease: "easeOut" }}
               onClick={() => setRailOpen(true)}
               className="glass-panel pointer-events-auto flex h-10 items-center gap-2 self-start rounded-xl px-3 text-sm font-medium shadow-lg shadow-black/30 transition-colors hover:bg-muted/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               aria-label="Open rooms"

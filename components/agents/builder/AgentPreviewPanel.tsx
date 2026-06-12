@@ -16,7 +16,7 @@ import { useAction } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import * as Lucide from "lucide-react";
-import { motion, AnimatePresence } from "motion/react";
+import { motion, AnimatePresence, useReducedMotion } from "motion/react";
 
 import { spriteForRole } from "@/lib/sprites";
 import { cn } from "@/lib/utils";
@@ -126,6 +126,7 @@ function PreviewBubble({ turn, draft }: { turn: PreviewTurn; draft: PreviewDraft
 /** Animated composing indicator (dot bounce), matching AgentChat. */
 function PreviewTyping({ draft }: { draft: PreviewDraft }) {
   const sprite = spriteForRole(draft.roleKey);
+  const reducedMotion = useReducedMotion();
   return (
     <motion.li
       initial={{ opacity: 0, y: 8 }}
@@ -146,7 +147,7 @@ function PreviewTyping({ draft }: { draft: PreviewDraft }) {
             key={i}
             aria-hidden
             className="size-1.5 rounded-full bg-primary/60"
-            animate={{ y: [0, -5, 0] }}
+            animate={reducedMotion ? undefined : { y: [0, -5, 0] }}
             transition={{ duration: 0.72, repeat: Infinity, delay: i * 0.16, ease: "easeInOut" }}
           />
         ))}
@@ -345,7 +346,7 @@ export function AgentPreviewPanel({ draft }: { draft: PreviewDraft }) {
               className={cn(
                 "min-h-[44px] max-h-[120px] w-full resize-none bg-transparent px-4 py-3 leading-relaxed",
                 "text-sm text-foreground placeholder:text-muted-foreground/45",
-                "focus:outline-none disabled:cursor-not-allowed disabled:opacity-40",
+                "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-40",
               )}
               style={{ fieldSizing: "content" } as React.CSSProperties}
             />

@@ -14,7 +14,6 @@ import { useRouter } from "next/navigation";
 import { useQuery, useMutation } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
-import { formatDistanceToNow } from "date-fns";
 import { motion, AnimatePresence } from "motion/react";
 import {
   Bell,
@@ -32,6 +31,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { EmptyState, SkeletonRow } from "@/components/common/states";
+import { RelativeTime } from "@/components/common/RelativeTime";
 import { cn } from "@/lib/utils";
 import { TWEEN_EXIT, SPRING_SETTLE, listContainer } from "@/lib/motion";
 
@@ -123,9 +123,10 @@ function NotificationRow({
               {n.body}
             </p>
           )}
-          <p className="text-[10px] text-muted-foreground/40 uppercase tracking-widest pt-0.5">
-            {formatDistanceToNow(new Date(n.createdAt), { addSuffix: true })}
-          </p>
+          <RelativeTime
+            value={n.createdAt}
+            className="text-[10px] text-muted-foreground/40 uppercase tracking-widest pt-0.5 block"
+          />
         </div>
 
         {/* Nav arrow */}

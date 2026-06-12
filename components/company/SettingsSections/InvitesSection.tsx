@@ -245,7 +245,7 @@ export function InvitesSection({
                   !displayCode
                     ? "cursor-not-allowed text-muted-foreground/50"
                     : copied
-                      ? "bg-emerald-500/15 text-emerald-400"
+                      ? "bg-[var(--chart-4)]/15 text-[var(--chart-4)]"
                       : "bg-primary text-primary-foreground hover:brightness-110",
                 )}
               >

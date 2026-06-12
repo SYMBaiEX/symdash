@@ -25,6 +25,7 @@ import {
   type StatusKind,
 } from "@/components/ui/status-badge";
 import { EmptyState, SkeletonCard } from "@/components/common/states";
+import { RelativeTime } from "@/components/common/RelativeTime";
 import { announce } from "@/lib/announce";
 import {
   SPRING_BOUNCE,
@@ -83,16 +84,6 @@ const RISK_RAIL: Record<string, string> = {
   medium: "before:bg-[var(--color-status-warning)]/55",
   high: "before:bg-destructive/60",
 };
-
-function timeAgo(ts: number): string {
-  const diff = Date.now() - ts;
-  const mins = Math.floor(diff / 60_000);
-  if (mins < 1) return "just now";
-  if (mins < 60) return `${mins}m ago`;
-  const hrs = Math.floor(mins / 60);
-  if (hrs < 24) return `${hrs}h ago`;
-  return `${Math.floor(hrs / 24)}d ago`;
-}
 
 // ---------------------------------------------------------------------------
 // ApprovalCard — SOLID row (never glass §3); risk/type as StatusBadge;
@@ -214,9 +205,12 @@ function ApprovalCard({
             <Tag aria-hidden className="size-2.5" />
             {approval.type}
           </span>
-          <span className="flex items-center gap-1 font-mono text-[10px] tabular-nums text-muted-foreground/70">
+          <span className="flex items-center gap-1 text-muted-foreground/70">
             <Clock aria-hidden className="size-3" />
-            {timeAgo(approval.requestedAt)}
+            <RelativeTime
+              value={approval.requestedAt}
+              className="font-mono text-[10px] tabular-nums"
+            />
           </span>
         </div>
 
@@ -456,7 +450,6 @@ export function ApprovalsInbox() {
       <SheetContent
         side="right"
         className="w-full gap-0 p-0 sm:w-[480px] sm:max-w-[480px]"
-        aria-describedby={undefined}
       >
         {/* Header */}
         <SheetHeader className="shrink-0 gap-1.5 px-5 pt-5 pb-4">

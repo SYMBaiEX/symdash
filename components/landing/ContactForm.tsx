@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { motion } from "motion/react";
+import { motion, useReducedMotion } from "motion/react";
 import { Send, MailOpen, RotateCcw, Copy, Check } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -26,6 +26,7 @@ export function ContactForm() {
   const [message, setMessage] = React.useState("");
   const [handedOff, setHandedOff] = React.useState(false);
   const [copied, setCopied] = React.useState(false);
+  const prefersReducedMotion = useReducedMotion();
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -67,8 +68,8 @@ export function ContactForm() {
   if (handedOff) {
     return (
       <motion.div
-        initial={{ opacity: 0, scale: 0.96 }}
-        animate={{ opacity: 1, scale: 1 }}
+        initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.96 }}
+        animate={prefersReducedMotion ? false : { opacity: 1, scale: 1 }}
         transition={{ duration: 0.35 }}
         role="status"
         aria-live="polite"
@@ -96,11 +97,12 @@ export function ContactForm() {
           <button
             type="button"
             onClick={copyAddress}
+            disabled={copied}
             aria-label={copied ? "Address copied" : "Copy email address"}
-            className="flex size-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="flex size-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
           >
             {copied ? (
-              <Check className="size-4 text-emerald-400" aria-hidden />
+              <Check className="size-4 text-primary" aria-hidden />
             ) : (
               <Copy className="size-4" aria-hidden />
             )}

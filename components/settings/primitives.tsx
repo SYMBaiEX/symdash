@@ -223,7 +223,7 @@ export function SettingsRow({
 
 const PILL_TONES = {
   primary: "border-primary/30 bg-primary/10 text-primary",
-  success: "border-emerald-500/30 bg-emerald-500/10 text-emerald-400",
+  success: "border-[var(--chart-4)]/40 bg-[var(--chart-4)]/15 text-[var(--chart-4)]",
 } as const;
 
 export function SettingsPill({

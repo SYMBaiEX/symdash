@@ -21,7 +21,7 @@
  * components drop their loops (see CommandEdge / CommandNode / AgentToken).
  */
 import * as React from "react";
-import { motion, useMotionTemplate, type MotionValue } from "motion/react";
+import { motion, useMotionTemplate, useReducedMotion, type MotionValue } from "motion/react";
 import { useQuery } from "convex/react";
 import { Users } from "lucide-react";
 
@@ -106,13 +106,14 @@ function GraphBackdrop() {
 
 // ── Loading shimmer ──────────────────────────────────────────────────────────
 function GraphLoading() {
+  const reduceMotion = useReducedMotion();
   return (
     <div className="absolute inset-0 flex items-center justify-center">
       <GraphBackdrop />
       <div className="relative flex flex-col items-center gap-4">
         <motion.div
           className="glass-panel flex size-16 items-center justify-center rounded-full"
-          animate={{ opacity: [0.5, 1, 0.5], scale: [1, 1.05, 1] }}
+          animate={reduceMotion ? { opacity: 1, scale: 1 } : { opacity: [0.5, 1, 0.5], scale: [1, 1.05, 1] }}
           transition={{ duration: 1.8, repeat: Infinity, ease: "easeInOut" }}
         >
           <span

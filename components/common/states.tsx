@@ -139,7 +139,7 @@ function Shimmer({ className, ...props }: React.ComponentProps<"div">) {
       aria-hidden
       className={cn(
         "rounded-md bg-[length:200%_100%]",
-        "bg-gradient-to-r from-card via-[color-mix(in_oklch,var(--muted)_85%,var(--primary)_8%)] to-card",
+        "bg-gradient-to-r from-card via-muted to-card",
         "motion-safe:animate-[skeleton-shimmer_1.4s_linear_infinite]",
         "motion-reduce:bg-muted/60 motion-reduce:bg-none",
         className,

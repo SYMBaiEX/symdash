@@ -633,7 +633,7 @@ function PersonRow({
             </span>
             {member.isOwner && (
               <Crown
-                className="size-3 shrink-0 text-amber-400"
+                className="size-3 shrink-0 text-primary"
                 aria-label="Owner"
               />
             )}

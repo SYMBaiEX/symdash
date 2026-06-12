@@ -14,7 +14,8 @@ export function NoAccessNote({ children }: { children?: React.ReactNode }) {
       className="flex items-center gap-2 rounded-xl border border-border/60 bg-muted/20 px-3 py-2 text-xs text-muted-foreground"
     >
       <ShieldAlert
-        className="size-3.5 shrink-0 text-[var(--color-status-warning)]"
+        className="size-3.5 shrink-0"
+        style={{color: 'var(--sc-warning)'}}
         aria-hidden
       />
       {children ??

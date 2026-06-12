@@ -190,7 +190,7 @@ export function MessageAttachments({
               onClick={() => openAt(a)}
               aria-label={`Expand ${a.name}`}
               title="Expand"
-              className="absolute right-2 top-2 flex size-7 items-center justify-center rounded-lg bg-black/55 text-white/90 ring-1 ring-white/15 backdrop-blur transition-colors hover:bg-black/75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="absolute right-2 top-2 flex size-7 items-center justify-center rounded-lg bg-black/55 text-foreground ring-1 ring-white/15 backdrop-blur transition-colors hover:bg-black/75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <Maximize2 className="size-3.5" />
             </button>
@@ -233,25 +233,17 @@ export function MessageAttachments({
               {formatBytes(a.size)}
             </span>
           </span>
-          <span
-            role="button"
-            tabIndex={0}
+          <button
+            type="button"
             aria-label={`Download ${a.name}`}
             onClick={(e) => {
               e.stopPropagation();
               if (a.url) void downloadMediaItem({ url: a.url, name: a.name, mime: a.mime });
             }}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" || e.key === " ") {
-                e.preventDefault();
-                e.stopPropagation();
-                if (a.url) void downloadMediaItem({ url: a.url, name: a.name, mime: a.mime });
-              }
-            }}
-            className="flex size-7 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
+            className="flex size-7 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <Download className="size-4" aria-hidden />
-          </span>
+          </button>
         </button>
       ))}
     </div>
