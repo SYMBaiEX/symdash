@@ -8,6 +8,7 @@ import { MotionConfig } from "motion/react";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { Toaster } from "@/components/ui/sonner";
 import { ServiceWorkerRegistrar } from "@/components/pwa/ServiceWorkerRegistrar";
+import { AccessibilityApplier } from "@/components/AccessibilityApplier";
 import { InstallPrompt } from "@/components/pwa/InstallPrompt";
 import { MediaViewer } from "@/components/common/MediaViewer";
 import { RouteTitleManager } from "@/components/common/RouteTitleManager";
@@ -71,6 +72,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
           Skip to content
         </a>
 
+        <AccessibilityApplier />
         <TooltipProvider delayDuration={150}>{children}</TooltipProvider>
 
         {/* Polite + assertive live regions (never injected/removed). */}

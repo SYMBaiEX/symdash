@@ -24,6 +24,7 @@ import type * as chat from "../chat.js";
 import type * as companies from "../companies.js";
 import type * as credentials from "../credentials.js";
 import type * as crons from "../crons.js";
+import type * as digests from "../digests.js";
 import type * as directMessages from "../directMessages.js";
 import type * as dmGroups from "../dmGroups.js";
 import type * as economy from "../economy.js";
@@ -110,6 +111,7 @@ declare const fullApi: ApiFromModules<{
   companies: typeof companies;
   credentials: typeof credentials;
   crons: typeof crons;
+  digests: typeof digests;
   directMessages: typeof directMessages;
   dmGroups: typeof dmGroups;
   economy: typeof economy;
