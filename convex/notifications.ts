@@ -103,24 +103,10 @@ export const markRead = mutation({
     const notification = await ctx.db.get(args.notificationId);
     if (!notification) throw new Error("Notification not found");
 
-    // Check ownership: either direct userId match or viewer is a member of
-    // the notification's company workspace.
-    let authorized = notification.userId === userId;
-
-    if (!authorized && notification.companyId) {
-      const company = await ctx.db.get(notification.companyId);
-      if (company) {
-        const membership = await ctx.db
-          .query("workspaceMembers")
-          .withIndex("by_workspace_user", (q) =>
-            q.eq("workspaceId", company.workspaceId).eq("userId", userId),
-          )
-          .unique();
-        authorized = membership !== null;
-      }
+    // Ownership check: only the notification's recipient may mark it read.
+    if (notification.userId !== userId) {
+      throw new Error("Not authorized to mark this notification as read");
     }
-
-    if (!authorized) throw new Error("Not authorized to mark this notification as read");
 
     await ctx.db.patch(args.notificationId, { read: true });
   },

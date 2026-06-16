@@ -8,11 +8,13 @@ import {
   requireCompanyRole,
   requireViewer,
   getViewerId,
+  isCompanyMember,
   getUserEmail,
   getProfile,
   logEvent,
   now,
 } from "./lib/access";
+import { rateLimit } from "./lib/rateLimit";
 import { sendEmail, renderInviteEmail } from "./lib/email";
 import { pairKey } from "./friends";
 
@@ -100,7 +102,8 @@ export const createInvite = mutation({
     expiresInHours: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
-    const { userId, company } = await requireCompany(ctx, args.companyId);
+    const { userId, company } = await requireCompanyRole(ctx, args.companyId, "admin");
+    await rateLimit(ctx, `invite:${userId}:${args.companyId}`, { windowMs: 3_600_000, max: 20 });
 
     const maxUses =
       args.maxUses != null && args.maxUses > 0
@@ -532,7 +535,7 @@ export const revokeInvite = mutation({
     const invite = await ctx.db.get(inviteId);
     if (!invite) throw new Error("INVITE_NOT_FOUND");
     // Authorize against the invite's company.
-    await requireCompany(ctx, invite.companyId);
+    await requireCompanyRole(ctx, invite.companyId, "admin");
     if (invite.revokedAt == null) {
       await ctx.db.patch(inviteId, { revokedAt: now() });
     }
@@ -660,6 +663,11 @@ export const updateMemberRole = mutation({
     if (row) {
       await ctx.db.patch(row._id, { role });
     } else {
+      // Verify the target is actually a member of this company before
+      // materializing a row. Without this check, any admin could silently
+      // grant membership to an arbitrary userId.
+      const isMember = await isCompanyMember(ctx, companyId, targetUserId);
+      if (!isMember) throw new Error("TARGET_NOT_A_MEMBER");
       // No explicit row yet (e.g. a workspace member) — create one so their
       // company role is materialized.
       await ctx.db.insert("companyMembers", {

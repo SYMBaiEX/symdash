@@ -9,7 +9,7 @@ import type { MutationCtx } from "./_generated/server";
 import { v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
-import { requireCompany, tryCompany, now } from "./lib/access";
+import { requireCompanyRole, tryCompany, now } from "./lib/access";
 import { encryptSecret } from "./lib/crypto";
 import {
   resolveProviderMeta,
@@ -178,7 +178,12 @@ export const saveCredential = action({
 export const checkAccess = internalQuery({
   args: { companyId: v.id("companies") },
   handler: async (ctx, args) => {
-    return Boolean(await tryCompany(ctx, args.companyId));
+    try {
+      await requireCompanyRole(ctx, args.companyId, "admin");
+      return true;
+    } catch {
+      return false;
+    }
   },
 });
 
@@ -273,7 +278,7 @@ export const setActiveCredential = mutation({
     credentialId: v.id("integrationCredentials"),
   },
   handler: async (ctx, args) => {
-    await requireCompany(ctx, args.companyId);
+    await requireCompanyRole(ctx, args.companyId, "admin");
     const cred = await ctx.db.get(args.credentialId);
     if (!cred || cred.companyId !== args.companyId) {
       throw new Error("Credential not found.");
@@ -294,7 +299,7 @@ export const deleteCredential = mutation({
   handler: async (ctx, args) => {
     const cred = await ctx.db.get(args.credentialId);
     if (!cred) return { ok: true };
-    await requireCompany(ctx, cred.companyId);
+    await requireCompanyRole(ctx, cred.companyId, "admin");
 
     const conn = await ctx.db
       .query("companyIntegrations")

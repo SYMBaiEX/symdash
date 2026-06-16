@@ -367,6 +367,35 @@ export const submitVoiceRequest = mutation({
     if (!viewer) return { ok: false };
     const session = await ctx.db.get(args.sessionId);
     if (!session) return { ok: false };
+
+    // Verify the viewer participates in the session's scope.
+    if (session.scope === "room") {
+      const roomId = ctx.db.normalizeId("chatRooms", session.scopeId);
+      const room = roomId ? await ctx.db.get(roomId) : null;
+      if (!room || !(await tryCompany(ctx, room.companyId))) return { ok: false };
+    } else if (session.scope === "dm") {
+      const threadId = ctx.db.normalizeId("directThreads", session.scopeId);
+      const thread = threadId ? await ctx.db.get(threadId) : null;
+      if (
+        !thread ||
+        (String(thread.userAId) !== String(viewer) &&
+          String(thread.userBId) !== String(viewer))
+      ) {
+        return { ok: false };
+      }
+    } else {
+      // group scope
+      const groupId = ctx.db.normalizeId("dmGroups", session.scopeId);
+      if (!groupId) return { ok: false };
+      const mem = await ctx.db
+        .query("dmGroupMembers")
+        .withIndex("by_group_user", (q) =>
+          q.eq("groupId", groupId).eq("userId", viewer),
+        )
+        .unique();
+      if (!mem) return { ok: false };
+    }
+
     if (session.state !== "listening") return { ok: false };
     const request = args.request.trim();
     if (!request) return { ok: false };
@@ -394,8 +423,40 @@ export const submitVoiceRequest = mutation({
 export const dismissSession = mutation({
   args: { sessionId: v.id("voiceAgentSessions") },
   handler: async (ctx, args) => {
+    const viewer = await getViewerId(ctx);
+    if (!viewer) return { ok: false };
     const s = await ctx.db.get(args.sessionId);
-    if (s) await ctx.db.delete(args.sessionId);
+    if (!s) return { ok: true }; // already gone — idempotent
+
+    // Verify the viewer participates in the session's scope.
+    if (s.scope === "room") {
+      const roomId = ctx.db.normalizeId("chatRooms", s.scopeId);
+      const room = roomId ? await ctx.db.get(roomId) : null;
+      if (!room || !(await tryCompany(ctx, room.companyId))) return { ok: false };
+    } else if (s.scope === "dm") {
+      const threadId = ctx.db.normalizeId("directThreads", s.scopeId);
+      const thread = threadId ? await ctx.db.get(threadId) : null;
+      if (
+        !thread ||
+        (String(thread.userAId) !== String(viewer) &&
+          String(thread.userBId) !== String(viewer))
+      ) {
+        return { ok: false };
+      }
+    } else {
+      // group scope
+      const groupId = ctx.db.normalizeId("dmGroups", s.scopeId);
+      if (!groupId) return { ok: false };
+      const mem = await ctx.db
+        .query("dmGroupMembers")
+        .withIndex("by_group_user", (q) =>
+          q.eq("groupId", groupId).eq("userId", viewer),
+        )
+        .unique();
+      if (!mem) return { ok: false };
+    }
+
+    await ctx.db.delete(args.sessionId);
     return { ok: true };
   },
 });

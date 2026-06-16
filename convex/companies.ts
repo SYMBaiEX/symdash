@@ -3,7 +3,6 @@ import { v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
 import {
-  requireCompany,
   requireWorkspaceMember,
   requireViewer,
   requireCompanyRole,
@@ -779,7 +778,7 @@ export const update = mutation({
     }),
   },
   handler: async (ctx, args) => {
-    const { userId } = await requireCompany(ctx, args.companyId);
+    const { userId } = await requireCompanyRole(ctx, args.companyId, "admin");
     await ctx.db.patch(args.companyId, {
       ...args.patch,
       updatedAt: now(),
@@ -901,7 +900,8 @@ export const setStatus = mutation({
     ),
   },
   handler: async (ctx, args) => {
-    const { userId } = await requireCompany(ctx, args.companyId);
+    const minRole = args.status === "archived" ? "owner" : "admin";
+    const { userId } = await requireCompanyRole(ctx, args.companyId, minRole);
     await ctx.db.patch(args.companyId, { status: args.status, updatedAt: now() });
     await logEvent(ctx, {
       companyId: args.companyId,

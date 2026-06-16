@@ -717,7 +717,7 @@ export const createRoom = mutation({
     allowedRoleIds: v.optional(v.array(v.id("companyRoles"))),
   },
   handler: async (ctx, args) => {
-    const { userId } = await requireCompany(ctx, args.companyId);
+    const { userId } = await requireCompanyRole(ctx, args.companyId, "admin");
     const ts = now();
     const count = (
       await ctx.db
@@ -806,7 +806,7 @@ export const setChannelRoles = mutation({
 export const createFolder = mutation({
   args: { companyId: v.id("companies"), name: v.string() },
   handler: async (ctx, args) => {
-    const { userId } = await requireCompany(ctx, args.companyId);
+    const { userId } = await requireCompanyRole(ctx, args.companyId, "admin");
     const count = (
       await ctx.db
         .query("chatFolders")
@@ -830,7 +830,7 @@ export const renameFolder = mutation({
   handler: async (ctx, args) => {
     const folder = await ctx.db.get(args.folderId);
     if (!folder) return;
-    await requireCompany(ctx, folder.companyId);
+    await requireCompanyRole(ctx, folder.companyId, "admin");
     await ctx.db.patch(args.folderId, {
       name: args.name.trim() || folder.name,
     });
@@ -846,7 +846,7 @@ export const deleteFolder = mutation({
   handler: async (ctx, args) => {
     const folder = await ctx.db.get(args.folderId);
     if (!folder) return;
-    await requireCompany(ctx, folder.companyId);
+    await requireCompanyRole(ctx, folder.companyId, "admin");
     const rooms = await ctx.db
       .query("chatRooms")
       .withIndex("by_folder", (q) => q.eq("folderId", args.folderId))
@@ -871,7 +871,7 @@ export const moveRoomToFolder = mutation({
   handler: async (ctx, args) => {
     const room = await ctx.db.get(args.roomId);
     if (!room) throw new Error("Room not found");
-    await requireCompany(ctx, room.companyId);
+    await requireCompanyRole(ctx, room.companyId, "admin");
     // Guard the target folder belongs to the same company.
     if (args.folderId) {
       const folder = await ctx.db.get(args.folderId);
@@ -899,7 +899,7 @@ export const reorderRooms = mutation({
     folderId: v.optional(v.id("chatFolders")),
   },
   handler: async (ctx, args) => {
-    await requireCompany(ctx, args.companyId);
+    await requireCompanyRole(ctx, args.companyId, "admin");
     if (args.folderId) {
       const folder = await ctx.db.get(args.folderId);
       if (!folder || folder.companyId !== args.companyId) {
@@ -928,7 +928,7 @@ export const renameRoom = mutation({
   handler: async (ctx, args) => {
     const room = await ctx.db.get(args.roomId);
     if (!room) return;
-    await requireCompany(ctx, room.companyId);
+    await requireCompanyRole(ctx, room.companyId, "admin");
     const name = args.name.trim();
     if (!name || name === room.name) return;
     await ctx.db.patch(args.roomId, { name, updatedAt: now() });
@@ -941,7 +941,7 @@ export const archiveRoom = mutation({
   handler: async (ctx, args) => {
     const room = await ctx.db.get(args.roomId);
     if (!room) return;
-    await requireCompany(ctx, room.companyId);
+    await requireCompanyRole(ctx, room.companyId, "admin");
     await ctx.db.patch(args.roomId, { status: "archived", updatedAt: now() });
   },
 });
@@ -1051,7 +1051,7 @@ export const addAgentToRoom = mutation({
   handler: async (ctx, args): Promise<{ added: boolean }> => {
     const room = await ctx.db.get(args.roomId);
     if (!room) throw new Error("Room not found");
-    await requireCompany(ctx, room.companyId);
+    await requireCompanyRole(ctx, room.companyId, "admin");
 
     const agent = await ctx.db.get(args.agentId);
     if (!agent || agent.companyId !== room.companyId) {
@@ -1087,7 +1087,7 @@ export const removeAgentFromRoom = mutation({
   handler: async (ctx, args): Promise<{ removed: boolean }> => {
     const room = await ctx.db.get(args.roomId);
     if (!room) throw new Error("Room not found");
-    await requireCompany(ctx, room.companyId);
+    await requireCompanyRole(ctx, room.companyId, "admin");
 
     const existing = await ctx.db
       .query("roomParticipants")

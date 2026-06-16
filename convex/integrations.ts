@@ -9,7 +9,7 @@ import type { QueryCtx, MutationCtx } from "./_generated/server";
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Id, Doc } from "./_generated/dataModel";
-import { requireCompany, tryCompany, now } from "./lib/access";
+import { requireCompany, requireViewer, tryCompany, now } from "./lib/access";
 import { INTEGRATIONS, integrationByKey } from "@/lib/catalog";
 import type { IntegrationDef } from "@/lib/catalog";
 import {
@@ -859,6 +859,17 @@ export const registerCustomProvider = mutation({
   },
   handler: async (ctx, args) => {
     const { userId } = await requireCompany(ctx, args.companyId);
+
+    // Reject any attempt to shadow a built-in provider. Custom providers must
+    // use unique keys — overriding a built-in via a DB row would let any company
+    // member replace core catalog definitions (e.g. substituting a malicious
+    // OAuth endpoint for a platform-managed one).
+    if (integrationByKey(args.providerKey)) {
+      throw new Error(
+        `Provider key "${args.providerKey}" is reserved for a built-in integration and cannot be overridden by a custom provider.`,
+      );
+    }
+
     const ts = now();
 
     // Upsert by (companyId, providerKey): find an existing company-private row.
@@ -1198,7 +1209,8 @@ async function resolveOAuthConfig(
  */
 export const oauthAvailability = query({
   args: {},
-  handler: async () => {
+  handler: async (ctx) => {
+    await requireViewer(ctx);
     const out: Record<string, boolean> = {};
     for (const [key, cfg] of Object.entries(OAUTH_PROVIDERS)) {
       out[key] = Boolean(process.env[cfg.clientIdEnv]);

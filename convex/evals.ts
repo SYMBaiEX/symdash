@@ -24,6 +24,20 @@ export const recordFeedback = mutation({
   handler: async (ctx, args) => {
     const { userId } = await requireCompany(ctx, args.companyId);
 
+    // Cross-company IDOR guard: verify taskId and agentId belong to this company.
+    if (args.taskId !== undefined) {
+      const task = await ctx.db.get(args.taskId);
+      if (!task || task.companyId !== args.companyId) {
+        throw new Error("Task not in this company");
+      }
+    }
+    if (args.agentId !== undefined) {
+      const agent = await ctx.db.get(args.agentId);
+      if (!agent || agent.companyId !== args.companyId) {
+        throw new Error("Agent not in this company");
+      }
+    }
+
     await ctx.db.insert("feedbackLabels", {
       companyId: args.companyId,
       taskId: args.taskId,

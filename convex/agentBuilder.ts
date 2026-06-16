@@ -30,6 +30,7 @@ import { chatModel, resolveModelId } from "./lib/ai";
 import { estimateCostCents } from "./lib/agentContext";
 import {
   requireCompany,
+  requireCompanyRole,
   requireAgent,
   tryCompany,
   tryAgent,
@@ -438,6 +439,16 @@ export const updateAgent = mutation({
   handler: async (ctx, args): Promise<{ ok: true }> => {
     const { agent, company } = await requireAgent(ctx, args.agentId);
 
+    // Sensitive fields (tool permissions, spend limits, CEO designation) require
+    // at least admin role to prevent privilege escalation by members/guests.
+    const hasSensitiveChange =
+      args.toolsAllowed !== undefined ||
+      args.spendLimitCents !== undefined ||
+      args.isCeo !== undefined;
+    if (hasSensitiveChange) {
+      await requireCompanyRole(ctx, agent.companyId, "admin");
+    }
+
     const patch: Partial<Doc<"agents">> = { updatedAt: now() };
     if (args.name !== undefined) {
       if (isReservedAgentName(args.name)) {
@@ -476,7 +487,7 @@ export const updateAgent = mutation({
         patch.currentState = "idle";
     }
 
-    // CEO toggle (single-CEO invariant).
+    // CEO toggle (single-CEO invariant). Already admin-gated above.
     if (args.isCeo === true && !agent.isCeo) {
       patch.isCeo = true;
     } else if (args.isCeo === false && agent.isCeo) {
@@ -539,6 +550,8 @@ export const grantWorkflow = mutation({
   },
   handler: async (ctx, args): Promise<{ ok: true }> => {
     const { userId, agent } = await requireAgent(ctx, args.agentId);
+    // Granting workflow permissions is an admin-level structural action.
+    await requireCompanyRole(ctx, agent.companyId, "admin");
 
     const workflow = await ctx.db.get(args.workflowId);
     if (!workflow) throw new Error("Workflow not found");
@@ -580,7 +593,9 @@ export const revokeWorkflow = mutation({
     workflowId: v.id("workflows"),
   },
   handler: async (ctx, args): Promise<{ ok: true }> => {
-    await requireAgent(ctx, args.agentId);
+    const { agent } = await requireAgent(ctx, args.agentId);
+    // Revoking workflow permissions is an admin-level structural action.
+    await requireCompanyRole(ctx, agent.companyId, "admin");
     const existing = await ctx.db
       .query("agentWorkflowPermissions")
       .withIndex("by_agent_workflow", (q) =>
@@ -612,6 +627,8 @@ export const setAgentToolPermission = mutation({
   },
   handler: async (ctx, args): Promise<{ ok: true }> => {
     const { userId, agent } = await requireAgent(ctx, args.agentId);
+    // Setting tool permissions (incl. spend caps) is an admin-level action.
+    await requireCompanyRole(ctx, agent.companyId, "admin");
 
     const ts = now();
     const existing = await ctx.db
@@ -656,7 +673,9 @@ export const removeAgentToolPermission = mutation({
     toolKey: v.string(),
   },
   handler: async (ctx, args): Promise<{ ok: true }> => {
-    await requireAgent(ctx, args.agentId);
+    const { agent } = await requireAgent(ctx, args.agentId);
+    // Removing tool permissions is an admin-level action.
+    await requireCompanyRole(ctx, agent.companyId, "admin");
     const existing = await ctx.db
       .query("agentToolPermissions")
       .withIndex("by_agent_tool", (q) =>

@@ -108,6 +108,17 @@ export const create = mutation({
   handler: async (ctx, args) => {
     const { userId } = await requireCompany(ctx, args.companyId);
 
+    // Guard: the supplied agent must belong to this company. Both the plain
+    // insert path (~line 128) and the autostart patch path (~line 182) write
+    // to the agent record, so the check must happen before either is reached.
+    // (reassign/agentReassignTask already carry this guard — mirroring it here.)
+    if (args.assignedAgentId !== undefined) {
+      const agent = await ctx.db.get(args.assignedAgentId);
+      if (!agent || agent.companyId !== args.companyId) {
+        throw new Error("Agent not in this company");
+      }
+    }
+
     const approvalRequired = args.approvalRequired ?? false;
     const autostart = args.autostart ?? false;
     const priority = args.priority ?? "normal";
