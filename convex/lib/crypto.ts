@@ -60,6 +60,21 @@ export async function encryptSecret(plain: string): Promise<string> {
   return bytesToB64(blob);
 }
 
+/**
+ * Constant-time string comparison for secrets (webhook tokens, shared secrets).
+ * Walks the full length and XOR-accumulates so the position of the first
+ * mismatch can't be inferred from response timing. Returns false for different
+ * lengths but still avoids an early-return on the equal-length common path.
+ */
+export function timingSafeEqual(a: string, b: string): boolean {
+  let diff = a.length ^ b.length;
+  const len = Math.max(a.length, b.length);
+  for (let i = 0; i < len; i++) {
+    diff |= (a.charCodeAt(i) || 0) ^ (b.charCodeAt(i) || 0);
+  }
+  return diff === 0;
+}
+
 /** Decrypt a base64(iv || ciphertext+tag) blob back to the secret. */
 export async function decryptSecret(blobB64: string): Promise<string> {
   const key = await getKey();

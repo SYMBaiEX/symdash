@@ -1,23 +1,49 @@
 import { httpRouter } from "convex/server";
 import { httpAction } from "./_generated/server";
 import { internal } from "./_generated/api";
+import { timingSafeEqual } from "./lib/crypto";
 
 const http = httpRouter();
 
 /**
- * Constant-time string comparison for secret/token checks. A plain `a !== b`
- * short-circuits on the first differing byte, leaking secret length + a prefix
- * via timing; this always walks the full max length so the work is independent
- * of where (or whether) the strings diverge. Lengths are folded into the
- * accumulator rather than early-returned for the same reason.
+ * Validate a client-supplied OAuth `returnOrigin` (carried in the single-use
+ * state row) against the app's known origins, to prevent an OPEN REDIRECT — an
+ * attacker who crafts an OAuth-initiation link with a foreign returnOrigin could
+ * otherwise bounce the victim to a phishing page after the real flow completes.
+ * Allowed: the canonical app origin (NEXT_PUBLIC_WORKOS_REDIRECT_URI's origin)
+ * plus any in ALLOWED_RETURN_ORIGINS (comma-separated). Falls back to the
+ * canonical origin when the supplied value isn't allow-listed.
  */
-function timingSafeEqual(a: string, b: string): boolean {
-  let diff = a.length ^ b.length;
-  const len = Math.max(a.length, b.length);
-  for (let i = 0; i < len; i++) {
-    diff |= (a.charCodeAt(i) || 0) ^ (b.charCodeAt(i) || 0);
+function safeReturnBase(returnOrigin: string): string {
+  let canonical = "";
+  try {
+    canonical = new URL(process.env.NEXT_PUBLIC_WORKOS_REDIRECT_URI ?? "").origin;
+  } catch {
+    /* unset/invalid → no canonical */
   }
-  return diff === 0;
+  const allowed = new Set<string>();
+  if (canonical) allowed.add(canonical);
+  for (const o of (process.env.ALLOWED_RETURN_ORIGINS ?? "").split(",")) {
+    const t = o.trim();
+    if (!t) continue;
+    try {
+      allowed.add(new URL(t).origin);
+    } catch {
+      /* skip invalid entry */
+    }
+  }
+  try {
+    const u = new URL(returnOrigin);
+    if (
+      (u.protocol === "https:" || u.protocol === "http:") &&
+      allowed.has(u.origin)
+    ) {
+      return u.origin;
+    }
+  } catch {
+    /* invalid returnOrigin → fall through to canonical */
+  }
+  return canonical;
 }
 
 /**
@@ -38,15 +64,21 @@ function timingSafeEqual(a: string, b: string): boolean {
  */
 const realtimekitWebhook = httpAction(async (ctx, request) => {
   const secret = process.env.REALTIMEKIT_WEBHOOK_SECRET;
-  if (secret) {
-    // The webhook URL is registered in the RealtimeKit dashboard with the shared
-    // secret as a `?token=` query param (they don't let us pin a custom header),
-    // so we keep that transport but compare in constant time to avoid leaking
-    // the secret through response-timing analysis.
-    const token = new URL(request.url).searchParams.get("token") ?? "";
-    if (!timingSafeEqual(token, secret)) {
-      return new Response("unauthorized", { status: 401 });
-    }
+  // Auth is MANDATORY: without a shared secret we can't tell a real RealtimeKit
+  // event from a forged one, so refuse rather than process unauthenticated
+  // presence writes. Presence is also written client-side, so a 503 here only
+  // drops the backstop — it never breaks a live call. Set
+  // REALTIMEKIT_WEBHOOK_SECRET on the Convex deployment to enable the webhook.
+  if (!secret) {
+    return new Response("webhook auth not configured", { status: 503 });
+  }
+  // The webhook URL is registered in the RealtimeKit dashboard with the shared
+  // secret as a `?token=` query param (they don't let us pin a custom header),
+  // so we keep that transport but compare in constant time to avoid leaking the
+  // secret through response-timing analysis.
+  const token = new URL(request.url).searchParams.get("token") ?? "";
+  if (!timingSafeEqual(token, secret)) {
+    return new Response("unauthorized", { status: 401 });
   }
 
   let body: Record<string, unknown> = {};
@@ -167,7 +199,7 @@ const calendarOAuthCallback = httpAction(async (ctx, request) => {
       status: 400,
     });
   }
-  const back = decoded.returnOrigin.replace(/\/$/, "");
+  const back = safeReturnBase(decoded.returnOrigin);
 
   if (oauthError || !code) {
     return Response.redirect(
@@ -224,7 +256,7 @@ const integrationOAuthCallback = httpAction(async (ctx, request) => {
       status: 400,
     });
   }
-  const back = decoded.returnOrigin.replace(/\/$/, "");
+  const back = safeReturnBase(decoded.returnOrigin);
   const bounce = (param: string) =>
     Response.redirect(`${back}/integrations?${param}`, 302);
 

@@ -1,4 +1,5 @@
 import { interpolate, type StepOutputs } from "./wfExpressions";
+import { assertPublicHttpUrl } from "./ssrfGuard";
 
 /**
  * Pure, isolate-safe HTTP helpers for the workflow executor
@@ -134,6 +135,11 @@ export async function sendHttpRequest(opts: {
     );
     if (!hasContentType) headers["Content-Type"] = "application/json";
   }
+
+  // SSRF guard: `url` is user-configured on the api_request node and
+  // {{interpolated}} from the run payload / prior outputs, so block
+  // internal/loopback/link-local/metadata targets before we make the request.
+  assertPublicHttpUrl(url);
 
   const res = await fetch(url, init);
   const contentType = res.headers.get("content-type") ?? "";

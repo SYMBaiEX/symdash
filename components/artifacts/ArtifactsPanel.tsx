@@ -406,9 +406,20 @@ function ArtifactDetail({
     if (!artifact) return;
     // HTML / url → open the live page in a new tab (printable there).
     if (artifact.kind === "html" && artifact.content) {
-      const blob = new Blob([htmlSrcDoc(artifact.content)], {
-        type: "text/html",
-      });
+      // Open agent-authored HTML in a SANDBOXED, null-origin iframe inside the
+      // new tab — never as a top-level same-origin document, where its scripts
+      // would run at the app origin (session/cookie theft). The outer wrapper
+      // page carries no script of its own; the artifact runs only inside the
+      // sandbox (no allow-same-origin), matching the inline preview.
+      const inner = htmlSrcDoc(artifact.content);
+      const wrapper =
+        `<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(
+          artifact.title,
+        )}</title><style>html,body{margin:0;height:100%}iframe{border:0;display:block;width:100%;height:100vh}</style></head>` +
+        `<body><iframe sandbox="allow-scripts allow-popups allow-forms allow-modals" referrerpolicy="no-referrer" srcdoc="${escapeHtml(
+          inner,
+        )}"></iframe></body></html>`;
+      const blob = new Blob([wrapper], { type: "text/html" });
       const url = URL.createObjectURL(blob);
       window.open(url, "_blank", "noopener,noreferrer");
       setTimeout(() => URL.revokeObjectURL(url), 60000);

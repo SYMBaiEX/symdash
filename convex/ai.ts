@@ -83,6 +83,13 @@ export const generateCompanyPlan = action({
       : null;
     if (!userId) throw new Error("Not authenticated");
 
+    // Rate-limit: each call spends real inference, so cap per-user burst.
+    await ctx.runMutation(internal.lib.rateLimit.enforceRateLimit, {
+      key: `plan:${userId}`,
+      windowMs: 60_000,
+      max: 8,
+    });
+
     const fallback = buildFallbackPlan({
       archetype: args.archetype,
       goal: args.goal,

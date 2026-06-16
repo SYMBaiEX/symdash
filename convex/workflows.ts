@@ -13,6 +13,7 @@ import { generateText } from "ai";
 import { chatModel, DEFAULT_MODEL, resolveModelId } from "./lib/ai";
 import { buildSystemPrompt, estimateCostCents } from "./lib/agentContext";
 import { resolveApiKey } from "./lib/integrationAuth";
+import { timingSafeEqual } from "./lib/crypto";
 import {
   requireCompany,
   tryCompany,
@@ -1596,7 +1597,7 @@ export const dispatchWebhookRun = internalMutation({
     if (!hook || !hook.enabled || !hook.workflowId) {
       return { ok: false, code: "not_found" };
     }
-    if (hook.secret && hook.secret !== args.providedSecret) {
+    if (hook.secret && !timingSafeEqual(hook.secret, args.providedSecret ?? "")) {
       return { ok: false, code: "unauthorized" };
     }
 
@@ -3211,6 +3212,24 @@ export const testRun = action({
     );
     if (!access.ok) {
       return { runId: null, ok: false, error: access.error };
+    }
+
+    // Rate-limit test runs per user — each kicks off a real (billable) LLM
+    // workflow execution, so cap the burst to stop accidental/abusive loops.
+    if (access.userId) {
+      try {
+        await ctx.runMutation(internal.lib.rateLimit.enforceRateLimit, {
+          key: `wf-testrun:${access.userId}`,
+          windowMs: 60_000,
+          max: 15,
+        });
+      } catch (e) {
+        return {
+          runId: null,
+          ok: false,
+          error: e instanceof Error ? e.message : "Rate limit exceeded.",
+        };
+      }
     }
 
     // Resolve the exact version up front so the pre-created run row pins the
