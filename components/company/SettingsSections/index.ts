@@ -18,6 +18,7 @@ export { InvitesSection } from "./InvitesSection";
 export { BansSection } from "./BansSection";
 export { ReportsSection } from "./ReportsSection";
 export { AutoModSection } from "./AutoModSection";
+export { InsightsSection } from "./InsightsSection";
 export { AuditLogSection } from "./AuditLogSection";
 export { DangerSection } from "./DangerSection";
 export { NoAccessNote } from "./NoAccessNote";

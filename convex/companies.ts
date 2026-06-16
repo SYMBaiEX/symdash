@@ -6,6 +6,7 @@ import {
   requireWorkspaceMember,
   requireViewer,
   requireCompanyRole,
+  hasCompanyPermission,
   tryCompany,
   tryWorkspaceMember,
   tryCompanyRoleTier,
@@ -926,6 +927,44 @@ export const serverBannerUrl = query({
       return await ctx.storage.getUrl(company.bannerStorageId);
     }
     return null;
+  },
+});
+
+// ---------------------------------------------------------------------------
+// getServerInsights — member growth + message volume (managers only). Returns
+// raw timestamps; the client buckets by day (queries can't read the clock).
+// ---------------------------------------------------------------------------
+
+export const getServerInsights = query({
+  args: { companyId: v.id("companies") },
+  handler: async (ctx, args) => {
+    if (!(await hasCompanyPermission(ctx, args.companyId, "manage_server"))) {
+      return null;
+    }
+    const members = await ctx.db
+      .query("companyMembers")
+      .withIndex("by_company", (q) => q.eq("companyId", args.companyId))
+      .collect();
+    const rooms = await ctx.db
+      .query("chatRooms")
+      .withIndex("by_company", (q) => q.eq("companyId", args.companyId))
+      .collect();
+    // Total messages = sum of denormalized per-room counts (cheap).
+    const messageCount = rooms.reduce((n, r) => n + (r.messageCount ?? 0), 0);
+    // Recent message timestamps for the volume chart (capped read).
+    const recent = await ctx.db
+      .query("roomMessages")
+      .withIndex("by_company", (q) => q.eq("companyId", args.companyId))
+      .order("desc")
+      .take(3000);
+
+    return {
+      memberCount: members.length,
+      messageCount,
+      channelCount: rooms.filter((r) => r.status === "open").length,
+      memberJoinTimestamps: members.map((m) => m.createdAt).sort((a, b) => a - b),
+      recentMessageTimestamps: recent.map((m) => m.createdAt),
+    };
   },
 });
 

@@ -26,6 +26,7 @@ import {
   Ban,
   Flag,
   ShieldAlert,
+  BarChart3,
   ScrollText,
   TriangleAlert,
   type LucideIcon,
@@ -44,6 +45,7 @@ type SectionKey =
   | "bans"
   | "reports"
   | "automod"
+  | "insights"
   | "audit"
   | "danger";
 
@@ -83,6 +85,13 @@ const NAV: NavItem[] = [
     label: "AutoMod",
     hint: "Keyword rules",
     icon: ShieldAlert,
+    adminOnly: true,
+  },
+  {
+    key: "insights",
+    label: "Insights",
+    hint: "Growth & activity",
+    icon: BarChart3,
     adminOnly: true,
   },
   {
