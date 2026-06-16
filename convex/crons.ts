@@ -41,4 +41,15 @@ crons.interval(
   {},
 );
 
+/**
+ * Email notification digests — once daily, summarize unread notifications for
+ * users who opted into daily/weekly digests. No-ops without RESEND_API_KEY.
+ */
+crons.interval(
+  "send email digests",
+  { hours: 24 },
+  internal.digests.sendDigests,
+  {},
+);
+
 export default crons;

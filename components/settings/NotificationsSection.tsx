@@ -255,24 +255,61 @@ export function NotificationsSection() {
 
         <PrefToggles />
 
-        <div className="glass-inset flex items-start gap-3 rounded-xl px-4 py-3.5">
-          <span
-            aria-hidden
-            className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-muted/40 text-muted-foreground ring-1 ring-border/40"
-          >
-            <Lucide.Mail className="size-4" />
-          </span>
-          <div className="min-w-0">
-            <p className="text-sm font-medium text-foreground">Email digests</p>
-            <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-              Periodic email summaries aren&apos;t available yet — they require an
-              email provider that isn&apos;t wired up. Push and in-app alerts cover
-              you in the meantime.
-            </p>
-          </div>
-        </div>
+        <DigestCard />
       </SettingsCardBody>
     </SettingsCard>
+  );
+}
+
+function DigestCard() {
+  const viewer = useQuery(api.users.viewer);
+  const setDigest = useMutation(api.digests.setDigestFrequency);
+  const current =
+    ((viewer?.profile?.preferences as { digestFrequency?: string } | undefined)
+      ?.digestFrequency ?? "off") as "off" | "daily" | "weekly";
+
+  return (
+    <div className="glass-inset flex items-start gap-3 rounded-xl px-4 py-3.5">
+      <span
+        aria-hidden
+        className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-muted/40 text-muted-foreground ring-1 ring-border/40"
+      >
+        <Lucide.Mail className="size-4" />
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className="text-sm font-medium text-foreground">Email digests</p>
+        <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
+          A periodic email summary of your unread notifications.
+        </p>
+        <div className="mt-2 flex gap-1.5">
+          {(
+            [
+              ["off", "Off"],
+              ["daily", "Daily"],
+              ["weekly", "Weekly"],
+            ] as const
+          ).map(([v, label]) => (
+            <button
+              key={v}
+              type="button"
+              disabled={viewer === undefined}
+              onClick={() =>
+                void setDigest({ frequency: v })
+                  .then(() => toast.success("Digest updated"))
+                  .catch(() => toast.error("Couldn't update digests."))
+              }
+              className={
+                current === v
+                  ? "rounded-lg bg-primary/15 px-2.5 py-1 text-xs font-medium text-primary ring-1 ring-primary/25"
+                  : "rounded-lg bg-muted/30 px-2.5 py-1 text-xs font-medium text-muted-foreground hover:bg-muted/50"
+              }
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+    </div>
   );
 }
 
