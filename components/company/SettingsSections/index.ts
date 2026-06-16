@@ -17,6 +17,7 @@ export { EmojiSection } from "./EmojiSection";
 export { InvitesSection } from "./InvitesSection";
 export { BansSection } from "./BansSection";
 export { ReportsSection } from "./ReportsSection";
+export { AutoModSection } from "./AutoModSection";
 export { AuditLogSection } from "./AuditLogSection";
 export { DangerSection } from "./DangerSection";
 export { NoAccessNote } from "./NoAccessNote";

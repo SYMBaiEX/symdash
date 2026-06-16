@@ -25,6 +25,7 @@ import {
   Ticket,
   Ban,
   Flag,
+  ShieldAlert,
   ScrollText,
   TriangleAlert,
   type LucideIcon,
@@ -42,6 +43,7 @@ type SectionKey =
   | "invites"
   | "bans"
   | "reports"
+  | "automod"
   | "audit"
   | "danger";
 
@@ -74,6 +76,13 @@ const NAV: NavItem[] = [
     label: "Reports",
     hint: "Member reports",
     icon: Flag,
+    adminOnly: true,
+  },
+  {
+    key: "automod",
+    label: "AutoMod",
+    hint: "Keyword rules",
+    icon: ShieldAlert,
     adminOnly: true,
   },
   {

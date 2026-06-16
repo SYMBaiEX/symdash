@@ -20,6 +20,7 @@ import {
   type DbCtx,
 } from "./lib/access";
 import { messageAttachments } from "./schema";
+import { checkAutomod } from "./automod";
 import {
   reactionView,
   toggleReaction,
@@ -1609,6 +1610,12 @@ export const send = mutation({
     const attachments = args.attachments ?? [];
     if (!content && attachments.length === 0) return { messageId: null };
 
+    // AutoMod keyword rules: block rejects; flag lets it through + reports.
+    const verdict = await checkAutomod(ctx, room.companyId, content);
+    if (verdict.action === "block") {
+      throw new Error("AUTOMOD_BLOCKED");
+    }
+
     // Only quote a message that lives in this same room.
     let replyToMessageId: Id<"roomMessages"> | undefined;
     if (args.replyToMessageId) {
@@ -1683,6 +1690,20 @@ export const send = mutation({
         userId,
         lastReadAt: ts,
       });
+
+    // AutoMod "flag": message is allowed but auto-reported for moderators.
+    if (verdict.action === "flag") {
+      await ctx.db.insert("reports", {
+        companyId: room.companyId,
+        reporterUserId: userId,
+        targetUserId: userId,
+        messageId,
+        roomId: args.roomId,
+        reason: `AutoMod flagged keyword: "${verdict.keyword}"`,
+        status: "open",
+        createdAt: ts,
+      });
+    }
 
     // Notify any humans mentioned (@everyone/@here/@username/@RoleName).
     if (content.includes("@")) {

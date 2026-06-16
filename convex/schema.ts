@@ -1734,6 +1734,19 @@ export default defineSchema({
     .index("by_company_status", ["companyId", "status"]),
 
   /**
+   * AutoMod keyword rules. When a message contains a rule's keyword, the rule's
+   * action fires: "block" rejects the send; "flag" allows it but files a report.
+   * Checked in rooms.send. Admin-managed.
+   */
+  automodRules: defineTable({
+    companyId: v.id("companies"),
+    keyword: v.string(),
+    action: v.union(v.literal("block"), v.literal("flag")),
+    createdByUserId: v.id("users"),
+    createdAt: v.number(),
+  }).index("by_company", ["companyId"]),
+
+  /**
    * Custom server emoji (Discord-style). Referenced in messages as `:name:` and
    * rendered as an image. `name` is lowercased + unique per company.
    */

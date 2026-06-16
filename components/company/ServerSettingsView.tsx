@@ -29,6 +29,7 @@ import {
   Smile,
   Ban,
   Flag,
+  ShieldAlert,
   ScrollText,
   type LucideIcon,
 } from "lucide-react";
@@ -45,6 +46,7 @@ import {
   InvitesSection,
   BansSection,
   ReportsSection,
+  AutoModSection,
   AuditLogSection,
   DangerSection,
 } from "@/components/company/SettingsSections";
@@ -62,6 +64,7 @@ export type SettingsSection =
   | "invites"
   | "bans"
   | "reports"
+  | "automod"
   | "audit"
   | "danger";
 
@@ -103,6 +106,11 @@ const SECTIONS: Record<
     title: "Reports",
     description: "Member-submitted reports about messages and users.",
     icon: Flag,
+  },
+  automod: {
+    title: "AutoMod",
+    description: "Keyword rules that block or flag matching messages.",
+    icon: ShieldAlert,
   },
   audit: {
     title: "Audit Log",
@@ -206,6 +214,9 @@ export function ServerSettingsView({
             <BansSection companyId={companyId} canManage={canManage} />
           )}
           {section === "reports" && <ReportsSection companyId={companyId} />}
+          {section === "automod" && (
+            <AutoModSection companyId={companyId} canManage={canManage} />
+          )}
           {section === "audit" && <AuditLogSection companyId={companyId} />}
           {section === "danger" && (
             <DangerSection
