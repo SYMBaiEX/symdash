@@ -3,14 +3,14 @@ import {
   internalQuery,
   internalAction,
 } from "./_generated/server";
-import type { MutationCtx } from "./_generated/server";
+import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
 import { generateText, stepCountIs } from "ai";
 import { internal } from "./_generated/api";
 import { now, isReservedAgentName } from "./lib/access";
 import { chatModel } from "./lib/ai";
-import { voiceReplyTools } from "./lib/voiceReplyTools";
+import { buildJenniTools } from "./lib/jenniTools";
 import { pairKey } from "./friends";
 
 /**
@@ -332,6 +332,120 @@ export const getJenniConfig = internalQuery({
 });
 
 // ---------------------------------------------------------------------------
+// Workspace-aware data for Jenni's tools — all scoped to the SUMMONING user.
+// Jenni is global, but she answers about *that person's* own servers, tasks,
+// and calendar, so these internal queries take userId explicitly (she isn't the
+// viewer). Consumed by buildJenniTools (lib/jenniTools).
+// ---------------------------------------------------------------------------
+
+const ACTIVE_TASK_STATUSES = new Set([
+  "draft",
+  "queued",
+  "running",
+  "waiting_approval",
+  "blocked",
+]);
+
+/** Companies a user can reach: workspace member or explicitly invited. */
+async function userCompanyList(
+  ctx: QueryCtx,
+  userId: Id<"users">,
+): Promise<Array<{ _id: Id<"companies">; name: string }>> {
+  const byId = new Map<string, { _id: Id<"companies">; name: string }>();
+  const memberships = await ctx.db
+    .query("workspaceMembers")
+    .withIndex("by_user", (q) => q.eq("userId", userId))
+    .collect();
+  for (const m of memberships) {
+    const companies = await ctx.db
+      .query("companies")
+      .withIndex("by_workspace", (q) => q.eq("workspaceId", m.workspaceId))
+      .collect();
+    for (const c of companies) {
+      if (c.status !== "archived")
+        byId.set(String(c._id), { _id: c._id, name: c.name });
+    }
+  }
+  const invited = await ctx.db
+    .query("companyMembers")
+    .withIndex("by_user", (q) => q.eq("userId", userId))
+    .collect();
+  for (const cm of invited) {
+    if (byId.has(String(cm.companyId))) continue;
+    const c = await ctx.db.get(cm.companyId);
+    if (c && c.status !== "archived")
+      byId.set(String(c._id), { _id: c._id, name: c.name });
+  }
+  return [...byId.values()];
+}
+
+/** The workspaces (companies / servers) the given user belongs to. */
+export const listUserCompanies = internalQuery({
+  args: { userId: v.id("users") },
+  handler: async (ctx, args) => userCompanyList(ctx, args.userId),
+});
+
+/** Open (non-terminal) tasks across the user's workspaces; most-recent, capped. */
+export const listUserTasks = internalQuery({
+  args: { userId: v.id("users") },
+  handler: async (ctx, args) => {
+    const companies = await userCompanyList(ctx, args.userId);
+    const out: Array<{
+      title: string;
+      status: string;
+      priority: string;
+      company: string;
+      mine: boolean;
+    }> = [];
+    for (const c of companies) {
+      const rows = await ctx.db
+        .query("tasks")
+        .withIndex("by_company", (q) => q.eq("companyId", c._id))
+        .order("desc")
+        .take(50);
+      for (const t of rows) {
+        if (!ACTIVE_TASK_STATUSES.has(t.status)) continue;
+        out.push({
+          title: t.title,
+          status: t.status,
+          priority: t.priority,
+          company: c.name,
+          mine: String(t.createdByUserId ?? "") === String(args.userId),
+        });
+        if (out.length >= 20) return out;
+      }
+    }
+    return out;
+  },
+});
+
+/** Upcoming calendar events for the user within [fromMs, toMs] (capped). */
+export const listUserEvents = internalQuery({
+  args: { userId: v.id("users"), fromMs: v.number(), toMs: v.number() },
+  handler: async (ctx, args) => {
+    const rows = await ctx.db
+      .query("calendarEvents")
+      .withIndex("by_user_start", (q) =>
+        q
+          .eq("userId", args.userId)
+          .gte("startTime", args.fromMs)
+          .lte("startTime", args.toMs),
+      )
+      .collect();
+    return rows
+      .sort((a, b) => a.startTime - b.startTime)
+      .slice(0, 15)
+      .map((e) => ({
+        title: e.title,
+        startTime: e.startTime,
+        endTime: e.endTime,
+        isAllDay: e.isAllDay,
+        location: e.location ?? null,
+      }));
+  },
+});
+
+// ---------------------------------------------------------------------------
 // Call summaries (DM each participant) — unchanged behavior
 // ---------------------------------------------------------------------------
 
@@ -564,8 +678,11 @@ export const runVoiceReply = internalAction({
       `${config.systemPrompt}\n\n` +
       `You're speaking aloud in a live voice call in ${context?.label ?? "a call"}. ` +
       `Keep your reply concise and conversational (2–4 sentences) since it's read ` +
-      `out loud. Use web_search for live facts before answering instead of guessing, ` +
-      `and get_weather for weather. The person may keep talking with you after this.`;
+      `out loud. Use your tools instead of guessing — web_search (live facts, news, ` +
+      `prices), get_weather, get_current_time (any time zone), calculator (exact ` +
+      `math), and for THIS person's own Space Case: list_my_companies, list_my_tasks, ` +
+      `and my_calendar. Keep the spoken answer short even after a tool call. The ` +
+      `person may keep talking with you after this.`;
 
     const messages: Array<{ role: "user" | "assistant"; content: string }> =
       context?.recent ? [...context.recent] : [];
@@ -582,8 +699,8 @@ export const runVoiceReply = internalAction({
         model: chatModel(config.model ?? undefined),
         system,
         messages,
-        tools: voiceReplyTools,
-        stopWhen: stepCountIs(4),
+        tools: buildJenniTools(ctx, args.userId),
+        stopWhen: stepCountIs(6),
       });
       answer = result.text?.trim() || answer;
     } catch {
