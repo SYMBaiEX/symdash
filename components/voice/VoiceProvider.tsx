@@ -106,6 +106,12 @@ interface VoiceContextValue {
   getParticipantVolume: (pid: string) => number;
   /** Set a remote participant's local playback volume (persisted per-user). */
   setParticipantVolume: (pid: string, volume: number) => void;
+  /** Whether the viewer's RealtimeKit preset grants host controls (mute/kick). */
+  canModerate: boolean;
+  /** Host action — server-mute a participant for everyone (by stable identity). */
+  serverMuteParticipant: (pid: string) => Promise<void>;
+  /** Host action — disconnect a participant from the call (by stable identity). */
+  disconnectParticipant: (pid: string) => Promise<void>;
 }
 
 const VoiceContext = React.createContext<VoiceContextValue | null>(null);
@@ -208,6 +214,8 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
   const [captionsEnabled, setCaptionsEnabled] = React.useState(true);
   const [blurOn, setBlurOn] = React.useState(false);
   const [pushToTalk, setPushToTalkState] = React.useState(false);
+  // True when the RealtimeKit preset (host) grants disable-audio / kick.
+  const [canModerate, setCanModerate] = React.useState(false);
 
   const meetingRef = React.useRef<RTKClient | null>(null);
   const identityRef = React.useRef<string | null>(null);
@@ -304,6 +312,12 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
       setMuted(!self.audioEnabled);
       setCameraOn(self.videoEnabled);
       setScreenSharing(self.screenShareEnabled);
+      // Host controls follow the preset (admins get group_call_host). Reads
+      // from the SDK's own permission flags so UI only offers what it'll honor.
+      const perms = self.permissions;
+      setCanModerate(
+        Boolean(perms?.canDisableParticipantAudio || perms?.kickParticipant),
+      );
     },
     [speakingIds],
   );
@@ -623,6 +637,7 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
     setParticipants([]);
     setCameraOn(false);
     setScreenSharing(false);
+    setCanModerate(false);
     for (const t of weakTimersRef.current.values()) clearTimeout(t);
     weakTimersRef.current.clear();
     weakRef.current.clear();
@@ -940,6 +955,41 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  // Resolve a live RTK peer id from a stable participant identity.
+  const peerIdForIdentity = React.useCallback((pid: string): string | null => {
+    const m = meetingRef.current;
+    if (!m) return null;
+    const peer = m.participants.joined
+      .toArray()
+      .find((p) => (p.customParticipantId || p.id) === pid);
+    return peer?.id ?? null;
+  }, []);
+
+  // Host action — server-mute a participant for everyone. Server-authoritative
+  // via the RealtimeKit SDK (the target is muted by the server; we never touch
+  // their mic path here). Gated by the preset's disableParticipantAudio.
+  const serverMuteParticipant = React.useCallback(
+    async (pid: string) => {
+      const m = meetingRef.current;
+      const peerId = peerIdForIdentity(pid);
+      if (!m || !peerId) return;
+      await m.participants.disableAudio(peerId);
+    },
+    [peerIdForIdentity],
+  );
+
+  // Host action — disconnect a participant from the call (kick). Gated by the
+  // preset's kickParticipant; the SDK rejects if the preset doesn't allow it.
+  const disconnectParticipant = React.useCallback(
+    async (pid: string) => {
+      const m = meetingRef.current;
+      const peerId = peerIdForIdentity(pid);
+      if (!m || !peerId) return;
+      await m.participants.kick(peerId);
+    },
+    [peerIdForIdentity],
+  );
+
   // While push-to-talk is on + connected, hold Space to transmit.
   React.useEffect(() => {
     if (!pushToTalk || !connected) return;
@@ -1045,6 +1095,9 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
       setPushToTalk,
       getParticipantVolume,
       setParticipantVolume,
+      canModerate,
+      serverMuteParticipant,
+      disconnectParticipant,
     }),
     [
       activeTarget,
@@ -1077,6 +1130,9 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
       setPushToTalk,
       getParticipantVolume,
       setParticipantVolume,
+      canModerate,
+      serverMuteParticipant,
+      disconnectParticipant,
     ],
   );
 

@@ -631,7 +631,13 @@ function MediaSurface({
  * per-participant in VoiceProvider; never touches the peer's mic or the call.
  */
 function VolumeControl({ tileKey, name }: { tileKey: string; name: string }) {
-  const { getParticipantVolume, setParticipantVolume } = useVoice();
+  const {
+    getParticipantVolume,
+    setParticipantVolume,
+    canModerate,
+    serverMuteParticipant,
+    disconnectParticipant,
+  } = useVoice();
   const [vol, setVol] = React.useState(() =>
     Math.round(getParticipantVolume(tileKey) * 100),
   );
@@ -672,6 +678,34 @@ function VolumeControl({ tileKey, name }: { tileKey: string; name: string }) {
             {vol}%
           </span>
         </div>
+        {canModerate && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              onSelect={() =>
+                void serverMuteParticipant(tileKey)
+                  .then(() => toast.success(`Muted ${name} for everyone`))
+                  .catch(() => toast.error("Couldn't mute — check host permissions."))
+              }
+            >
+              <MicOff className="size-4" />
+              Server mute
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              variant="destructive"
+              onSelect={() =>
+                void disconnectParticipant(tileKey)
+                  .then(() => toast.success(`Disconnected ${name}`))
+                  .catch(() =>
+                    toast.error("Couldn't disconnect — check host permissions."),
+                  )
+              }
+            >
+              <PhoneOff className="size-4" />
+              Disconnect from call
+            </DropdownMenuItem>
+          </>
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   );
