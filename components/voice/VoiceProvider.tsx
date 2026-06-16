@@ -102,6 +102,10 @@ interface VoiceContextValue {
   pushToTalk: boolean;
   /** Enable/disable push-to-talk (persisted to localStorage). */
   setPushToTalk: (on: boolean) => void;
+  /** Local playback volume (0–1, 1 = full) for a remote participant. */
+  getParticipantVolume: (pid: string) => number;
+  /** Set a remote participant's local playback volume (persisted per-user). */
+  setParticipantVolume: (pid: string, volume: number) => void;
 }
 
 const VoiceContext = React.createContext<VoiceContextValue | null>(null);
@@ -210,6 +214,9 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
   const displayNameRef = React.useRef<string>("You");
   const activeTargetRef = React.useRef<VoiceTarget | null>(null);
   const deafenedRef = React.useRef(false);
+  // Per-participant local playback volume (0–1), keyed by RTK peer id. Source
+  // of truth for applying el.volume in syncAudio; persisted to localStorage.
+  const volumesRef = React.useRef<Map<string, number>>(new Map());
   const leavingRef = React.useRef(false);
   const heartbeatRef = React.useRef<ReturnType<typeof setInterval> | null>(null);
   // Peer ids the SDK flagged as poorly-connected (auto-expire after ~12s).
@@ -557,6 +564,7 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
           el.srcObject = new MediaStream([p.audioTrack]);
         }
         el.muted = deafenedRef.current;
+        el.volume = volumesRef.current.get(p.customParticipantId || p.id) ?? 1;
         void el.play?.().catch(() => {});
       } else if (existing) {
         existing.srcObject = null;
@@ -889,6 +897,49 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
     [sync],
   );
 
+  // Per-participant volume: load saved levels once on mount.
+  React.useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem("sc-voice-vol");
+      if (!raw) return;
+      const parsed = JSON.parse(raw) as Record<string, number>;
+      for (const [id, v] of Object.entries(parsed)) {
+        if (typeof v === "number" && v >= 0 && v <= 1) volumesRef.current.set(id, v);
+      }
+    } catch {
+      /* ignore malformed/unavailable storage */
+    }
+  }, []);
+
+  const getParticipantVolume = React.useCallback(
+    (pid: string) => volumesRef.current.get(pid) ?? 1,
+    [],
+  );
+
+  const setParticipantVolume = React.useCallback((pid: string, volume: number) => {
+    const v = Math.max(0, Math.min(1, volume));
+    volumesRef.current.set(pid, v);
+    // Apply to the live element immediately (keyed by RTK peer id; map by the
+    // stable identity, so find the current peer matching this identity).
+    const m = meetingRef.current;
+    if (m) {
+      const peer = m.participants.joined
+        .toArray()
+        .find((p) => (p.customParticipantId || p.id) === pid);
+      if (peer) {
+        const { byPid } = audioSinkEls();
+        const el = byPid.get(peer.id);
+        if (el) el.volume = v;
+      }
+    }
+    try {
+      const obj = Object.fromEntries(volumesRef.current);
+      window.localStorage.setItem("sc-voice-vol", JSON.stringify(obj));
+    } catch {
+      /* ignore */
+    }
+  }, []);
+
   // While push-to-talk is on + connected, hold Space to transmit.
   React.useEffect(() => {
     if (!pushToTalk || !connected) return;
@@ -992,6 +1043,8 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
       toggleBlur,
       pushToTalk,
       setPushToTalk,
+      getParticipantVolume,
+      setParticipantVolume,
     }),
     [
       activeTarget,
@@ -1022,6 +1075,8 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
       toggleBlur,
       pushToTalk,
       setPushToTalk,
+      getParticipantVolume,
+      setParticipantVolume,
     ],
   );
 

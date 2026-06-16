@@ -16,6 +16,7 @@ import {
   ScreenShare,
   ScreenShareOff,
   Volume2,
+  VolumeX,
   Loader2,
   PhoneOff,
   Settings,
@@ -47,6 +48,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { Slider } from "@/components/ui/slider";
 import { VoiceChannelChat } from "./VoiceChannelChat";
 import { VoiceAgentOverlay } from "./VoiceAgentOverlay";
 
@@ -70,6 +72,8 @@ interface StageTile {
   videoTrack: MediaStreamTrack | null;
   screenTrack: MediaStreamTrack | null;
   weak: boolean;
+  /** True for live remote peers — gates the per-user local-volume control. */
+  interactive?: boolean;
 }
 
 function fromParticipant(p: VoiceParticipant): StageTile {
@@ -83,6 +87,7 @@ function fromParticipant(p: VoiceParticipant): StageTile {
     videoTrack: p.videoTrack,
     screenTrack: p.screenTrack,
     weak: p.weak,
+    interactive: !p.isLocal,
   };
 }
 
@@ -620,6 +625,58 @@ function MediaSurface({
   return <video ref={ref} autoPlay playsInline muted className={className} />;
 }
 
+/**
+ * Per-user local volume — a hover/focus-revealed control on each remote tile.
+ * Adjusts only this viewer's playback (HTMLAudioElement.volume), persisted
+ * per-participant in VoiceProvider; never touches the peer's mic or the call.
+ */
+function VolumeControl({ tileKey, name }: { tileKey: string; name: string }) {
+  const { getParticipantVolume, setParticipantVolume } = useVoice();
+  const [vol, setVol] = React.useState(() =>
+    Math.round(getParticipantVolume(tileKey) * 100),
+  );
+  const isMuted = vol === 0;
+  const VolIcon = isMuted ? VolumeX : Volume2;
+
+  return (
+    <DropdownMenu
+      onOpenChange={(open) => {
+        if (open) setVol(Math.round(getParticipantVolume(tileKey) * 100));
+      }}
+    >
+      <DropdownMenuTrigger asChild>
+        <button
+          type="button"
+          aria-label={`Adjust ${name}'s volume`}
+          className="absolute bottom-1.5 right-1.5 z-10 flex size-6 items-center justify-center rounded-md bg-background/70 text-foreground opacity-0 backdrop-blur-sm transition-opacity hover:bg-background/90 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring group-hover:opacity-100 data-[state=open]:opacity-100"
+        >
+          <VolIcon className="size-3.5" />
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent side="top" align="end" className="w-56">
+        <div className="flex items-center gap-2 px-2 py-2">
+          <VolIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+          <Slider
+            value={[vol]}
+            min={0}
+            max={100}
+            step={1}
+            aria-label={`${name} volume`}
+            onValueChange={([v]) => {
+              setVol(v);
+              setParticipantVolume(tileKey, v / 100);
+            }}
+            className="flex-1"
+          />
+          <span className="w-9 shrink-0 text-right text-xs tabular-nums text-muted-foreground">
+            {vol}%
+          </span>
+        </div>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
 function Tile({
   tile,
   width,
@@ -656,7 +713,7 @@ function Tile({
         }
         transition={{ duration: reducedMotion ? 0 : 0.15 }}
         className={cn(
-          "relative overflow-hidden rounded-xl bg-card",
+          "group relative overflow-hidden rounded-xl bg-card",
           !sized && "aspect-video w-56",
         )}
         style={style}
@@ -668,13 +725,14 @@ function Tile({
           className="size-full object-cover -scale-x-100"
           onAspect={onAspect ? handleAspect : undefined}
         />
-        <span className="absolute bottom-1.5 left-1.5 flex max-w-[calc(100%-0.75rem)] items-center gap-1 rounded-md bg-background/70 px-1.5 py-0.5 text-[11px] font-medium text-foreground backdrop-blur-sm">
+        <span className="absolute bottom-1.5 left-1.5 flex max-w-[calc(100%-2.5rem)] items-center gap-1 rounded-md bg-background/70 px-1.5 py-0.5 text-[11px] font-medium text-foreground backdrop-blur-sm">
           {muted && <MicOff className="size-3 shrink-0" aria-label="muted" />}
           {weak && (
             <WifiOff className="size-3 shrink-0 text-warning" aria-label="weak connection" />
           )}
           <span className="truncate">{name}</span>
         </span>
+        {tile.interactive && <VolumeControl tileKey={tile.key} name={name} />}
       </motion.div>
     );
   }
@@ -692,7 +750,7 @@ function Tile({
       }
       transition={{ duration: reducedMotion ? 0 : 0.15 }}
       className={cn(
-        "relative flex flex-col items-center justify-center gap-2 overflow-hidden rounded-xl bg-card/40",
+        "group relative flex flex-col items-center justify-center gap-2 overflow-hidden rounded-xl bg-card/40",
         !sized && "h-32 w-28",
       )}
       style={style}
@@ -722,6 +780,7 @@ function Tile({
       <span className="max-w-[90%] truncate px-1 text-xs font-medium text-foreground">
         {name}
       </span>
+      {tile.interactive && <VolumeControl tileKey={tile.key} name={name} />}
     </motion.div>
   );
 }
