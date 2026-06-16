@@ -5,7 +5,7 @@ import { useRouter, useSearchParams, usePathname } from "next/navigation";
 import { motion, useReducedMotion } from "motion/react";
 import { toast } from "sonner";
 import { useQuery, useMutation } from "convex/react";
-import { Hash, Users, MessagesSquare, Loader2, Sparkles, ChevronUp, Search, Pin, Megaphone, Clock } from "lucide-react";
+import { Hash, Users, MessagesSquare, Loader2, Sparkles, ChevronUp, Search, Pin, Megaphone, Clock, CheckSquare, Trash2, X } from "lucide-react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { cn } from "@/lib/utils";
@@ -74,6 +74,25 @@ export function RoomMainPane({
   const perms = useQuery(api.roles.myPermissions, { companyId });
   const canManageMessages =
     perms?.all || (perms?.keys.includes("manage_messages") ?? false);
+
+  // ---- Bulk delete (mod sweep) -------------------------------------------
+  const bulkDelete = useMutation(api.rooms.bulkDeleteRoomMessages);
+  const [selectMode, setSelectMode] = React.useState(false);
+  const [selectedIds, setSelectedIds] = React.useState<Set<string>>(new Set());
+  const toggleSelected = React.useCallback((id: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }, []);
+  const exitSelect = React.useCallback(() => {
+    setSelectMode(false);
+    setSelectedIds(new Set());
+  }, []);
+  // Only active while the viewer keeps the permission (and a real room is open).
+  const selecting = selectMode && canManageMessages && !!roomId;
 
   // ---- Side-threads -------------------------------------------------------
   const createThread = useMutation(api.threads.createThread);
@@ -254,6 +273,23 @@ export function RoomMainPane({
           ) : null}
         </div>
 
+        {canManageMessages && roomId && (
+          <button
+            type="button"
+            onClick={() => (selectMode ? exitSelect() : setSelectMode(true))}
+            aria-label={selectMode ? "Cancel selection" : "Select messages to delete"}
+            aria-pressed={selectMode}
+            className={cn(
+              "flex size-10 shrink-0 items-center justify-center rounded-xl transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              selectMode
+                ? "bg-destructive/15 text-destructive"
+                : "text-muted-foreground hover:bg-muted/40 hover:text-foreground",
+            )}
+          >
+            <CheckSquare className="size-4.5" aria-hidden />
+          </button>
+        )}
+
         {roomId && (
           <PinnedMessagesPanel
             roomId={roomId}
@@ -358,11 +394,33 @@ export function RoomMainPane({
                 {crossesDay && <DayDivider ts={m.createdAt} />}
                 <div
                   id={`msg-${m.id}`}
+                  onClick={
+                    selecting ? () => toggleSelected(String(m.id)) : undefined
+                  }
                   className={cn(
                     "scroll-mt-24 rounded-xl transition-colors duration-500",
                     flashing && "bg-primary/10 ring-1 ring-primary/30",
+                    selecting && "relative cursor-pointer pl-8",
+                    selecting &&
+                      selectedIds.has(String(m.id)) &&
+                      "bg-destructive/10 ring-1 ring-destructive/30",
                   )}
                 >
+                  {selecting && (
+                    <span
+                      aria-hidden
+                      className={cn(
+                        "pointer-events-none absolute left-2 mt-3 flex size-4 items-center justify-center rounded border",
+                        selectedIds.has(String(m.id))
+                          ? "border-destructive bg-destructive text-destructive-foreground"
+                          : "border-border/70",
+                      )}
+                    >
+                      {selectedIds.has(String(m.id)) && (
+                        <CheckSquare className="size-3" />
+                      )}
+                    </span>
+                  )}
                   <RoomMessage
                     message={m}
                     grouped={grouped}
@@ -388,6 +446,45 @@ export function RoomMainPane({
         )}
         </div>
       </div>
+
+      {/* ---- Bulk-delete action bar (select mode) ------------------------- */}
+      {selecting && (
+        <div className="flex shrink-0 items-center justify-between gap-3 border-t border-destructive/30 bg-destructive/5 px-4 py-2.5">
+          <span className="text-sm text-foreground">
+            {selectedIds.size} selected
+          </span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={exitSelect}
+              className="flex h-9 items-center gap-1.5 rounded-xl px-3 text-sm text-muted-foreground transition-colors hover:text-foreground"
+            >
+              <X className="size-4" aria-hidden />
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={selectedIds.size === 0 || !roomId}
+              onClick={() => {
+                if (!roomId || selectedIds.size === 0) return;
+                void bulkDelete({
+                  roomId,
+                  messageIds: [...selectedIds] as Id<"roomMessages">[],
+                })
+                  .then((r) => {
+                    toast.success(`Deleted ${r.deleted} message${r.deleted === 1 ? "" : "s"}`);
+                    exitSelect();
+                  })
+                  .catch(() => toast.error("Couldn't delete those messages."));
+              }}
+              className="flex h-9 items-center gap-1.5 rounded-xl bg-destructive px-3.5 text-sm font-medium text-destructive-foreground transition-all hover:brightness-110 disabled:opacity-50"
+            >
+              <Trash2 className="size-4" aria-hidden />
+              Delete {selectedIds.size > 0 ? selectedIds.size : ""}
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* ---- Composer (docked) -------------------------------------------- */}
       <div className="shrink-0 px-3 pb-3 pt-1 sm:px-4 sm:pb-4">

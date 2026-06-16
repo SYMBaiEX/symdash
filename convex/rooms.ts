@@ -1787,6 +1787,41 @@ export const deleteRoomMessage = mutation({
   },
 });
 
+/**
+ * Bulk-delete channel messages (Discord mod sweep). Requires the
+ * `manage_messages` permission. Caps at 100 ids; silently skips ones outside the
+ * room / already deleted. Frees attachment blobs.
+ */
+export const bulkDeleteRoomMessages = mutation({
+  args: { roomId: v.id("chatRooms"), messageIds: v.array(v.id("roomMessages")) },
+  handler: async (ctx, args) => {
+    const room = await ctx.db.get(args.roomId);
+    if (!room) throw new Error("Channel not found");
+    const access = await tryCompany(ctx, room.companyId);
+    if (!access) throw new Error("No access to this channel");
+    if (!(await hasCompanyPermission(ctx, room.companyId, "manage_messages"))) {
+      throw new Error("You don't have permission to manage messages here.");
+    }
+    let deleted = 0;
+    for (const id of args.messageIds.slice(0, 100)) {
+      const msg = await ctx.db.get(id);
+      if (!msg || String(msg.roomId) !== String(args.roomId)) continue;
+      if (msg.deletedAt != null) continue;
+      for (const a of msg.attachments ?? []) {
+        await ctx.storage.delete(a.storageId).catch(() => {});
+      }
+      await ctx.db.patch(id, {
+        deletedAt: now(),
+        content: "",
+        attachments: [],
+        reactions: [],
+      });
+      deleted += 1;
+    }
+    return { deleted };
+  },
+});
+
 /** Pin / unpin a channel message for everyone. Anyone with access may pin. */
 export const setRoomMessagePinned = mutation({
   args: { messageId: v.id("roomMessages"), pinned: v.boolean() },
