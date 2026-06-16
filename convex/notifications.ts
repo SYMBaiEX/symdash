@@ -323,8 +323,11 @@ export async function resolveNotifPref(
   const serverMuted = !!server?.muteUntil && server.muteUntil > nowMs;
   if (roomMuted) return { level: "nothing", muted: true };
 
-  // Room level takes precedence when set; else server; else "all".
-  const level: NotifLevel = room?.level ?? server?.level ?? "all";
+  // Room level takes precedence; else the member's server pref; else the
+  // server-wide default; else "all".
+  const company = await ctx.db.get(companyId);
+  const fallback: NotifLevel = company?.defaultNotifLevel ?? "all";
+  const level: NotifLevel = room?.level ?? server?.level ?? fallback;
   if (serverMuted && !room) return { level: "nothing", muted: true };
   return { level, muted: false };
 }

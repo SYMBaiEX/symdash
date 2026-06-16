@@ -505,6 +505,40 @@ export function OverviewSection({
         </div>
       )}
 
+      {/* Default notifications for new members */}
+      {canManage && (
+        <div>
+          <label
+            htmlFor="default-notif"
+            className="mb-1.5 block text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground/80"
+          >
+            Default notifications
+          </label>
+          <select
+            id="default-notif"
+            value={
+              (company as { defaultNotifLevel?: string } | null)
+                ?.defaultNotifLevel ?? "all"
+            }
+            onChange={(e) =>
+              void updateSettings({
+                companyId,
+                defaultNotifLevel: e.target.value as "all" | "mentions",
+              })
+                .then(() => toast.success("Default updated"))
+                .catch(() => toast.error("Couldn't update default."))
+            }
+            className="glass-inset h-10 w-full rounded-xl border-0 px-3 text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <option value="all">All messages</option>
+            <option value="mentions">Only @mentions</option>
+          </select>
+          <p className="mt-1 text-[11px] text-muted-foreground">
+            Applies to members who haven&apos;t set their own preference.
+          </p>
+        </div>
+      )}
+
       {/* Raid protection — lock new memberships */}
       <div className="flex items-center justify-between gap-3 rounded-xl border border-border/60 bg-muted/10 px-3.5 py-3">
         <div className="min-w-0">

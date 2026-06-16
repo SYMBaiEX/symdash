@@ -311,6 +311,10 @@ export default defineSchema({
     membershipLocked: v.optional(v.boolean()),
     /** Discover category (free-form slug, e.g. "gaming", "education"). */
     category: v.optional(v.string()),
+    /** Server-wide default notification level for members with no own pref. */
+    defaultNotifLevel: v.optional(
+      v.union(v.literal("all"), v.literal("mentions")),
+    ),
     /** Discoverable in the public server directory — anyone can browse + join. */
     isPublic: v.optional(v.boolean()),
     createdBy: v.id("users"),

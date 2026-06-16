@@ -814,6 +814,9 @@ export const updateCompanySettings = mutation({
     avatarStorageId: v.optional(v.id("_storage")),
     isPublic: v.optional(v.boolean()),
     category: v.optional(v.string()),
+    defaultNotifLevel: v.optional(
+      v.union(v.literal("all"), v.literal("mentions")),
+    ),
   },
   handler: async (ctx, args) => {
     const { userId } = await requireCompanyRole(ctx, args.companyId, "admin");
@@ -824,12 +827,15 @@ export const updateCompanySettings = mutation({
       avatarStorageId?: Id<"_storage"> | undefined;
       isPublic?: boolean;
       category?: string | undefined;
+      defaultNotifLevel?: "all" | "mentions";
       updatedAt: number;
     } = { updatedAt: now() };
 
     if (args.isPublic !== undefined) patch.isPublic = args.isPublic;
     if (args.category !== undefined)
       patch.category = args.category.trim().slice(0, 32) || undefined;
+    if (args.defaultNotifLevel !== undefined)
+      patch.defaultNotifLevel = args.defaultNotifLevel;
     if (args.name !== undefined) {
       const name = args.name.trim();
       if (name) patch.name = name;
