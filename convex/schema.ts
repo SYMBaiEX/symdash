@@ -1051,6 +1051,40 @@ export default defineSchema({
     .index("by_user_room", ["userId", "roomId"])
     .index("by_user", ["userId"]),
 
+  /**
+   * Per-(user, channel) notification preference (Discord-style). `level` gates
+   * which notifications fire; `muteUntil` is a timed mute (epoch ms, or a far
+   * future value for "until I turn it back on"). A room pref overrides the
+   * server pref. Missing row = inherit server pref / default "all".
+   */
+  roomNotifPrefs: defineTable({
+    userId: v.id("users"),
+    roomId: v.id("chatRooms"),
+    companyId: v.id("companies"),
+    level: v.union(
+      v.literal("all"),
+      v.literal("mentions"),
+      v.literal("nothing"),
+    ),
+    muteUntil: v.optional(v.number()),
+  })
+    .index("by_user_room", ["userId", "roomId"])
+    .index("by_user", ["userId"]),
+
+  /** Per-(user, server) notification preference + timed mute. */
+  serverNotifPrefs: defineTable({
+    userId: v.id("users"),
+    companyId: v.id("companies"),
+    level: v.union(
+      v.literal("all"),
+      v.literal("mentions"),
+      v.literal("nothing"),
+    ),
+    muteUntil: v.optional(v.number()),
+  })
+    .index("by_user_company", ["userId", "companyId"])
+    .index("by_user", ["userId"]),
+
   // -------------------------------------------------------------------------
   // Friends + user↔user direct messages (Discord-style; workspace-global,
   // independent of servers/agents). Agent DMs stay on chatRooms (kind "dm").

@@ -7,7 +7,17 @@ import {
 import { v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
-import { requireViewer, now } from "./lib/access";
+import { requireViewer, getViewerId, now } from "./lib/access";
+
+const NOTIF_LEVEL = v.union(
+  v.literal("all"),
+  v.literal("mentions"),
+  v.literal("nothing"),
+);
+export type NotifLevel = "all" | "mentions" | "nothing";
+
+/** A far-future sentinel for "mute until I turn it back on". */
+const MUTE_FOREVER = 8_640_000_000_000_000; // ~max Date
 
 // ---------------------------------------------------------------------------
 // Push preference filtering
@@ -201,17 +211,44 @@ export const createForCompanyMembers = internalMutation({
     ),
     link: v.optional(v.string()),
     data: v.optional(v.any()),
+    /** When set, honor each member's per-channel/server notification pref. */
+    roomId: v.optional(v.id("chatRooms")),
+    /** True when this is a direct @mention (delivered even at level "mentions"). */
+    mention: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
     const company = await ctx.db.get(args.companyId);
     if (!company) throw new Error("Company not found");
 
-    const members = await ctx.db
+    const allMembers = await ctx.db
       .query("workspaceMembers")
       .withIndex("by_workspace", (q) =>
         q.eq("workspaceId", company.workspaceId),
       )
       .collect();
+
+    // Respect per-channel/server notification levels + timed mutes. A member at
+    // level "nothing" (or muted) is skipped; "mentions" only gets @mentions.
+    const nowMs = now();
+    const isMention = args.mention ?? false;
+    const members = args.roomId
+      ? (
+          await Promise.all(
+            allMembers.map(async (m) => {
+              const pref = await resolveNotifPref(
+                ctx,
+                m.userId,
+                args.companyId,
+                args.roomId,
+                nowMs,
+              );
+              if (pref.level === "nothing") return null;
+              if (pref.level === "mentions" && !isMention) return null;
+              return m;
+            }),
+          )
+        ).filter((m): m is (typeof allMembers)[number] => m !== null)
+      : allMembers;
 
     const ids = await Promise.all(
       members.map((member) =>
@@ -249,5 +286,153 @@ export const createForCompanyMembers = internalMutation({
     );
 
     return ids;
+  },
+});
+
+// ---------------------------------------------------------------------------
+// Notification preferences (per-channel + per-server level + timed mute).
+// Room pref overrides server pref; both default to "all". `muteUntil` in the
+// future means muted (treated as level "nothing" until it passes).
+// ---------------------------------------------------------------------------
+
+/** Resolve the effective level + muted flag for a (user, server[, room]). */
+export async function resolveNotifPref(
+  ctx: MutationCtx,
+  userId: Id<"users">,
+  companyId: Id<"companies">,
+  roomId: Id<"chatRooms"> | undefined,
+  nowMs: number,
+): Promise<{ level: NotifLevel; muted: boolean }> {
+  const room = roomId
+    ? await ctx.db
+        .query("roomNotifPrefs")
+        .withIndex("by_user_room", (q) =>
+          q.eq("userId", userId).eq("roomId", roomId),
+        )
+        .unique()
+    : null;
+  const server = await ctx.db
+    .query("serverNotifPrefs")
+    .withIndex("by_user_company", (q) =>
+      q.eq("userId", userId).eq("companyId", companyId),
+    )
+    .unique();
+
+  // A muted room/server is "nothing" until the mute passes.
+  const roomMuted = !!room?.muteUntil && room.muteUntil > nowMs;
+  const serverMuted = !!server?.muteUntil && server.muteUntil > nowMs;
+  if (roomMuted) return { level: "nothing", muted: true };
+
+  // Room level takes precedence when set; else server; else "all".
+  const level: NotifLevel = room?.level ?? server?.level ?? "all";
+  if (serverMuted && !room) return { level: "nothing", muted: true };
+  return { level, muted: false };
+}
+
+export const getNotifPrefs = query({
+  args: { companyId: v.id("companies") },
+  handler: async (ctx, { companyId }) => {
+    const userId = await getViewerId(ctx);
+    if (!userId) return { server: null, rooms: [] as Array<{ roomId: Id<"chatRooms">; level: NotifLevel; muteUntil: number | null }> };
+    const server = await ctx.db
+      .query("serverNotifPrefs")
+      .withIndex("by_user_company", (q) =>
+        q.eq("userId", userId).eq("companyId", companyId),
+      )
+      .unique();
+    const rooms = await ctx.db
+      .query("roomNotifPrefs")
+      .withIndex("by_user", (q) => q.eq("userId", userId))
+      .collect();
+    return {
+      server: server
+        ? { level: server.level, muteUntil: server.muteUntil ?? null }
+        : null,
+      rooms: rooms
+        .filter((r) => String(r.companyId) === String(companyId))
+        .map((r) => ({
+          roomId: r.roomId,
+          level: r.level,
+          muteUntil: r.muteUntil ?? null,
+        })),
+    };
+  },
+});
+
+export const setServerNotifPref = mutation({
+  args: {
+    companyId: v.id("companies"),
+    level: v.optional(NOTIF_LEVEL),
+    /** ms duration to mute for; 0/absent clears mute; -1 = until turned off. */
+    muteForMs: v.optional(v.number()),
+  },
+  handler: async (ctx, args) => {
+    const userId = await requireViewer(ctx);
+    const existing = await ctx.db
+      .query("serverNotifPrefs")
+      .withIndex("by_user_company", (q) =>
+        q.eq("userId", userId).eq("companyId", args.companyId),
+      )
+      .unique();
+    const muteUntil =
+      args.muteForMs === undefined
+        ? existing?.muteUntil
+        : args.muteForMs < 0
+          ? MUTE_FOREVER
+          : args.muteForMs === 0
+            ? undefined
+            : now() + args.muteForMs;
+    const level = args.level ?? existing?.level ?? "all";
+    if (existing) {
+      await ctx.db.patch(existing._id, { level, muteUntil });
+    } else {
+      await ctx.db.insert("serverNotifPrefs", {
+        userId,
+        companyId: args.companyId,
+        level,
+        muteUntil,
+      });
+    }
+    return { ok: true };
+  },
+});
+
+export const setRoomNotifPref = mutation({
+  args: {
+    roomId: v.id("chatRooms"),
+    level: v.optional(NOTIF_LEVEL),
+    muteForMs: v.optional(v.number()),
+  },
+  handler: async (ctx, args) => {
+    const userId = await requireViewer(ctx);
+    const room = await ctx.db.get(args.roomId);
+    if (!room) throw new Error("Channel not found");
+    const existing = await ctx.db
+      .query("roomNotifPrefs")
+      .withIndex("by_user_room", (q) =>
+        q.eq("userId", userId).eq("roomId", args.roomId),
+      )
+      .unique();
+    const muteUntil =
+      args.muteForMs === undefined
+        ? existing?.muteUntil
+        : args.muteForMs < 0
+          ? MUTE_FOREVER
+          : args.muteForMs === 0
+            ? undefined
+            : now() + args.muteForMs;
+    const level = args.level ?? existing?.level ?? "all";
+    if (existing) {
+      await ctx.db.patch(existing._id, { level, muteUntil });
+    } else {
+      await ctx.db.insert("roomNotifPrefs", {
+        userId,
+        roomId: args.roomId,
+        companyId: room.companyId,
+        level,
+        muteUntil,
+      });
+    }
+    return { ok: true };
   },
 });

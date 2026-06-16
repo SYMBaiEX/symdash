@@ -28,6 +28,7 @@ import { CSS } from "@dnd-kit/utilities";
 import { toast } from "sonner";
 
 import { api } from "@/convex/_generated/api";
+import { ServerNotifContextSub } from "@/components/shell/NotifPrefMenu";
 import type { Id } from "@/convex/_generated/dataModel";
 import { cn } from "@/lib/utils";
 import { SPRING_SNAP, STAGGER, TAP } from "@/lib/motion";
@@ -605,6 +606,8 @@ function CompanySlot({
       </ContextMenuTrigger>
       <ContextMenuContent>
         <ContextMenuLabel>{company.name}</ContextMenuLabel>
+        <ServerNotifContextSub companyId={company._id} />
+        <ContextMenuSeparator />
         <ContextMenuItem onSelect={() => onNewFolder(company._id)}>
           <FolderPlus />
           New folder

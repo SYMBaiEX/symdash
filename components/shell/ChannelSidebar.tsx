@@ -62,6 +62,7 @@ import { useVoice } from "@/components/voice/VoiceProvider";
 import { useUIStore } from "@/lib/store";
 import { useCollapsed } from "@/hooks/use-collapsed";
 import { UserArea } from "@/components/shell/UserArea";
+import { ChannelNotifSubmenu } from "@/components/shell/NotifPrefMenu";
 import { VoiceConnectedPanel } from "@/components/voice/VoiceConnectedPanel";
 import InviteDialog from "@/components/social/InviteDialog";
 import { ServerSettingsDialog } from "@/components/company/ServerSettingsDialog";
@@ -1619,6 +1620,12 @@ function ChannelRow({
                 ))}
               </DropdownMenuSubContent>
             </DropdownMenuSub>
+            {!!roomId && !!companyId && (
+              <>
+                <DropdownMenuSeparator />
+                <ChannelNotifSubmenu roomId={roomId} companyId={companyId} />
+              </>
+            )}
             {!!roomId && (
               <>
                 <DropdownMenuSeparator />
