@@ -34,6 +34,10 @@ import { toast } from "sonner";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { cn } from "@/lib/utils";
+import {
+  PERMISSIONS,
+  PERMISSION_CATEGORIES,
+} from "@/convex/lib/permissions";
 import { agentHue } from "@/components/chat/types";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import {
@@ -79,14 +83,6 @@ interface AgentRow {
   roleKey: string;
   isCeo: boolean;
 }
-
-/** Known permission catalog (mirrors convex/roles DEFAULT_ROLES permissions). */
-const PERMISSIONS: { key: string; label: string; hint: string }[] = [
-  { key: "manage_server", label: "Manage Server", hint: "Rename + set the server icon" },
-  { key: "manage_roles", label: "Manage Roles", hint: "Create, edit & assign roles" },
-  { key: "manage_members", label: "Manage Members", hint: "Invite, kick & change member roles" },
-  { key: "manage_channels", label: "Manage Channels", hint: "Create, rename & delete channels" },
-];
 
 /** A small, friendly palette for the role color picker. */
 const ROLE_COLORS = [
@@ -751,46 +747,61 @@ function RoleEditor({
         <p className="mb-1.5 px-0.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground/70">
           Permissions
         </p>
-        <ul className="space-y-1">
-          {PERMISSIONS.map((p) => {
-            const on = perms.has(p.key);
+        <div className="space-y-3">
+          {PERMISSION_CATEGORIES.map((cat) => {
+            const permsInCat = PERMISSIONS.filter(
+              (p) => p.category === cat.category,
+            );
+            if (permsInCat.length === 0) return null;
             return (
-              <li key={p.key}>
-                <button
-                  type="button"
-                  role="checkbox"
-                  aria-checked={on}
-                  onClick={() => togglePerm(p.key)}
-                  className={cn(
-                    "group flex w-full items-start gap-2.5 rounded-lg px-2 py-1.5 text-left transition-colors",
-                    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                    on ? "bg-primary/10" : "hover:bg-muted/40",
-                  )}
-                >
-                  <span
-                    aria-hidden
-                    className={cn(
-                      "mt-0.5 flex size-4 shrink-0 items-center justify-center rounded border transition-colors",
-                      on
-                        ? "border-primary bg-primary text-primary-foreground"
-                        : "border-border/70 text-transparent group-hover:border-border",
-                    )}
-                  >
-                    <Check className="size-3" />
-                  </span>
-                  <span className="min-w-0">
-                    <span className="block text-sm text-foreground">
-                      {p.label}
-                    </span>
-                    <span className="block text-[11px] text-muted-foreground">
-                      {p.hint}
-                    </span>
-                  </span>
-                </button>
-              </li>
+              <div key={cat.category}>
+                <p className="mb-1 px-0.5 text-[10px] font-medium uppercase tracking-[0.12em] text-muted-foreground/55">
+                  {cat.label}
+                </p>
+                <ul className="space-y-1">
+                  {permsInCat.map((p) => {
+                    const on = perms.has(p.key);
+                    return (
+                      <li key={p.key}>
+                        <button
+                          type="button"
+                          role="checkbox"
+                          aria-checked={on}
+                          onClick={() => togglePerm(p.key)}
+                          className={cn(
+                            "group flex w-full items-start gap-2.5 rounded-lg px-2 py-1.5 text-left transition-colors",
+                            "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                            on ? "bg-primary/10" : "hover:bg-muted/40",
+                          )}
+                        >
+                          <span
+                            aria-hidden
+                            className={cn(
+                              "mt-0.5 flex size-4 shrink-0 items-center justify-center rounded border transition-colors",
+                              on
+                                ? "border-primary bg-primary text-primary-foreground"
+                                : "border-border/70 text-transparent group-hover:border-border",
+                            )}
+                          >
+                            <Check className="size-3" />
+                          </span>
+                          <span className="min-w-0">
+                            <span className="block text-sm text-foreground">
+                              {p.label}
+                            </span>
+                            <span className="block text-[11px] text-muted-foreground">
+                              {p.hint}
+                            </span>
+                          </span>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
             );
           })}
-        </ul>
+        </div>
         {isSystem && (
           <p className="mt-1.5 px-0.5 text-[11px] text-muted-foreground/70">
             This is a system role — it can be recolored & renamed but not deleted.

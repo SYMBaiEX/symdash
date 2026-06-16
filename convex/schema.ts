@@ -1540,6 +1540,22 @@ export default defineSchema({
     .index("by_company", ["companyId"]),
 
   /**
+   * Server-scoped bans (Discord-style). A row here removes the user from the
+   * server AND blocks future re-join via invite (checked in acceptInvite) and
+   * all server access (checked in tryCompany / tryCompanyRoleTier). Distinct
+   * from profiles.bannedAt, which is a PLATFORM-wide suspension.
+   */
+  companyBans: defineTable({
+    companyId: v.id("companies"),
+    userId: v.id("users"),
+    bannedByUserId: v.id("users"),
+    reason: v.optional(v.string()),
+    bannedAt: v.number(),
+  })
+    .index("by_company", ["companyId"])
+    .index("by_company_user", ["companyId", "userId"]),
+
+  /**
    * Discord-style roles for a company ("server"). Roles carry a display name +
    * color and an optional permission set; they are assigned to both human
    * members and AI agents (see roleAssignments). `isSystem` roles (Owner,

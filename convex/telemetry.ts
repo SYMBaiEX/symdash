@@ -1,6 +1,13 @@
 import { query, internalMutation } from "./_generated/server";
 import { v } from "convex/values";
-import { tryCompany, now } from "./lib/access";
+import {
+  tryCompany,
+  hasCompanyPermission,
+  getProfile,
+  getUserEmail,
+  now,
+} from "./lib/access";
+import type { Id } from "./_generated/dataModel";
 
 // ---------------------------------------------------------------------------
 // internalMutation: log
@@ -60,6 +67,79 @@ export const recent = query({
       .take(limit);
 
     return events;
+  },
+});
+
+// ---------------------------------------------------------------------------
+// query: auditLog
+// Hydrated, reverse-chronological moderation/settings audit feed for the Server
+// Settings → Audit Log tab. Gated on the `view_audit_log` permission (owner /
+// admin tier or a role granting it); resilient (empty list otherwise). Resolves
+// each event's actor (userId) to a display name + avatar so the UI needn't
+// batch-fetch. Optional filters narrow by event `type` and `severity`.
+// ---------------------------------------------------------------------------
+export const auditLog = query({
+  args: {
+    companyId: v.id("companies"),
+    type: v.optional(v.string()),
+    severity: v.optional(
+      v.union(
+        v.literal("debug"),
+        v.literal("info"),
+        v.literal("warn"),
+        v.literal("error"),
+      ),
+    ),
+    limit: v.optional(v.number()),
+  },
+  handler: async (ctx, args) => {
+    if (!(await hasCompanyPermission(ctx, args.companyId, "view_audit_log"))) {
+      return [];
+    }
+    const limit = Math.min(args.limit ?? 80, 200);
+
+    // Over-read a little so type/severity filters still return a full page.
+    const raw = await ctx.db
+      .query("telemetryEvents")
+      .withIndex("by_company", (q) => q.eq("companyId", args.companyId))
+      .order("desc")
+      .take(args.type || args.severity ? limit * 4 : limit);
+
+    const filtered = raw
+      .filter((e) => (args.type ? e.type === args.type : true))
+      .filter((e) => (args.severity ? e.severity === args.severity : true))
+      .slice(0, limit);
+
+    // Resolve actor identities once per distinct user id.
+    const nameCache = new Map<string, { name: string | null; avatarUrl: string | null }>();
+    const actorFor = async (userId: Id<"users"> | undefined) => {
+      if (!userId) return { name: null, avatarUrl: null };
+      const key = String(userId);
+      const hit = nameCache.get(key);
+      if (hit) return hit;
+      const profile = await getProfile(ctx, userId);
+      const email = await getUserEmail(ctx, userId);
+      const name =
+        profile?.displayName?.trim() ||
+        profile?.username?.trim() ||
+        email?.split("@")[0] ||
+        null;
+      const resolved = { name, avatarUrl: profile?.avatarUrl ?? null };
+      nameCache.set(key, resolved);
+      return resolved;
+    };
+
+    return await Promise.all(
+      filtered.map(async (e) => ({
+        _id: e._id,
+        type: e.type,
+        name: e.name,
+        severity: e.severity,
+        data: e.data ?? null,
+        createdAt: e.createdAt,
+        actor: await actorFor(e.userId),
+      })),
+    );
   },
 });
 

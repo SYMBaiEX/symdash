@@ -27,10 +27,11 @@ function quickPreview(m: MessageLite): string {
  * Shared message-interaction wiring for the channel + agent-DM panes (both render
  * <RoomMessage> over `api.rooms.*`). Binds react/edit/delete/pin mutations and
  * owns the reply + in-place-edit state. `makeActions(m)` returns the per-message
- * handlers a <RoomMessage> needs; edit/delete are included only for the viewer's
- * own human messages.
+ * handlers a <RoomMessage> needs. Editing is always own-only; deletion is
+ * available for the viewer's own messages and — when `canManageMessages` is
+ * true (the `manage_messages` permission) — for anyone else's too.
  */
-export function useRoomChat() {
+export function useRoomChat(canManageMessages = false) {
   const react = useMutation(api.rooms.reactToRoomMessage);
   const editMessage = useMutation(api.rooms.editRoomMessage);
   const deleteMessage = useMutation(api.rooms.deleteRoomMessage);
@@ -43,51 +44,55 @@ export function useRoomChat() {
   } | null>(null);
 
   const makeActions = React.useCallback(
-    (m: MessageLite): MessageActionHandlers => ({
-      onReact: (emoji) =>
-        void react({ messageId: m.id, emoji }).catch(() =>
-          toast.error("Couldn't react."),
-        ),
-      onReply: () => {
-        setReply({
-          id: m.id,
-          authorName: m.isViewer ? "yourself" : m.authorName,
-          preview: quickPreview(m),
+    (m: MessageLite): MessageActionHandlers => {
+      const isOwn = m.authorType === "user" && m.isViewer;
+      // Own message → always deletable; otherwise the manage_messages permission
+      // lets a moderator remove it (the backend re-checks). Editing stays own-only.
+      const canDelete = !m.deleted && (isOwn || canManageMessages);
+      const doDelete = () => {
+        const tid = setTimeout(() => {
+          void deleteMessage({ messageId: m.id }).catch(() =>
+            toast.error("Couldn't delete."),
+          );
+        }, 5000);
+        toast("Message deleted", {
+          action: { label: "Undo", onClick: () => clearTimeout(tid) },
         });
-        setEditing(null);
-      },
-      onCopy: () =>
-        void navigator.clipboard
-          .writeText(m.content)
-          .then(() => toast.success("Copied to clipboard"))
-          .catch(() => toast.error("Couldn't copy.")),
-      onPin: () =>
-        void setPinned({ messageId: m.id, pinned: !m.pinned })
-          .then(() => toast.success(m.pinned ? "Unpinned" : "Pinned"))
-          .catch(() => toast.error("Couldn't update pin.")),
-      ...(m.authorType === "user" && m.isViewer
-        ? {
-            onEdit: () => {
-              setEditing({ id: m.id, value: m.content });
-              setReply(null);
-            },
-            onDelete: () => {
-              const tid = setTimeout(() => {
-                void deleteMessage({ messageId: m.id }).catch(() =>
-                  toast.error("Couldn't delete."),
-                );
-              }, 5000);
-              toast("Message deleted", {
-                action: {
-                  label: "Undo",
-                  onClick: () => clearTimeout(tid),
-                },
-              });
-            },
-          }
-        : {}),
-    }),
-    [react, setPinned, deleteMessage],
+      };
+      return {
+        onReact: (emoji) =>
+          void react({ messageId: m.id, emoji }).catch(() =>
+            toast.error("Couldn't react."),
+          ),
+        onReply: () => {
+          setReply({
+            id: m.id,
+            authorName: m.isViewer ? "yourself" : m.authorName,
+            preview: quickPreview(m),
+          });
+          setEditing(null);
+        },
+        onCopy: () =>
+          void navigator.clipboard
+            .writeText(m.content)
+            .then(() => toast.success("Copied to clipboard"))
+            .catch(() => toast.error("Couldn't copy.")),
+        onPin: () =>
+          void setPinned({ messageId: m.id, pinned: !m.pinned })
+            .then(() => toast.success(m.pinned ? "Unpinned" : "Pinned"))
+            .catch(() => toast.error("Couldn't update pin.")),
+        ...(isOwn
+          ? {
+              onEdit: () => {
+                setEditing({ id: m.id, value: m.content });
+                setReply(null);
+              },
+            }
+          : {}),
+        ...(canDelete ? { onDelete: doDelete } : {}),
+      };
+    },
+    [react, setPinned, deleteMessage, canManageMessages],
   );
 
   const saveEdit = React.useCallback(async () => {

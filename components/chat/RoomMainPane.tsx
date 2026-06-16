@@ -66,7 +66,10 @@ export function RoomMainPane({
   ) as MessageLite[] | undefined;
   const crew = useQuery(api.world.agentViews, { companyId });
   const markRead = useMutation(api.rooms.markRead);
-  const chat = useRoomChat();
+  const perms = useQuery(api.roles.myPermissions, { companyId });
+  const canManageMessages =
+    perms?.all || (perms?.keys.includes("manage_messages") ?? false);
+  const chat = useRoomChat(canManageMessages);
 
   const mentionAgents: AgentMentionLite[] = React.useMemo(
     () =>

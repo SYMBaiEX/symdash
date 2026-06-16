@@ -42,6 +42,7 @@ import type * as lib_integrationAuth from "../lib/integrationAuth.js";
 import type * as lib_integrationOAuth from "../lib/integrationOAuth.js";
 import type * as lib_jenniTools from "../lib/jenniTools.js";
 import type * as lib_messages from "../lib/messages.js";
+import type * as lib_permissions from "../lib/permissions.js";
 import type * as lib_planFallback from "../lib/planFallback.js";
 import type * as lib_rateLimit from "../lib/rateLimit.js";
 import type * as lib_scoring from "../lib/scoring.js";
@@ -119,6 +120,7 @@ declare const fullApi: ApiFromModules<{
   "lib/integrationOAuth": typeof lib_integrationOAuth;
   "lib/jenniTools": typeof lib_jenniTools;
   "lib/messages": typeof lib_messages;
+  "lib/permissions": typeof lib_permissions;
   "lib/planFallback": typeof lib_planFallback;
   "lib/rateLimit": typeof lib_rateLimit;
   "lib/scoring": typeof lib_scoring;

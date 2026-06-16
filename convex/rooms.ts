@@ -14,6 +14,7 @@ import {
   getViewerId,
   requireCompanyRole,
   hasCompanyRole,
+  hasCompanyPermission,
   now,
   type AnyCtx,
   type DbCtx,
@@ -1294,9 +1295,14 @@ export const deleteRoomMessage = mutation({
   handler: async (ctx, args) => {
     const found = await roomMessageIfAccess(ctx, args.messageId);
     if (!found) throw new Error("No access to this message.");
+    const isOwnMessage =
+      found.msg.authorType === "user" &&
+      String(found.msg.authorUserId ?? "") === String(found.userId);
+    // Own message → always; otherwise the `manage_messages` permission (which
+    // owner/admin tier and the Moderator role hold) lets you delete it.
     if (
-      found.msg.authorType !== "user" ||
-      String(found.msg.authorUserId ?? "") !== String(found.userId)
+      !isOwnMessage &&
+      !(await hasCompanyPermission(ctx, found.room.companyId, "manage_messages"))
     ) {
       throw new Error("You can only delete your own messages.");
     }

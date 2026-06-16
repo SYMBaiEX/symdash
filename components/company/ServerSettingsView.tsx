@@ -26,6 +26,8 @@ import {
   Ticket,
   TriangleAlert,
   Settings,
+  Ban,
+  ScrollText,
   type LucideIcon,
 } from "lucide-react";
 import { api } from "@/convex/_generated/api";
@@ -38,6 +40,8 @@ import {
   MembersSection,
   RolesSection,
   InvitesSection,
+  BansSection,
+  AuditLogSection,
   DangerSection,
 } from "@/components/company/SettingsSections";
 
@@ -51,6 +55,8 @@ export type SettingsSection =
   | "members"
   | "roles"
   | "invites"
+  | "bans"
+  | "audit"
   | "danger";
 
 const SECTIONS: Record<
@@ -76,6 +82,16 @@ const SECTIONS: Record<
     title: "Invites",
     description: "Create, share, and revoke invite links to the server.",
     icon: Ticket,
+  },
+  bans: {
+    title: "Bans",
+    description: "People blocked from this server. Review and lift bans.",
+    icon: Ban,
+  },
+  audit: {
+    title: "Audit Log",
+    description: "A record of moderation and settings changes.",
+    icon: ScrollText,
   },
   danger: {
     title: "Danger Zone",
@@ -167,6 +183,10 @@ export function ServerSettingsView({
           {section === "invites" && (
             <InvitesSection companyId={companyId} canManage={canManage} />
           )}
+          {section === "bans" && (
+            <BansSection companyId={companyId} canManage={canManage} />
+          )}
+          {section === "audit" && <AuditLogSection companyId={companyId} />}
           {section === "danger" && (
             <DangerSection
               companyId={companyId}

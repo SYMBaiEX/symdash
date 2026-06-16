@@ -3,6 +3,7 @@ import type {
   QueryCtx,
   MutationCtx,
 } from "../_generated/server";
+import { ADMINISTRATOR } from "./permissions";
 
 /**
  * Shared access-control + helper utilities for Space Case backend functions.
@@ -103,6 +104,25 @@ export async function isCompanyMember(
 }
 
 /**
+ * Whether `userId` is BANNED from `companyId` (server-scoped ban — companyBans).
+ * A banned non-owner loses all server access and cannot re-join via invite.
+ * Distinct from profiles.bannedAt (platform-wide suspension).
+ */
+export async function isCompanyBanned(
+  ctx: AnyCtx,
+  companyId: Id<"companies">,
+  userId: Id<"users">,
+): Promise<boolean> {
+  const row = await ctx.db
+    .query("companyBans")
+    .withIndex("by_company_user", (q) =>
+      q.eq("companyId", companyId).eq("userId", userId),
+    )
+    .unique();
+  return Boolean(row);
+}
+
+/**
  * Assert the viewer can access a company; returns the company doc. Access is
  * granted to workspace members (owners/team) OR explicit company members
  * (invited friends — companyMembers). Additive: existing workspace-member
@@ -115,6 +135,10 @@ export async function requireCompany(
   const company = await ctx.db.get(companyId);
   if (!company) throw new Error("Company not found");
   const userId = await requireViewer(ctx);
+  // Server-scoped ban locks out everyone but the owner.
+  if (company.createdBy !== userId && (await isCompanyBanned(ctx, companyId, userId))) {
+    throw new Error("BANNED_FROM_SERVER");
+  }
   const ws = await tryWorkspaceMember(ctx, company.workspaceId);
   if (ws) return { userId, company };
   if (await isCompanyMember(ctx, companyId, userId)) return { userId, company };
@@ -173,6 +197,9 @@ export async function tryCompany(
   if (!company) return null;
   const userId = await getViewerId(ctx);
   if (!userId) return null;
+  if (company.createdBy !== userId && (await isCompanyBanned(ctx, companyId, userId))) {
+    return null;
+  }
   const ws = await tryWorkspaceMember(ctx, company.workspaceId);
   if (ws) return { userId, company };
   if (await isCompanyMember(ctx, companyId, userId)) return { userId, company };
@@ -241,6 +268,9 @@ export async function tryCompanyRoleTier(
     return "owner";
   }
 
+  // A banned non-owner has no tier at all.
+  if (await isCompanyBanned(ctx, companyId, userId)) return null;
+
   // Explicit company membership row (invited friend / scoped grant).
   const member = await ctx.db
     .query("companyMembers")
@@ -299,21 +329,22 @@ export async function hasCompanyRole(
 }
 
 /**
- * NON-THROWING: does the viewer hold `permission` on the company? A permission
- * is granted when ANY companyRole assigned to the viewer lists it in
- * `permissions`, OR the viewer is owner/admin (who implicitly hold everything).
- * Resilient — never throws.
+ * The set of permission keys a user holds on a company, resolved from every
+ * companyRole assigned to them. `all` is true when the owner/admin tier OR an
+ * assigned role with the `administrator` permission grants everything — callers
+ * treat `all` as holding any key. Resilient — never throws.
  */
-export async function hasCompanyPermission(
+export type EffectivePermissions = { all: boolean; keys: Set<string> };
+
+export async function resolveEffectivePermissions(
   ctx: AnyCtx,
   companyId: Id<"companies">,
-  permission: string,
-): Promise<boolean> {
-  // Owner/admin tier implicitly holds every permission.
-  if (await hasCompanyRole(ctx, companyId, "admin")) return true;
-
-  const userId = await getViewerId(ctx);
-  if (!userId) return false;
+  userId: Id<"users">,
+): Promise<EffectivePermissions> {
+  // Owner/admin tier implicitly holds every permission (matches the coarse
+  // requireCompanyRole gating used across the backend).
+  const tier = await tryCompanyRoleTier(ctx, companyId);
+  if (tier === "owner" || tier === "admin") return { all: true, keys: new Set() };
 
   const assignments = await ctx.db
     .query("roleAssignments")
@@ -321,11 +352,52 @@ export async function hasCompanyPermission(
       q.eq("companyId", companyId).eq("userId", userId),
     )
     .collect();
+  const keys = new Set<string>();
   for (const a of assignments) {
     const role = await ctx.db.get(a.roleId);
-    if (role?.permissions?.includes(permission)) return true;
+    for (const p of role?.permissions ?? []) keys.add(p);
   }
-  return false;
+  // The `administrator` permission is an explicit all-access grant.
+  if (keys.has(ADMINISTRATOR)) return { all: true, keys };
+  return { all: false, keys };
+}
+
+/**
+ * NON-THROWING: does the viewer hold `permission` on the company? Granted when
+ * ANY assigned companyRole lists it, the role holds `administrator`, OR the
+ * viewer is owner/admin (who implicitly hold everything). Resilient.
+ */
+export async function hasCompanyPermission(
+  ctx: AnyCtx,
+  companyId: Id<"companies">,
+  permission: string,
+): Promise<boolean> {
+  const userId = await getViewerId(ctx);
+  if (!userId) return false;
+  const eff = await resolveEffectivePermissions(ctx, companyId, userId);
+  return eff.all || eff.keys.has(permission);
+}
+
+/**
+ * THROWING: assert the viewer holds `permission` on the company. Use at the top
+ * of any mutation gated on a granular permission (kick/ban/manage_messages/…).
+ * Returns the company doc + the viewer's id.
+ */
+export async function requireCompanyPermission(
+  ctx: AnyCtx,
+  companyId: Id<"companies">,
+  permission: string,
+): Promise<{ userId: Id<"users">; company: Doc<"companies"> }> {
+  const company = await ctx.db.get(companyId);
+  if (!company) throw new Error("Company not found");
+  const userId = await requireViewer(ctx);
+  const eff = await resolveEffectivePermissions(ctx, companyId, userId);
+  if (!(eff.all || eff.keys.has(permission))) {
+    throw new Error(
+      `COMPANY_PERMISSION_DENIED: requires ${permission} on company ${companyId}`,
+    );
+  }
+  return { userId, company };
 }
 
 // ---------------------------------------------------------------------------

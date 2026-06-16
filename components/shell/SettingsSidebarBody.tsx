@@ -22,6 +22,8 @@ import {
   Users,
   Shield,
   Ticket,
+  Ban,
+  ScrollText,
   TriangleAlert,
   type LucideIcon,
 } from "lucide-react";
@@ -30,7 +32,14 @@ import type { Id } from "@/convex/_generated/dataModel";
 import { cn } from "@/lib/utils";
 import { useUIStore } from "@/lib/store";
 
-type SectionKey = "overview" | "members" | "roles" | "invites" | "danger";
+type SectionKey =
+  | "overview"
+  | "members"
+  | "roles"
+  | "invites"
+  | "bans"
+  | "audit"
+  | "danger";
 
 interface NavItem {
   key: SectionKey;
@@ -48,6 +57,20 @@ const NAV: NavItem[] = [
   { key: "members", label: "Members", hint: "People in this server", icon: Users },
   { key: "roles", label: "Roles", hint: "Permissions & color tags", icon: Shield },
   { key: "invites", label: "Invites", hint: "Share & revoke links", icon: Ticket },
+  {
+    key: "bans",
+    label: "Bans",
+    hint: "Blocked members",
+    icon: Ban,
+    adminOnly: true,
+  },
+  {
+    key: "audit",
+    label: "Audit Log",
+    hint: "Moderation & changes",
+    icon: ScrollText,
+    adminOnly: true,
+  },
   {
     key: "danger",
     label: "Danger Zone",

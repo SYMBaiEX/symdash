@@ -14,7 +14,7 @@
 
 import * as React from "react";
 import { useQuery, useMutation } from "convex/react";
-import { Loader2, UserPlus, Trash2 } from "lucide-react";
+import { Loader2, UserPlus, Trash2, Ban } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
@@ -107,6 +107,75 @@ function RemoveMemberDialog({
   );
 }
 
+function BanMemberDialog({
+  open,
+  onOpenChange,
+  label,
+  busy,
+  reason,
+  onReasonChange,
+  onConfirm,
+}: {
+  open: boolean;
+  onOpenChange: (o: boolean) => void;
+  label: string;
+  busy: boolean;
+  reason: string;
+  onReasonChange: (v: string) => void;
+  onConfirm: () => void;
+}) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="glass-panel max-w-sm rounded-2xl border border-white/[0.08]">
+        <DialogHeader>
+          <DialogTitle className="font-heading text-base">Ban member?</DialogTitle>
+          <DialogDescription className="text-sm leading-relaxed text-muted-foreground">
+            <span className="font-medium text-foreground">{label}</span> will be
+            removed and <span className="font-medium text-foreground">blocked from
+            rejoining</span> — even with an invite link. You can lift the ban
+            later from the Bans tab.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="space-y-1.5">
+          <label className="text-xs font-medium text-muted-foreground">
+            Reason <span className="text-muted-foreground/60">(optional)</span>
+          </label>
+          <textarea
+            value={reason}
+            onChange={(e) => onReasonChange(e.target.value)}
+            rows={2}
+            maxLength={300}
+            placeholder="Why are they being banned?"
+            className="glass-inset w-full resize-none rounded-lg border-0 px-3 py-2 text-sm outline-none placeholder:text-muted-foreground/60 focus-visible:ring-2 focus-visible:ring-ring"
+          />
+        </div>
+        <DialogFooter className="gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => onOpenChange(false)}
+            disabled={busy}
+            className="rounded-xl"
+          >
+            Cancel
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            disabled={busy}
+            onClick={onConfirm}
+            className="rounded-xl bg-destructive text-destructive-foreground hover:brightness-110"
+          >
+            {busy ? <Loader2 className="size-3.5 animate-spin" aria-hidden /> : null}
+            Ban
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 export function MembersSection({
   companyId,
   canManage,
@@ -122,12 +191,18 @@ export function MembersSection({
     | undefined;
   const updateMemberRole = useMutation(api.invites.updateMemberRole);
   const removeMember = useMutation(api.invites.removeMember);
+  const banMember = useMutation(api.invites.banMember);
   const [inviteOpen, setInviteOpen] = React.useState(false);
   const [busy, setBusy] = React.useState<string | null>(null);
   const [removeTarget, setRemoveTarget] = React.useState<{
     userId: Id<"users">;
     label: string;
   } | null>(null);
+  const [banTarget, setBanTarget] = React.useState<{
+    userId: Id<"users">;
+    label: string;
+  } | null>(null);
+  const [banReason, setBanReason] = React.useState("");
 
   const changeRole = async (userId: Id<"users">, role: MemberRole) => {
     setBusy(`role:${userId}`);
@@ -160,6 +235,31 @@ export function MembersSection({
         msg.includes("CANNOT_REMOVE_OWNER")
           ? "The owner can't be removed."
           : "Couldn't remove that member.",
+      );
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const confirmBan = async () => {
+    if (!banTarget) return;
+    const { userId, label } = banTarget;
+    setBusy(`ban:${userId}`);
+    try {
+      await banMember({
+        companyId,
+        userId,
+        reason: banReason.trim() || undefined,
+      });
+      toast.success(`${label} banned`);
+      setBanTarget(null);
+      setBanReason("");
+    } catch (err) {
+      const msg = String((err as Error)?.message ?? "");
+      toast.error(
+        msg.includes("CANNOT_BAN_OWNER")
+          ? "The owner can't be banned."
+          : "Couldn't ban that member.",
       );
     } finally {
       setBusy(null);
@@ -265,20 +365,40 @@ export function MembersSection({
                 </span>
               )}
 
-              {canManage && !m.isOwner && (
-                <button
-                  type="button"
-                  onClick={() => setRemoveTarget({ userId: m.userId, label })}
-                  disabled={removeBusy}
-                  aria-label={`Remove ${label}`}
-                  className="flex size-9 shrink-0 items-center justify-center rounded-lg text-muted-foreground/70 transition-colors hover:bg-destructive/15 hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  {removeBusy ? (
-                    <Loader2 className="size-4 animate-spin" />
-                  ) : (
-                    <Trash2 className="size-4" />
-                  )}
-                </button>
+              {canManage && !m.isOwner && !m.isViewer && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setRemoveTarget({ userId: m.userId, label })}
+                    disabled={removeBusy || busy === `ban:${m.userId}`}
+                    aria-label={`Remove ${label}`}
+                    title="Kick (can rejoin)"
+                    className="flex size-9 shrink-0 items-center justify-center rounded-lg text-muted-foreground/70 transition-colors hover:bg-destructive/15 hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    {removeBusy ? (
+                      <Loader2 className="size-4 animate-spin" />
+                    ) : (
+                      <Trash2 className="size-4" />
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setBanReason("");
+                      setBanTarget({ userId: m.userId, label });
+                    }}
+                    disabled={busy === `ban:${m.userId}` || removeBusy}
+                    aria-label={`Ban ${label}`}
+                    title="Ban (blocks rejoining)"
+                    className="flex size-9 shrink-0 items-center justify-center rounded-lg text-muted-foreground/70 transition-colors hover:bg-destructive/15 hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    {busy === `ban:${m.userId}` ? (
+                      <Loader2 className="size-4 animate-spin" />
+                    ) : (
+                      <Ban className="size-4" />
+                    )}
+                  </button>
+                </>
               )}
             </li>
           );
@@ -331,6 +451,16 @@ export function MembersSection({
         label={removeTarget?.label ?? ""}
         busy={busy === `remove:${removeTarget?.userId}`}
         onConfirm={() => void confirmRemove()}
+      />
+
+      <BanMemberDialog
+        open={banTarget !== null}
+        onOpenChange={(o) => { if (!o) { setBanTarget(null); setBanReason(""); } }}
+        label={banTarget?.label ?? ""}
+        busy={busy === `ban:${banTarget?.userId}`}
+        reason={banReason}
+        onReasonChange={setBanReason}
+        onConfirm={() => void confirmBan()}
       />
     </div>
   );

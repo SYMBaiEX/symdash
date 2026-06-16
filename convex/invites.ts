@@ -6,6 +6,9 @@ import { internal } from "./_generated/api";
 import {
   requireCompany,
   requireCompanyRole,
+  requireCompanyPermission,
+  hasCompanyPermission,
+  isCompanyBanned,
   requireViewer,
   getViewerId,
   isCompanyMember,
@@ -453,6 +456,11 @@ export const acceptInvite = mutation({
     const company = await ctx.db.get(invite.companyId);
     if (!company) throw new Error("INVITE_NOT_FOUND");
 
+    // Server-scoped ban blocks re-joining via any invite link.
+    if (await isCompanyBanned(ctx, invite.companyId, userId)) {
+      throw new Error("BANNED_FROM_SERVER");
+    }
+
     // Idempotent: if already a member, just route them in (don't burn a use).
     const existing = await ctx.db
       .query("companyMembers")
@@ -606,7 +614,11 @@ export const listMembers = query({
 export const removeMember = mutation({
   args: { companyId: v.id("companies"), userId: v.id("users") },
   handler: async (ctx, { companyId, userId: targetUserId }) => {
-    const { userId, company } = await requireCompanyRole(ctx, companyId, "admin");
+    const { userId, company } = await requireCompanyPermission(
+      ctx,
+      companyId,
+      "kick_members",
+    );
     // The company owner (workspace creator) cannot be removed via this path.
     if (company.createdBy === targetUserId) {
       throw new Error("CANNOT_REMOVE_OWNER");
@@ -699,5 +711,130 @@ export const updateMemberRole = mutation({
       severity: "info",
     });
     return { ok: true };
+  },
+});
+
+// ---------------------------------------------------------------------------
+// banMember — remove + block re-join (Discord-style ban). Requires the
+// `ban_members` permission (owner/admin tier or a role granting it). Also
+// deletes the companyMembers row so the ban takes effect immediately.
+// ---------------------------------------------------------------------------
+
+export const banMember = mutation({
+  args: {
+    companyId: v.id("companies"),
+    userId: v.id("users"),
+    reason: v.optional(v.string()),
+  },
+  handler: async (ctx, { companyId, userId: targetUserId, reason }) => {
+    const { userId, company } = await requireCompanyPermission(
+      ctx,
+      companyId,
+      "ban_members",
+    );
+    if (company.createdBy === targetUserId) throw new Error("CANNOT_BAN_OWNER");
+    if (targetUserId === userId) throw new Error("CANNOT_BAN_SELF");
+
+    // Eject the membership row (if any) so the ban is immediate.
+    const member = await ctx.db
+      .query("companyMembers")
+      .withIndex("by_company_user", (q) =>
+        q.eq("companyId", companyId).eq("userId", targetUserId),
+      )
+      .unique();
+    if (member) await ctx.db.delete(member._id);
+
+    const cleanReason = reason?.trim() || undefined;
+    const existing = await ctx.db
+      .query("companyBans")
+      .withIndex("by_company_user", (q) =>
+        q.eq("companyId", companyId).eq("userId", targetUserId),
+      )
+      .unique();
+    if (!existing) {
+      await ctx.db.insert("companyBans", {
+        companyId,
+        userId: targetUserId,
+        bannedByUserId: userId,
+        reason: cleanReason,
+        bannedAt: now(),
+      });
+    } else if (reason !== undefined) {
+      await ctx.db.patch(existing._id, { reason: cleanReason });
+    }
+
+    await logEvent(ctx, {
+      companyId,
+      userId,
+      type: "member",
+      name: "member.banned",
+      data: { targetUserId, reason: cleanReason ?? null },
+      severity: "warn",
+    });
+    return { ok: true };
+  },
+});
+
+// ---------------------------------------------------------------------------
+// unbanMember — lift a server-scoped ban. Requires `ban_members`.
+// ---------------------------------------------------------------------------
+
+export const unbanMember = mutation({
+  args: { companyId: v.id("companies"), userId: v.id("users") },
+  handler: async (ctx, { companyId, userId: targetUserId }) => {
+    const { userId } = await requireCompanyPermission(
+      ctx,
+      companyId,
+      "ban_members",
+    );
+    const existing = await ctx.db
+      .query("companyBans")
+      .withIndex("by_company_user", (q) =>
+        q.eq("companyId", companyId).eq("userId", targetUserId),
+      )
+      .unique();
+    if (existing) {
+      await ctx.db.delete(existing._id);
+      await logEvent(ctx, {
+        companyId,
+        userId,
+        type: "member",
+        name: "member.unbanned",
+        data: { targetUserId },
+        severity: "info",
+      });
+    }
+    return { ok: true };
+  },
+});
+
+// ---------------------------------------------------------------------------
+// listBans — hydrated ban list for the server-settings Bans tab. Visible only
+// to members who can ban; resilient (empty list otherwise).
+// ---------------------------------------------------------------------------
+
+export const listBans = query({
+  args: { companyId: v.id("companies") },
+  handler: async (ctx, { companyId }) => {
+    const userId = await getViewerId(ctx);
+    if (!userId) return [];
+    if (!(await hasCompanyPermission(ctx, companyId, "ban_members"))) return [];
+
+    const bans = await ctx.db
+      .query("companyBans")
+      .withIndex("by_company", (q) => q.eq("companyId", companyId))
+      .collect();
+
+    const rows = await Promise.all(
+      bans.map(async (b) => ({
+        userId: b.userId,
+        name: await displayNameFor(ctx, b.userId),
+        email: await getUserEmail(ctx, b.userId),
+        reason: b.reason ?? null,
+        bannedAt: b.bannedAt,
+        bannedByName: await displayNameFor(ctx, b.bannedByUserId),
+      })),
+    );
+    return rows.sort((a, b) => b.bannedAt - a.bannedAt);
   },
 });

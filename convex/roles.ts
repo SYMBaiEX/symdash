@@ -11,6 +11,7 @@ import {
   tryCompany,
   requireCompanyRole,
   hasCompanyRole,
+  resolveEffectivePermissions,
   logEvent,
   now,
 } from "./lib/access";
@@ -40,7 +41,9 @@ const DEFAULT_ROLES: ReadonlyArray<{
     color: "#f59e0b",
     isSystem: true,
     order: 0,
-    permissions: ["manage_server", "manage_roles", "manage_members", "manage_channels"],
+    // The owner TIER implicitly holds everything; `administrator` makes that
+    // explicit for anyone assigned this cosmetic role too.
+    permissions: ["administrator"],
   },
   {
     key: "admin",
@@ -48,7 +51,18 @@ const DEFAULT_ROLES: ReadonlyArray<{
     color: "#ef4444",
     isSystem: false,
     order: 1,
-    permissions: ["manage_roles", "manage_members", "manage_channels"],
+    permissions: [
+      "manage_server",
+      "manage_roles",
+      "manage_members",
+      "manage_channels",
+      "manage_messages",
+      "kick_members",
+      "ban_members",
+      "moderate_members",
+      "manage_events",
+      "view_audit_log",
+    ],
   },
   {
     key: "moderator",
@@ -56,7 +70,15 @@ const DEFAULT_ROLES: ReadonlyArray<{
     color: "#3b82f6",
     isSystem: false,
     order: 2,
-    permissions: ["manage_members", "manage_channels"],
+    permissions: [
+      "manage_members",
+      "manage_channels",
+      "manage_messages",
+      "kick_members",
+      "ban_members",
+      "moderate_members",
+      "view_audit_log",
+    ],
   },
   {
     key: "member",
@@ -64,7 +86,13 @@ const DEFAULT_ROLES: ReadonlyArray<{
     color: "#6b7280",
     isSystem: true,
     order: 3,
-    permissions: [],
+    permissions: [
+      "send_messages",
+      "embed_links",
+      "attach_files",
+      "read_message_history",
+      "use_external_emojis",
+    ],
   },
 ];
 
@@ -533,6 +561,27 @@ export const myRoleSummary = query({
       canManage,
       roleIds: assignments.map((a) => a.roleId),
     };
+  },
+});
+
+// ---------------------------------------------------------------------------
+// myPermissions — the viewer's EFFECTIVE permission keys on a company, for
+// client-side gating of granular actions (delete others' messages, ban, etc.).
+// `all` is true for owner/admin tier or an `administrator` role. Resilient.
+// ---------------------------------------------------------------------------
+
+export const myPermissions = query({
+  args: { companyId: v.id("companies") },
+  handler: async (
+    ctx,
+    args,
+  ): Promise<{ all: boolean; keys: string[] }> => {
+    const userId = await getViewerId(ctx);
+    if (!userId) return { all: false, keys: [] };
+    const access = await tryCompany(ctx, args.companyId);
+    if (!access) return { all: false, keys: [] };
+    const eff = await resolveEffectivePermissions(ctx, args.companyId, userId);
+    return { all: eff.all, keys: [...eff.keys] };
   },
 });
 
