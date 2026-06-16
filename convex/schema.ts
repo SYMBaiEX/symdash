@@ -1732,6 +1732,10 @@ export default defineSchema({
     permissions: v.optional(v.array(v.string())),
     /** Built-in roles that must not be deleted. */
     isSystem: v.optional(v.boolean()),
+    /** Display members of this role in their own section in the member list. */
+    hoist: v.optional(v.boolean()),
+    /** Allow @RoleName to ping everyone holding this role. */
+    mentionable: v.optional(v.boolean()),
     /** Sort order in the roles list (lower = higher in the hierarchy). */
     order: v.number(),
     createdAt: v.number(),

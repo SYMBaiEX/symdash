@@ -58,6 +58,8 @@ interface RoleView {
   color: string | null;
   permissions: string[];
   isSystem: boolean;
+  hoist: boolean;
+  mentionable: boolean;
   order: number;
 }
 
@@ -137,9 +139,11 @@ export function RolesPanel({ companyId }: { companyId: Id<"companies"> }) {
     name: string,
     color: string,
     permissions: string[],
+    hoist: boolean,
+    mentionable: boolean,
   ) => {
     try {
-      await createRole({ companyId, name, color, permissions });
+      await createRole({ companyId, name, color, permissions, hoist, mentionable });
       toast.success(`Role "${name}" created`);
       setCreating(false);
     } catch {
@@ -214,6 +218,8 @@ export function RolesPanel({ companyId }: { companyId: Id<"companies"> }) {
                   initialName={role.name}
                   initialColor={role.color ?? DEFAULT_SWATCH}
                   initialPermissions={role.permissions}
+                  initialHoist={role.hoist}
+                  initialMentionable={role.mentionable}
                   isSystem={role.isSystem}
                   onCancel={() => setEditingId(null)}
                   onDone={() => setEditingId(null)}
@@ -635,6 +641,8 @@ function RoleEditor({
   initialName,
   initialColor,
   initialPermissions,
+  initialHoist = false,
+  initialMentionable = false,
   isSystem,
   onCancel,
   onSubmit,
@@ -645,9 +653,17 @@ function RoleEditor({
   initialName: string;
   initialColor: string;
   initialPermissions: string[];
+  initialHoist?: boolean;
+  initialMentionable?: boolean;
   isSystem?: boolean;
   onCancel: () => void;
-  onSubmit?: (name: string, color: string, permissions: string[]) => void;
+  onSubmit?: (
+    name: string,
+    color: string,
+    permissions: string[],
+    hoist: boolean,
+    mentionable: boolean,
+  ) => void;
   onDone?: () => void;
 }) {
   const updateRole = useMutation(api.roles.updateRole);
@@ -656,6 +672,8 @@ function RoleEditor({
   const [perms, setPerms] = React.useState<Set<string>>(
     new Set(initialPermissions),
   );
+  const [hoist, setHoist] = React.useState(initialHoist);
+  const [mentionable, setMentionable] = React.useState(initialMentionable);
   const [saving, setSaving] = React.useState(false);
 
   const togglePerm = (key: string) => {
@@ -673,14 +691,16 @@ function RoleEditor({
     const permissions = [...perms];
     if (mode === "create") {
       setSaving(true);
-      await Promise.resolve(onSubmit?.(trimmed, color, permissions));
+      await Promise.resolve(
+        onSubmit?.(trimmed, color, permissions, hoist, mentionable),
+      );
       setSaving(false);
       return;
     }
     if (!roleId) return;
     setSaving(true);
     try {
-      await updateRole({ roleId, name: trimmed, color, permissions });
+      await updateRole({ roleId, name: trimmed, color, permissions, hoist, mentionable });
       toast.success("Role updated");
       onDone?.();
     } catch {
@@ -807,6 +827,38 @@ function RoleEditor({
             This is a system role — it can be recolored & renamed but not deleted.
           </p>
         )}
+      </div>
+
+      {/* Display options */}
+      <div className="mt-3 space-y-1.5">
+        <label className="flex cursor-pointer items-center gap-2.5 rounded-lg px-1 py-1">
+          <input
+            type="checkbox"
+            checked={hoist}
+            onChange={(e) => setHoist(e.target.checked)}
+            className="size-4 accent-primary"
+          />
+          <span className="text-sm text-foreground">
+            Display separately
+            <span className="ml-1 text-[11px] text-muted-foreground">
+              (own section in the member list)
+            </span>
+          </span>
+        </label>
+        <label className="flex cursor-pointer items-center gap-2.5 rounded-lg px-1 py-1">
+          <input
+            type="checkbox"
+            checked={mentionable}
+            onChange={(e) => setMentionable(e.target.checked)}
+            className="size-4 accent-primary"
+          />
+          <span className="text-sm text-foreground">
+            Allow @mention
+            <span className="ml-1 text-[11px] text-muted-foreground">
+              (anyone can ping this role)
+            </span>
+          </span>
+        </label>
       </div>
 
       {/* Actions */}

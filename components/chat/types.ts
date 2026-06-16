@@ -61,6 +61,8 @@ export interface MessageLite {
   authorIsCeo: boolean;
   /** Avatar for human teammates (null for agents/system + the viewer). */
   authorAvatarUrl: string | null;
+  /** Highest-priority role color for a human author (null = none). */
+  authorColor?: string | null;
   content: string;
   kind: "text" | "event" | "artifact" | "handoff";
   pending: boolean;

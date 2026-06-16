@@ -106,6 +106,8 @@ type RoleView = {
   color: string | null;
   permissions: string[];
   isSystem: boolean;
+  hoist: boolean;
+  mentionable: boolean;
   order: number;
 };
 
@@ -117,6 +119,8 @@ function toRoleView(r: Doc<"companyRoles">): RoleView {
     color: r.color ?? null,
     permissions: r.permissions ?? [],
     isSystem: r.isSystem ?? false,
+    hoist: r.hoist ?? false,
+    mentionable: r.mentionable ?? false,
     order: r.order,
   };
 }
@@ -186,6 +190,8 @@ export const listRoles = query({
         color: d.color,
         permissions: d.permissions,
         isSystem: d.isSystem,
+        hoist: false,
+        mentionable: false,
         order: d.order,
       }));
     }
@@ -230,6 +236,8 @@ export const createRole = mutation({
     name: v.string(),
     color: v.optional(v.string()),
     permissions: v.optional(v.array(v.string())),
+    hoist: v.optional(v.boolean()),
+    mentionable: v.optional(v.boolean()),
     order: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
@@ -266,6 +274,8 @@ export const createRole = mutation({
       color: args.color,
       permissions: args.permissions ?? [],
       isSystem: false,
+      hoist: args.hoist ?? false,
+      mentionable: args.mentionable ?? false,
       order,
       createdAt: now(),
     });
@@ -292,6 +302,8 @@ export const updateRole = mutation({
     name: v.optional(v.string()),
     color: v.optional(v.string()),
     permissions: v.optional(v.array(v.string())),
+    hoist: v.optional(v.boolean()),
+    mentionable: v.optional(v.boolean()),
     order: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
@@ -303,6 +315,8 @@ export const updateRole = mutation({
     if (args.name !== undefined) patch.name = args.name.trim() || role.name;
     if (args.color !== undefined) patch.color = args.color;
     if (args.permissions !== undefined) patch.permissions = args.permissions;
+    if (args.hoist !== undefined) patch.hoist = args.hoist;
+    if (args.mentionable !== undefined) patch.mentionable = args.mentionable;
     if (args.order !== undefined) patch.order = args.order;
 
     await ctx.db.patch(args.roleId, patch);

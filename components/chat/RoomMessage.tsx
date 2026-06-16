@@ -213,7 +213,10 @@ export const RoomMessage = React.memo(function RoomMessage({
           </div>
         ) : (
           <div className="flex items-baseline gap-1.5 px-0.5">
-            <span className="text-xs font-medium text-foreground/90" style={{ color: accent }}>
+            <span
+              className="text-xs font-medium text-foreground/90"
+              style={{ color: message.authorColor ?? accent }}
+            >
               {message.authorName}
             </span>
             {message.authorIsCeo && (

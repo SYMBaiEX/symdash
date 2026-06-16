@@ -29,6 +29,8 @@ type PanelRole = {
   color: string | null;
   /** Lower = higher in the hierarchy (used for hoisting + name color). */
   order: number;
+  /** Display this role's members in their own section (Discord hoist). */
+  hoist: boolean;
 };
 
 /** Access tier for a member — the fallback role group when no companyRole set. */
@@ -129,6 +131,7 @@ export const listForPanel = query({
         name: r.name,
         color: r.color ?? null,
         order: r.order,
+        hoist: r.hoist ?? false,
       }))
       .sort((a, b) => a.order - b.order);
 

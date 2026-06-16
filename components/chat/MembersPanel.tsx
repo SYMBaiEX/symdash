@@ -29,6 +29,7 @@ interface PanelRole {
   name: string;
   color: string | null;
   order: number;
+  hoist?: boolean;
 }
 
 type BaseRole = "owner" | "admin" | "member" | "guest";
@@ -109,9 +110,11 @@ function primaryRoleFor(
   roleById: Map<string, PanelRole>,
   roleByKey: Map<string, PanelRole>,
 ): PanelRole | null {
+  // Only HOISTED roles pull a member into their own section (Discord hoist);
+  // non-hoisted custom roles still color the name but don't regroup.
   const assigned = member.roleIds
     .map((id) => roleById.get(String(id)))
-    .filter((r): r is PanelRole => Boolean(r))
+    .filter((r): r is PanelRole => !!r && !!r.hoist)
     .sort((a, b) => a.order - b.order);
   if (assigned.length > 0) return assigned[0];
   return roleByKey.get(member.baseRole) ?? roleByKey.get("member") ?? null;

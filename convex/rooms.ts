@@ -594,6 +594,28 @@ export const listMessages = query({
         .map((t) => [String(t.parentMessageId), t]),
     );
 
+    // Highest-priority role color per human author → colored names in chat.
+    const companyRoles = await ctx.db
+      .query("companyRoles")
+      .withIndex("by_company", (q) => q.eq("companyId", room.companyId))
+      .collect();
+    const roleById = new Map(companyRoles.map((r) => [String(r._id), r]));
+    const roleAssigns = await ctx.db
+      .query("roleAssignments")
+      .withIndex("by_company", (q) => q.eq("companyId", room.companyId))
+      .collect();
+    const colorByUser = new Map<string, { order: number; color: string }>();
+    for (const a of roleAssigns) {
+      if (a.subjectType !== "member" || !a.userId) continue;
+      const role = roleById.get(String(a.roleId));
+      if (!role?.color) continue;
+      const key = String(a.userId);
+      const cur = colorByUser.get(key);
+      if (!cur || role.order < cur.order) {
+        colorByUser.set(key, { order: role.order, color: role.color });
+      }
+    }
+
     const viewerId = access.userId;
 
     // Resolve agent author names (small set; cache by id).
@@ -701,6 +723,10 @@ export const listMessages = query({
           authorRole: agent?.role ?? null,
           authorIsCeo: agent?.isCeo ?? false,
           authorAvatarUrl: userCard?.avatarUrl ?? null,
+          authorColor:
+            m.authorType === "user" && m.authorUserId
+              ? colorByUser.get(String(m.authorUserId))?.color ?? null
+              : null,
           content: deleted ? "" : m.content,
           kind: m.kind,
           pending: m.pending ?? false,
