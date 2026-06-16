@@ -5,7 +5,7 @@ import { useRouter, useSearchParams, usePathname } from "next/navigation";
 import { motion, useReducedMotion } from "motion/react";
 import { toast } from "sonner";
 import { useQuery, useMutation } from "convex/react";
-import { Hash, Users, MessagesSquare, Loader2, Sparkles, ChevronUp, Search, Pin, Megaphone } from "lucide-react";
+import { Hash, Users, MessagesSquare, Loader2, Sparkles, ChevronUp, Search, Pin, Megaphone, Clock } from "lucide-react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { cn } from "@/lib/utils";
@@ -229,6 +229,20 @@ export function RoomMainPane({
                 <span className="inline-flex shrink-0 items-center gap-1 rounded bg-primary/15 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-primary">
                   <Megaphone className="size-2.5" aria-hidden />
                   Announcement
+                </span>
+              )}
+              {room?.isNsfw && (
+                <span className="inline-flex shrink-0 items-center rounded bg-destructive/15 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-destructive">
+                  NSFW
+                </span>
+              )}
+              {(room?.slowmodeSeconds ?? 0) > 0 && (
+                <span
+                  className="inline-flex shrink-0 items-center gap-1 rounded bg-muted/50 px-1.5 py-0.5 text-[9px] font-medium text-muted-foreground"
+                  title="Slow mode is on"
+                >
+                  <Clock className="size-2.5" aria-hidden />
+                  Slow
                 </span>
               )}
             </p>

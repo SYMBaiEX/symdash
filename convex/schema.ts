@@ -950,6 +950,10 @@ export default defineSchema({
      * can post; everyone else reads. Enforced in rooms.send.
      */
     announcement: v.optional(v.boolean()),
+    /** Slowmode: min seconds between a member's messages (0 = off). Managers bypass. */
+    slowmodeSeconds: v.optional(v.number()),
+    /** Age-restricted channel — shows a one-time acknowledgement gate. */
+    isNsfw: v.optional(v.boolean()),
     /** Set for kind === "task": the task this room mirrors. */
     taskId: v.optional(v.id("tasks")),
     /** Set for kind === "dm": the single agent on the other side. */

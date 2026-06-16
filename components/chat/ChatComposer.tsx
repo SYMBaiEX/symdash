@@ -130,8 +130,17 @@ export function ChatComposer({
       uploads.clear();
       onClearReply?.();
       typing.clear();
-    } catch {
-      toast.error("Failed to send message");
+    } catch (err) {
+      const msg = String((err as Error)?.message ?? "");
+      toast.error(
+        msg.includes("SLOWMODE")
+          ? "Slow mode is on — wait a moment before sending again."
+          : msg.includes("timed out")
+            ? "You're timed out and can't send messages right now."
+            : msg.includes("announcement")
+              ? "Only moderators can post in an announcement channel."
+              : "Failed to send message",
+      );
       setValue(content);
     } finally {
       setSending(false);

@@ -552,6 +552,8 @@ export const getRoom = query({
       name: room.name,
       topic: room.topic ?? null,
       announcement: room.announcement ?? false,
+      slowmodeSeconds: room.slowmodeSeconds ?? 0,
+      isNsfw: room.isNsfw ?? false,
       taskId: room.taskId ?? null,
       status: room.status,
       /** Role gate (null when open). Lets the channel header show a lock. */
@@ -1286,6 +1288,8 @@ export const renameRoom = mutation({
     name: v.string(),
     topic: v.optional(v.string()),
     announcement: v.optional(v.boolean()),
+    slowmodeSeconds: v.optional(v.number()),
+    isNsfw: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
     const room = await ctx.db.get(args.roomId);
@@ -1296,6 +1300,9 @@ export const renameRoom = mutation({
     if (name && name !== room.name) patch.name = name;
     if (args.topic !== undefined) patch.topic = args.topic.trim().slice(0, 300) || undefined;
     if (args.announcement !== undefined) patch.announcement = args.announcement;
+    if (args.slowmodeSeconds !== undefined)
+      patch.slowmodeSeconds = Math.max(0, Math.min(21600, args.slowmodeSeconds)) || undefined;
+    if (args.isNsfw !== undefined) patch.isNsfw = args.isNsfw;
     await ctx.db.patch(args.roomId, patch);
   },
 });
@@ -1569,6 +1576,25 @@ export const send = mutation({
     // Per-channel override: a read-only / restricted channel can deny posting.
     if (!(await resolveChannelPermission(ctx, room, "send_messages", true))) {
       throw new Error("You don't have permission to send messages in this channel.");
+    }
+
+    // Slowmode: enforce a min gap between a member's messages (managers bypass).
+    if (
+      room.slowmodeSeconds &&
+      room.slowmodeSeconds > 0 &&
+      !(await hasCompanyPermission(ctx, room.companyId, "manage_messages"))
+    ) {
+      const recent = await ctx.db
+        .query("roomMessages")
+        .withIndex("by_room", (q) => q.eq("roomId", args.roomId))
+        .order("desc")
+        .take(25);
+      const mine = recent.find(
+        (m) => m.authorType === "user" && String(m.authorUserId) === String(userId),
+      );
+      if (mine && now() - mine.createdAt < room.slowmodeSeconds * 1000) {
+        throw new Error("SLOWMODE");
+      }
     }
 
     const content = args.content.trim();

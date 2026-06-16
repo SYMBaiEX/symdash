@@ -1813,19 +1813,29 @@ function RenameChannelBody({
 }) {
   const renameRoom = useMutation(api.rooms.renameRoom);
   const room = useQuery(api.rooms.getRoom, { roomId }) as
-    | { topic: string | null; announcement?: boolean; kind: string }
+    | {
+        topic: string | null;
+        announcement?: boolean;
+        slowmodeSeconds?: number;
+        isNsfw?: boolean;
+        kind: string;
+      }
     | null
     | undefined;
   const [value, setValue] = React.useState(currentName);
   const [topic, setTopic] = React.useState("");
   const [announcement, setAnnouncement] = React.useState(false);
+  const [slowmode, setSlowmode] = React.useState(0);
+  const [isNsfw, setIsNsfw] = React.useState(false);
   const [saving, setSaving] = React.useState(false);
 
-  // Seed topic/announcement from the room once it loads (render-time, no effect).
+  // Seed from the room once it loads (render-time, no effect).
   const [seeded, setSeeded] = React.useState(false);
   if (!seeded && room) {
     setTopic(room.topic ?? "");
     setAnnouncement(Boolean(room.announcement));
+    setSlowmode(room.slowmodeSeconds ?? 0);
+    setIsNsfw(Boolean(room.isNsfw));
     setSeeded(true);
   }
   const isText = !room || room.kind === "topic" || room.kind === "general";
@@ -1842,6 +1852,8 @@ function RenameChannelBody({
         name: trimmed,
         topic,
         announcement: isText ? announcement : undefined,
+        slowmodeSeconds: isText ? slowmode : undefined,
+        isNsfw: isText ? isNsfw : undefined,
       });
       toast.success("Channel updated");
       onOpenChange(false);
@@ -1907,6 +1919,49 @@ function RenameChannelBody({
               </span>
               <span className="block text-[11px] text-muted-foreground">
                 Only moderators can post; everyone else reads.
+              </span>
+            </span>
+          </label>
+        )}
+        {isText && (
+          <div className="flex items-center justify-between gap-2 rounded-xl bg-muted/20 px-3 py-2.5">
+            <span className="text-sm text-foreground">Slowmode</span>
+            <select
+              value={slowmode}
+              onChange={(e) => setSlowmode(Number(e.target.value))}
+              className="glass-inset rounded-lg px-2 py-1 text-sm text-foreground outline-none focus-visible:ring-1 focus-visible:ring-primary/45"
+            >
+              {[
+                [0, "Off"],
+                [5, "5s"],
+                [10, "10s"],
+                [30, "30s"],
+                [60, "1m"],
+                [300, "5m"],
+                [900, "15m"],
+                [3600, "1h"],
+              ].map(([s, label]) => (
+                <option key={s} value={s}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+        {isText && (
+          <label className="flex cursor-pointer items-center gap-2.5 rounded-xl bg-muted/20 px-3 py-2.5">
+            <input
+              type="checkbox"
+              checked={isNsfw}
+              onChange={(e) => setIsNsfw(e.target.checked)}
+              className="size-4 accent-primary"
+            />
+            <span className="min-w-0 flex-1">
+              <span className="block text-sm text-foreground">
+                Age-restricted (NSFW)
+              </span>
+              <span className="block text-[11px] text-muted-foreground">
+                Members confirm before viewing.
               </span>
             </span>
           </label>
