@@ -1,14 +1,16 @@
 "use client";
 
 import * as React from "react";
+import { useRouter, useSearchParams, usePathname } from "next/navigation";
 import { motion, useReducedMotion } from "motion/react";
 import { useQuery, useMutation } from "convex/react";
-import { Hash, Users, MessagesSquare, Loader2, Sparkles, ChevronUp } from "lucide-react";
+import { Hash, Users, MessagesSquare, Loader2, Sparkles, ChevronUp, Search } from "lucide-react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { cn } from "@/lib/utils";
 import { RoomMessage } from "./RoomMessage";
 import { ChatComposer } from "./ChatComposer";
+import { MessageSearchDialog } from "./MessageSearchDialog";
 import type { AgentMentionLite, MessageLite } from "./types";
 import { useRoomChat } from "./useRoomChat";
 import { useArtifactViewer } from "@/components/artifacts/ArtifactViewerContext";
@@ -71,6 +73,26 @@ export function RoomMainPane({
     perms?.all || (perms?.keys.includes("manage_messages") ?? false);
   const chat = useRoomChat(canManageMessages);
 
+  // ---- Message search + jump-to-message ----------------------------------
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const [searchOpen, setSearchOpen] = React.useState(false);
+  const highlightId = searchParams.get("msg");
+  const [flashId, setFlashId] = React.useState<string | null>(null);
+  const processedMsgRef = React.useRef<string | null>(null);
+
+  const onJump = React.useCallback(
+    (targetRoomId: Id<"chatRooms">, messageId: Id<"roomMessages">) => {
+      const p = new URLSearchParams(searchParams.toString());
+      p.set("view", "room");
+      p.set("room", String(targetRoomId));
+      p.set("msg", String(messageId));
+      router.replace(`${pathname}?${p.toString()}`, { scroll: false });
+    },
+    [searchParams, pathname, router],
+  );
+
   const mentionAgents: AgentMentionLite[] = React.useMemo(
     () =>
       (crew ?? []).map((a) => ({
@@ -121,6 +143,28 @@ export function RoomMainPane({
     // lastMsgId in deps so we re-mark as new messages arrive.
   }, [roomId, lastMsgId, markRead]);
 
+  // Jump-to-message: when a `?msg=` param targets a message in the loaded
+  // window, scroll it into view + flash it, then strip the param so a refresh
+  // doesn't re-trigger. (Messages older than the loaded window are skipped.)
+  React.useEffect(() => {
+    if (!highlightId || !messages) return;
+    if (processedMsgRef.current === highlightId) return;
+    if (!messages.some((m) => String(m.id) === highlightId)) return;
+    processedMsgRef.current = highlightId;
+    const el = document.getElementById(`msg-${highlightId}`);
+    el?.scrollIntoView({ behavior: "smooth", block: "center" });
+    setFlashId(highlightId);
+    const p = new URLSearchParams(searchParams.toString());
+    p.delete("msg");
+    router.replace(`${pathname}?${p.toString()}`, { scroll: false });
+  }, [highlightId, messages, pathname, router, searchParams]);
+
+  React.useEffect(() => {
+    if (!flashId) return;
+    const t = setTimeout(() => setFlashId(null), 2200);
+    return () => clearTimeout(t);
+  }, [flashId]);
+
   // ---- Empty state: no room selected -------------------------------------
   if (!roomId) {
     return (
@@ -170,6 +214,15 @@ export function RoomMainPane({
             <div className="mt-1 h-3 w-44 animate-pulse rounded bg-muted/40" />
           ) : null}
         </div>
+
+        <button
+          type="button"
+          onClick={() => setSearchOpen(true)}
+          aria-label="Search messages"
+          className="flex size-10 shrink-0 items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-muted/40 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+        >
+          <Search className="size-4.5" aria-hidden />
+        </button>
 
         <button
           type="button"
@@ -245,25 +298,35 @@ export function RoomMainPane({
             const crossesDay =
               !prev || dayLabel(prev.createdAt) !== dayLabel(m.createdAt);
             const grouped = isGroupedWith(prev, m, crossesDay);
+            const flashing = flashId === String(m.id);
             return (
               <React.Fragment key={m.id}>
                 {crossesDay && <DayDivider ts={m.createdAt} />}
-                <RoomMessage
-                  message={m}
-                  grouped={grouped}
-                  className={grouped ? "mt-0.5" : "mt-3"}
-                  actions={chat.makeActions(m)}
-                  editing={
-                    chat.editing?.id === m.id
-                      ? {
-                          value: chat.editing.value,
-                          onChange: (v) => chat.setEditing({ id: m.id, value: v }),
-                          onSave: () => void chat.saveEdit(),
-                          onCancel: () => chat.setEditing(null),
-                        }
-                      : undefined
-                  }
-                />
+                <div
+                  id={`msg-${m.id}`}
+                  className={cn(
+                    "scroll-mt-24 rounded-xl transition-colors duration-500",
+                    flashing && "bg-primary/10 ring-1 ring-primary/30",
+                  )}
+                >
+                  <RoomMessage
+                    message={m}
+                    grouped={grouped}
+                    className={grouped ? "mt-0.5" : "mt-3"}
+                    actions={chat.makeActions(m)}
+                    editing={
+                      chat.editing?.id === m.id
+                        ? {
+                            value: chat.editing.value,
+                            onChange: (v) =>
+                              chat.setEditing({ id: m.id, value: v }),
+                            onSave: () => void chat.saveEdit(),
+                            onCancel: () => chat.setEditing(null),
+                          }
+                        : undefined
+                    }
+                  />
+                </div>
               </React.Fragment>
             );
           })
@@ -280,6 +343,13 @@ export function RoomMainPane({
           onClearReply={() => chat.setReply(null)}
         />
       </div>
+
+      <MessageSearchDialog
+        companyId={companyId}
+        open={searchOpen}
+        onOpenChange={setSearchOpen}
+        onJump={onJump}
+      />
     </section>
   );
 }

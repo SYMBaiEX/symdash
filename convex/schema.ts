@@ -1013,7 +1013,12 @@ export default defineSchema({
     createdAt: v.number(),
   })
     .index("by_room", ["roomId"])
-    .index("by_company", ["companyId"]),
+    .index("by_company", ["companyId"])
+    // Full-text message search, server-scoped or channel-scoped (rooms.search).
+    .searchIndex("search_content", {
+      searchField: "content",
+      filterFields: ["companyId", "roomId"],
+    }),
 
   /** Per-user unread tracking (last time the user read each room). */
   roomReads: defineTable({
@@ -1080,7 +1085,12 @@ export default defineSchema({
     pinnedAt: v.optional(v.number()),
     pinnedByUserId: v.optional(v.id("users")),
     createdAt: v.number(),
-  }).index("by_thread", ["threadId"]),
+  })
+    .index("by_thread", ["threadId"])
+    .searchIndex("search_content", {
+      searchField: "content",
+      filterFields: ["threadId"],
+    }),
 
   directReads: defineTable({
     threadId: v.id("directThreads"),

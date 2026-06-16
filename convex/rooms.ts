@@ -670,6 +670,118 @@ export const listMessages = query({
 });
 
 // ---------------------------------------------------------------------------
+// searchMessages — full-text message search across a server (or one channel).
+// Uses the roomMessages `search_content` index, drops deleted rows + channels
+// the viewer can't access (role-gated), and hydrates room name + author for the
+// results list. Resilient (empty on no access / blank query).
+// ---------------------------------------------------------------------------
+
+export const searchMessages = query({
+  args: {
+    companyId: v.id("companies"),
+    query: v.string(),
+    roomId: v.optional(v.id("chatRooms")),
+    limit: v.optional(v.number()),
+  },
+  handler: async (ctx, args) => {
+    const term = args.query.trim();
+    if (term.length < 2) return [];
+    const access = await tryCompany(ctx, args.companyId);
+    if (!access) return [];
+    const viewerId = access.userId;
+    const limit = Math.min(args.limit ?? 30, 50);
+
+    // Over-fetch a little so deleted/inaccessible rows don't shrink the page.
+    const rows = await ctx.db
+      .query("roomMessages")
+      .withSearchIndex("search_content", (q) => {
+        const base = q.search("content", term).eq("companyId", args.companyId);
+        return args.roomId ? base.eq("roomId", args.roomId) : base;
+      })
+      .take(limit * 3);
+
+    const roomCache = new Map<string, Doc<"chatRooms"> | null>();
+    const roomOk = new Map<string, boolean>();
+    const getRoom = async (id: Id<"chatRooms">) => {
+      const key = String(id);
+      if (!roomCache.has(key)) roomCache.set(key, await ctx.db.get(id));
+      return roomCache.get(key) ?? null;
+    };
+    const canSee = async (room: Doc<"chatRooms">) => {
+      const key = String(room._id);
+      const hit = roomOk.get(key);
+      if (hit !== undefined) return hit;
+      const ok = await viewerCanAccessChannel(ctx, room);
+      roomOk.set(key, ok);
+      return ok;
+    };
+
+    const agentCache = new Map<string, Doc<"agents"> | null>();
+    const userCache = new Map<string, { name: string; avatarUrl: string | null }>();
+    const authorOf = async (m: Doc<"roomMessages">) => {
+      if (m.authorAgentId) {
+        const key = String(m.authorAgentId);
+        if (!agentCache.has(key))
+          agentCache.set(key, await ctx.db.get(m.authorAgentId));
+        const a = agentCache.get(key);
+        return { name: a?.name ?? "Agent", avatarUrl: null as string | null };
+      }
+      if (m.authorType === "user" && m.authorUserId) {
+        if (m.authorUserId === viewerId)
+          return { name: "You", avatarUrl: null as string | null };
+        const key = String(m.authorUserId);
+        const cached = userCache.get(key);
+        if (cached) return cached;
+        const profile = await ctx.db
+          .query("profiles")
+          .withIndex("by_user", (q) => q.eq("userId", m.authorUserId!))
+          .unique();
+        const user = await ctx.db.get(m.authorUserId);
+        const card = {
+          name:
+            profile?.displayName ||
+            (user as { name?: string; email?: string } | null)?.name ||
+            (user as { name?: string; email?: string } | null)?.email ||
+            "User",
+          avatarUrl: profile?.avatarUrl ?? null,
+        };
+        userCache.set(key, card);
+        return card;
+      }
+      return { name: "System", avatarUrl: null as string | null };
+    };
+
+    const out: Array<{
+      id: Id<"roomMessages">;
+      roomId: Id<"chatRooms">;
+      roomName: string;
+      authorName: string;
+      authorAvatarUrl: string | null;
+      content: string;
+      createdAt: number;
+    }> = [];
+    for (const m of rows) {
+      if (out.length >= limit) break;
+      if (m.deletedAt != null || !m.content.trim()) continue;
+      const room = await getRoom(m.roomId);
+      if (!room || room.status === "archived") continue;
+      if (!(await canSee(room))) continue;
+      const author = await authorOf(m);
+      out.push({
+        id: m._id,
+        roomId: m.roomId,
+        roomName: room.name,
+        authorName: author.name,
+        authorAvatarUrl: author.avatarUrl,
+        content: m.content,
+        createdAt: m.createdAt,
+      });
+    }
+    return out;
+  },
+});
+
+// ---------------------------------------------------------------------------
 // Mutations
 // ---------------------------------------------------------------------------
 
