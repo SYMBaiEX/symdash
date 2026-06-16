@@ -538,6 +538,7 @@ export const getUserCard = query({
       bio: profile?.bio ?? null,
       pronouns: profile?.pronouns ?? null,
       isBot: profile?.isBot ?? false,
+      isStaff: profile?.role === "admin",
       memberSince: user._creationTime,
       presenceMode: presence.presenceMode,
       lastActiveAt: presence.lastActiveAt,

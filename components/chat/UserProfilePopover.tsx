@@ -11,7 +11,7 @@
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import { useQuery, useMutation } from "convex/react";
-import { MessageSquare, UserPlus, Ban, Check, Bot } from "lucide-react";
+import { MessageSquare, UserPlus, Ban, Check, Bot, Shield } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
@@ -157,13 +157,23 @@ export function UserProfilePopover({
             </div>
           ) : (
             <>
-              <div className="flex items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5">
                 <p className="truncate text-base font-semibold text-foreground">
                   {card.name}
                 </p>
                 {card.isBot && (
                   <span className="inline-flex items-center gap-0.5 rounded bg-primary/15 px-1 py-0.5 text-[9px] font-bold uppercase text-primary">
                     <Bot className="size-2.5" aria-hidden /> Bot
+                  </span>
+                )}
+                {card.isStaff && (
+                  <span className="inline-flex items-center gap-0.5 rounded bg-amber-500/15 px-1 py-0.5 text-[9px] font-bold uppercase text-amber-500">
+                    <Shield className="size-2.5" aria-hidden /> Staff
+                  </span>
+                )}
+                {now - card.memberSince < 14 * 86_400_000 && (
+                  <span className="rounded bg-emerald-500/15 px-1 py-0.5 text-[9px] font-bold uppercase text-emerald-500">
+                    New
                   </span>
                 )}
                 {card.pronouns && (
