@@ -9,7 +9,7 @@ import type { MutationCtx } from "./_generated/server";
 import { v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
-import { requireCompanyRole, tryCompany, now } from "./lib/access";
+import { requireCompanyRole, requireViewer, tryCompany, now } from "./lib/access";
 import { encryptSecret } from "./lib/crypto";
 import {
   resolveProviderMeta,
@@ -297,6 +297,7 @@ export const setActiveCredential = mutation({
 export const deleteCredential = mutation({
   args: { credentialId: v.id("integrationCredentials") },
   handler: async (ctx, args) => {
+    await requireViewer(ctx);
     const cred = await ctx.db.get(args.credentialId);
     if (!cred) return { ok: true };
     await requireCompanyRole(ctx, cred.companyId, "admin");

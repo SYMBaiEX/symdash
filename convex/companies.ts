@@ -921,9 +921,9 @@ export const setStatus = mutation({
 export const archive = mutation({
   args: { companyId: v.id("companies") },
   handler: async (ctx, args) => {
-    // Archiving is destructive (hides the server from everyone) — gate it to
-    // owner/admin, matching the other server-settings mutations.
-    const { userId } = await requireCompanyRole(ctx, args.companyId, "admin");
+    // Archiving is destructive (hides the server from everyone) — OWNER-only,
+    // consistent with setStatus("archived").
+    const { userId } = await requireCompanyRole(ctx, args.companyId, "owner");
     await ctx.db.patch(args.companyId, { status: "archived", updatedAt: now() });
     await logEvent(ctx, {
       companyId: args.companyId,

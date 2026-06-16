@@ -147,9 +147,10 @@ export const inviteFriends = mutation({
     expiresInHours: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
-    const { userId: inviterId, company } = await requireCompany(
+    const { userId: inviterId, company } = await requireCompanyRole(
       ctx,
       args.companyId,
+      "admin",
     );
     const inviterName = (await displayNameFor(ctx, inviterId)) ?? "A friend";
     const base = (process.env.SITE_URL || "").replace(/\/$/, "");
@@ -277,7 +278,11 @@ export const createEmailInvite = internalMutation({
     expiresInHours: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
-    const { userId, company } = await requireCompany(ctx, args.companyId);
+    const { userId, company } = await requireCompanyRole(
+      ctx,
+      args.companyId,
+      "admin",
+    );
 
     const email = args.email.trim().toLowerCase();
     if (!EMAIL_RE.test(email)) throw new Error("INVALID_EMAIL");
@@ -666,7 +671,14 @@ export const updateMemberRole = mutation({
       // Verify the target is actually a member of this company before
       // materializing a row. Without this check, any admin could silently
       // grant membership to an arbitrary userId.
-      const isMember = await isCompanyMember(ctx, companyId, targetUserId);
+      const isMember =
+        (await isCompanyMember(ctx, companyId, targetUserId)) ||
+        (await ctx.db
+          .query("workspaceMembers")
+          .withIndex("by_workspace_user", (q) =>
+            q.eq("workspaceId", company.workspaceId).eq("userId", targetUserId),
+          )
+          .unique()) !== null;
       if (!isMember) throw new Error("TARGET_NOT_A_MEMBER");
       // No explicit row yet (e.g. a workspace member) — create one so their
       // company role is materialized.

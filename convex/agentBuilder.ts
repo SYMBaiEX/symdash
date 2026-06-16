@@ -321,7 +321,13 @@ export const createAgent = mutation({
     isCeo: v.optional(v.boolean()),
   },
   handler: async (ctx, args): Promise<{ agentId: Id<"agents"> }> => {
-    const { userId, company } = await requireCompany(ctx, args.companyId);
+    // Admin-gated: createAgent accepts isCeo / spendLimitCents / toolsAllowed,
+    // so a member/guest could otherwise stand up an over-privileged agent.
+    const { userId, company } = await requireCompanyRole(
+      ctx,
+      args.companyId,
+      "admin",
+    );
     if (isReservedAgentName(args.name)) {
       throw new Error(
         '"Jenni" is reserved for the Space Case system assistant. Pick another name.',
@@ -439,15 +445,10 @@ export const updateAgent = mutation({
   handler: async (ctx, args): Promise<{ ok: true }> => {
     const { agent, company } = await requireAgent(ctx, args.agentId);
 
-    // Sensitive fields (tool permissions, spend limits, CEO designation) require
-    // at least admin role to prevent privilege escalation by members/guests.
-    const hasSensitiveChange =
-      args.toolsAllowed !== undefined ||
-      args.spendLimitCents !== undefined ||
-      args.isCeo !== undefined;
-    if (hasSensitiveChange) {
-      await requireCompanyRole(ctx, agent.companyId, "admin");
-    }
+    // Editing agent config (prompt, model, status, tool permissions, spend,
+    // CEO) is server management — admin-gated so members/guests can't repurpose,
+    // pause, archive, or escalate an agent.
+    await requireCompanyRole(ctx, agent.companyId, "admin");
 
     const patch: Partial<Doc<"agents">> = { updatedAt: now() };
     if (args.name !== undefined) {
@@ -521,6 +522,7 @@ export const archiveAgent = mutation({
   args: { agentId: v.id("agents") },
   handler: async (ctx, args): Promise<{ ok: true }> => {
     const { agent } = await requireAgent(ctx, args.agentId);
+    await requireCompanyRole(ctx, agent.companyId, "admin");
     if (agent.isCeo) {
       throw new Error("Cannot archive the CEO. Reassign the founder first.");
     }
