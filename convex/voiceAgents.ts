@@ -215,7 +215,12 @@ export const summon = mutation({
       }
       const rid = ctx.db.normalizeId("chatRooms", args.scopeId);
       const room = rid ? await ctx.db.get(rid) : null;
-      meetingId = room?.realtimeMeetingId ?? undefined;
+      // The room must actually belong to the company the viewer was authorized
+      // for — otherwise a member of company A could target a room in company B.
+      if (!room || String(room.companyId) !== String(args.companyId)) {
+        return { found: false as const };
+      }
+      meetingId = room.realtimeMeetingId ?? undefined;
     } else if (args.scope === "dm") {
       const id = ctx.db.normalizeId("directThreads", args.scopeId);
       const t = id ? await ctx.db.get(id) : null;

@@ -120,7 +120,10 @@ export async function sendHttpRequest(opts: {
     headers["Authorization"] = `Bearer ${opts.bearerToken}`;
   }
 
-  const init: RequestInit = { method: opts.method, headers };
+  // redirect: "error" — never follow a 3xx, so an allowed public host can't
+  // 302 us onward to an internal/metadata address (the SSRF guard only validated
+  // the first URL).
+  const init: RequestInit = { method: opts.method, headers, redirect: "error" };
 
   // Attach a JSON body for body-bearing methods when one is configured.
   if (

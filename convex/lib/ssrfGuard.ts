@@ -19,7 +19,11 @@ export function assertPublicHttpUrl(raw: string): URL {
   if (url.protocol !== "https:" && url.protocol !== "http:") {
     throw new Error(`Blocked URL: scheme "${url.protocol}" is not allowed`);
   }
-  const host = url.hostname.toLowerCase().replace(/^\[/, "").replace(/\]$/, "");
+  const host = url.hostname
+    .toLowerCase()
+    .replace(/^\[/, "")
+    .replace(/\]$/, "")
+    .replace(/\.$/, ""); // strip a trailing dot ("localhost." resolves like "localhost")
   if (isBlockedHost(host)) {
     throw new Error(`Blocked URL: ${url.hostname} is not a public address`);
   }
@@ -38,10 +42,14 @@ function isBlockedHost(host: string): boolean {
   ) {
     return true;
   }
-  // IPv6 loopback / unspecified / unique-local (fc/fd) / link-local (fe80).
+  // IPv6 loopback / unspecified / unique-local (fc/fd) / link-local (fe80), and
+  // ALL IPv4-mapped IPv6 (::ffff:…) — both the dotted and compressed-hex forms
+  // (e.g. ::ffff:a9fe:a9fe == 169.254.169.254), which runtimes resolve to the
+  // embedded IPv4.
   if (
     host === "::1" ||
     host === "::" ||
+    host.startsWith("::ffff:") ||
     host.startsWith("fc") ||
     host.startsWith("fd") ||
     host.startsWith("fe80")
