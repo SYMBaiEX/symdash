@@ -93,7 +93,7 @@ function isGated(room: Doc<"chatRooms">): boolean {
  * channels: the viewer must be a server admin (manage tier) OR hold one of the
  * channel's allowed roles via their member roleAssignments. Never throws.
  */
-async function viewerCanAccessChannel(
+export async function viewerCanAccessChannel(
   ctx: AnyCtx,
   room: Doc<"chatRooms">,
 ): Promise<boolean> {
@@ -532,12 +532,25 @@ export const listMessages = query({
     if (!(await viewerCanAccessChannel(ctx, room))) return [];
 
     const limit = Math.min(args.limit ?? 100, 200);
-    const rows = await ctx.db
+    const raw = await ctx.db
       .query("roomMessages")
       .withIndex("by_room", (q) => q.eq("roomId", args.roomId))
       .order("desc")
       .take(limit);
-    rows.reverse();
+    raw.reverse();
+    // Side-thread replies (threadId set) never appear in the main transcript.
+    const rows = raw.filter((m) => !m.threadId);
+
+    // Side-thread summaries, keyed by the parent message they branch from.
+    const threads = await ctx.db
+      .query("roomThreads")
+      .withIndex("by_room", (q) => q.eq("roomId", args.roomId))
+      .collect();
+    const threadByParent = new Map(
+      threads
+        .filter((t) => !t.archived)
+        .map((t) => [String(t.parentMessageId), t]),
+    );
 
     const viewerId = access.userId;
 
@@ -662,6 +675,17 @@ export const listMessages = query({
           editedAt: m.editedAt ?? null,
           deleted,
           pinned: m.pinnedAt != null,
+          thread: (() => {
+            const t = threadByParent.get(String(m._id));
+            return t
+              ? {
+                  id: t._id,
+                  name: t.name,
+                  messageCount: t.messageCount,
+                  lastMessageAt: t.lastMessageAt ?? null,
+                }
+              : null;
+          })(),
           createdAt: m.createdAt,
         };
       }),

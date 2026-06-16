@@ -10,6 +10,7 @@ import {
   Trash2,
   Pin,
   PinOff,
+  MessageSquarePlus,
   CornerUpLeft,
   Download,
   FileText,
@@ -303,6 +304,8 @@ export interface MessageActionHandlers {
   onReply: () => void;
   onCopy: () => void;
   onPin: () => void;
+  /** Start (or open) a side-thread off this message. */
+  onCreateThread?: () => void;
   /** Present only for the viewer's own messages. */
   onEdit?: () => void;
   onDelete?: () => void;
@@ -372,6 +375,16 @@ export function MessageHoverActions({
               setMoreOpen(false);
             }}
           />
+          {handlers.onCreateThread && (
+            <MenuItem
+              icon={MessageSquarePlus}
+              label="Create thread"
+              onClick={() => {
+                handlers.onCreateThread?.();
+                setMoreOpen(false);
+              }}
+            />
+          )}
           {handlers.onEdit && (
             <MenuItem
               icon={Pencil}

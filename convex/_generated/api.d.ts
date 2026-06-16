@@ -69,6 +69,7 @@ import type * as seed from "../seed.js";
 import type * as taskWorkflow from "../taskWorkflow.js";
 import type * as tasks from "../tasks.js";
 import type * as telemetry from "../telemetry.js";
+import type * as threads from "../threads.js";
 import type * as typing from "../typing.js";
 import type * as uploads from "../uploads.js";
 import type * as users from "../users.js";
@@ -147,6 +148,7 @@ declare const fullApi: ApiFromModules<{
   taskWorkflow: typeof taskWorkflow;
   tasks: typeof tasks;
   telemetry: typeof telemetry;
+  threads: typeof threads;
   typing: typeof typing;
   uploads: typeof uploads;
   users: typeof users;

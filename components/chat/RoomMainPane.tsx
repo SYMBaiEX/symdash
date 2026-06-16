@@ -3,6 +3,7 @@
 import * as React from "react";
 import { useRouter, useSearchParams, usePathname } from "next/navigation";
 import { motion, useReducedMotion } from "motion/react";
+import { toast } from "sonner";
 import { useQuery, useMutation } from "convex/react";
 import { Hash, Users, MessagesSquare, Loader2, Sparkles, ChevronUp, Search } from "lucide-react";
 import { api } from "@/convex/_generated/api";
@@ -11,6 +12,7 @@ import { cn } from "@/lib/utils";
 import { RoomMessage } from "./RoomMessage";
 import { ChatComposer } from "./ChatComposer";
 import { MessageSearchDialog } from "./MessageSearchDialog";
+import { ThreadPane } from "./ThreadPane";
 import type { AgentMentionLite, MessageLite } from "./types";
 import { useRoomChat } from "./useRoomChat";
 import { useArtifactViewer } from "@/components/artifacts/ArtifactViewerContext";
@@ -71,7 +73,23 @@ export function RoomMainPane({
   const perms = useQuery(api.roles.myPermissions, { companyId });
   const canManageMessages =
     perms?.all || (perms?.keys.includes("manage_messages") ?? false);
-  const chat = useRoomChat(canManageMessages);
+
+  // ---- Side-threads -------------------------------------------------------
+  const createThread = useMutation(api.threads.createThread);
+  const [activeThreadId, setActiveThreadId] =
+    React.useState<Id<"roomThreads"> | null>(null);
+  const openThread = React.useCallback((id: Id<"roomThreads">) => {
+    setActiveThreadId(id);
+  }, []);
+  const handleCreateThread = React.useCallback(
+    (parentMessageId: Id<"roomMessages">) => {
+      void createThread({ parentMessageId })
+        .then((res) => setActiveThreadId(res.threadId))
+        .catch(() => toast.error("Couldn't start a thread."));
+    },
+    [createThread],
+  );
+  const chat = useRoomChat(canManageMessages, handleCreateThread);
 
   // ---- Message search + jump-to-message ----------------------------------
   const router = useRouter();
@@ -314,6 +332,7 @@ export function RoomMainPane({
                     grouped={grouped}
                     className={grouped ? "mt-0.5" : "mt-3"}
                     actions={chat.makeActions(m)}
+                    onOpenThread={openThread}
                     editing={
                       chat.editing?.id === m.id
                         ? {
@@ -349,6 +368,12 @@ export function RoomMainPane({
         open={searchOpen}
         onOpenChange={setSearchOpen}
         onJump={onJump}
+      />
+
+      <ThreadPane
+        threadId={activeThreadId}
+        canManageMessages={canManageMessages}
+        onClose={() => setActiveThreadId(null)}
       />
     </section>
   );

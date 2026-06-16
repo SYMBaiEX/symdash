@@ -1015,6 +1015,9 @@ export default defineSchema({
     /** Agents expected to respond (mentions, or the CEO fallback). */
     routedToAgentIds: v.array(v.id("agents")),
     replyToMessageId: v.optional(v.id("roomMessages")),
+    /** Set when this message belongs to a side-thread (roomThreads), not the
+     *  main channel transcript. Main-channel listMessages excludes these. */
+    threadId: v.optional(v.id("roomThreads")),
     taskId: v.optional(v.id("tasks")),
     kind: v.union(
       v.literal("text"),
@@ -1036,11 +1039,32 @@ export default defineSchema({
   })
     .index("by_room", ["roomId"])
     .index("by_company", ["companyId"])
+    .index("by_thread", ["threadId"])
     // Full-text message search, server-scoped or channel-scoped (rooms.search).
     .searchIndex("search_content", {
       searchField: "content",
       filterFields: ["companyId", "roomId"],
     }),
+
+  /**
+   * A Discord-style side-thread branching off a specific channel message. Its
+   * replies are roomMessages rows with `threadId` set (so reactions/edit/delete
+   * reuse the same mutations); the main channel transcript excludes them.
+   */
+  roomThreads: defineTable({
+    parentMessageId: v.id("roomMessages"),
+    roomId: v.id("chatRooms"),
+    companyId: v.id("companies"),
+    name: v.string(),
+    messageCount: v.number(),
+    lastMessageAt: v.optional(v.number()),
+    createdByUserId: v.id("users"),
+    archived: v.optional(v.boolean()),
+    createdAt: v.number(),
+  })
+    .index("by_room", ["roomId"])
+    .index("by_parent", ["parentMessageId"])
+    .index("by_company", ["companyId"]),
 
   /** Per-user unread tracking (last time the user read each room). */
   roomReads: defineTable({

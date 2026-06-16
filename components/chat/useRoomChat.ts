@@ -31,7 +31,10 @@ function quickPreview(m: MessageLite): string {
  * available for the viewer's own messages and — when `canManageMessages` is
  * true (the `manage_messages` permission) — for anyone else's too.
  */
-export function useRoomChat(canManageMessages = false) {
+export function useRoomChat(
+  canManageMessages = false,
+  onCreateThread?: (parentMessageId: Id<"roomMessages">) => void,
+) {
   const react = useMutation(api.rooms.reactToRoomMessage);
   const editMessage = useMutation(api.rooms.editRoomMessage);
   const deleteMessage = useMutation(api.rooms.deleteRoomMessage);
@@ -81,6 +84,9 @@ export function useRoomChat(canManageMessages = false) {
           void setPinned({ messageId: m.id, pinned: !m.pinned })
             .then(() => toast.success(m.pinned ? "Unpinned" : "Pinned"))
             .catch(() => toast.error("Couldn't update pin.")),
+        ...(onCreateThread && !m.deleted && m.kind === "text"
+          ? { onCreateThread: () => onCreateThread(m.id) }
+          : {}),
         ...(isOwn
           ? {
               onEdit: () => {
@@ -92,7 +98,7 @@ export function useRoomChat(canManageMessages = false) {
         ...(canDelete ? { onDelete: doDelete } : {}),
       };
     },
-    [react, setPinned, deleteMessage, canManageMessages],
+    [react, setPinned, deleteMessage, canManageMessages, onCreateThread],
   );
 
   const saveEdit = React.useCallback(async () => {

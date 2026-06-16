@@ -75,6 +75,13 @@ export interface MessageLite {
   editedAt?: number | null;
   deleted?: boolean;
   pinned?: boolean;
+  /** Set when a side-thread branches off this message (drives the reply chip). */
+  thread?: {
+    id: Id<"roomThreads">;
+    name: string;
+    messageCount: number;
+    lastMessageAt: number | null;
+  } | null;
   createdAt: number;
 }
 

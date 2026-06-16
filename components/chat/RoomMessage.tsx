@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { motion, useReducedMotion } from "motion/react";
-import { Pin, Ban } from "lucide-react";
+import { Pin, Ban, MessagesSquare } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { agentHue, userHue, type MessageLite, type MessagePart } from "./types";
 import { timeLabel } from "./transcript";
@@ -44,6 +44,7 @@ export const RoomMessage = React.memo(function RoomMessage({
   editing,
   grouped = false,
   className,
+  onOpenThread,
 }: {
   message: MessageLite;
   ambient?: boolean;
@@ -54,6 +55,8 @@ export const RoomMessage = React.memo(function RoomMessage({
       isGroupedWith (components/chat/transcript). */
   grouped?: boolean;
   className?: string;
+  /** Open the side-thread branching off this message (drives the reply chip). */
+  onOpenThread?: (threadId: NonNullable<MessageLite["thread"]>["id"]) => void;
 }) {
   const shouldReduce = useReducedMotion();
 
@@ -332,6 +335,22 @@ export const RoomMessage = React.memo(function RoomMessage({
             align={align}
             onReact={(emoji) => actions?.onReact(emoji)}
           />
+        )}
+
+        {message.thread && onOpenThread && (
+          <button
+            type="button"
+            onClick={() => onOpenThread(message.thread!.id)}
+            className="group/thread mt-0.5 inline-flex items-center gap-1.5 rounded-lg bg-primary/8 px-2 py-1 text-[11px] font-medium text-primary transition-colors hover:bg-primary/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <MessagesSquare className="size-3" aria-hidden />
+            {message.thread.messageCount > 0
+              ? `${message.thread.messageCount} ${message.thread.messageCount === 1 ? "reply" : "replies"}`
+              : "Thread"}
+            <span className="text-muted-foreground group-hover/thread:text-primary/80">
+              View thread →
+            </span>
+          </button>
         )}
       </div>
     </motion.div>
