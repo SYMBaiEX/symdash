@@ -418,29 +418,50 @@ function ArtifactDetail({
       window.open(artifact.url, "_blank", "noopener,noreferrer");
       return;
     }
-    // Everything rendered in our DOM → print the rendered content to PDF.
+    // Everything rendered in our DOM → print the rendered content to PDF via a
+    // HIDDEN IFRAME (not window.open) so pop-up blockers never intercept it —
+    // the old popup path silently failed for most users. The iframe prints its
+    // own document and is torn down after `afterprint` (or a fallback timeout).
     const node = contentRef.current;
     if (!node) return;
-    const w = window.open("", "_blank", "noopener,noreferrer");
-    if (!w) {
-      toast.error("Pop-up blocked — allow pop-ups to export.");
+    const iframe = document.createElement("iframe");
+    iframe.setAttribute("aria-hidden", "true");
+    iframe.style.cssText =
+      "position:fixed;right:0;bottom:0;width:0;height:0;border:0";
+    document.body.appendChild(iframe);
+    const doc = iframe.contentWindow?.document;
+    if (!doc) {
+      iframe.remove();
+      toast.error("Couldn’t open the print view.");
       return;
     }
-    w.document.open();
-    w.document.write(
+    const cleanup = () => {
+      if (iframe.parentNode) iframe.remove();
+    };
+    doc.open();
+    doc.write(
       `<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(
         artifact.title,
       )}</title><style>${PRINT_CSS}</style></head><body>${node.innerHTML}</body></html>`,
     );
-    w.document.close();
-    w.focus();
-    setTimeout(() => {
+    doc.close();
+    const run = () => {
+      const cw = iframe.contentWindow;
+      if (!cw) return cleanup();
+      cw.addEventListener("afterprint", cleanup, { once: true });
       try {
-        w.print();
+        cw.focus();
+        cw.print();
       } catch {
-        /* user can print manually */
+        cleanup();
       }
-    }, 300);
+      // Fallback teardown if `afterprint` never fires (varies by browser).
+      setTimeout(cleanup, 60_000);
+    };
+    // Let images/fonts in the cloned markup settle before printing.
+    if (doc.readyState === "complete") setTimeout(run, 150);
+    else
+      iframe.addEventListener("load", () => setTimeout(run, 150), { once: true });
   }, [artifact]);
 
   const remove = React.useCallback(async () => {
