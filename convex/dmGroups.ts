@@ -348,6 +348,25 @@ export const addGroupMember = mutation({
   },
 });
 
+/** Remove a member from a group (owner only). Can't remove the owner. */
+export const removeGroupMember = mutation({
+  args: { groupId: v.id("dmGroups"), userId: v.id("users") },
+  handler: async (ctx, args) => {
+    const viewerId = await requireViewer(ctx);
+    const group = await ctx.db.get(args.groupId);
+    if (!group) throw new Error("Group not found");
+    if (String(group.ownerUserId) !== String(viewerId)) {
+      throw new Error("Only the group owner can remove members");
+    }
+    if (String(args.userId) === String(group.ownerUserId)) {
+      throw new Error("The owner can't be removed");
+    }
+    const target = await membership(ctx, args.groupId, args.userId);
+    if (target) await ctx.db.delete(target._id);
+    return { ok: true };
+  },
+});
+
 /** Rename a group. Any member can rename (Discord behavior). */
 export const renameGroup = mutation({
   args: { groupId: v.id("dmGroups"), title: v.string() },
@@ -527,6 +546,7 @@ export const listGroupMessages = query({
         groupId: group._id,
         title: titleFor(group, otherCards),
         isOwner: mem.role === "owner",
+        ownerUserId: group.ownerUserId,
         members: allCards,
       },
       messages,

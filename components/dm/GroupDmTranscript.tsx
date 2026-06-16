@@ -360,6 +360,12 @@ export function GroupDmTranscript({
       <AddPeopleDialog
         groupId={groupId}
         memberUserIds={(group?.members ?? []).map((m) => String(m.userId))}
+        members={(group?.members ?? []).map((m) => ({
+          userId: String(m.userId),
+          name: m.name,
+        }))}
+        ownerUserId={group ? String(group.ownerUserId) : null}
+        isOwner={group?.isOwner ?? false}
         open={addPeopleOpen}
         onOpenChange={setAddPeopleOpen}
       />
@@ -787,11 +793,17 @@ type FriendCard = {
 function AddPeopleDialog({
   groupId,
   memberUserIds,
+  members,
+  ownerUserId,
+  isOwner,
   open,
   onOpenChange,
 }: {
   groupId: Id<"dmGroups">;
   memberUserIds: string[];
+  members: { userId: string; name: string }[];
+  ownerUserId: string | null;
+  isOwner: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
@@ -803,6 +815,9 @@ function AddPeopleDialog({
           key={String(groupId)}
           groupId={groupId}
           memberUserIds={memberUserIds}
+          members={members}
+          ownerUserId={ownerUserId}
+          isOwner={isOwner}
           onOpenChange={onOpenChange}
         />
       )}
@@ -813,16 +828,23 @@ function AddPeopleDialog({
 function AddPeopleBody({
   groupId,
   memberUserIds,
+  members,
+  ownerUserId,
+  isOwner,
   onOpenChange,
 }: {
   groupId: Id<"dmGroups">;
   memberUserIds: string[];
+  members: { userId: string; name: string }[];
+  ownerUserId: string | null;
+  isOwner: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
   const friends = useQuery(api.friends.listFriends, {}) as
     | FriendCard[]
     | undefined;
   const addMember = useMutation(api.dmGroups.addGroupMember);
+  const removeMember = useMutation(api.dmGroups.removeGroupMember);
   const now = useNowTick();
 
   const [selected, setSelected] = React.useState<Set<string>>(new Set());
@@ -974,6 +996,48 @@ function AddPeopleBody({
               );
             })}
           </ul>
+        )}
+
+        {/* Current members — the owner can remove anyone but themselves. */}
+        {isOwner && members.length > 1 && (
+          <div className="mt-3 border-t border-border/50 pt-3">
+            <p className="mb-1.5 px-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground/70">
+              In this group
+            </p>
+            <ul className="space-y-0.5">
+              {members.map((m) => (
+                <li
+                  key={m.userId}
+                  className="flex items-center gap-2.5 rounded-xl px-2.5 py-1.5"
+                >
+                  <span className="min-w-0 flex-1 truncate text-sm text-foreground">
+                    {m.name}
+                    {m.userId === ownerUserId && (
+                      <span className="ml-1 text-[10px] uppercase tracking-wide text-primary">
+                        owner
+                      </span>
+                    )}
+                  </span>
+                  {m.userId !== ownerUserId && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void removeMember({
+                          groupId,
+                          userId: m.userId as Id<"users">,
+                        })
+                          .then(() => toast.success(`${m.name} removed`))
+                          .catch(() => toast.error("Couldn't remove them."))
+                      }
+                      className="shrink-0 rounded-lg px-2 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-destructive/15 hover:text-destructive"
+                    >
+                      Remove
+                    </button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </div>
         )}
       </div>
 
