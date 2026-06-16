@@ -426,6 +426,12 @@ function ArtifactDetail({
     if (!node) return;
     const iframe = document.createElement("iframe");
     iframe.setAttribute("aria-hidden", "true");
+    // Defense-in-depth: the printed markup is already script-free (React-escaped
+    // code/JSON, and Markdown renders with NO raw HTML — see chat/Markdown.tsx),
+    // but sandbox the print frame anyway. allow-same-origin lets us write +
+    // print it; allow-modals shows the print dialog; NO allow-scripts means any
+    // injected <script>/onerror can never execute.
+    iframe.setAttribute("sandbox", "allow-same-origin allow-modals");
     iframe.style.cssText =
       "position:fixed;right:0;bottom:0;width:0;height:0;border:0";
     document.body.appendChild(iframe);

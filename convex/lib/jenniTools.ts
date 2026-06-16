@@ -20,24 +20,24 @@ export function buildJenniTools(ctx: ActionCtx, userId: Id<"users">): ToolSet {
   return {
     ...voiceReplyTools,
 
-    list_my_companies: tool({
+    list_my_servers: tool({
       description:
-        "List the Space Case workspaces (companies / servers) THIS person belongs to. Use when they ask about their servers, workspaces, or companies.",
+        "List the Space Case servers THIS person is a member of. Use when they ask about their servers — which communities/teams they're in.",
       inputSchema: z.object({}),
       execute: async () => {
-        const companies = await ctx.runQuery(internal.jenni.listUserCompanies, {
+        const servers = await ctx.runQuery(internal.jenni.listUserCompanies, {
           userId,
         });
         return {
-          count: companies.length,
-          companies: companies.map((c) => c.name),
+          count: servers.length,
+          servers: servers.map((s) => s.name),
         };
       },
     }),
 
     list_my_tasks: tool({
       description:
-        "List THIS person's OPEN tasks across their workspaces — title, status, priority, which workspace, and whether they created it. Use for 'what are my tasks', 'what's in progress', 'what's pending / blocked / awaiting approval'.",
+        "List THIS person's OPEN tasks across their servers — title, status, priority, which server, and whether they created it. Use for 'what are my tasks', 'what's in progress', 'what's pending / blocked / awaiting approval'.",
       inputSchema: z.object({}),
       execute: async () => {
         const tasks = await ctx.runQuery(internal.jenni.listUserTasks, {

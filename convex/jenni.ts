@@ -394,7 +394,7 @@ export const listUserTasks = internalQuery({
       title: string;
       status: string;
       priority: string;
-      company: string;
+      server: string;
       mine: boolean;
     }> = [];
     for (const c of companies) {
@@ -409,7 +409,7 @@ export const listUserTasks = internalQuery({
           title: t.title,
           status: t.status,
           priority: t.priority,
-          company: c.name,
+          server: c.name,
           mine: String(t.createdByUserId ?? "") === String(args.userId),
         });
         if (out.length >= 20) return out;
@@ -680,7 +680,7 @@ export const runVoiceReply = internalAction({
       `Keep your reply concise and conversational (2–4 sentences) since it's read ` +
       `out loud. Use your tools instead of guessing — web_search (live facts, news, ` +
       `prices), get_weather, get_current_time (any time zone), calculator (exact ` +
-      `math), and for THIS person's own Space Case: list_my_companies, list_my_tasks, ` +
+      `math), and for THIS person's own Space Case: list_my_servers, list_my_tasks, ` +
       `and my_calendar. Keep the spoken answer short even after a tool call. The ` +
       `person may keep talking with you after this.`;
 
