@@ -1003,6 +1003,72 @@ export const ensureRooms = mutation({
   },
 });
 
+// ---------------------------------------------------------------------------
+// applyServerTemplate — bulk-create a starter set of channels from a named
+// template (admin). Skips channel names that already exist. Discord-style.
+// ---------------------------------------------------------------------------
+
+const SERVER_TEMPLATES: Record<
+  string,
+  { text: string[]; voice: string[] }
+> = {
+  gaming: {
+    text: ["general", "looking-for-group", "clips-and-highlights", "off-topic"],
+    voice: ["Game Night", "AFK"],
+  },
+  community: {
+    text: ["welcome", "announcements", "general", "introductions", "events"],
+    voice: ["Lounge", "Town Hall"],
+  },
+  study: {
+    text: ["general", "resources", "homework-help", "study-buddies"],
+    voice: ["Study Room 1", "Study Room 2"],
+  },
+  creative: {
+    text: ["general", "showcase", "feedback", "work-in-progress"],
+    voice: ["Studio"],
+  },
+};
+
+export const applyServerTemplate = mutation({
+  args: { companyId: v.id("companies"), template: v.string() },
+  handler: async (ctx, args): Promise<{ created: number }> => {
+    const { userId } = await requireCompanyRole(ctx, args.companyId, "admin");
+    const tpl = SERVER_TEMPLATES[args.template];
+    if (!tpl) throw new Error("Unknown template");
+
+    const existing = await ctx.db
+      .query("chatRooms")
+      .withIndex("by_company", (q) => q.eq("companyId", args.companyId))
+      .collect();
+    const used = new Set(existing.map((r) => r.name.toLowerCase()));
+    const ts = now();
+    let order = existing.length;
+    let created = 0;
+
+    const make = async (name: string, kind: "topic" | "voice") => {
+      if (used.has(name.toLowerCase())) return;
+      used.add(name.toLowerCase());
+      await ctx.db.insert("chatRooms", {
+        companyId: args.companyId,
+        kind,
+        name,
+        status: "open",
+        messageCount: 0,
+        order: order++,
+        createdBy: "user",
+        createdByUserId: userId,
+        createdAt: ts,
+        updatedAt: ts,
+      });
+      created += 1;
+    };
+    for (const n of tpl.text) await make(n, "topic");
+    for (const n of tpl.voice) await make(n, "voice");
+    return { created };
+  },
+});
+
 /** Create a freeform topic room. */
 export const createRoom = mutation({
   args: {

@@ -107,6 +107,25 @@ export function OverviewSection({
 
   const setMembershipLock = useMutation(api.companies.setMembershipLock);
   const [savingLock, setSavingLock] = React.useState(false);
+  const applyServerTemplate = useMutation(api.rooms.applyServerTemplate);
+  const [applyingTemplate, setApplyingTemplate] = React.useState<string | null>(
+    null,
+  );
+  const applyTemplate = async (key: string, label: string) => {
+    setApplyingTemplate(key);
+    try {
+      const res = await applyServerTemplate({ companyId, template: key });
+      toast.success(
+        res.created > 0
+          ? `Added ${res.created} ${label} channel${res.created === 1 ? "" : "s"}`
+          : "Those channels already exist",
+      );
+    } catch {
+      toast.error("Couldn't apply that template.");
+    } finally {
+      setApplyingTemplate(null);
+    }
+  };
 
   const isPublic = company?.isPublic ?? false;
   const locked =
@@ -535,6 +554,38 @@ export function OverviewSection({
           </select>
           <p className="mt-1 text-[11px] text-muted-foreground">
             Applies to members who haven&apos;t set their own preference.
+          </p>
+        </div>
+      )}
+
+      {/* Starter templates — bulk-add a channel set */}
+      {canManage && (
+        <div>
+          <label className="mb-1.5 block text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground/80">
+            Add a starter template
+          </label>
+          <div className="flex flex-wrap gap-2">
+            {(
+              [
+                ["gaming", "Gaming"],
+                ["community", "Community"],
+                ["study", "Study Group"],
+                ["creative", "Creative"],
+              ] as const
+            ).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                disabled={applyingTemplate !== null}
+                onClick={() => void applyTemplate(key, label)}
+                className="rounded-xl border border-border/60 px-3 py-1.5 text-sm text-foreground transition-colors hover:bg-muted/30 disabled:opacity-60"
+              >
+                {applyingTemplate === key ? "Adding…" : label}
+              </button>
+            ))}
+          </div>
+          <p className="mt-1 text-[11px] text-muted-foreground">
+            Adds the template&apos;s channels (skips any that already exist).
           </p>
         </div>
       )}
