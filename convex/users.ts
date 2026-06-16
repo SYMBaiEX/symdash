@@ -191,6 +191,34 @@ export const updateProfile = mutation({
 });
 
 // ---------------------------------------------------------------------------
+// setAccessibilityPrefs — reduce motion + UI font scale. Stored in
+// profiles.preferences.accessibility; applied globally by AccessibilityApplier.
+// ---------------------------------------------------------------------------
+
+export const setAccessibilityPrefs = mutation({
+  args: {
+    reduceMotion: v.optional(v.boolean()),
+    fontScale: v.optional(v.number()),
+  },
+  handler: async (ctx, args) => {
+    const userId = await requireViewer(ctx);
+    const profile = await getProfile(ctx, userId);
+    if (!profile) throw new Error("Profile not found — run bootstrap first");
+    const prefs = (profile.preferences ?? {}) as Record<string, unknown>;
+    const a11y = {
+      ...((prefs.accessibility as Record<string, unknown>) ?? {}),
+    };
+    if (args.reduceMotion !== undefined) a11y.reduceMotion = args.reduceMotion;
+    if (args.fontScale !== undefined) {
+      a11y.fontScale = Math.max(0.85, Math.min(1.3, args.fontScale));
+    }
+    await ctx.db.patch(profile._id, {
+      preferences: { ...prefs, accessibility: a11y },
+    });
+  },
+});
+
+// ---------------------------------------------------------------------------
 // setConnections — external profile handles (Twitter/GitHub/etc.) shown on the
 // profile card. Stored in profiles.preferences.connections (capped at 6).
 // ---------------------------------------------------------------------------

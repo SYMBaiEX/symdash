@@ -13,6 +13,7 @@ export type SettingsSectionKey =
   | "appearance"
   | "notifications"
   | "privacy"
+  | "accessibility"
   | "account";
 
 export interface SettingsSectionMeta {
@@ -62,6 +63,13 @@ export const SETTINGS_SECTIONS: SettingsSectionMeta[] = [
     hint: "DMs & presence",
     blurb: "Who can message you and whether your presence is visible.",
     icon: Lucide.ShieldCheck,
+  },
+  {
+    key: "accessibility",
+    label: "Accessibility",
+    hint: "Motion & text size",
+    blurb: "Reduce motion and scale the interface text.",
+    icon: Lucide.Accessibility,
   },
   {
     key: "account",

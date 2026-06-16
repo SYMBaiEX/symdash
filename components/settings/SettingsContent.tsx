@@ -14,6 +14,7 @@ import { WorkspaceSection } from "./WorkspaceSection";
 import { AppearanceSection } from "./AppearanceSection";
 import { NotificationsSection } from "./NotificationsSection";
 import { PrivacySection } from "./PrivacySection";
+import { AccessibilitySection } from "./AccessibilitySection";
 import { AccountSection } from "./AccountSection";
 
 export function SettingsContent({ active }: { active: SettingsSectionKey }) {
@@ -33,6 +34,7 @@ export function SettingsContent({ active }: { active: SettingsSectionKey }) {
         {active === "appearance" && <AppearanceSection />}
         {active === "notifications" && <NotificationsSection />}
         {active === "privacy" && <PrivacySection />}
+        {active === "accessibility" && <AccessibilitySection />}
         {active === "account" && <AccountSection />}
       </motion.div>
     </AnimatePresence>
