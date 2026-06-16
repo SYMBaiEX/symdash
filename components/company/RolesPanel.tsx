@@ -28,6 +28,8 @@ import {
   Bot,
   Crown,
   ChevronRight,
+  ChevronUp,
+  ChevronDown,
   ShieldAlert,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -116,8 +118,27 @@ export function RolesPanel({ companyId }: { companyId: Id<"companies"> }) {
   const summary = useQuery(api.roles.myRoleSummary, { companyId });
 
   const createRole = useMutation(api.roles.createRole);
+  const reorderRoles = useMutation(api.roles.reorderRoles);
 
   const canManage = summary?.canManage ?? false;
+
+  // Move a role up/down in the hierarchy. Only works once roles are persisted
+  // (every row has a real _id); swaps the two and saves the full new order.
+  const moveRole = React.useCallback(
+    (idx: number, dir: -1 | 1) => {
+      const list = roles ?? [];
+      const target = idx + dir;
+      if (target < 0 || target >= list.length) return;
+      if (list.some((r) => !r._id)) return; // unseeded defaults — no reorder
+      const next = [...list];
+      [next[idx], next[target]] = [next[target], next[idx]];
+      void reorderRoles({
+        companyId,
+        orderedRoleIds: next.map((r) => r._id!),
+      }).catch(() => toast.error("Couldn't reorder roles."));
+    },
+    [roles, reorderRoles, companyId],
+  );
 
   const [creating, setCreating] = React.useState(false);
   const [editingId, setEditingId] = React.useState<string | null>(null);
@@ -205,7 +226,7 @@ export function RolesPanel({ companyId }: { companyId: Id<"companies"> }) {
               No roles yet.
             </p>
           ) : (
-            (roles ?? []).map((role) => {
+            (roles ?? []).map((role, idx) => {
               const id = role._id ? String(role._id) : `default:${role.key}`;
               const c = role._id
                 ? counts.get(String(role._id)) ?? { members: 0, agents: 0 }
@@ -234,6 +255,12 @@ export function RolesPanel({ companyId }: { companyId: Id<"companies"> }) {
                   canManage={canManage}
                   assignments={assignments ?? []}
                   onEdit={() => role._id && setEditingId(id)}
+                  onMoveUp={idx > 0 ? () => moveRole(idx, -1) : undefined}
+                  onMoveDown={
+                    idx < (roles ?? []).length - 1
+                      ? () => moveRole(idx, 1)
+                      : undefined
+                  }
                 />
               );
             })
@@ -257,6 +284,8 @@ function RoleCard({
   canManage,
   assignments,
   onEdit,
+  onMoveUp,
+  onMoveDown,
 }: {
   companyId: Id<"companies">;
   role: RoleView;
@@ -265,6 +294,8 @@ function RoleCard({
   canManage: boolean;
   assignments: AssignmentRow[];
   onEdit: () => void;
+  onMoveUp?: () => void;
+  onMoveDown?: () => void;
 }) {
   const swatch = role.color ?? DEFAULT_SWATCH;
   const persisted = role._id != null;
@@ -346,6 +377,28 @@ function RoleCard({
 
         {canManage && persisted && (
           <div className="flex shrink-0 items-center gap-0.5">
+            <div className="flex flex-col">
+              <button
+                type="button"
+                onClick={onMoveUp}
+                disabled={!onMoveUp}
+                aria-label="Move role up"
+                title="Move up"
+                className="flex size-4 items-center justify-center rounded text-muted-foreground/70 transition-colors hover:text-foreground disabled:opacity-30"
+              >
+                <ChevronUp className="size-3.5" aria-hidden />
+              </button>
+              <button
+                type="button"
+                onClick={onMoveDown}
+                disabled={!onMoveDown}
+                aria-label="Move role down"
+                title="Move down"
+                className="flex size-4 items-center justify-center rounded text-muted-foreground/70 transition-colors hover:text-foreground disabled:opacity-30"
+              >
+                <ChevronDown className="size-3.5" aria-hidden />
+              </button>
+            </div>
             <button
               type="button"
               onClick={() => setAssignOpen((o) => !o)}

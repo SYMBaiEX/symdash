@@ -584,6 +584,29 @@ export const myRoleSummary = query({
 // `all` is true for owner/admin tier or an `administrator` role. Resilient.
 // ---------------------------------------------------------------------------
 
+// ---------------------------------------------------------------------------
+// reorderRoles — persist a new hierarchy order (owner/admin only). The client
+// sends the full ordered id list; each role's `order` becomes its index.
+// ---------------------------------------------------------------------------
+
+export const reorderRoles = mutation({
+  args: {
+    companyId: v.id("companies"),
+    orderedRoleIds: v.array(v.id("companyRoles")),
+  },
+  handler: async (ctx, args) => {
+    await requireCompanyRole(ctx, args.companyId, "admin");
+    let order = 0;
+    for (const roleId of args.orderedRoleIds) {
+      const role = await ctx.db.get(roleId);
+      if (role && role.companyId === args.companyId) {
+        await ctx.db.patch(roleId, { order: order++ });
+      }
+    }
+    return { ok: true };
+  },
+});
+
 export const myPermissions = query({
   args: { companyId: v.id("companies") },
   handler: async (
