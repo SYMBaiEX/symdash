@@ -13,6 +13,7 @@ import { RoomMessage } from "./RoomMessage";
 import { ChatComposer } from "./ChatComposer";
 import { MessageSearchDialog } from "./MessageSearchDialog";
 import { PinnedMessagesPanel } from "./PinnedMessagesPanel";
+import { ForwardDialog } from "./ForwardDialog";
 import { ThreadPane } from "./ThreadPane";
 import type { AgentMentionLite, MessageLite } from "./types";
 import { useRoomChat } from "./useRoomChat";
@@ -109,7 +110,11 @@ export function RoomMainPane({
     },
     [createThread],
   );
-  const chat = useRoomChat(canManageMessages, handleCreateThread);
+  // ---- Forwarding ---------------------------------------------------------
+  const [forwardId, setForwardId] = React.useState<Id<"roomMessages"> | null>(
+    null,
+  );
+  const chat = useRoomChat(canManageMessages, handleCreateThread, setForwardId);
 
   // ---- Message search + jump-to-message ----------------------------------
   const router = useRouter();
@@ -507,6 +512,13 @@ export function RoomMainPane({
         threadId={activeThreadId}
         canManageMessages={canManageMessages}
         onClose={() => setActiveThreadId(null)}
+      />
+
+      <ForwardDialog
+        companyId={companyId}
+        messageId={forwardId}
+        open={forwardId !== null}
+        onOpenChange={(o) => !o && setForwardId(null)}
       />
     </section>
   );

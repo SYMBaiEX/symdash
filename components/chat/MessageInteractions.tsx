@@ -12,6 +12,7 @@ import {
   PinOff,
   MessageSquarePlus,
   Flag,
+  Forward,
   CornerUpLeft,
   Download,
   FileText,
@@ -309,6 +310,8 @@ export interface MessageActionHandlers {
   onCreateThread?: () => void;
   /** Report this message to moderators (others' messages only). */
   onReport?: () => void;
+  /** Forward this message to another channel. */
+  onForward?: () => void;
   /** Present only for the viewer's own messages. */
   onEdit?: () => void;
   onDelete?: () => void;
@@ -384,6 +387,16 @@ export function MessageHoverActions({
               label="Create thread"
               onClick={() => {
                 handlers.onCreateThread?.();
+                setMoreOpen(false);
+              }}
+            />
+          )}
+          {handlers.onForward && (
+            <MenuItem
+              icon={Forward}
+              label="Forward"
+              onClick={() => {
+                handlers.onForward?.();
                 setMoreOpen(false);
               }}
             />

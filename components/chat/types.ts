@@ -83,6 +83,8 @@ export interface MessageLite {
   reactions?: ChatReaction[];
   /** Open-Graph link previews resolved server-side after send. */
   embeds?: LinkEmbed[];
+  /** Set when this message was forwarded from another channel. */
+  forwardedFrom?: { roomName: string } | null;
   replyTo?: ChatReplyPreview | null;
   editedAt?: number | null;
   deleted?: boolean;

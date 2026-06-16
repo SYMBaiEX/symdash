@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { motion, useReducedMotion } from "motion/react";
-import { Pin, Ban, MessagesSquare } from "lucide-react";
+import { Pin, Ban, MessagesSquare, Forward } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
   agentHue,
@@ -203,6 +203,18 @@ export const RoomMessage = React.memo(function RoomMessage({
           >
             <Pin className="size-2.5" aria-hidden />
             Pinned
+          </span>
+        )}
+
+        {message.forwardedFrom && !message.deleted && (
+          <span
+            className={cn(
+              "flex items-center gap-1 px-0.5 text-[10px] italic text-muted-foreground",
+              isOwn && "flex-row-reverse",
+            )}
+          >
+            <Forward className="size-2.5" aria-hidden />
+            Forwarded from #{message.forwardedFrom.roomName}
           </span>
         )}
 

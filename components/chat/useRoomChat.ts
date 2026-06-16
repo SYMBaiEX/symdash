@@ -34,6 +34,7 @@ function quickPreview(m: MessageLite): string {
 export function useRoomChat(
   canManageMessages = false,
   onCreateThread?: (parentMessageId: Id<"roomMessages">) => void,
+  onForward?: (messageId: Id<"roomMessages">) => void,
 ) {
   const react = useMutation(api.rooms.reactToRoomMessage);
   const editMessage = useMutation(api.rooms.editRoomMessage);
@@ -88,6 +89,9 @@ export function useRoomChat(
         ...(onCreateThread && !m.deleted && m.kind === "text"
           ? { onCreateThread: () => onCreateThread(m.id) }
           : {}),
+        ...(onForward && !m.deleted
+          ? { onForward: () => onForward(m.id) }
+          : {}),
         // You can report anyone else's message (not your own).
         ...(!isOwn && !m.deleted
           ? {
@@ -114,7 +118,7 @@ export function useRoomChat(
         ...(canDelete ? { onDelete: doDelete } : {}),
       };
     },
-    [react, setPinned, deleteMessage, reportMessage, canManageMessages, onCreateThread],
+    [react, setPinned, deleteMessage, reportMessage, canManageMessages, onCreateThread, onForward],
   );
 
   const saveEdit = React.useCallback(async () => {

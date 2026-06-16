@@ -832,6 +832,9 @@ export const listMessages = query({
           embeds: deleted
             ? []
             : ((m.meta as { embeds?: unknown[] } | undefined)?.embeds ?? []),
+          forwardedFrom:
+            (m.meta as { forwardedFrom?: { roomName: string } } | undefined)
+              ?.forwardedFrom ?? null,
           replyTo,
           editedAt: m.editedAt ?? null,
           deleted,
@@ -1857,6 +1860,62 @@ export const bulkDeleteRoomMessages = mutation({
       deleted += 1;
     }
     return { deleted };
+  },
+});
+
+/**
+ * Forward a message to another channel (Discord-style). Requires access to both
+ * the source and target channels. Copies content + attachments and stamps
+ * meta.forwardedFrom so the UI shows a "Forwarded" header.
+ */
+export const forwardMessage = mutation({
+  args: {
+    messageId: v.id("roomMessages"),
+    targetRoomId: v.id("chatRooms"),
+  },
+  handler: async (
+    ctx,
+    args,
+  ): Promise<{ messageId: Id<"roomMessages">; roomId: Id<"chatRooms"> }> => {
+    const src = await ctx.db.get(args.messageId);
+    if (!src) throw new Error("Message not found");
+    const srcRoom = await ctx.db.get(src.roomId);
+    if (!srcRoom) throw new Error("Source channel not found");
+    const srcAccess = await tryCompany(ctx, srcRoom.companyId);
+    if (!srcAccess || !(await viewerCanAccessChannel(ctx, srcRoom))) {
+      throw new Error("No access to the source message");
+    }
+    const target = await ctx.db.get(args.targetRoomId);
+    if (!target) throw new Error("Target channel not found");
+    const tAccess = await tryCompany(ctx, target.companyId);
+    if (!tAccess || !(await viewerCanAccessChannel(ctx, target))) {
+      throw new Error("No access to the target channel");
+    }
+    const userId = tAccess.userId;
+    const content = src.deletedAt != null ? "" : src.content;
+    const attachments = src.deletedAt != null ? [] : src.attachments ?? [];
+    const ts = now();
+    const messageId = await ctx.db.insert("roomMessages", {
+      roomId: args.targetRoomId,
+      companyId: target.companyId,
+      authorType: "user",
+      authorUserId: userId,
+      content,
+      ...(attachments.length ? { attachments } : {}),
+      mentions: [],
+      routedToAgentIds: [],
+      kind: "text",
+      meta: { forwardedFrom: { roomName: srcRoom.name } },
+      createdAt: ts,
+    });
+    await touchRoomImpl(
+      ctx,
+      args.targetRoomId,
+      previewText(content, attachments.length, false),
+      ts,
+      userId,
+    );
+    return { messageId, roomId: args.targetRoomId };
   },
 });
 
