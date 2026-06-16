@@ -72,6 +72,93 @@ function parseMentions(
   return hits;
 }
 
+/**
+ * Fan notifications out to HUMANS mentioned in a channel message: @everyone /
+ * @here (gated on the `mention_everyone` permission), @username (exact handle),
+ * and @RoleName for mentionable roles. Skips the sender. Best-effort + bounded.
+ */
+async function fanOutHumanMentions(
+  ctx: MutationCtx,
+  room: Doc<"chatRooms">,
+  content: string,
+  senderUserId: Id<"users">,
+  messageId: Id<"roomMessages">,
+): Promise<void> {
+  const handles = (content.match(/@([\w-]+)/g) ?? []).map((t) =>
+    t.slice(1).toLowerCase(),
+  );
+  if (handles.length === 0) return;
+  // Raw handles match usernames (which keep _ / -); tokenized match @everyone +
+  // role names (which compare via the alphanumeric tokenize rule).
+  const rawTokens = new Set(handles);
+  const tokens = new Set(handles.map((h) => tokenize(h)));
+
+  const link = `/company/${room.companyId}?view=room&room=${room._id}&msg=${messageId}`;
+  const targets = new Set<string>();
+  const add = (uid: Id<"users">) => {
+    if (String(uid) !== String(senderUserId)) targets.add(String(uid));
+  };
+
+  // @everyone / @here — only when the sender may mention everyone.
+  if (
+    (tokens.has("everyone") || tokens.has("here")) &&
+    (await hasCompanyPermission(ctx, room.companyId, "mention_everyone"))
+  ) {
+    await ctx.scheduler.runAfter(0, internal.notifications.createForCompanyMembers, {
+      companyId: room.companyId,
+      type: "mentions",
+      title: `@everyone in #${room.name}`,
+      body: content.slice(0, 140),
+      level: "info",
+      link,
+      roomId: room._id,
+      mention: true,
+    });
+  }
+
+  // @username (exact handle).
+  for (const handle of rawTokens) {
+    if (handle === "everyone" || handle === "here") continue;
+    const profile = await ctx.db
+      .query("profiles")
+      .withIndex("by_username", (q) => q.eq("username", handle))
+      .unique();
+    if (profile) add(profile.userId);
+  }
+
+  // @RoleName for mentionable roles.
+  const roles = await ctx.db
+    .query("companyRoles")
+    .withIndex("by_company", (q) => q.eq("companyId", room.companyId))
+    .collect();
+  for (const role of roles) {
+    if (!role.mentionable) continue;
+    if (tokens.has(tokenize(role.name)) || tokens.has(tokenize(role.key))) {
+      const holders = await ctx.db
+        .query("roleAssignments")
+        .withIndex("by_role", (q) => q.eq("roleId", role._id))
+        .collect();
+      for (const h of holders) if (h.userId) add(h.userId);
+    }
+  }
+
+  // One personal notification per mentioned human (cap to avoid runaway fan-out).
+  let sent = 0;
+  for (const uidStr of targets) {
+    if (sent >= 50) break;
+    await ctx.scheduler.runAfter(0, internal.notifications.create, {
+      userId: uidStr as Id<"users">,
+      companyId: room.companyId,
+      type: "mentions",
+      title: `You were mentioned in #${room.name}`,
+      body: content.slice(0, 140),
+      level: "info",
+      link,
+    });
+    sent += 1;
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Role-gated channels — visibility + access
 //
@@ -1551,6 +1638,11 @@ export const send = mutation({
         userId,
         lastReadAt: ts,
       });
+
+    // Notify any humans mentioned (@everyone/@here/@username/@RoleName).
+    if (content.includes("@")) {
+      await fanOutHumanMentions(ctx, room, content, userId, messageId);
+    }
 
     // Schedule a reply from each routed agent (staggered so they don't all
     // land in the same instant — feels like a room, not a broadcast). With the
