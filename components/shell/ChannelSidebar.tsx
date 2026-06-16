@@ -1798,21 +1798,41 @@ function RenameChannelBody({
   onOpenChange: (open: boolean) => void;
 }) {
   const renameRoom = useMutation(api.rooms.renameRoom);
+  const room = useQuery(api.rooms.getRoom, { roomId }) as
+    | { topic: string | null; announcement?: boolean; kind: string }
+    | null
+    | undefined;
   const [value, setValue] = React.useState(currentName);
+  const [topic, setTopic] = React.useState("");
+  const [announcement, setAnnouncement] = React.useState(false);
   const [saving, setSaving] = React.useState(false);
 
+  // Seed topic/announcement from the room once it loads (render-time, no effect).
+  const [seeded, setSeeded] = React.useState(false);
+  if (!seeded && room) {
+    setTopic(room.topic ?? "");
+    setAnnouncement(Boolean(room.announcement));
+    setSeeded(true);
+  }
+  const isText = !room || room.kind === "topic" || room.kind === "general";
+
   const trimmed = value.trim();
-  const canSave = !!trimmed && trimmed !== currentName && !saving;
+  const canSave = !!trimmed && !saving;
 
   const save = async () => {
     if (!canSave) return;
     setSaving(true);
     try {
-      await renameRoom({ roomId, name: trimmed });
-      toast.success(`Renamed to #${trimmed}`);
+      await renameRoom({
+        roomId,
+        name: trimmed,
+        topic,
+        announcement: isText ? announcement : undefined,
+      });
+      toast.success("Channel updated");
       onOpenChange(false);
     } catch {
-      toast.error("Couldn't rename the channel.");
+      toast.error("Couldn't update the channel.");
       setSaving(false);
     }
   };
@@ -1824,14 +1844,14 @@ function RenameChannelBody({
           <span className="flex size-7 items-center justify-center rounded-xl bg-primary/15 ring-1 ring-primary/25">
             <Pencil className="size-3.5 text-primary" />
           </span>
-          Rename channel
+          Edit channel
         </DialogTitle>
         <DialogDescription className="text-xs text-muted-foreground">
-          Everyone in the server sees the new name.
+          Update the name, topic{isText ? ", and posting rules" : ""}.
         </DialogDescription>
       </DialogHeader>
 
-      <div className="px-5 py-4">
+      <div className="space-y-3 px-5 py-4">
         <div className="glass-inset flex h-10 items-center gap-2 rounded-xl px-3 focus-within:ring-1 focus-within:ring-primary/45">
           <Hash className="size-4 shrink-0 text-muted-foreground" aria-hidden />
           <input
@@ -1850,6 +1870,33 @@ function RenameChannelBody({
             className="h-full flex-1 bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground/50"
           />
         </div>
+        <textarea
+          value={topic}
+          onChange={(e) => setTopic(e.target.value)}
+          maxLength={300}
+          rows={2}
+          placeholder="Channel topic (optional)"
+          aria-label="Channel topic"
+          className="glass-inset w-full resize-none rounded-xl px-3 py-2 text-sm text-foreground outline-none placeholder:text-muted-foreground/50 focus-visible:ring-1 focus-visible:ring-primary/45"
+        />
+        {isText && (
+          <label className="flex cursor-pointer items-center gap-2.5 rounded-xl bg-muted/20 px-3 py-2.5">
+            <input
+              type="checkbox"
+              checked={announcement}
+              onChange={(e) => setAnnouncement(e.target.checked)}
+              className="size-4 accent-primary"
+            />
+            <span className="min-w-0 flex-1">
+              <span className="block text-sm text-foreground">
+                Announcement channel
+              </span>
+              <span className="block text-[11px] text-muted-foreground">
+                Only moderators can post; everyone else reads.
+              </span>
+            </span>
+          </label>
+        )}
       </div>
 
       <div className="flex items-center justify-end gap-3 border-t border-border/60 px-5 py-3.5">

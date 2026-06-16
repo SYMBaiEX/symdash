@@ -940,6 +940,11 @@ export default defineSchema({
     ),
     name: v.string(),
     topic: v.optional(v.string()),
+    /**
+     * Announcement channel (text): only members with manage_channels (admins)
+     * can post; everyone else reads. Enforced in rooms.send.
+     */
+    announcement: v.optional(v.boolean()),
     /** Set for kind === "task": the task this room mirrors. */
     taskId: v.optional(v.id("tasks")),
     /** Set for kind === "dm": the single agent on the other side. */

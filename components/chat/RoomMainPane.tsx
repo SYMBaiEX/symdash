@@ -5,13 +5,14 @@ import { useRouter, useSearchParams, usePathname } from "next/navigation";
 import { motion, useReducedMotion } from "motion/react";
 import { toast } from "sonner";
 import { useQuery, useMutation } from "convex/react";
-import { Hash, Users, MessagesSquare, Loader2, Sparkles, ChevronUp, Search } from "lucide-react";
+import { Hash, Users, MessagesSquare, Loader2, Sparkles, ChevronUp, Search, Pin, Megaphone } from "lucide-react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { cn } from "@/lib/utils";
 import { RoomMessage } from "./RoomMessage";
 import { ChatComposer } from "./ChatComposer";
 import { MessageSearchDialog } from "./MessageSearchDialog";
+import { PinnedMessagesPanel } from "./PinnedMessagesPanel";
 import { ThreadPane } from "./ThreadPane";
 import type { AgentMentionLite, MessageLite } from "./types";
 import { useRoomChat } from "./useRoomChat";
@@ -222,8 +223,14 @@ export function RoomMainPane({
           {loadingRoom ? (
             <div className="h-4 w-32 animate-pulse rounded bg-muted/50" />
           ) : (
-            <p className="truncate text-sm font-semibold text-foreground sm:text-base">
-              {room?.name ?? "Channel"}
+            <p className="flex items-center gap-1.5 truncate text-sm font-semibold text-foreground sm:text-base">
+              <span className="truncate">{room?.name ?? "Channel"}</span>
+              {room?.announcement && (
+                <span className="inline-flex shrink-0 items-center gap-1 rounded bg-primary/15 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-primary">
+                  <Megaphone className="size-2.5" aria-hidden />
+                  Announcement
+                </span>
+              )}
             </p>
           )}
           {room?.topic ? (
@@ -232,6 +239,21 @@ export function RoomMainPane({
             <div className="mt-1 h-3 w-44 animate-pulse rounded bg-muted/40" />
           ) : null}
         </div>
+
+        {roomId && (
+          <PinnedMessagesPanel
+            roomId={roomId}
+            onJump={(messageId) => onJump(roomId, messageId)}
+          >
+            <button
+              type="button"
+              aria-label="Pinned messages"
+              className="flex size-10 shrink-0 items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-muted/40 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+            >
+              <Pin className="size-4.5" aria-hidden />
+            </button>
+          </PinnedMessagesPanel>
+        )}
 
         <button
           type="button"

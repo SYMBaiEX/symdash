@@ -464,6 +464,7 @@ export const getRoom = query({
       kind: room.kind,
       name: room.name,
       topic: room.topic ?? null,
+      announcement: room.announcement ?? false,
       taskId: room.taskId ?? null,
       status: room.status,
       /** Role gate (null when open). Lets the channel header show a lock. */
@@ -1167,14 +1168,72 @@ export const reorderRooms = mutation({
  * channel can never end up nameless.
  */
 export const renameRoom = mutation({
-  args: { roomId: v.id("chatRooms"), name: v.string() },
+  args: {
+    roomId: v.id("chatRooms"),
+    name: v.string(),
+    topic: v.optional(v.string()),
+    announcement: v.optional(v.boolean()),
+  },
   handler: async (ctx, args) => {
     const room = await ctx.db.get(args.roomId);
     if (!room) return;
     await requireCompanyRole(ctx, room.companyId, "admin");
+    const patch: Partial<Doc<"chatRooms">> = { updatedAt: now() };
     const name = args.name.trim();
-    if (!name || name === room.name) return;
-    await ctx.db.patch(args.roomId, { name, updatedAt: now() });
+    if (name && name !== room.name) patch.name = name;
+    if (args.topic !== undefined) patch.topic = args.topic.trim().slice(0, 300) || undefined;
+    if (args.announcement !== undefined) patch.announcement = args.announcement;
+    await ctx.db.patch(args.roomId, patch);
+  },
+});
+
+// ---------------------------------------------------------------------------
+// listPinnedMessages — pinned messages for the channel's Pins panel. Lightly
+// hydrated (author name + content snippet). Resilient.
+// ---------------------------------------------------------------------------
+
+export const listPinnedMessages = query({
+  args: { roomId: v.id("chatRooms") },
+  handler: async (ctx, args) => {
+    const room = await ctx.db.get(args.roomId);
+    if (!room) return [];
+    const access = await tryCompany(ctx, room.companyId);
+    if (!access) return [];
+    if (!(await viewerCanAccessChannel(ctx, room))) return [];
+
+    const rows = (
+      await ctx.db
+        .query("roomMessages")
+        .withIndex("by_room", (q) => q.eq("roomId", args.roomId))
+        .collect()
+    ).filter((m) => m.pinnedAt != null && m.deletedAt == null);
+
+    const out = await Promise.all(
+      rows.map(async (m) => {
+        let authorName = "System";
+        if (m.authorAgentId) {
+          authorName = (await ctx.db.get(m.authorAgentId))?.name ?? "Agent";
+        } else if (m.authorType === "user" && m.authorUserId) {
+          const profile = await ctx.db
+            .query("profiles")
+            .withIndex("by_user", (q) => q.eq("userId", m.authorUserId!))
+            .unique();
+          const user = await ctx.db.get(m.authorUserId);
+          authorName =
+            profile?.displayName ||
+            (user as { name?: string; email?: string } | null)?.name ||
+            "User";
+        }
+        return {
+          id: m._id,
+          authorName,
+          content: m.content,
+          createdAt: m.createdAt,
+          pinnedAt: m.pinnedAt ?? 0,
+        };
+      }),
+    );
+    return out.sort((a, b) => b.pinnedAt - a.pinnedAt);
   },
 });
 
@@ -1375,6 +1434,13 @@ export const send = mutation({
     // (or is an admin). Friendly message — the client can surface it as a toast.
     if (!(await viewerCanAccessChannel(ctx, room))) {
       throw new Error("You don't have access to this channel.");
+    }
+    // Announcement channel: only managers (manage_channels / admin) may post.
+    if (
+      room.announcement &&
+      !(await hasCompanyPermission(ctx, room.companyId, "manage_channels"))
+    ) {
+      throw new Error("Only moderators can post in an announcement channel.");
     }
     // Per-channel override: a read-only / restricted channel can deny posting.
     if (!(await resolveChannelPermission(ctx, room, "send_messages", true))) {
