@@ -104,6 +104,7 @@ export function UserDmTranscript({
   const setPinned = useMutation(api.directMessages.setDirectMessagePinned);
   const typing = useTypingPing("dm", threadId);
   const markRead = useMutation(api.directMessages.markDirectRead);
+  const setDmMute = useMutation(api.directMessages.setDmMute);
   const uploads = useAttachmentUploads();
 
   const [draft, setDraft] = React.useState("");
@@ -154,6 +155,7 @@ export function UserDmTranscript({
   }, [threadId, lastId, markRead]);
 
   const name = thread?.name ?? fallbackName ?? "Direct message";
+  const dmMuted = (thread as { muted?: boolean } | null | undefined)?.muted ?? false;
   const hue = agentHue(String(thread?.otherUserId ?? threadId));
   const online = isOnline(thread?.lastActiveAt ?? null, now);
   const loading = data === undefined;
@@ -307,6 +309,29 @@ export function UserDmTranscript({
             {thread?.username ? ` · @${thread.username}` : ""}
           </p>
         </div>
+        <button
+          type="button"
+          onClick={() =>
+            void setDmMute({ threadId, muted: !dmMuted })
+              .then(() => toast.success(dmMuted ? "Unmuted" : "Muted"))
+              .catch(() => toast.error("Couldn't update mute."))
+          }
+          aria-label={dmMuted ? "Unmute conversation" : "Mute conversation"}
+          aria-pressed={dmMuted}
+          title={dmMuted ? "Unmute" : "Mute"}
+          className={cn(
+            "tactile flex size-9 shrink-0 items-center justify-center rounded-xl transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+            dmMuted
+              ? "text-primary"
+              : "text-muted-foreground hover:bg-muted/50 hover:text-foreground",
+          )}
+        >
+          {dmMuted ? (
+            <Lucide.BellOff className="size-4" />
+          ) : (
+            <Lucide.Bell className="size-4" />
+          )}
+        </button>
         <DmCallControls target={{ scope: "dm", id: threadId }} title={name} />
       </header>
 

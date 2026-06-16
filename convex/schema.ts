@@ -1246,6 +1246,15 @@ export default defineSchema({
     .index("by_thread_user", ["threadId", "userId"])
     .index("by_user", ["userId"]),
 
+  /** Per-(user, DM thread) mute. A row = muted (no DM notifications). */
+  dmMutes: defineTable({
+    userId: v.id("users"),
+    threadId: v.id("directThreads"),
+    createdAt: v.number(),
+  })
+    .index("by_user_thread", ["userId", "threadId"])
+    .index("by_user", ["userId"]),
+
   // -------------------------------------------------------------------------
   // Group DMs (Discord-style multi-person direct messages). Workspace-global,
   // independent of servers/agents. Members are arbitrary users (friends).

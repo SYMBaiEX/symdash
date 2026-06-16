@@ -75,6 +75,33 @@ export const ensureDirectThread = mutation({
 });
 
 // ---------------------------------------------------------------------------
+// setDmMute — mute/unmute a DM thread for the viewer (suppresses DM pings).
+// ---------------------------------------------------------------------------
+
+export const setDmMute = mutation({
+  args: { threadId: v.id("directThreads"), muted: v.boolean() },
+  handler: async (ctx, args) => {
+    const viewer = await requireViewer(ctx);
+    const existing = await ctx.db
+      .query("dmMutes")
+      .withIndex("by_user_thread", (q) =>
+        q.eq("userId", viewer).eq("threadId", args.threadId),
+      )
+      .unique();
+    if (args.muted && !existing) {
+      await ctx.db.insert("dmMutes", {
+        userId: viewer,
+        threadId: args.threadId,
+        createdAt: now(),
+      });
+    } else if (!args.muted && existing) {
+      await ctx.db.delete(existing._id);
+    }
+    return { ok: true };
+  },
+});
+
+// ---------------------------------------------------------------------------
 // listDirectThreads — the viewer's user DM conversations (other party + unread).
 // ---------------------------------------------------------------------------
 
@@ -101,6 +128,11 @@ export const listDirectThreads = query({
     const lastReadByThread = new Map<string, number>(
       reads.map((r) => [String(r.threadId), r.lastReadAt]),
     );
+    const mutes = await ctx.db
+      .query("dmMutes")
+      .withIndex("by_user", (q) => q.eq("userId", viewer))
+      .collect();
+    const mutedThreads = new Set(mutes.map((m) => String(m.threadId)));
 
     const out = await Promise.all(
       threads.map(async (t) => {
@@ -118,6 +150,7 @@ export const listDirectThreads = query({
           lastMessageAt,
           lastMessagePreview: t.lastMessagePreview ?? null,
           messageCount: t.messageCount,
+          muted: mutedThreads.has(String(t._id)),
           unread:
             (t.lastMessageAt ?? 0) > (lastReadByThread.get(String(t._id)) ?? 0) &&
             String(t.lastMessageByUserId ?? "") !== String(viewer),
@@ -235,6 +268,14 @@ export const listDirectMessages = query({
         username: otherCard.username,
         avatarUrl: otherCard.avatarUrl,
         lastActiveAt: otherCard.lastActiveAt,
+        muted: Boolean(
+          await ctx.db
+            .query("dmMutes")
+            .withIndex("by_user_thread", (q) =>
+              q.eq("userId", viewer).eq("threadId", thread._id),
+            )
+            .unique(),
+        ),
       },
       messages,
     };
@@ -303,18 +344,26 @@ export const sendDirectMessage = mutation({
         lastReadAt: ts,
       });
 
-    // Ping the recipient (bell + web push).
+    // Ping the recipient (bell + web push) unless they muted this thread.
     const other =
       String(thread.userAId) === String(viewer) ? thread.userBId : thread.userAId;
-    const sender = await userCard(ctx, viewer);
-    await ctx.scheduler.runAfter(0, internal.notifications.create, {
-      userId: other,
-      type: "dm",
-      title: sender.name,
-      body: preview.slice(0, 140),
-      level: "info" as const,
-      link: `/dms?thread=${args.threadId}`,
-    });
+    const muted = await ctx.db
+      .query("dmMutes")
+      .withIndex("by_user_thread", (q) =>
+        q.eq("userId", other).eq("threadId", args.threadId),
+      )
+      .unique();
+    if (!muted) {
+      const sender = await userCard(ctx, viewer);
+      await ctx.scheduler.runAfter(0, internal.notifications.create, {
+        userId: other,
+        type: "dm",
+        title: sender.name,
+        body: preview.slice(0, 140),
+        level: "info" as const,
+        link: `/dms?thread=${args.threadId}`,
+      });
+    }
 
     return { messageId };
   },
