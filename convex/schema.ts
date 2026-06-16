@@ -1733,6 +1733,20 @@ export default defineSchema({
     .index("by_company", ["companyId"])
     .index("by_company_status", ["companyId", "status"]),
 
+  /**
+   * Custom server emoji (Discord-style). Referenced in messages as `:name:` and
+   * rendered as an image. `name` is lowercased + unique per company.
+   */
+  companyEmoji: defineTable({
+    companyId: v.id("companies"),
+    name: v.string(),
+    storageId: v.id("_storage"),
+    createdByUserId: v.id("users"),
+    createdAt: v.number(),
+  })
+    .index("by_company", ["companyId"])
+    .index("by_company_name", ["companyId", "name"]),
+
   /** Shareable invite links to a company ("server"). */
   companyInvites: defineTable({
     code: v.string(),

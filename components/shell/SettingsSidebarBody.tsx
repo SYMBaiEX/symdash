@@ -21,6 +21,7 @@ import {
   Building2,
   Users,
   Shield,
+  Smile,
   Ticket,
   Ban,
   Flag,
@@ -37,6 +38,7 @@ type SectionKey =
   | "overview"
   | "members"
   | "roles"
+  | "emoji"
   | "invites"
   | "bans"
   | "reports"
@@ -58,6 +60,7 @@ const NAV: NavItem[] = [
   { key: "overview", label: "Overview", hint: "Name, icon & visibility", icon: Building2 },
   { key: "members", label: "Members", hint: "People in this server", icon: Users },
   { key: "roles", label: "Roles", hint: "Permissions & color tags", icon: Shield },
+  { key: "emoji", label: "Emoji", hint: "Custom server emoji", icon: Smile },
   { key: "invites", label: "Invites", hint: "Share & revoke links", icon: Ticket },
   {
     key: "bans",

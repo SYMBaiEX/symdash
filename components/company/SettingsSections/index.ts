@@ -13,6 +13,7 @@ export type MemberRole = "owner" | "admin" | "member" | "guest";
 export { OverviewSection } from "./OverviewSection";
 export { MembersSection } from "./MembersSection";
 export { RolesSection } from "./RolesSection";
+export { EmojiSection } from "./EmojiSection";
 export { InvitesSection } from "./InvitesSection";
 export { BansSection } from "./BansSection";
 export { ReportsSection } from "./ReportsSection";

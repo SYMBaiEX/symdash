@@ -30,6 +30,7 @@ import { useUIStore } from "@/lib/store";
 import { ChannelSidebar } from "@/components/shell/ChannelSidebar";
 import { RoomMainPane } from "@/components/chat/RoomMainPane";
 import { ForumPane } from "@/components/chat/ForumPane";
+import { ServerEmojiProvider } from "@/components/chat/EmojiContext";
 import { TaskRoomPane } from "@/components/tasks/TaskRoomPane";
 import { VoiceStage } from "@/components/voice/VoiceStage";
 import { MembersPanel } from "@/components/chat/MembersPanel";
@@ -414,6 +415,7 @@ export default function CompanyPage() {
   const isRoomView = view === "room";
 
   return (
+    <ServerEmojiProvider companyId={companyId}>
     <ArtifactViewerProvider value={artifacts}>
     <div className="flex min-h-0 w-full flex-1 overflow-hidden sm:gap-2.5 sm:p-2.5">
       {/* ── Column 2: Channel sidebar (full-width on mobile when browsing) ── */}
@@ -551,5 +553,6 @@ export default function CompanyPage() {
       )}
     </div>
     </ArtifactViewerProvider>
+    </ServerEmojiProvider>
   );
 }

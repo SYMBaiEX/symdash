@@ -6,6 +6,7 @@ import remarkGfm from "remark-gfm";
 
 import { cn } from "@/lib/utils";
 import { openMediaViewer } from "@/components/common/MediaViewer";
+import { useEmojiMap } from "./EmojiContext";
 
 // ---------------------------------------------------------------------------
 // Markdown — a safe, Starlight-themed Markdown renderer for agent chat text.
@@ -262,7 +263,8 @@ const components: Components = {
 // components below. Code spans, code blocks, and links are left untouched.
 // ---------------------------------------------------------------------------
 
-const CHAT_TOKEN_RE = /(\|\|[^|]+\|\||@everyone\b|@here\b|@[A-Za-z0-9_-]+)/g;
+const CHAT_TOKEN_RE =
+  /(\|\|[^|]+\|\||@everyone\b|@here\b|@[A-Za-z0-9_-]+|:[a-z0-9_]+:)/g;
 
 type MdNode = {
   type: string;
@@ -272,7 +274,11 @@ type MdNode = {
 };
 
 function splitChatText(value: string): MdNode[] {
-  if (!value.includes("@") && !value.includes("||")) {
+  if (
+    !value.includes("@") &&
+    !value.includes("||") &&
+    !value.includes(":")
+  ) {
     return [{ type: "text", value }];
   }
   const out: MdNode[] = [];
@@ -286,6 +292,13 @@ function splitChatText(value: string): MdNode[] {
         type: "spoiler",
         data: { hName: "spoiler" },
         children: [{ type: "text", value: tok.slice(2, -2) }],
+      });
+    } else if (tok.startsWith(":")) {
+      // :name: — resolved to a custom-emoji image by EmojiSpan, else literal.
+      out.push({
+        type: "emoji",
+        data: { hName: "emoji" },
+        children: [{ type: "text", value: tok.slice(1, -1) }],
       });
     } else {
       out.push({
@@ -359,10 +372,27 @@ function MentionSpan({ children }: { children?: React.ReactNode }) {
   );
 }
 
+function EmojiSpan({ children }: { children?: React.ReactNode }) {
+  const name = React.Children.toArray(children).join("");
+  const map = useEmojiMap();
+  const url = map?.get(name);
+  if (!url) return <>:{name}:</>;
+  return (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img
+      src={url}
+      alt={`:${name}:`}
+      title={`:${name}:`}
+      className="inline-block size-5 align-text-bottom"
+    />
+  );
+}
+
 const chatComponents = {
   ...components,
   spoiler: SpoilerSpan,
   mention: MentionSpan,
+  emoji: EmojiSpan,
 } as unknown as Components;
 
 function MarkdownImpl({

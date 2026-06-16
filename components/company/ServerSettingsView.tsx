@@ -26,6 +26,7 @@ import {
   Ticket,
   TriangleAlert,
   Settings,
+  Smile,
   Ban,
   Flag,
   ScrollText,
@@ -40,6 +41,7 @@ import {
   OverviewSection,
   MembersSection,
   RolesSection,
+  EmojiSection,
   InvitesSection,
   BansSection,
   ReportsSection,
@@ -56,6 +58,7 @@ export type SettingsSection =
   | "overview"
   | "members"
   | "roles"
+  | "emoji"
   | "invites"
   | "bans"
   | "reports"
@@ -80,6 +83,11 @@ const SECTIONS: Record<
     title: "Roles",
     description: "Color-coded roles + permissions for members and agents.",
     icon: Shield,
+  },
+  emoji: {
+    title: "Emoji",
+    description: "Upload custom emoji your members can use as :name: in chat.",
+    icon: Smile,
   },
   invites: {
     title: "Invites",
@@ -187,6 +195,9 @@ export function ServerSettingsView({
             <div className="flex min-h-[28rem] flex-col">
               <RolesSection companyId={companyId} />
             </div>
+          )}
+          {section === "emoji" && (
+            <EmojiSection companyId={companyId} canManage={canManage} />
           )}
           {section === "invites" && (
             <InvitesSection companyId={companyId} canManage={canManage} />
