@@ -1662,6 +1662,17 @@ export default defineSchema({
   }).index("by_user_meeting", ["userId", "meetingId"]),
 
   /**
+   * Fixed-window rate-limit counters for expensive/abusable actions (AI plan
+   * generation, workflow test runs, invite-link minting). One row per
+   * `key` = `${action}:${subjectId}`; see convex/lib/rateLimit.ts.
+   */
+  rateLimits: defineTable({
+    key: v.string(),
+    windowStart: v.number(),
+    count: v.number(),
+  }).index("by_key", ["key"]),
+
+  /**
    * Post-call AI summaries (RealtimeKit `summarize_on_end` → webhook). Stored
    * per call target so the conversation can surface "what was discussed".
    */

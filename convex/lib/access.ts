@@ -37,7 +37,17 @@ export async function getViewerId(ctx: AnyCtx): Promise<Id<"users"> | null> {
     .query("authIdentities")
     .withIndex("by_workos", (q) => q.eq("workosId", identity.subject))
     .unique();
-  return link?.userId ?? null;
+  const userId = link?.userId ?? null;
+  if (!userId) return null;
+  // Banned users are treated as signed-out EVERYWHERE — this single choke point
+  // means reads return empty and writes throw (via requireViewer/requireCompany),
+  // so a ban can't be bypassed by calling a function that only uses getViewerId.
+  const profile = await ctx.db
+    .query("profiles")
+    .withIndex("by_user", (q) => q.eq("userId", userId))
+    .unique();
+  if (profile?.bannedAt) return null;
+  return userId;
 }
 
 /** Require an authenticated user; throws if signed out. */

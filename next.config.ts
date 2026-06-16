@@ -18,6 +18,16 @@ const nextConfig: NextConfig = {
           { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
           // SAMEORIGIN (not DENY): the app embeds RealtimeKit media surfaces.
           { key: "X-Frame-Options", value: "SAMEORIGIN" },
+          // Force HTTPS for 2y incl. subdomains (the app is HTTPS-only on Vercel).
+          {
+            key: "Strict-Transport-Security",
+            value: "max-age=63072000; includeSubDomains; preload",
+          },
+          // Lock down powerful features we don't use (defense-in-depth).
+          {
+            key: "Permissions-Policy",
+            value: "geolocation=(), payment=(), usb=(), magnetometer=()",
+          },
         ],
       },
       {
