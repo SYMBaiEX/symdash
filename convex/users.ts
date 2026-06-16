@@ -191,6 +191,35 @@ export const updateProfile = mutation({
 });
 
 // ---------------------------------------------------------------------------
+// setConnections — external profile handles (Twitter/GitHub/etc.) shown on the
+// profile card. Stored in profiles.preferences.connections (capped at 6).
+// ---------------------------------------------------------------------------
+
+export const setConnections = mutation({
+  args: {
+    connections: v.array(
+      v.object({ platform: v.string(), handle: v.string() }),
+    ),
+  },
+  handler: async (ctx, args) => {
+    const userId = await requireViewer(ctx);
+    const profile = await getProfile(ctx, userId);
+    if (!profile) throw new Error("Profile not found — run bootstrap first");
+    const clean = args.connections
+      .map((c) => ({
+        platform: c.platform.trim().slice(0, 24),
+        handle: c.handle.trim().slice(0, 80),
+      }))
+      .filter((c) => c.platform && c.handle)
+      .slice(0, 6);
+    const prefs = (profile.preferences ?? {}) as Record<string, unknown>;
+    await ctx.db.patch(profile._id, {
+      preferences: { ...prefs, connections: clean },
+    });
+  },
+});
+
+// ---------------------------------------------------------------------------
 // setPrivacyPrefs — who can DM me + whether my presence is visible. Stored in
 // profiles.preferences.privacy (merged, not clobbered). Enforced in
 // directMessages.ensureDirectThread + friends.publicPresence.

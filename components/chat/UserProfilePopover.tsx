@@ -218,6 +218,24 @@ export function UserProfilePopover({
                     {card.mutualServers === 1 ? "" : "s"}
                   </p>
                 )}
+                {card.connections && card.connections.length > 0 && (
+                  <div>
+                    <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/70">
+                      Connections
+                    </p>
+                    <div className="mt-1 flex flex-wrap gap-1">
+                      {card.connections.map((c, i) => (
+                        <span
+                          key={i}
+                          className="rounded-md bg-muted/40 px-1.5 py-0.5 text-[10px] text-foreground/85"
+                        >
+                          <span className="font-medium capitalize">{c.platform}</span>{" "}
+                          {c.handle}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* Actions */}

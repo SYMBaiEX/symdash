@@ -539,6 +539,9 @@ export const getUserCard = query({
       pronouns: profile?.pronouns ?? null,
       isBot: profile?.isBot ?? false,
       isStaff: profile?.role === "admin",
+      connections:
+        ((profile?.preferences as { connections?: { platform: string; handle: string }[] } | undefined)
+          ?.connections ?? []),
       memberSince: user._creationTime,
       presenceMode: presence.presenceMode,
       lastActiveAt: presence.lastActiveAt,

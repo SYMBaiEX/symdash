@@ -24,6 +24,7 @@ import * as Lucide from "lucide-react";
 
 import { announce } from "@/lib/announce";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -209,6 +210,7 @@ export function ProfileSection() {
   }
 
   return (
+    <>
     <SettingsCard>
       <SettingsCardHead
         icon={Lucide.User}
@@ -366,6 +368,161 @@ export function ProfileSection() {
             </div>
           </div>
         )}
+      </SettingsCardBody>
+    </SettingsCard>
+    <ProfileExtras />
+    </>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// ProfileExtras — About Me + pronouns + external connections. Self-contained
+// (its own state + save) so it doesn't entangle the identity edit buffers.
+// ---------------------------------------------------------------------------
+
+const CONNECTION_PLATFORMS = [
+  "twitter",
+  "github",
+  "youtube",
+  "twitch",
+  "instagram",
+  "website",
+];
+
+function ProfileExtras() {
+  const viewer = useQuery(api.users.viewer);
+  const updateProfile = useMutation(api.users.updateProfile);
+  const setConnections = useMutation(api.users.setConnections);
+
+  const [bio, setBio] = useState("");
+  const [pronouns, setPronouns] = useState("");
+  const [connections, setConns] = useState<{ platform: string; handle: string }[]>([]);
+  const [saving, setSaving] = useState(false);
+
+  const sBio = viewer?.profile?.bio ?? "";
+  const sPronouns = viewer?.profile?.pronouns ?? "";
+  const sConns =
+    ((viewer?.profile?.preferences as { connections?: { platform: string; handle: string }[] } | undefined)
+      ?.connections ?? []);
+  const sConnsKey = JSON.stringify(sConns);
+  useEffect(() => {
+    if (viewer === undefined) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- seed from async query
+    setBio(sBio);
+    setPronouns(sPronouns);
+    setConns(sConns);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sBio, sPronouns, sConnsKey]);
+
+  const save = async () => {
+    setSaving(true);
+    try {
+      await updateProfile({ bio, pronouns });
+      await setConnections({ connections });
+      toast.success("Profile updated");
+    } catch {
+      toast.error("Couldn't save your profile.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const field =
+    "glass-inset w-full rounded-xl border-0 px-3 py-2 text-sm text-foreground outline-none placeholder:text-muted-foreground/50 focus-visible:ring-2 focus-visible:ring-ring";
+
+  return (
+    <SettingsCard>
+      <SettingsCardHead icon={Lucide.IdCard} title="About you" description="Bio, pronouns, and connections shown on your profile card." />
+      <SettingsCardBody>
+        <div className="space-y-3">
+          <input
+            value={pronouns}
+            onChange={(e) => setPronouns(e.target.value)}
+            maxLength={40}
+            placeholder="Pronouns (e.g. she/her)"
+            className={field}
+          />
+          <textarea
+            value={bio}
+            onChange={(e) => setBio(e.target.value)}
+            maxLength={400}
+            rows={3}
+            placeholder="About me…"
+            className={cn(field, "resize-none")}
+          />
+
+          <div>
+            <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground/80">
+              Connections
+            </p>
+            <div className="space-y-1.5">
+              {connections.map((c, i) => (
+                <div key={i} className="flex gap-2">
+                  <select
+                    value={c.platform}
+                    onChange={(e) =>
+                      setConns((prev) =>
+                        prev.map((x, j) =>
+                          j === i ? { ...x, platform: e.target.value } : x,
+                        ),
+                      )
+                    }
+                    className="glass-inset h-9 rounded-lg border-0 px-2 text-sm capitalize text-foreground outline-none"
+                  >
+                    {CONNECTION_PLATFORMS.map((p) => (
+                      <option key={p} value={p}>
+                        {p}
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    value={c.handle}
+                    onChange={(e) =>
+                      setConns((prev) =>
+                        prev.map((x, j) =>
+                          j === i ? { ...x, handle: e.target.value } : x,
+                        ),
+                      )
+                    }
+                    placeholder="handle or URL"
+                    className="glass-inset h-9 min-w-0 flex-1 rounded-lg border-0 px-3 text-sm text-foreground outline-none placeholder:text-muted-foreground/50"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setConns((prev) => prev.filter((_, j) => j !== i))}
+                    aria-label="Remove connection"
+                    className="flex size-9 shrink-0 items-center justify-center rounded-lg text-muted-foreground/70 hover:text-destructive"
+                  >
+                    <Lucide.X className="size-4" aria-hidden />
+                  </button>
+                </div>
+              ))}
+              {connections.length < 6 && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setConns((prev) => [...prev, { platform: "twitter", handle: "" }])
+                  }
+                  className="flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-medium text-primary hover:bg-primary/10"
+                >
+                  <Lucide.Plus className="size-3.5" aria-hidden />
+                  Add connection
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="flex justify-end">
+            <Button type="button" onClick={() => void save()} disabled={saving} className="gap-1.5 rounded-xl">
+              {saving ? (
+                <Lucide.Loader2 className="size-4 animate-spin" aria-hidden />
+              ) : (
+                <Lucide.Check className="size-4" aria-hidden />
+              )}
+              Save
+            </Button>
+          </div>
+        </div>
       </SettingsCardBody>
     </SettingsCard>
   );
