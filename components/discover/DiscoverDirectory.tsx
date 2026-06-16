@@ -9,6 +9,7 @@ import * as Lucide from "lucide-react";
 
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
+import { SERVER_CATEGORIES } from "@/lib/serverCategories";
 import { cn } from "@/lib/utils";
 import { agentHue } from "@/components/chat/types";
 import { HOVER_LIFT, STAGGER, listItem } from "@/lib/motion";
@@ -41,21 +42,40 @@ export function DiscoverDirectory() {
   const joinPublic = useMutation(api.companies.joinPublicServer);
 
   const [query, setQuery] = useState("");
+  const [categoryFilter, setCategoryFilter] = useState("");
   const [joiningId, setJoiningId] = useState<string | null>(null);
 
   const loading = servers === undefined;
   const total = servers?.length ?? 0;
 
+  // Categories present among the public servers (drives the filter pills).
+  const presentCategories = useMemo(() => {
+    const set = new Set<string>();
+    for (const s of servers ?? []) {
+      if ((s as { category?: string | null }).category) {
+        set.add((s as { category?: string }).category as string);
+      }
+    }
+    return SERVER_CATEGORIES.filter((c) => c.value && set.has(c.value));
+  }, [servers]);
+
   const filtered = useMemo(() => {
     if (!servers) return [];
     const q = query.trim().toLowerCase();
-    if (!q) return servers;
-    return servers.filter(
-      (s) =>
+    return servers.filter((s) => {
+      if (
+        categoryFilter &&
+        (s as { category?: string | null }).category !== categoryFilter
+      ) {
+        return false;
+      }
+      if (!q) return true;
+      return (
         s.name.toLowerCase().includes(q) ||
-        (s.description ?? "").toLowerCase().includes(q),
-    );
-  }, [servers, query]);
+        (s.description ?? "").toLowerCase().includes(q)
+      );
+    });
+  }, [servers, query, categoryFilter]);
 
   async function handleJoin(id: Id<"companies">) {
     setJoiningId(String(id));
@@ -129,6 +149,39 @@ export function DiscoverDirectory() {
             )}
           </p>
         </div>
+
+        {/* Category filter pills (only categories that exist) */}
+        {presentCategories.length > 0 && (
+          <div className="mt-2.5 flex flex-wrap gap-1.5">
+            <button
+              type="button"
+              onClick={() => setCategoryFilter("")}
+              className={cn(
+                "rounded-full px-3 py-1 text-[11px] font-medium transition-colors",
+                categoryFilter === ""
+                  ? "bg-primary/15 text-primary ring-1 ring-primary/25"
+                  : "bg-muted/30 text-muted-foreground hover:bg-muted/50",
+              )}
+            >
+              All
+            </button>
+            {presentCategories.map((c) => (
+              <button
+                key={c.value}
+                type="button"
+                onClick={() => setCategoryFilter(c.value)}
+                className={cn(
+                  "rounded-full px-3 py-1 text-[11px] font-medium transition-colors",
+                  categoryFilter === c.value
+                    ? "bg-primary/15 text-primary ring-1 ring-primary/25"
+                    : "bg-muted/30 text-muted-foreground hover:bg-muted/50",
+                )}
+              >
+                {c.label}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* Content */}

@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/convex/_generated/api";
+import { SERVER_CATEGORIES } from "@/lib/serverCategories";
 import type { Id } from "@/convex/_generated/dataModel";
 import { cn } from "@/lib/utils";
 import { agentHue } from "@/components/chat/types";
@@ -473,6 +474,36 @@ export function OverviewSection({
           aria-label="Make server discoverable"
         />
       </div>
+
+      {/* Discover category */}
+      {isPublic && canManage && (
+        <div>
+          <label
+            htmlFor="server-category"
+            className="mb-1.5 block text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground/80"
+          >
+            Discover category
+          </label>
+          <select
+            id="server-category"
+            value={
+              (company as { category?: string } | null)?.category ?? ""
+            }
+            onChange={(e) =>
+              void updateSettings({ companyId, category: e.target.value })
+                .then(() => toast.success("Category updated"))
+                .catch(() => toast.error("Couldn't update category."))
+            }
+            className="glass-inset h-10 w-full rounded-xl border-0 px-3 text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            {SERVER_CATEGORIES.map((c) => (
+              <option key={c.value} value={c.value}>
+                {c.label}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
 
       {/* Raid protection — lock new memberships */}
       <div className="flex items-center justify-between gap-3 rounded-xl border border-border/60 bg-muted/10 px-3.5 py-3">

@@ -309,6 +309,8 @@ export default defineSchema({
     vanityCode: v.optional(v.string()),
     /** Raid protection: when true, no new members can join via any invite. */
     membershipLocked: v.optional(v.boolean()),
+    /** Discover category (free-form slug, e.g. "gaming", "education"). */
+    category: v.optional(v.string()),
     /** Discoverable in the public server directory — anyone can browse + join. */
     isPublic: v.optional(v.boolean()),
     createdBy: v.id("users"),

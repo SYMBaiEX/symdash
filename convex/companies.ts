@@ -632,6 +632,7 @@ export const listPublic = query({
           name: c.name,
           description: c.description ?? null,
           iconUrl,
+          category: c.category ?? null,
           // +1 for the owner (creator usually has no companyMembers row).
           memberCount: members.length + 1,
           isMember:
@@ -812,6 +813,7 @@ export const updateCompanySettings = mutation({
     iconUrl: v.optional(v.string()),
     avatarStorageId: v.optional(v.id("_storage")),
     isPublic: v.optional(v.boolean()),
+    category: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     const { userId } = await requireCompanyRole(ctx, args.companyId, "admin");
@@ -821,10 +823,13 @@ export const updateCompanySettings = mutation({
       iconUrl?: string | undefined;
       avatarStorageId?: Id<"_storage"> | undefined;
       isPublic?: boolean;
+      category?: string | undefined;
       updatedAt: number;
     } = { updatedAt: now() };
 
     if (args.isPublic !== undefined) patch.isPublic = args.isPublic;
+    if (args.category !== undefined)
+      patch.category = args.category.trim().slice(0, 32) || undefined;
     if (args.name !== undefined) {
       const name = args.name.trim();
       if (name) patch.name = name;
