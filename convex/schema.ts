@@ -1165,6 +1165,16 @@ export default defineSchema({
     .index("by_user_room", ["userId", "roomId"])
     .index("by_user", ["userId"]),
 
+  /** Per-(user, category/folder) mute — a row mutes every channel in it. */
+  folderMutes: defineTable({
+    userId: v.id("users"),
+    folderId: v.id("chatFolders"),
+    companyId: v.id("companies"),
+    createdAt: v.number(),
+  })
+    .index("by_user_folder", ["userId", "folderId"])
+    .index("by_user", ["userId"]),
+
   /** Per-(user, server) notification preference + timed mute. */
   serverNotifPrefs: defineTable({
     userId: v.id("users"),

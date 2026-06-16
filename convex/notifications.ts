@@ -323,6 +323,20 @@ export async function resolveNotifPref(
   const serverMuted = !!server?.muteUntil && server.muteUntil > nowMs;
   if (roomMuted) return { level: "nothing", muted: true };
 
+  // A muted CATEGORY (folder) silences every channel inside it.
+  if (roomId) {
+    const roomDoc = await ctx.db.get(roomId);
+    if (roomDoc?.folderId) {
+      const folderMuted = await ctx.db
+        .query("folderMutes")
+        .withIndex("by_user_folder", (q) =>
+          q.eq("userId", userId).eq("folderId", roomDoc.folderId!),
+        )
+        .unique();
+      if (folderMuted) return { level: "nothing", muted: true };
+    }
+  }
+
   // Room level takes precedence; else the member's server pref; else the
   // server-wide default; else "all".
   const company = await ctx.db.get(companyId);
@@ -359,6 +373,47 @@ export const getNotifPrefs = query({
           muteUntil: r.muteUntil ?? null,
         })),
     };
+  },
+});
+
+export const getFolderMutes = query({
+  args: { companyId: v.id("companies") },
+  handler: async (ctx, { companyId }) => {
+    const userId = await getViewerId(ctx);
+    if (!userId) return [] as Id<"chatFolders">[];
+    const rows = await ctx.db
+      .query("folderMutes")
+      .withIndex("by_user", (q) => q.eq("userId", userId))
+      .collect();
+    return rows
+      .filter((r) => String(r.companyId) === String(companyId))
+      .map((r) => r.folderId);
+  },
+});
+
+export const setFolderMute = mutation({
+  args: { folderId: v.id("chatFolders"), muted: v.boolean() },
+  handler: async (ctx, args) => {
+    const userId = await requireViewer(ctx);
+    const folder = await ctx.db.get(args.folderId);
+    if (!folder) throw new Error("Category not found");
+    const existing = await ctx.db
+      .query("folderMutes")
+      .withIndex("by_user_folder", (q) =>
+        q.eq("userId", userId).eq("folderId", args.folderId),
+      )
+      .unique();
+    if (args.muted && !existing) {
+      await ctx.db.insert("folderMutes", {
+        userId,
+        folderId: args.folderId,
+        companyId: folder.companyId,
+        createdAt: now(),
+      });
+    } else if (!args.muted && existing) {
+      await ctx.db.delete(existing._id);
+    }
+    return { ok: true };
   },
 });
 

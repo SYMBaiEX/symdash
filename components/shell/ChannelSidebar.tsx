@@ -34,6 +34,8 @@ import {
   CalendarClock,
   Radio,
   LayoutList,
+  Bell,
+  BellOff,
   type LucideIcon,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -1388,6 +1390,13 @@ function FolderCategory({
   const [renaming, setRenaming] = React.useState(false);
   const [draftName, setDraftName] = React.useState(folder.name);
   const [deleteOpen, setDeleteOpen] = React.useState(false);
+  const folderMutes = useQuery(api.notifications.getFolderMutes, { companyId }) as
+    | Id<"chatFolders">[]
+    | undefined;
+  const setFolderMute = useMutation(api.notifications.setFolderMute);
+  const folderMuted = (folderMutes ?? []).some(
+    (id) => String(id) === String(folder._id),
+  );
 
   const submitRename = () => {
     const name = draftName.trim();
@@ -1413,6 +1422,21 @@ function FolderCategory({
               </button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="min-w-[9rem]">
+              <DropdownMenuItem
+                onSelect={() =>
+                  void setFolderMute({
+                    folderId: folder._id,
+                    muted: !folderMuted,
+                  }).catch(() => toast.error("Couldn't update mute."))
+                }
+              >
+                {folderMuted ? (
+                  <Bell className="size-4" />
+                ) : (
+                  <BellOff className="size-4" />
+                )}
+                {folderMuted ? "Unmute category" : "Mute category"}
+              </DropdownMenuItem>
               <DropdownMenuItem
                 onSelect={() => {
                   setDraftName(folder.name);
