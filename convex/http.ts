@@ -10,16 +10,23 @@ const http = httpRouter();
  * state row) against the app's known origins, to prevent an OPEN REDIRECT — an
  * attacker who crafts an OAuth-initiation link with a foreign returnOrigin could
  * otherwise bounce the victim to a phishing page after the real flow completes.
- * Allowed: the canonical app origin (NEXT_PUBLIC_WORKOS_REDIRECT_URI's origin)
- * plus any in ALLOWED_RETURN_ORIGINS (comma-separated). Falls back to the
- * canonical origin when the supplied value isn't allow-listed.
+ * Allowed: the canonical app origin (SITE_URL, falling back to
+ * NEXT_PUBLIC_WORKOS_REDIRECT_URI) plus any in ALLOWED_RETURN_ORIGINS
+ * (comma-separated). Falls back to a known-good origin when the supplied value
+ * isn't allow-listed — never to the attacker's value.
  */
 function safeReturnBase(returnOrigin: string): string {
   let canonical = "";
-  try {
-    canonical = new URL(process.env.NEXT_PUBLIC_WORKOS_REDIRECT_URI ?? "").origin;
-  } catch {
-    /* unset/invalid → no canonical */
+  for (const src of [
+    process.env.SITE_URL,
+    process.env.NEXT_PUBLIC_WORKOS_REDIRECT_URI,
+  ]) {
+    if (canonical || !src) continue;
+    try {
+      canonical = new URL(src).origin;
+    } catch {
+      /* skip invalid source */
+    }
   }
   const allowed = new Set<string>();
   if (canonical) allowed.add(canonical);
@@ -43,7 +50,8 @@ function safeReturnBase(returnOrigin: string): string {
   } catch {
     /* invalid returnOrigin → fall through to canonical */
   }
-  return canonical;
+  // Robust fallback to a known-good app origin (never the attacker's value).
+  return canonical || [...allowed][0] || "";
 }
 
 /**
