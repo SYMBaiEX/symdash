@@ -255,6 +255,116 @@ const components: Components = {
   ),
 };
 
+// ---------------------------------------------------------------------------
+// Chat tokens — spoilers (||hidden||) + @mention chips. A small remark plugin
+// (no extra deps) splits text nodes into spoiler/mention nodes via `data.hName`,
+// which react-markdown renders through the custom `spoiler` / `mention`
+// components below. Code spans, code blocks, and links are left untouched.
+// ---------------------------------------------------------------------------
+
+const CHAT_TOKEN_RE = /(\|\|[^|]+\|\||@everyone\b|@here\b|@[A-Za-z0-9_-]+)/g;
+
+type MdNode = {
+  type: string;
+  value?: string;
+  children?: MdNode[];
+  data?: { hName?: string };
+};
+
+function splitChatText(value: string): MdNode[] {
+  if (!value.includes("@") && !value.includes("||")) {
+    return [{ type: "text", value }];
+  }
+  const out: MdNode[] = [];
+  let last = 0;
+  for (const m of value.matchAll(CHAT_TOKEN_RE)) {
+    const idx = m.index ?? 0;
+    if (idx > last) out.push({ type: "text", value: value.slice(last, idx) });
+    const tok = m[0];
+    if (tok.startsWith("||")) {
+      out.push({
+        type: "spoiler",
+        data: { hName: "spoiler" },
+        children: [{ type: "text", value: tok.slice(2, -2) }],
+      });
+    } else {
+      out.push({
+        type: "mention",
+        data: { hName: "mention" },
+        children: [{ type: "text", value: tok }],
+      });
+    }
+    last = idx + tok.length;
+  }
+  if (last < value.length) out.push({ type: "text", value: value.slice(last) });
+  return out;
+}
+
+function remarkChatTokens() {
+  return (tree: MdNode) => {
+    const visit = (node: MdNode) => {
+      if (!node || !Array.isArray(node.children)) return;
+      const next: MdNode[] = [];
+      for (const child of node.children) {
+        if (child.type === "text" && typeof child.value === "string") {
+          next.push(...splitChatText(child.value));
+        } else if (
+          child.type === "inlineCode" ||
+          child.type === "code" ||
+          child.type === "link"
+        ) {
+          next.push(child); // never tokenize inside code or links
+        } else {
+          visit(child);
+          next.push(child);
+        }
+      }
+      node.children = next;
+    };
+    visit(tree);
+  };
+}
+
+function SpoilerSpan({ children }: { children?: React.ReactNode }) {
+  const [shown, setShown] = React.useState(false);
+  return (
+    <span
+      role="button"
+      tabIndex={0}
+      aria-label={shown ? undefined : "Spoiler — click to reveal"}
+      onClick={() => setShown(true)}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          setShown(true);
+        }
+      }}
+      className={cn(
+        "rounded px-0.5 transition-colors",
+        shown
+          ? "bg-muted/40"
+          : "cursor-pointer select-none bg-foreground/80 text-transparent hover:bg-foreground/70",
+      )}
+    >
+      {children}
+    </span>
+  );
+}
+
+function MentionSpan({ children }: { children?: React.ReactNode }) {
+  return (
+    <span className="rounded bg-primary/15 px-1 font-medium text-primary">
+      {children}
+    </span>
+  );
+}
+
+const chatComponents = {
+  ...components,
+  spoiler: SpoilerSpan,
+  mention: MentionSpan,
+} as unknown as Components;
+
 function MarkdownImpl({
   children,
   className,
@@ -269,7 +379,10 @@ function MarkdownImpl({
         className,
       )}
     >
-      <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>
+      <ReactMarkdown
+        remarkPlugins={[remarkGfm, remarkChatTokens]}
+        components={chatComponents}
+      >
         {children}
       </ReactMarkdown>
     </div>
