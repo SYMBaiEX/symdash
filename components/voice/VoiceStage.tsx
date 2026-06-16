@@ -487,7 +487,8 @@ function CtrlButton({
 }
 
 function DeviceMenu() {
-  const { devices, currentDevices, setDevice } = useVoice();
+  const { devices, currentDevices, setDevice, pushToTalk, setPushToTalk } =
+    useVoice();
   const hasAny =
     devices.audio.length + devices.video.length + devices.speaker.length > 0;
   return (
@@ -513,6 +514,35 @@ function DeviceMenu() {
             No devices detected
           </div>
         )}
+        <DropdownMenuSeparator />
+        <button
+          type="button"
+          onClick={() => setPushToTalk(!pushToTalk)}
+          aria-pressed={pushToTalk}
+          className="flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-sm transition-colors hover:bg-muted/40"
+        >
+          <span className="flex items-center gap-2">
+            <Hand className="size-4 text-muted-foreground" aria-hidden />
+            Push to talk
+            {pushToTalk && (
+              <span className="text-[10px] text-muted-foreground/70">(hold Space)</span>
+            )}
+          </span>
+          <span
+            aria-hidden
+            className={cn(
+              "flex h-4 w-7 items-center rounded-full p-0.5 transition-colors",
+              pushToTalk ? "bg-primary" : "bg-muted-foreground/30",
+            )}
+          >
+            <span
+              className={cn(
+                "size-3 rounded-full bg-white transition-transform",
+                pushToTalk && "translate-x-3",
+              )}
+            />
+          </span>
+        </button>
       </DropdownMenuContent>
     </DropdownMenu>
   );

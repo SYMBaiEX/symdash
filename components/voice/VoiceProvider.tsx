@@ -98,6 +98,10 @@ interface VoiceContextValue {
   blurOn: boolean;
   /** Toggle camera background blur (lazy-loads the model on first use). */
   toggleBlur: () => Promise<void>;
+  /** Push-to-talk: when on, the mic is muted unless Space is held. */
+  pushToTalk: boolean;
+  /** Enable/disable push-to-talk (persisted to localStorage). */
+  setPushToTalk: (on: boolean) => void;
 }
 
 const VoiceContext = React.createContext<VoiceContextValue | null>(null);
@@ -199,6 +203,7 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
   const [captions, setCaptions] = React.useState<Caption[]>([]);
   const [captionsEnabled, setCaptionsEnabled] = React.useState(true);
   const [blurOn, setBlurOn] = React.useState(false);
+  const [pushToTalk, setPushToTalkState] = React.useState(false);
 
   const meetingRef = React.useRef<RTKClient | null>(null);
   const identityRef = React.useRef<string | null>(null);
@@ -852,6 +857,74 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
     }
   }, [sync, pushHeartbeat]);
 
+  // Push-to-talk: load the saved preference once on mount.
+  React.useEffect(() => {
+    try {
+      if (
+        typeof window !== "undefined" &&
+        window.localStorage.getItem("sc-ptt") === "1"
+      ) {
+        setPushToTalkState(true);
+      }
+    } catch {
+      /* localStorage unavailable */
+    }
+  }, []);
+
+  const setPushToTalk = React.useCallback(
+    (on: boolean) => {
+      setPushToTalkState(on);
+      try {
+        window.localStorage.setItem("sc-ptt", on ? "1" : "0");
+      } catch {
+        /* ignore */
+      }
+      // Turning PTT on mutes the mic as the baseline (hold Space to talk).
+      const m = meetingRef.current;
+      if (on && m) {
+        m.self.disableAudio().catch(() => {});
+        sync(m);
+      }
+    },
+    [sync],
+  );
+
+  // While push-to-talk is on + connected, hold Space to transmit.
+  React.useEffect(() => {
+    if (!pushToTalk || !connected) return;
+    let talking = false;
+    const isTyping = (t: EventTarget | null) => {
+      const el = t as HTMLElement | null;
+      return (
+        !!el &&
+        (el.tagName === "INPUT" ||
+          el.tagName === "TEXTAREA" ||
+          el.isContentEditable)
+      );
+    };
+    const down = (e: KeyboardEvent) => {
+      if (e.code !== "Space" || e.repeat || isTyping(e.target)) return;
+      e.preventDefault();
+      if (talking) return;
+      talking = true;
+      const m = meetingRef.current;
+      m?.self.enableAudio().then(() => sync(m)).catch(() => {});
+    };
+    const up = (e: KeyboardEvent) => {
+      if (e.code !== "Space" || !talking) return;
+      talking = false;
+      const m = meetingRef.current;
+      m?.self.disableAudio().then(() => sync(m)).catch(() => {});
+    };
+    window.addEventListener("keydown", down);
+    window.addEventListener("keyup", up);
+    return () => {
+      window.removeEventListener("keydown", down);
+      window.removeEventListener("keyup", up);
+      meetingRef.current?.self.disableAudio().catch(() => {});
+    };
+  }, [pushToTalk, connected, sync]);
+
   const toggleCamera = React.useCallback(async () => {
     const m = meetingRef.current;
     if (!m) return;
@@ -917,6 +990,8 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
       toggleCaptions,
       blurOn,
       toggleBlur,
+      pushToTalk,
+      setPushToTalk,
     }),
     [
       activeTarget,
@@ -945,6 +1020,8 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
       toggleCaptions,
       blurOn,
       toggleBlur,
+      pushToTalk,
+      setPushToTalk,
     ],
   );
 
