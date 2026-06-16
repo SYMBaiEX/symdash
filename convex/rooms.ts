@@ -885,8 +885,10 @@ export const createRoom = mutation({
     topic: v.optional(v.string()),
     folderId: v.optional(v.id("chatFolders")),
     agentIds: v.optional(v.array(v.id("agents"))),
-    /** "topic" (text channel, default) or "voice" (voice channel). */
-    kind: v.optional(v.union(v.literal("topic"), v.literal("voice"))),
+    /** "topic" (text, default), "voice", or "stage" (speaker/audience voice). */
+    kind: v.optional(
+      v.union(v.literal("topic"), v.literal("voice"), v.literal("stage")),
+    ),
     /**
      * Optional role gate at creation. When provided + non-empty, the channel is
      * restricted to members/agents holding one of these roles. Empty/omitted =

@@ -363,9 +363,12 @@ export const listVoicePresence = query({
         speaking: row.speaking ?? false,
         video: row.video ?? false,
         screenshare: row.screenshare ?? false,
+        stageRole: row.stageRole ?? null,
+        handRaised: row.handRaised ?? false,
         joinedAt: row.joinedAt,
         lastSeenAt: row.lastSeenAt,
         isSelf: row.userId === r.viewerId,
+        isHost: r.isHost,
       }))
       .sort((a, b) => a.joinedAt - b.joinedAt);
   },
@@ -416,6 +419,9 @@ async function upsertPresence(
     muted?: boolean;
     video?: boolean;
     screenshare?: boolean;
+    /** Initial stage role on FIRST join (stage channels). Not overwritten on
+     *  re-join so a promotion survives reconnects. */
+    stageRole?: "speaker" | "audience";
   },
 ) {
   const ts = now();
@@ -446,6 +452,8 @@ async function upsertPresence(
     speaking: false,
     video: args.video ?? false,
     screenshare: args.screenshare ?? false,
+    stageRole: args.stageRole,
+    handRaised: false,
     joinedAt: ts,
     lastSeenAt: ts,
   });
@@ -465,6 +473,18 @@ export const joinVoice = mutation({
   handler: async (ctx, args) => {
     const r = await resolveScope(ctx, args.scope, args.scopeId);
     if (!r) throw new Error("No access to this call");
+
+    // Stage channels: the host (admin) joins as a speaker, everyone else as
+    // audience (listen-only until promoted). Plain voice channels: no role.
+    let stageRole: "speaker" | "audience" | undefined;
+    if (args.scope === "room") {
+      const id = ctx.db.normalizeId("chatRooms", args.scopeId);
+      const room = id ? await ctx.db.get(id) : null;
+      if (room?.kind === "stage") {
+        stageRole = r.isHost ? "speaker" : "audience";
+      }
+    }
+
     const id = await upsertPresence(ctx, {
       scope: args.scope,
       scopeId: args.scopeId,
@@ -475,6 +495,7 @@ export const joinVoice = mutation({
       muted: args.muted,
       video: args.video,
       screenshare: args.screenshare,
+      stageRole,
     });
     return { id };
   },
@@ -530,6 +551,63 @@ export const leaveVoice = mutation({
       )
       .unique();
     if (existing) await ctx.db.delete(existing._id);
+    return { ok: true };
+  },
+});
+
+// ---------------------------------------------------------------------------
+// Stage channels — speaker/audience role + raise-hand (room scope only).
+// ---------------------------------------------------------------------------
+
+/** Audience member raises/lowers their hand to request to speak. */
+export const setHandRaised = mutation({
+  args: { scopeId: v.string(), raised: v.boolean() },
+  handler: async (ctx, args) => {
+    const r = await resolveScope(ctx, "room", args.scopeId);
+    if (!r) throw new Error("No access to this stage");
+    const mine = await ctx.db
+      .query("voicePresence")
+      .withIndex("by_scope", (q) =>
+        q.eq("scope", "room").eq("scopeId", args.scopeId),
+      )
+      .filter((q) => q.eq(q.field("userId"), r.viewerId))
+      .first();
+    if (mine) await ctx.db.patch(mine._id, { handRaised: args.raised });
+    return { ok: true };
+  },
+});
+
+/**
+ * Host moves a participant between speaker and audience (promote / demote).
+ * Promotion clears their raised hand. Host = company admin (resolveScope.isHost).
+ */
+export const setStageRole = mutation({
+  args: {
+    scopeId: v.string(),
+    identity: v.string(),
+    role: v.union(v.literal("speaker"), v.literal("audience")),
+  },
+  handler: async (ctx, args) => {
+    const r = await resolveScope(ctx, "room", args.scopeId);
+    if (!r) throw new Error("No access to this stage");
+    if (!r.isHost) throw new Error("Only a host can manage the stage");
+    const target = await ctx.db
+      .query("voicePresence")
+      .withIndex("by_scope_identity", (q) =>
+        q
+          .eq("scope", "room")
+          .eq("scopeId", args.scopeId)
+          .eq("identity", args.identity),
+      )
+      .unique();
+    if (target) {
+      await ctx.db.patch(target._id, {
+        stageRole: args.role,
+        handRaised: false,
+        // Demoting to audience server-mutes them (listen-only).
+        muted: args.role === "audience" ? true : target.muted,
+      });
+    }
     return { ok: true };
   },
 });

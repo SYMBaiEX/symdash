@@ -936,6 +936,7 @@ export default defineSchema({
       v.literal("dm"),
       v.literal("topic"),
       v.literal("voice"),
+      v.literal("stage"),
     ),
     name: v.string(),
     topic: v.optional(v.string()),
@@ -1770,6 +1771,12 @@ export default defineSchema({
     video: v.optional(v.boolean()),
     /** Sharing screen / desktop. */
     screenshare: v.optional(v.boolean()),
+    /** Stage channels only: speaker (can talk) vs audience (listen-only). */
+    stageRole: v.optional(
+      v.union(v.literal("speaker"), v.literal("audience")),
+    ),
+    /** Stage channels only: audience member has raised their hand to speak. */
+    handRaised: v.optional(v.boolean()),
     joinedAt: v.number(),
     lastSeenAt: v.number(),
   })

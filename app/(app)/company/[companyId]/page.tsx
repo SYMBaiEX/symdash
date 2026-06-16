@@ -161,13 +161,17 @@ function MainPane({
       // Voice channels render the voice stage; task rooms render the task
       // workspace (management-first, with a Conversation tab); text channels
       // render plain chat.
-      if (activeRoom?.kind === "voice" && roomId) {
+      if (
+        (activeRoom?.kind === "voice" || activeRoom?.kind === "stage") &&
+        roomId
+      ) {
         return (
           <VoiceStage
             roomId={roomId}
             roomName={activeRoom.name}
             companyId={companyId}
             openChatSignal={voiceChatSignal}
+            stage={activeRoom.kind === "stage"}
           />
         );
       }

@@ -32,6 +32,7 @@ import {
   Home,
   Archive,
   CalendarClock,
+  Radio,
   type LucideIcon,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -125,7 +126,7 @@ interface VoicePresenceRow {
 interface RoomRow {
   id: Id<"chatRooms">;
   folderId: Id<"chatFolders"> | null;
-  kind: "general" | "task" | "dm" | "topic" | "voice";
+  kind: "general" | "task" | "dm" | "topic" | "voice" | "stage";
   name: string;
   topic: string | null;
   taskId: Id<"tasks"> | null;
@@ -284,7 +285,9 @@ export function ChannelSidebar({
   const [creating, setCreating] = React.useState(false);
   const [newName, setNewName] = React.useState("");
   const [pendingCreate, setPendingCreate] = React.useState(false);
-  const [creatingVoice, setCreatingVoice] = React.useState(false);
+  const [creatingVoice, setCreatingVoice] = React.useState<
+    "voice" | "stage" | null
+  >(null);
   const [newVoiceName, setNewVoiceName] = React.useState("");
   const [pendingVoice, setPendingVoice] = React.useState(false);
   const [creatingFolder, setCreatingFolder] = React.useState(false);
@@ -305,7 +308,7 @@ export function ChannelSidebar({
     [rooms],
   );
   const voiceChannels = React.useMemo(
-    () => (rooms ?? []).filter((r) => r.kind === "voice"),
+    () => (rooms ?? []).filter((r) => r.kind === "voice" || r.kind === "stage"),
     [rooms],
   );
 
@@ -360,14 +363,18 @@ export function ChannelSidebar({
   const submitNewVoice = async () => {
     const name = newVoiceName.trim();
     if (!name || pendingVoice) {
-      if (!name) setCreatingVoice(false);
+      if (!name) setCreatingVoice(null);
       return;
     }
     setPendingVoice(true);
     try {
-      const res = await createRoom({ companyId, name, kind: "voice" });
+      const res = await createRoom({
+        companyId,
+        name,
+        kind: creatingVoice ?? "voice",
+      });
       setNewVoiceName("");
-      setCreatingVoice(false);
+      setCreatingVoice(null);
       onSelectRoom(res.roomId);
     } finally {
       setPendingVoice(false);
@@ -775,28 +782,41 @@ export function ChannelSidebar({
           label="Voice Channels"
           className="mt-4"
           actions={
-            <button
-              type="button"
-              onClick={() => setCreatingVoice(true)}
-              aria-label="Create a voice channel"
-              className="flex size-5 items-center justify-center rounded text-muted-foreground/70 transition-colors hover:bg-muted/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              <Plus className="size-3.5" />
-            </button>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <button
+                  type="button"
+                  aria-label="Create a voice or stage channel"
+                  className="flex size-5 items-center justify-center rounded text-muted-foreground/70 transition-colors hover:bg-muted/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <Plus className="size-3.5" />
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="min-w-[10rem]">
+                <DropdownMenuItem onSelect={() => setCreatingVoice("voice")}>
+                  <Volume2 className="size-4" />
+                  Voice channel
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => setCreatingVoice("stage")}>
+                  <Radio className="size-4" />
+                  Stage channel
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
           }
         >
           {creatingVoice && (
             <InlineCreateInput
-              icon={Volume2}
+              icon={creatingVoice === "stage" ? Radio : Volume2}
               value={newVoiceName}
               onChange={setNewVoiceName}
               onSubmit={() => void submitNewVoice()}
               onCancel={() => {
-                setCreatingVoice(false);
+                setCreatingVoice(null);
                 setNewVoiceName("");
               }}
-              placeholder="voice-channel"
-              ariaLabel="New voice channel name"
+              placeholder={creatingVoice === "stage" ? "stage-channel" : "voice-channel"}
+              ariaLabel={`New ${creatingVoice} channel name`}
               pending={pendingVoice}
             />
           )}
@@ -808,7 +828,7 @@ export function ChannelSidebar({
                 icon={Volume2}
                 text="No voice channels"
                 actionLabel="Create one"
-                onAction={() => setCreatingVoice(true)}
+                onAction={() => setCreatingVoice("voice")}
               />
             )
           ) : (
@@ -832,16 +852,29 @@ export function ChannelSidebar({
                           : "text-muted-foreground hover:bg-muted/40 hover:text-foreground",
                       )}
                     >
-                      <Volume2
-                        className={cn(
-                          "size-4 shrink-0",
-                          connectedHere
-                            ? "text-[hsl(var(--chart-3))]"
-                            : selected
-                              ? "text-primary"
-                              : "text-muted-foreground/70 group-hover:text-foreground",
-                        )}
-                      />
+                      {room.kind === "stage" ? (
+                        <Radio
+                          className={cn(
+                            "size-4 shrink-0",
+                            connectedHere
+                              ? "text-[hsl(var(--chart-3))]"
+                              : selected
+                                ? "text-primary"
+                                : "text-muted-foreground/70 group-hover:text-foreground",
+                          )}
+                        />
+                      ) : (
+                        <Volume2
+                          className={cn(
+                            "size-4 shrink-0",
+                            connectedHere
+                              ? "text-[hsl(var(--chart-3))]"
+                              : selected
+                                ? "text-primary"
+                                : "text-muted-foreground/70 group-hover:text-foreground",
+                          )}
+                        />
+                      )}
                       <span className="min-w-0 flex-1 truncate">
                         {room.name}
                       </span>

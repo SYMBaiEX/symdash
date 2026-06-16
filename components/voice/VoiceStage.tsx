@@ -2,10 +2,13 @@
 
 import * as React from "react";
 import { motion, useReducedMotion } from "motion/react";
-import { useQuery } from "convex/react";
+import { useQuery, useMutation } from "convex/react";
+import { toast } from "sonner";
 import {
   Headphones,
   HeadphoneOff,
+  Hand,
+  Radio,
   Mic,
   MicOff,
   Video,
@@ -90,6 +93,7 @@ export function CallStage({
   embedded = false,
   hideWhenEmpty = false,
   openChatSignal = 0,
+  stage = false,
 }: {
   target: VoiceTarget;
   title: string;
@@ -100,6 +104,8 @@ export function CallStage({
   hideWhenEmpty?: boolean;
   /** Increment to force the chat panel open (text-chat without joining). */
   openChatSignal?: number;
+  /** Stage channel: speaker/audience roles + raise-hand instead of a flat call. */
+  stage?: boolean;
 }) {
   const voice = useVoice();
   const [chatOpen, setChatOpen] = React.useState(openChatSignal > 0);
@@ -124,8 +130,19 @@ export function CallStage({
         speaking?: boolean;
         video?: boolean;
         screenshare?: boolean;
+        stageRole?: "speaker" | "audience" | null;
+        handRaised?: boolean;
+        isSelf?: boolean;
+        isHost?: boolean;
       }>
     | undefined;
+
+  // Stage role state derived from presence (Convex owns the source of truth).
+  const myPresence = (presence ?? []).find((p) => p.isSelf);
+  const viewerIsHost = Boolean((presence ?? [])[0]?.isHost);
+  const myStageRole: "speaker" | "audience" | null = stage
+    ? myPresence?.stageRole ?? "audience"
+    : null;
 
   const summary = useQuery(api.voiceData.getCallSummary, {
     scope: target.scope,
@@ -174,13 +191,23 @@ export function CallStage({
     >
       {!embedded && (
         <header className="flex shrink-0 items-center gap-3 border-b border-border/60 px-4 py-2.5 sm:px-5">
-          <Volume2 className="size-5 shrink-0 text-emerald-400" aria-hidden />
+          {stage ? (
+            <Radio className="size-5 shrink-0 text-primary" aria-hidden />
+          ) : (
+            <Volume2 className="size-5 shrink-0 text-emerald-400" aria-hidden />
+          )}
           <div className="min-w-0 flex-1">
-            <p className="truncate text-sm font-semibold text-foreground sm:text-base">
+            <p className="flex items-center gap-1.5 truncate text-sm font-semibold text-foreground sm:text-base">
               {title}
+              {stage && (
+                <span className="shrink-0 rounded bg-primary/15 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-primary">
+                  Stage
+                </span>
+              )}
             </p>
             <p className="text-xs text-muted-foreground">
-              Voice channel{tiles.length ? ` · ${tiles.length} connected` : ""}
+              {stage ? "Stage channel" : "Voice channel"}
+              {tiles.length ? ` · ${tiles.length} connected` : ""}
             </p>
           </div>
           {canChat && (
@@ -279,6 +306,16 @@ export function CallStage({
             </button>
           </div>
         )}
+
+        {stage && presence && presence.length > 0 && (
+          <StageRoster
+            scopeId={target.id}
+            presence={presence}
+            viewerIsHost={viewerIsHost}
+            myStageRole={myStageRole}
+            connected={hereConnected}
+          />
+        )}
       </div>
 
       {/* Channel chat shares the screen space — it slides in and the participants
@@ -368,24 +405,31 @@ export function CallStage({
         <VoiceAgentOverlay scope={target.scope} scopeId={target.id} />
       )}
 
-      {hereConnected && <ControlBar />}
+      {hereConnected && (
+        <ControlBar audience={stage && myStageRole === "audience"} />
+      )}
     </section>
   );
 }
 
-export function ControlBar() {
+export function ControlBar({ audience = false }: { audience?: boolean }) {
   const voice = useVoice();
   return (
     <div className="flex shrink-0 items-center justify-center gap-2 border-t border-border/60 bg-background/60 px-4 py-3">
-      <CtrlButton label={voice.muted ? "Unmute" : "Mute"} active={voice.muted} onClick={() => void voice.toggleMute()}>
-        {voice.muted ? <MicOff className="size-5" /> : <Mic className="size-5" />}
-      </CtrlButton>
-      <CtrlButton label={voice.cameraOn ? "Stop camera" : "Start camera"} active={voice.cameraOn} accent onClick={() => void voice.toggleCamera()}>
-        {voice.cameraOn ? <Video className="size-5" /> : <VideoOff className="size-5" />}
-      </CtrlButton>
-      <CtrlButton label={voice.screenSharing ? "Stop sharing" : "Share screen"} active={voice.screenSharing} accent onClick={() => void voice.toggleScreenShare()}>
-        {voice.screenSharing ? <ScreenShareOff className="size-5" /> : <ScreenShare className="size-5" />}
-      </CtrlButton>
+      {/* Stage audience is listen-only — no mic / camera / screen publishing. */}
+      {!audience && (
+        <>
+          <CtrlButton label={voice.muted ? "Unmute" : "Mute"} active={voice.muted} onClick={() => void voice.toggleMute()}>
+            {voice.muted ? <MicOff className="size-5" /> : <Mic className="size-5" />}
+          </CtrlButton>
+          <CtrlButton label={voice.cameraOn ? "Stop camera" : "Start camera"} active={voice.cameraOn} accent onClick={() => void voice.toggleCamera()}>
+            {voice.cameraOn ? <Video className="size-5" /> : <VideoOff className="size-5" />}
+          </CtrlButton>
+          <CtrlButton label={voice.screenSharing ? "Stop sharing" : "Share screen"} active={voice.screenSharing} accent onClick={() => void voice.toggleScreenShare()}>
+            {voice.screenSharing ? <ScreenShareOff className="size-5" /> : <ScreenShare className="size-5" />}
+          </CtrlButton>
+        </>
+      )}
       <CtrlButton label={voice.deafened ? "Undeafen" : "Deafen"} active={voice.deafened} onClick={() => void voice.toggleDeafen()}>
         {voice.deafened ? <HeadphoneOff className="size-5" /> : <Headphones className="size-5" />}
       </CtrlButton>
@@ -819,11 +863,182 @@ function NotConfigured() {
 }
 
 /** Full-pane voice view for a company voice channel (scope "room"). */
+/** Stage roster — speakers vs. audience, raise-hand, and host promote/demote. */
+interface StagePresence {
+  identity: string;
+  displayName: string;
+  speaking?: boolean;
+  muted?: boolean;
+  stageRole?: "speaker" | "audience" | null;
+  handRaised?: boolean;
+  isSelf?: boolean;
+}
+
+function StageRoster({
+  scopeId,
+  presence,
+  viewerIsHost,
+  myStageRole,
+  connected,
+}: {
+  scopeId: string;
+  presence: StagePresence[];
+  viewerIsHost: boolean;
+  myStageRole: "speaker" | "audience" | null;
+  connected: boolean;
+}) {
+  const setHandRaised = useMutation(api.voiceData.setHandRaised);
+  const setStageRole = useMutation(api.voiceData.setStageRole);
+
+  const speakers = presence.filter((p) => p.stageRole !== "audience");
+  const audience = presence.filter((p) => p.stageRole === "audience");
+  const myHandUp = presence.find((p) => p.isSelf)?.handRaised ?? false;
+  const raisedHands = audience.filter((p) => p.handRaised);
+
+  const promote = (identity: string) =>
+    void setStageRole({ scopeId, identity, role: "speaker" }).catch(() =>
+      toast.error("Couldn't update the stage."),
+    );
+  const demote = (identity: string) =>
+    void setStageRole({ scopeId, identity, role: "audience" }).catch(() =>
+      toast.error("Couldn't update the stage."),
+    );
+
+  const Avatar = ({
+    p,
+    onAction,
+    actionLabel,
+  }: {
+    p: StagePresence;
+    onAction?: () => void;
+    actionLabel?: string;
+  }) => {
+    const hue = agentHue(p.identity);
+    return (
+      <div className="flex w-16 flex-col items-center gap-1">
+        <span className="relative">
+          <span
+            className={cn(
+              "flex size-11 items-center justify-center rounded-full text-sm font-semibold",
+              p.speaking && "ring-2 ring-emerald-400",
+            )}
+            style={{
+              background: `color-mix(in oklch, ${hue} 24%, transparent)`,
+              color: hue,
+            }}
+          >
+            {p.displayName.charAt(0).toUpperCase()}
+          </span>
+          {p.handRaised && (
+            <span className="absolute -right-1 -top-1 flex size-4 items-center justify-center rounded-full bg-amber-400 text-[9px]">
+              <Hand className="size-2.5 text-black" aria-hidden />
+            </span>
+          )}
+          {p.muted && p.stageRole !== "audience" && (
+            <span className="absolute -bottom-0.5 -right-0.5 flex size-4 items-center justify-center rounded-full bg-background ring-1 ring-border">
+              <MicOff className="size-2.5 text-destructive" aria-hidden />
+            </span>
+          )}
+        </span>
+        <span className="w-full truncate text-center text-[10px] text-muted-foreground">
+          {p.displayName}
+        </span>
+        {onAction && actionLabel && (
+          <button
+            type="button"
+            onClick={onAction}
+            className="rounded-md bg-primary/12 px-1.5 py-0.5 text-[9px] font-medium text-primary hover:bg-primary/20"
+          >
+            {actionLabel}
+          </button>
+        )}
+      </div>
+    );
+  };
+
+  return (
+    <div className="shrink-0 space-y-3 rounded-2xl border border-border/50 bg-card/40 p-3">
+      {/* Speakers */}
+      <div>
+        <p className="mb-1.5 flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/70">
+          <Radio className="size-3 text-primary" aria-hidden /> Speakers ·{" "}
+          {speakers.length}
+        </p>
+        <div className="flex flex-wrap gap-2">
+          {speakers.map((p) => (
+            <Avatar
+              key={p.identity}
+              p={p}
+              onAction={
+                viewerIsHost && !p.isSelf ? () => demote(p.identity) : undefined
+              }
+              actionLabel={viewerIsHost && !p.isSelf ? "To audience" : undefined}
+            />
+          ))}
+        </div>
+      </div>
+
+      {/* Audience */}
+      {audience.length > 0 && (
+        <div>
+          <p className="mb-1.5 flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/70">
+            <Headphones className="size-3" aria-hidden /> Audience ·{" "}
+            {audience.length}
+            {viewerIsHost && raisedHands.length > 0 && (
+              <span className="ml-1 rounded-full bg-amber-400/20 px-1.5 text-amber-400">
+                {raisedHands.length} ✋ to speak
+              </span>
+            )}
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {audience.map((p) => (
+              <Avatar
+                key={p.identity}
+                p={p}
+                onAction={
+                  viewerIsHost && p.handRaised
+                    ? () => promote(p.identity)
+                    : undefined
+                }
+                actionLabel={
+                  viewerIsHost && p.handRaised ? "Approve" : undefined
+                }
+              />
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Raise hand (audience, connected) */}
+      {myStageRole === "audience" && connected && (
+        <button
+          type="button"
+          onClick={() =>
+            void setHandRaised({ scopeId, raised: !myHandUp }).catch(() =>
+              toast.error("Couldn't raise your hand."),
+            )
+          }
+          className={cn(
+            "flex w-full items-center justify-center gap-2 rounded-xl px-3 py-2 text-sm font-medium transition-colors",
+            myHandUp
+              ? "bg-amber-400/20 text-amber-400"
+              : "bg-muted/40 text-foreground hover:bg-muted/60",
+          )}
+        >
+          <Hand className="size-4" aria-hidden />
+          {myHandUp ? "Lower hand" : "Raise hand to speak"}
+        </button>
+      )}
+    </div>
+  );
+}
+
 export function VoiceStage({
   roomId,
   roomName,
   companyId,
   openChatSignal,
+  stage = false,
 }: {
   roomId: Id<"chatRooms">;
   roomName: string;
@@ -831,6 +1046,8 @@ export function VoiceStage({
   /** Increment to force the channel-chat panel open (sidebar text-chat
       button — read the chat without joining the call). */
   openChatSignal?: number;
+  /** Render as a stage channel (speaker/audience + raise-hand). */
+  stage?: boolean;
 }) {
   return (
     <CallStage
@@ -838,6 +1055,7 @@ export function VoiceStage({
       title={roomName}
       companyId={companyId}
       openChatSignal={openChatSignal}
+      stage={stage}
     />
   );
 }
