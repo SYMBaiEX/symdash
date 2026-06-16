@@ -5,6 +5,7 @@ import { internal } from "./_generated/api";
 import {
   requireWorkspaceMember,
   requireViewer,
+  requireCompany,
   requireCompanyRole,
   hasCompanyPermission,
   tryCompany,
@@ -817,6 +818,7 @@ export const updateCompanySettings = mutation({
     defaultNotifLevel: v.optional(
       v.union(v.literal("all"), v.literal("mentions")),
     ),
+    rules: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     const { userId } = await requireCompanyRole(ctx, args.companyId, "admin");
@@ -828,8 +830,11 @@ export const updateCompanySettings = mutation({
       isPublic?: boolean;
       category?: string | undefined;
       defaultNotifLevel?: "all" | "mentions";
+      rules?: string | undefined;
       updatedAt: number;
     } = { updatedAt: now() };
+    if (args.rules !== undefined)
+      patch.rules = args.rules.trim().slice(0, 4000) || undefined;
 
     if (args.isPublic !== undefined) patch.isPublic = args.isPublic;
     if (args.category !== undefined)
@@ -976,6 +981,53 @@ export const getServerInsights = query({
       memberJoinTimestamps: members.map((m) => m.createdAt).sort((a, b) => a - b),
       recentMessageTimestamps: recent.map((m) => m.createdAt),
     };
+  },
+});
+
+// ---------------------------------------------------------------------------
+// Rules screening — show a server's rules to members who haven't accepted.
+// ---------------------------------------------------------------------------
+
+export const getRulesGate = query({
+  args: { companyId: v.id("companies") },
+  handler: async (ctx, args) => {
+    const access = await tryCompany(ctx, args.companyId);
+    if (!access) return null;
+    const { company, userId } = access;
+    if (!company.rules) return null; // no rules set → nothing to show
+    // Owners/admins don't need to accept their own rules.
+    if (await hasCompanyPermission(ctx, args.companyId, "manage_server")) {
+      return null;
+    }
+    const accepted = await ctx.db
+      .query("rulesAcceptances")
+      .withIndex("by_company_user", (q) =>
+        q.eq("companyId", args.companyId).eq("userId", userId),
+      )
+      .unique();
+    if (accepted) return null;
+    return { rules: company.rules, serverName: company.name };
+  },
+});
+
+export const acceptRules = mutation({
+  args: { companyId: v.id("companies") },
+  handler: async (ctx, args) => {
+    const { userId } = await requireCompany(ctx, args.companyId);
+    const existing = await ctx.db
+      .query("rulesAcceptances")
+      .withIndex("by_company_user", (q) =>
+        q.eq("companyId", args.companyId).eq("userId", userId),
+      )
+      .unique();
+    if (!existing) {
+      await ctx.db.insert("rulesAcceptances", {
+        companyId: args.companyId,
+        userId,
+        acceptedAt: now(),
+      });
+    }
+    return { ok: true };
   },
 });
 

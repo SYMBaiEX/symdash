@@ -539,6 +539,34 @@ export function OverviewSection({
         </div>
       )}
 
+      {/* Rules screening */}
+      {canManage && (
+        <div>
+          <label
+            htmlFor="server-rules"
+            className="mb-1.5 block text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground/80"
+          >
+            Server rules
+          </label>
+          <textarea
+            id="server-rules"
+            defaultValue={(company as { rules?: string } | null)?.rules ?? ""}
+            onBlur={(e) => {
+              const next = e.target.value;
+              if (next === ((company as { rules?: string } | null)?.rules ?? ""))
+                return;
+              void updateSettings({ companyId, rules: next })
+                .then(() => toast.success("Rules updated"))
+                .catch(() => toast.error("Couldn't update rules."));
+            }}
+            rows={4}
+            maxLength={4000}
+            placeholder="New members must accept these before participating. Leave blank to disable."
+            className="glass-inset w-full resize-none rounded-xl border-0 px-3 py-2 text-sm text-foreground outline-none placeholder:text-muted-foreground/50 focus-visible:ring-2 focus-visible:ring-ring"
+          />
+        </div>
+      )}
+
       {/* Raid protection — lock new memberships */}
       <div className="flex items-center justify-between gap-3 rounded-xl border border-border/60 bg-muted/10 px-3.5 py-3">
         <div className="min-w-0">

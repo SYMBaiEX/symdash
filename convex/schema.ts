@@ -315,6 +315,8 @@ export default defineSchema({
     defaultNotifLevel: v.optional(
       v.union(v.literal("all"), v.literal("mentions")),
     ),
+    /** Rules screening text — shown to members who haven't accepted yet. */
+    rules: v.optional(v.string()),
     /** Discoverable in the public server directory — anyone can browse + join. */
     isPublic: v.optional(v.boolean()),
     createdBy: v.id("users"),
@@ -1164,6 +1166,13 @@ export default defineSchema({
   })
     .index("by_user_room", ["userId", "roomId"])
     .index("by_user", ["userId"]),
+
+  /** Records a member accepting a server's rules screening. */
+  rulesAcceptances: defineTable({
+    companyId: v.id("companies"),
+    userId: v.id("users"),
+    acceptedAt: v.number(),
+  }).index("by_company_user", ["companyId", "userId"]),
 
   /** Per-(user, category/folder) mute — a row mutes every channel in it. */
   folderMutes: defineTable({
