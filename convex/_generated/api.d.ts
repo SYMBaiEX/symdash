@@ -32,6 +32,7 @@ import type * as emoji from "../emoji.js";
 import type * as evals from "../evals.js";
 import type * as forums from "../forums.js";
 import type * as friends from "../friends.js";
+import type * as gifs from "../gifs.js";
 import type * as http from "../http.js";
 import type * as integrations from "../integrations.js";
 import type * as invites from "../invites.js";
@@ -117,6 +118,7 @@ declare const fullApi: ApiFromModules<{
   evals: typeof evals;
   forums: typeof forums;
   friends: typeof friends;
+  gifs: typeof gifs;
   http: typeof http;
   integrations: typeof integrations;
   invites: typeof invites;

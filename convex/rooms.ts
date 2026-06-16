@@ -835,6 +835,9 @@ export const listMessages = query({
           forwardedFrom:
             (m.meta as { forwardedFrom?: { roomName: string } } | undefined)
               ?.forwardedFrom ?? null,
+          gif: deleted
+            ? null
+            : ((m.meta as { gif?: string } | undefined)?.gif ?? null),
           replyTo,
           editedAt: m.editedAt ?? null,
           deleted,
@@ -1557,6 +1560,8 @@ export const send = mutation({
     content: v.string(),
     attachments: v.optional(messageAttachments),
     replyToMessageId: v.optional(v.id("roomMessages")),
+    /** A Tenor GIF URL — rendered inline (no text needed). */
+    gifUrl: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     const room = await ctx.db.get(args.roomId);
@@ -1611,7 +1616,12 @@ export const send = mutation({
 
     const content = args.content.trim();
     const attachments = args.attachments ?? [];
-    if (!content && attachments.length === 0) return { messageId: null };
+    // Only allow https GIF urls (the picker supplies Tenor cdn links).
+    const gifUrl =
+      args.gifUrl && /^https:\/\//i.test(args.gifUrl) ? args.gifUrl : undefined;
+    if (!content && attachments.length === 0 && !gifUrl) {
+      return { messageId: null };
+    }
 
     // AutoMod keyword rules: block rejects; flag lets it through + reports.
     const verdict = await checkAutomod(ctx, room.companyId, content);
@@ -1664,6 +1674,7 @@ export const send = mutation({
       content,
       ...(attachments.length ? { attachments } : {}),
       ...(replyToMessageId ? { replyToMessageId } : {}),
+      ...(gifUrl ? { meta: { gif: gifUrl } } : {}),
       mentions: mentioned,
       routedToAgentIds: routed,
       taskId: room.taskId,

@@ -85,6 +85,8 @@ export interface MessageLite {
   embeds?: LinkEmbed[];
   /** Set when this message was forwarded from another channel. */
   forwardedFrom?: { roomName: string } | null;
+  /** Inline GIF URL (Tenor), rendered as an image. */
+  gif?: string | null;
   replyTo?: ChatReplyPreview | null;
   editedAt?: number | null;
   deleted?: boolean;

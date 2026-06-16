@@ -10,6 +10,7 @@ import type { Id } from "@/convex/_generated/dataModel";
 import { cn } from "@/lib/utils";
 import { agentHue, type AgentMentionLite } from "./types";
 import { useTypingPing } from "@/hooks/useTyping";
+import { GifPicker } from "./GifPicker";
 import { TypingIndicator } from "./TypingIndicator";
 import {
   useAttachmentUploads,
@@ -150,6 +151,16 @@ export function ChatComposer({
     }
   }, [value, uploads, roomId, sending, send, typing, replyTo, onClearReply]);
 
+  const sendGif = React.useCallback(
+    (url: string) => {
+      if (!roomId) return;
+      void send({ roomId, content: "", gifUrl: url })
+        .then(() => typing.clear())
+        .catch(() => toast.error("Couldn't send that GIF."));
+    },
+    [roomId, send, typing],
+  );
+
   const onKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (mentionQuery !== null && suggestions.length > 0) {
       if (e.key === "ArrowDown") {
@@ -281,6 +292,17 @@ export function ChatComposer({
         }}
       >
         <AttachButton onFiles={uploads.addFiles} disabled={disabled || sending} />
+        <GifPicker onPick={sendGif}>
+          <button
+            type="button"
+            disabled={disabled || sending}
+            aria-label="Send a GIF"
+            title="GIF"
+            className="flex h-9 shrink-0 items-center rounded-lg px-2 text-[11px] font-bold tracking-wide text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+          >
+            GIF
+          </button>
+        </GifPicker>
         <label className="sr-only" htmlFor="chat-composer-input">
           Message the crew
         </label>

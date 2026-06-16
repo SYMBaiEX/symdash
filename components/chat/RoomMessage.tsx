@@ -331,6 +331,17 @@ export const RoomMessage = React.memo(function RoomMessage({
                 <MessageAttachments attachments={attachments} align={align} />
               )}
 
+              {/* Inline GIF (Tenor). */}
+              {!ambient && !message.deleted && message.gif && (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={message.gif}
+                  alt="GIF"
+                  className="max-h-64 max-w-full rounded-xl object-contain"
+                  loading="lazy"
+                />
+              )}
+
               {/* Link previews (Open Graph), resolved server-side after send. */}
               {!ambient && !message.deleted && (message.embeds?.length ?? 0) > 0 && (
                 <div className="flex w-full flex-col gap-1.5">
