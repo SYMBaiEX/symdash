@@ -26,6 +26,7 @@ import type * as crons from "../crons.js";
 import type * as directMessages from "../directMessages.js";
 import type * as dmGroups from "../dmGroups.js";
 import type * as economy from "../economy.js";
+import type * as embeds from "../embeds.js";
 import type * as emoji from "../emoji.js";
 import type * as evals from "../evals.js";
 import type * as forums from "../forums.js";
@@ -109,6 +110,7 @@ declare const fullApi: ApiFromModules<{
   directMessages: typeof directMessages;
   dmGroups: typeof dmGroups;
   economy: typeof economy;
+  embeds: typeof embeds;
   emoji: typeof emoji;
   evals: typeof evals;
   forums: typeof forums;

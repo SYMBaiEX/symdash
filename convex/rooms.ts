@@ -828,6 +828,9 @@ export const listMessages = query({
                 | undefined) ?? null),
           attachments: deleted ? [] : await resolveAttachments(ctx, m.attachments),
           reactions: deleted ? [] : reactionView(m.reactions, viewerId),
+          embeds: deleted
+            ? []
+            : ((m.meta as { embeds?: unknown[] } | undefined)?.embeds ?? []),
           replyTo,
           editedAt: m.editedAt ?? null,
           deleted,
@@ -1684,6 +1687,15 @@ export const send = mutation({
     // Notify any humans mentioned (@everyone/@here/@username/@RoleName).
     if (content.includes("@")) {
       await fanOutHumanMentions(ctx, room, content, userId, messageId);
+    }
+
+    // Schedule a link preview for the first URL (SSRF-guarded in the action).
+    const urlMatch = content.match(/(https?:\/\/[^\s<>"']+)/i);
+    if (urlMatch) {
+      await ctx.scheduler.runAfter(0, internal.embeds.fetchLinkPreview, {
+        messageId,
+        url: urlMatch[1],
+      });
     }
 
     // Schedule a reply from each routed agent (staggered so they don't all

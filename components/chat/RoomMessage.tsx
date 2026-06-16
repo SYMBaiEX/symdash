@@ -4,7 +4,13 @@ import * as React from "react";
 import { motion, useReducedMotion } from "motion/react";
 import { Pin, Ban, MessagesSquare } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { agentHue, userHue, type MessageLite, type MessagePart } from "./types";
+import {
+  agentHue,
+  userHue,
+  type MessageLite,
+  type MessagePart,
+  type LinkEmbed,
+} from "./types";
 import { timeLabel } from "./transcript";
 import { MessageParts } from "./MessageParts";
 import { Markdown } from "./Markdown";
@@ -313,6 +319,15 @@ export const RoomMessage = React.memo(function RoomMessage({
                 <MessageAttachments attachments={attachments} align={align} />
               )}
 
+              {/* Link previews (Open Graph), resolved server-side after send. */}
+              {!ambient && !message.deleted && (message.embeds?.length ?? 0) > 0 && (
+                <div className="flex w-full flex-col gap-1.5">
+                  {message.embeds!.map((e) => (
+                    <LinkEmbedCard key={e.url} embed={e} />
+                  ))}
+                </div>
+              )}
+
               {/* Tool calls + outcome cards (rich agent turns), below the response. */}
               {!ambient && toolParts.length > 0 && (
                 <div className="w-full">
@@ -359,6 +374,45 @@ export const RoomMessage = React.memo(function RoomMessage({
     </motion.div>
   );
 });
+
+/** Open-Graph link preview card. */
+function LinkEmbedCard({ embed }: { embed: LinkEmbed }) {
+  return (
+    <a
+      href={embed.url}
+      target="_blank"
+      rel="noopener noreferrer nofollow"
+      className="flex max-w-md gap-3 overflow-hidden rounded-xl border border-border/60 bg-muted/15 p-2.5 transition-colors hover:bg-muted/25"
+    >
+      {embed.image && (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          src={embed.image}
+          alt=""
+          aria-hidden
+          className="size-16 shrink-0 rounded-lg object-cover"
+        />
+      )}
+      <span className="min-w-0 flex-1">
+        {embed.siteName && (
+          <span className="block truncate text-[10px] uppercase tracking-wide text-muted-foreground/70">
+            {embed.siteName}
+          </span>
+        )}
+        {embed.title && (
+          <span className="block truncate text-sm font-medium text-primary">
+            {embed.title}
+          </span>
+        )}
+        {embed.description && (
+          <span className="mt-0.5 line-clamp-2 block text-xs text-muted-foreground">
+            {embed.description}
+          </span>
+        )}
+      </span>
+    </a>
+  );
+}
 
 function PendingDots({ reduceMotion }: { reduceMotion: boolean }) {
   return (

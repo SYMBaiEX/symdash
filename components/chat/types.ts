@@ -48,6 +48,14 @@ export type MessagePart =
     };
 
 /** A message as returned by `api.rooms.listMessages`. */
+export interface LinkEmbed {
+  url: string;
+  title: string | null;
+  description: string | null;
+  image: string | null;
+  siteName: string | null;
+}
+
 export interface MessageLite {
   id: Id<"roomMessages">;
   authorType: "user" | "agent" | "system";
@@ -73,6 +81,8 @@ export interface MessageLite {
       callers that don't hydrate them still typecheck. */
   attachments?: ChatAttachment[];
   reactions?: ChatReaction[];
+  /** Open-Graph link previews resolved server-side after send. */
+  embeds?: LinkEmbed[];
   replyTo?: ChatReplyPreview | null;
   editedAt?: number | null;
   deleted?: boolean;
