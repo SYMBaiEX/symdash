@@ -12,6 +12,7 @@ import * as React from "react";
 import { useQuery, useMutation } from "convex/react";
 import {
   Image as ImageIcon,
+  ShieldAlert,
   Loader2,
   Upload,
   Globe,
@@ -103,7 +104,12 @@ export function OverviewSection({
     }
   };
 
+  const setMembershipLock = useMutation(api.companies.setMembershipLock);
+  const [savingLock, setSavingLock] = React.useState(false);
+
   const isPublic = company?.isPublic ?? false;
+  const locked =
+    (company as { membershipLocked?: boolean } | null)?.membershipLocked ?? false;
   const togglePublic = async (next: boolean) => {
     setSavingPublic(true);
     try {
@@ -115,6 +121,17 @@ export function OverviewSection({
       toast.error("Couldn't update visibility.");
     } finally {
       setSavingPublic(false);
+    }
+  };
+  const toggleLock = async (next: boolean) => {
+    setSavingLock(true);
+    try {
+      await setMembershipLock({ companyId, locked: next });
+      toast.success(next ? "Server locked — no new joins" : "Server unlocked");
+    } catch {
+      toast.error("Couldn't update the lock.");
+    } finally {
+      setSavingLock(false);
     }
   };
 
@@ -454,6 +471,26 @@ export function OverviewSection({
           disabled={!canManage || savingPublic || loading}
           onCheckedChange={(v) => void togglePublic(v)}
           aria-label="Make server discoverable"
+        />
+      </div>
+
+      {/* Raid protection — lock new memberships */}
+      <div className="flex items-center justify-between gap-3 rounded-xl border border-border/60 bg-muted/10 px-3.5 py-3">
+        <div className="min-w-0">
+          <p className="flex items-center gap-1.5 text-sm font-medium text-foreground">
+            <ShieldAlert className="size-3.5 text-[var(--sc-warning)]" aria-hidden />
+            Lock the server
+          </p>
+          <p className="mt-0.5 text-[11px] leading-relaxed text-muted-foreground">
+            Raid protection — no one new can join via any invite until you
+            unlock it. Existing members are unaffected.
+          </p>
+        </div>
+        <Switch
+          checked={locked}
+          disabled={!canManage || savingLock || loading}
+          onCheckedChange={(v) => void toggleLock(v)}
+          aria-label="Lock the server"
         />
       </div>
     </div>

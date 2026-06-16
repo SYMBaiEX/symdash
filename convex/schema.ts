@@ -307,6 +307,8 @@ export default defineSchema({
     bannerStorageId: v.optional(v.id("_storage")),
     /** Vanity invite slug (lowercased, unique) → join via /invite/<code>. */
     vanityCode: v.optional(v.string()),
+    /** Raid protection: when true, no new members can join via any invite. */
+    membershipLocked: v.optional(v.boolean()),
     /** Discoverable in the public server directory — anyone can browse + join. */
     isPublic: v.optional(v.boolean()),
     createdBy: v.id("users"),

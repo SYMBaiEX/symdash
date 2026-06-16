@@ -968,6 +968,25 @@ export const getServerInsights = query({
   },
 });
 
+export const setMembershipLock = mutation({
+  args: { companyId: v.id("companies"), locked: v.boolean() },
+  handler: async (ctx, args) => {
+    const { userId } = await requireCompanyRole(ctx, args.companyId, "admin");
+    await ctx.db.patch(args.companyId, {
+      membershipLocked: args.locked,
+      updatedAt: now(),
+    });
+    await logEvent(ctx, {
+      companyId: args.companyId,
+      userId,
+      type: "company",
+      name: args.locked ? "company.locked" : "company.unlocked",
+      severity: "warn",
+    });
+    return { ok: true };
+  },
+});
+
 export const setVanityCode = mutation({
   args: { companyId: v.id("companies"), code: v.string() },
   handler: async (ctx, args) => {

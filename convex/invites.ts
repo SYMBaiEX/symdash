@@ -464,6 +464,7 @@ export const acceptInvite = mutation({
         )
         .unique();
       if (!has) {
+        if (byVanity.membershipLocked) throw new Error("SERVER_LOCKED");
         await ctx.db.insert("companyMembers", {
           companyId: byVanity._id,
           workspaceId: byVanity.workspaceId,
@@ -497,6 +498,7 @@ export const acceptInvite = mutation({
       .unique();
 
     if (!existing) {
+      if (company.membershipLocked) throw new Error("SERVER_LOCKED");
       await ctx.db.insert("companyMembers", {
         companyId: invite.companyId,
         workspaceId: invite.workspaceId,
