@@ -33,7 +33,10 @@ export function publicPresence(profile: Doc<"profiles"> | null): {
   customStatusEmoji: string | null;
   customStatusExpiresAt: number | null;
 } {
-  if (!profile || profile.presenceMode === "invisible") {
+  const showPresence =
+    (profile?.preferences as { privacy?: { showPresence?: boolean } } | undefined)
+      ?.privacy?.showPresence !== false;
+  if (!profile || profile.presenceMode === "invisible" || !showPresence) {
     return {
       presenceMode: null,
       lastActiveAt: null,

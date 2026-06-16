@@ -12,6 +12,7 @@ export type SettingsSectionKey =
   | "workspace"
   | "appearance"
   | "notifications"
+  | "privacy"
   | "account";
 
 export interface SettingsSectionMeta {
@@ -54,6 +55,13 @@ export const SETTINGS_SECTIONS: SettingsSectionMeta[] = [
     hint: "Alerts & digests",
     blurb: "Approvals, mentions, and task updates.",
     icon: Lucide.Bell,
+  },
+  {
+    key: "privacy",
+    label: "Privacy & Safety",
+    hint: "DMs & presence",
+    blurb: "Who can message you and whether your presence is visible.",
+    icon: Lucide.ShieldCheck,
   },
   {
     key: "account",

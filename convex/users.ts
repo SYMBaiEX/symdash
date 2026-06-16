@@ -191,6 +191,33 @@ export const updateProfile = mutation({
 });
 
 // ---------------------------------------------------------------------------
+// setPrivacyPrefs — who can DM me + whether my presence is visible. Stored in
+// profiles.preferences.privacy (merged, not clobbered). Enforced in
+// directMessages.ensureDirectThread + friends.publicPresence.
+// ---------------------------------------------------------------------------
+
+export const setPrivacyPrefs = mutation({
+  args: {
+    allowDmFrom: v.optional(
+      v.union(v.literal("everyone"), v.literal("friends")),
+    ),
+    showPresence: v.optional(v.boolean()),
+  },
+  handler: async (ctx, args) => {
+    const userId = await requireViewer(ctx);
+    const profile = await getProfile(ctx, userId);
+    if (!profile) throw new Error("Profile not found — run bootstrap first");
+    const prefs = (profile.preferences ?? {}) as Record<string, unknown>;
+    const privacy = {
+      ...((prefs.privacy as Record<string, unknown>) ?? {}),
+    };
+    if (args.allowDmFrom !== undefined) privacy.allowDmFrom = args.allowDmFrom;
+    if (args.showPresence !== undefined) privacy.showPresence = args.showPresence;
+    await ctx.db.patch(profile._id, { preferences: { ...prefs, privacy } });
+  },
+});
+
+// ---------------------------------------------------------------------------
 // setPresenceMode — online / idle / dnd / invisible (Discord-style). Invisible
 // makes the user appear offline to everyone else; their own UI still shows it.
 // ---------------------------------------------------------------------------

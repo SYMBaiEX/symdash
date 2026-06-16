@@ -42,6 +42,18 @@ export const ensureDirectThread = mutation({
       .unique();
     if (rel?.status === "blocked") throw new Error("BLOCKED");
 
+    // Privacy: the recipient may only accept DMs from friends.
+    const otherProfile = await ctx.db
+      .query("profiles")
+      .withIndex("by_user", (q) => q.eq("userId", args.otherUserId))
+      .unique();
+    const allowDmFrom =
+      (otherProfile?.preferences as { privacy?: { allowDmFrom?: string } } | undefined)
+        ?.privacy?.allowDmFrom ?? "everyone";
+    if (allowDmFrom === "friends" && rel?.status !== "accepted") {
+      throw new Error("DM_NOT_ALLOWED");
+    }
+
     const existing = await ctx.db
       .query("directThreads")
       .withIndex("by_pair", (q) => q.eq("pairKey", key))
