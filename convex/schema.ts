@@ -1611,6 +1611,49 @@ export default defineSchema({
     .index("by_user", ["userId"])
     .index("by_company_user", ["companyId", "userId"]),
 
+  /**
+   * Scheduled server events (Discord-style). An event can be hosted in a voice/
+   * stage channel (channelId) or be an external/location event (location). RSVPs
+   * live in eventRsvps. Gated on the `manage_events` permission to create/edit.
+   */
+  scheduledEvents: defineTable({
+    companyId: v.id("companies"),
+    name: v.string(),
+    description: v.optional(v.string()),
+    /** Voice/stage channel the event happens in (in-app event). */
+    channelId: v.optional(v.id("chatRooms")),
+    /** Free-text place for an external event (when there's no channel). */
+    location: v.optional(v.string()),
+    startsAt: v.number(),
+    endsAt: v.optional(v.number()),
+    createdByUserId: v.id("users"),
+    status: v.union(
+      v.literal("scheduled"),
+      v.literal("active"),
+      v.literal("completed"),
+      v.literal("canceled"),
+    ),
+    coverImageUrl: v.optional(v.string()),
+    createdAt: v.number(),
+  })
+    .index("by_company", ["companyId"])
+    .index("by_company_start", ["companyId", "startsAt"]),
+
+  /** RSVP for a scheduled event (one row per (event, user)). */
+  eventRsvps: defineTable({
+    eventId: v.id("scheduledEvents"),
+    userId: v.id("users"),
+    status: v.union(
+      v.literal("going"),
+      v.literal("interested"),
+      v.literal("declined"),
+    ),
+    createdAt: v.number(),
+  })
+    .index("by_event", ["eventId"])
+    .index("by_event_user", ["eventId", "userId"])
+    .index("by_user", ["userId"]),
+
   /** Shareable invite links to a company ("server"). */
   companyInvites: defineTable({
     code: v.string(),

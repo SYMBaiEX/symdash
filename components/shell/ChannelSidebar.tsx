@@ -31,6 +31,7 @@ import {
   Crown,
   Home,
   Archive,
+  CalendarClock,
   type LucideIcon,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -63,6 +64,7 @@ import { useUIStore } from "@/lib/store";
 import { useCollapsed } from "@/hooks/use-collapsed";
 import { UserArea } from "@/components/shell/UserArea";
 import { ChannelNotifSubmenu } from "@/components/shell/NotifPrefMenu";
+import { EventsDialog } from "@/components/company/EventsDialog";
 import { VoiceConnectedPanel } from "@/components/voice/VoiceConnectedPanel";
 import InviteDialog from "@/components/social/InviteDialog";
 import { ServerSettingsDialog } from "@/components/company/ServerSettingsDialog";
@@ -240,6 +242,7 @@ export function ChannelSidebar({
   const openCreateTask = useUIStore((s) => s.openCreateTask);
   const [inviteOpen, setInviteOpen] = React.useState(false);
   const [settingsOpen, setSettingsOpen] = React.useState(false);
+  const [eventsOpen, setEventsOpen] = React.useState(false);
 
   // The viewer can leave a server they were invited to (not their own).
   const isOwner =
@@ -542,6 +545,13 @@ export function ChannelSidebar({
         companyId={companyId}
         open={settingsOpen}
         onOpenChange={setSettingsOpen}
+      />
+
+      {/* Scheduled events (opened from the footer calendar). */}
+      <EventsDialog
+        companyId={companyId}
+        open={eventsOpen}
+        onOpenChange={setEventsOpen}
       />
 
       {/* Scroll body ------------------------------------------------------ */}
@@ -956,6 +966,24 @@ export function ChannelSidebar({
               className="glass-panel border-primary/20 text-xs text-foreground"
             >
               Home
+            </TooltipContent>
+          </Tooltip>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <button
+                type="button"
+                onClick={() => setEventsOpen(true)}
+                aria-label="Events"
+                className="flex size-10 items-center justify-center rounded-lg text-muted-foreground/80 transition-colors hover:bg-muted/40 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <CalendarClock className="size-4" />
+              </button>
+            </TooltipTrigger>
+            <TooltipContent
+              side="top"
+              className="glass-panel border-primary/20 text-xs text-foreground"
+            >
+              Events
             </TooltipContent>
           </Tooltip>
           {FOOTER_TOOLS.map((tool) => {

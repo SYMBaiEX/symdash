@@ -65,6 +65,7 @@ import type * as pushNode from "../pushNode.js";
 import type * as roles from "../roles.js";
 import type * as rooms from "../rooms.js";
 import type * as runtime from "../runtime.js";
+import type * as scheduledEvents from "../scheduledEvents.js";
 import type * as seed from "../seed.js";
 import type * as taskWorkflow from "../taskWorkflow.js";
 import type * as tasks from "../tasks.js";
@@ -144,6 +145,7 @@ declare const fullApi: ApiFromModules<{
   roles: typeof roles;
   rooms: typeof rooms;
   runtime: typeof runtime;
+  scheduledEvents: typeof scheduledEvents;
   seed: typeof seed;
   taskWorkflow: typeof taskWorkflow;
   tasks: typeof tasks;
