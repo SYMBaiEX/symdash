@@ -1548,6 +1548,17 @@ export const send = mutation({
     if (!(await viewerCanAccessChannel(ctx, room))) {
       throw new Error("You don't have access to this channel.");
     }
+    // Timed-out members can't post anywhere in the server until it expires.
+    const timeout = await ctx.db
+      .query("companyTimeouts")
+      .withIndex("by_company_user", (q) =>
+        q.eq("companyId", room.companyId).eq("userId", userId),
+      )
+      .unique();
+    if (timeout && timeout.until > now()) {
+      throw new Error("You're timed out and can't send messages right now.");
+    }
+
     // Announcement channel: only managers (manage_channels / admin) may post.
     if (
       room.announcement &&

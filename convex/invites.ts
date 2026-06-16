@@ -582,6 +582,15 @@ export const listMembers = query({
       .withIndex("by_company", (q) => q.eq("companyId", companyId))
       .collect();
 
+    // Active timeouts, keyed by user (one query for the whole list).
+    const timeouts = await ctx.db
+      .query("companyTimeouts")
+      .withIndex("by_company", (q) => q.eq("companyId", companyId))
+      .collect();
+    const timeoutByUser = new Map(
+      timeouts.map((t) => [String(t.userId), t.until]),
+    );
+
     const rows = await Promise.all(
       members.map(async (m) => ({
         userId: m.userId,
@@ -594,6 +603,7 @@ export const listMembers = query({
         joinedAt: m.createdAt,
         isViewer: m.userId === userId,
         isOwner: company.createdBy === m.userId,
+        timeoutUntil: timeoutByUser.get(String(m.userId)) ?? null,
       })),
     );
 
@@ -804,6 +814,72 @@ export const unbanMember = mutation({
         severity: "info",
       });
     }
+    return { ok: true };
+  },
+});
+
+// ---------------------------------------------------------------------------
+// timeoutMember / clearTimeout — temporary mute (Discord timeout). Requires the
+// `moderate_members` permission. `durationMs` 0 clears it.
+// ---------------------------------------------------------------------------
+
+export const timeoutMember = mutation({
+  args: {
+    companyId: v.id("companies"),
+    userId: v.id("users"),
+    durationMs: v.number(),
+    reason: v.optional(v.string()),
+  },
+  handler: async (ctx, { companyId, userId: targetUserId, durationMs, reason }) => {
+    const { userId, company } = await requireCompanyPermission(
+      ctx,
+      companyId,
+      "moderate_members",
+    );
+    if (company.createdBy === targetUserId) throw new Error("CANNOT_TIMEOUT_OWNER");
+    if (targetUserId === userId) throw new Error("CANNOT_TIMEOUT_SELF");
+
+    const existing = await ctx.db
+      .query("companyTimeouts")
+      .withIndex("by_company_user", (q) =>
+        q.eq("companyId", companyId).eq("userId", targetUserId),
+      )
+      .unique();
+
+    if (durationMs <= 0) {
+      if (existing) await ctx.db.delete(existing._id);
+      await logEvent(ctx, {
+        companyId,
+        userId,
+        type: "member",
+        name: "member.timeout_cleared",
+        data: { targetUserId },
+        severity: "info",
+      });
+      return { ok: true };
+    }
+
+    const until = now() + Math.min(durationMs, 28 * 86_400_000); // cap 28d
+    if (existing) {
+      await ctx.db.patch(existing._id, { until, byUserId: userId, reason: reason?.trim() || undefined });
+    } else {
+      await ctx.db.insert("companyTimeouts", {
+        companyId,
+        userId: targetUserId,
+        until,
+        byUserId: userId,
+        reason: reason?.trim() || undefined,
+        createdAt: now(),
+      });
+    }
+    await logEvent(ctx, {
+      companyId,
+      userId,
+      type: "member",
+      name: "member.timed_out",
+      data: { targetUserId, until },
+      severity: "warn",
+    });
     return { ok: true };
   },
 });

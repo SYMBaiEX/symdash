@@ -1700,6 +1700,22 @@ export default defineSchema({
     .index("by_company", ["companyId"]),
 
   /**
+   * Timeouts (Discord-style temporary mute). While `until` is in the future the
+   * member can't send messages in the server (enforced in rooms.send). Requires
+   * the `moderate_members` permission to set. One row per (company, user).
+   */
+  companyTimeouts: defineTable({
+    companyId: v.id("companies"),
+    userId: v.id("users"),
+    until: v.number(),
+    byUserId: v.id("users"),
+    reason: v.optional(v.string()),
+    createdAt: v.number(),
+  })
+    .index("by_company", ["companyId"])
+    .index("by_company_user", ["companyId", "userId"]),
+
+  /**
    * Server-scoped bans (Discord-style). A row here removes the user from the
    * server AND blocks future re-join via invite (checked in acceptInvite) and
    * all server access (checked in tryCompany / tryCompanyRoleTier). Distinct

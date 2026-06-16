@@ -14,11 +14,19 @@
 
 import * as React from "react";
 import { useQuery, useMutation } from "convex/react";
-import { Loader2, UserPlus, Trash2, Ban } from "lucide-react";
+import { Loader2, UserPlus, Trash2, Ban, Clock } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { agentHue } from "@/components/chat/types";
+import { useNowTick } from "@/lib/presence";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import {
   Select,
   SelectContent,
@@ -48,7 +56,17 @@ interface MemberRow {
   joinedAt: number;
   isViewer: boolean;
   isOwner: boolean;
+  timeoutUntil: number | null;
 }
+
+const TIMEOUT_DURATIONS: { label: string; ms: number }[] = [
+  { label: "60 seconds", ms: 60_000 },
+  { label: "5 minutes", ms: 5 * 60_000 },
+  { label: "10 minutes", ms: 10 * 60_000 },
+  { label: "1 hour", ms: 60 * 60_000 },
+  { label: "1 day", ms: 24 * 60 * 60_000 },
+  { label: "1 week", ms: 7 * 24 * 60 * 60_000 },
+];
 
 const ROLE_OPTIONS: { value: MemberRole; label: string }[] = [
   { value: "owner", label: "Owner" },
@@ -192,6 +210,8 @@ export function MembersSection({
   const updateMemberRole = useMutation(api.invites.updateMemberRole);
   const removeMember = useMutation(api.invites.removeMember);
   const banMember = useMutation(api.invites.banMember);
+  const timeoutMember = useMutation(api.invites.timeoutMember);
+  const now = useNowTick(30_000);
   const [inviteOpen, setInviteOpen] = React.useState(false);
   const [busy, setBusy] = React.useState<string | null>(null);
   const [removeTarget, setRemoveTarget] = React.useState<{
@@ -261,6 +281,24 @@ export function MembersSection({
           ? "The owner can't be banned."
           : "Couldn't ban that member.",
       );
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const applyTimeout = async (
+    userId: Id<"users">,
+    label: string,
+    durationMs: number,
+  ) => {
+    setBusy(`timeout:${userId}`);
+    try {
+      await timeoutMember({ companyId, userId, durationMs });
+      toast.success(
+        durationMs <= 0 ? `Timeout cleared for ${label}` : `${label} timed out`,
+      );
+    } catch {
+      toast.error("Couldn't update the timeout.");
     } finally {
       setBusy(null);
     }
@@ -365,8 +403,54 @@ export function MembersSection({
                 </span>
               )}
 
+              {m.timeoutUntil && m.timeoutUntil > now && (
+                <span className="shrink-0 rounded-md bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-500">
+                  timed out
+                </span>
+              )}
+
               {canManage && !m.isOwner && !m.isViewer && (
                 <>
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <button
+                        type="button"
+                        disabled={busy === `timeout:${m.userId}`}
+                        aria-label={`Timeout ${label}`}
+                        title="Timeout"
+                        className="flex size-9 shrink-0 items-center justify-center rounded-lg text-muted-foreground/70 transition-colors hover:bg-amber-500/15 hover:text-amber-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      >
+                        {busy === `timeout:${m.userId}` ? (
+                          <Loader2 className="size-4 animate-spin" />
+                        ) : (
+                          <Clock className="size-4" />
+                        )}
+                      </button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end" className="min-w-[9rem]">
+                      {TIMEOUT_DURATIONS.map((d) => (
+                        <DropdownMenuItem
+                          key={d.label}
+                          onSelect={() =>
+                            void applyTimeout(m.userId, label, d.ms)
+                          }
+                        >
+                          <Clock className="size-4" />
+                          {d.label}
+                        </DropdownMenuItem>
+                      ))}
+                      {m.timeoutUntil && m.timeoutUntil > now && (
+                        <>
+                          <DropdownMenuSeparator />
+                          <DropdownMenuItem
+                            onSelect={() => void applyTimeout(m.userId, label, 0)}
+                          >
+                            Clear timeout
+                          </DropdownMenuItem>
+                        </>
+                      )}
+                    </DropdownMenuContent>
+                  </DropdownMenu>
                   <button
                     type="button"
                     onClick={() => setRemoveTarget({ userId: m.userId, label })}
