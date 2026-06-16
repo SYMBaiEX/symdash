@@ -8,7 +8,13 @@ import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { cn } from "@/lib/utils";
 import { agentHue } from "@/components/chat/types";
-import { isOnline, useNowTick } from "@/lib/presence";
+import {
+  useNowTick,
+  resolvePresence,
+  PRESENCE_META,
+  type PresenceState,
+} from "@/lib/presence";
+import { UserProfilePopover } from "@/components/chat/UserProfilePopover";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { AddAgentDialog } from "@/components/rooms/AddAgentDialog";
 
@@ -34,6 +40,10 @@ interface PanelMember {
   username: string | null;
   avatarUrl: string | null;
   lastActiveAt: number | null;
+  presenceMode: "online" | "idle" | "dnd" | null;
+  customStatusText: string | null;
+  customStatusEmoji: string | null;
+  customStatusExpiresAt: number | null;
   baseRole: BaseRole;
   roleIds: Id<"companyRoles">[];
   isViewer: boolean;
@@ -181,11 +191,15 @@ export function MembersPanel({
   // Resolve each member's hoist role once.
   const resolved = React.useMemo(
     () =>
-      members.map((m) => ({
-        member: m,
-        role: primaryRoleFor(m, roleById, roleByKey),
-        online: isOnline(m.lastActiveAt, now),
-      })),
+      members.map((m) => {
+        const presence = resolvePresence(m.presenceMode, m.lastActiveAt, now);
+        return {
+          member: m,
+          role: primaryRoleFor(m, roleById, roleByKey),
+          online: presence !== "offline",
+          presence,
+        };
+      }),
     [members, roleById, roleByKey, now],
   );
 
@@ -385,12 +399,12 @@ export function MembersPanel({
                   count={g.rows.length}
                   color={g.color}
                 >
-                  {g.rows.map(({ member, role }) => (
+                  {g.rows.map(({ member, role, presence }) => (
                     <PersonRow
                       key={String(member.userId)}
                       member={member}
                       role={role}
-                      online
+                      presence={presence}
                     />
                   ))}
                 </MemberGroup>
@@ -403,7 +417,7 @@ export function MembersPanel({
                       key={String(member.userId)}
                       member={member}
                       role={role}
-                      online={false}
+                      presence="offline"
                     />
                   ))}
                 </MemberGroup>
@@ -600,56 +614,76 @@ function StatusDot({ online }: { online: boolean }) {
   );
 }
 
+/** Presence dot colored by Discord-style state (online/idle/dnd/offline). */
+function PresenceDot({ presence }: { presence: PresenceState }) {
+  return (
+    <span
+      aria-hidden
+      className="absolute -bottom-0.5 -right-0.5 size-2.5 rounded-full ring-2 ring-background"
+      style={{ background: PRESENCE_META[presence].color }}
+    />
+  );
+}
+
 function PersonRow({
   member,
   role,
-  online,
+  presence,
 }: {
   member: PanelMember;
   role: PanelRole | null;
-  online: boolean;
+  presence: PresenceState;
 }) {
+  const online = presence !== "offline";
   const nameColor = role?.color ?? undefined;
+  const subline = member.customStatusText
+    ? `${member.customStatusEmoji ? member.customStatusEmoji + " " : ""}${member.customStatusText}`
+    : member.username
+      ? `@${member.username}`
+      : role?.name ?? "Member";
   return (
     <li>
-      <div
-        className={cn(
-          "flex min-h-10 items-center gap-2.5 rounded-xl px-2 py-1.5 transition-colors hover:bg-muted/40",
-          !online && "opacity-55",
-        )}
-      >
-        <span className="relative shrink-0">
-          <Avatar name={member.name} avatarUrl={member.avatarUrl} />
-          <StatusDot online={online} />
-        </span>
+      <UserProfilePopover userId={member.userId} side="left">
+        <button
+          type="button"
+          className={cn(
+            "flex min-h-10 w-full items-center gap-2.5 rounded-xl px-2 py-1.5 text-left transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+            !online && "opacity-55",
+          )}
+        >
+          <span className="relative shrink-0">
+            <Avatar name={member.name} avatarUrl={member.avatarUrl} />
+            <PresenceDot presence={presence} />
+          </span>
 
-        <span className="min-w-0 flex-1">
-          <span className="flex items-center gap-1">
-            <span
-              className="truncate text-sm font-medium text-foreground"
-              style={{ color: online ? nameColor : undefined }}
-            >
-              {member.name}
-            </span>
-            {member.isOwner && (
-              <Crown
-                className="size-3 shrink-0 text-primary"
-                aria-label="Owner"
-              />
-            )}
-            {member.isViewer && (
-              <span className="shrink-0 rounded bg-muted/60 px-1 text-[10px] font-medium text-muted-foreground">
-                you
+          <span className="min-w-0 flex-1">
+            <span className="flex items-center gap-1">
+              <span
+                className="truncate text-sm font-medium text-foreground"
+                style={{ color: online ? nameColor : undefined }}
+              >
+                {member.name}
               </span>
-            )}
+              {member.isOwner && (
+                <Crown
+                  className="size-3 shrink-0 text-primary"
+                  aria-label="Owner"
+                />
+              )}
+              {member.isViewer && (
+                <span className="shrink-0 rounded bg-muted/60 px-1 text-[10px] font-medium text-muted-foreground">
+                  you
+                </span>
+              )}
+            </span>
+            <span className="truncate text-xs text-muted-foreground">
+              {subline}
+            </span>
           </span>
-          <span className="truncate text-xs text-muted-foreground">
-            {member.username ? `@${member.username}` : role?.name ?? "Member"}
-          </span>
-        </span>
 
-        <span className="sr-only">{online ? "Online" : "Offline"}</span>
-      </div>
+          <span className="sr-only">{PRESENCE_META[presence].label}</span>
+        </button>
+      </UserProfilePopover>
     </li>
   );
 }

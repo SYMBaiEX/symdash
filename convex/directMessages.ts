@@ -34,6 +34,14 @@ export const ensureDirectThread = mutation({
     if (!other) throw new Error("User not found.");
 
     const key = pairKey(viewer, args.otherUserId);
+
+    // Blocked either way → no DM. (Reuses the friendships row.)
+    const rel = await ctx.db
+      .query("friendships")
+      .withIndex("by_pair", (q) => q.eq("pairKey", key))
+      .unique();
+    if (rel?.status === "blocked") throw new Error("BLOCKED");
+
     const existing = await ctx.db
       .query("directThreads")
       .withIndex("by_pair", (q) => q.eq("pairKey", key))

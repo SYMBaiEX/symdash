@@ -21,6 +21,36 @@ export function pairKey(a: Id<"users">, b: Id<"users">): string {
   return [String(a), String(b)].sort().join("__");
 }
 
+/**
+ * Presence other people may see. An `invisible` user is reported as fully
+ * offline (no mode, no lastActiveAt, no custom status) so they appear offline
+ * everywhere. Their own UI reads the raw profile, not this.
+ */
+export function publicPresence(profile: Doc<"profiles"> | null): {
+  presenceMode: "online" | "idle" | "dnd" | null;
+  lastActiveAt: number | null;
+  customStatusText: string | null;
+  customStatusEmoji: string | null;
+  customStatusExpiresAt: number | null;
+} {
+  if (!profile || profile.presenceMode === "invisible") {
+    return {
+      presenceMode: null,
+      lastActiveAt: null,
+      customStatusText: null,
+      customStatusEmoji: null,
+      customStatusExpiresAt: null,
+    };
+  }
+  return {
+    presenceMode: (profile.presenceMode as "online" | "idle" | "dnd") ?? null,
+    lastActiveAt: profile.lastActiveAt ?? null,
+    customStatusText: profile.customStatusText ?? null,
+    customStatusEmoji: profile.customStatusEmoji ?? null,
+    customStatusExpiresAt: profile.customStatusExpiresAt ?? null,
+  };
+}
+
 /** Resolve a user's display card (name, handle, avatar, presence). */
 export async function userCard(ctx: AnyQ, userId: Id<"users">) {
   const user = (await ctx.db.get(userId)) as Doc<"users"> | null;
@@ -33,13 +63,18 @@ export async function userCard(ctx: AnyQ, userId: Id<"users">) {
     (user as { name?: string } | null)?.name ||
     (user as { email?: string } | null)?.email ||
     "User";
+  const presence = publicPresence(profile);
   return {
     userId,
     name,
     username: profile?.username ?? null,
     avatarUrl:
       profile?.avatarUrl ?? (user as { image?: string } | null)?.image ?? null,
-    lastActiveAt: profile?.lastActiveAt ?? null,
+    lastActiveAt: presence.lastActiveAt,
+    presenceMode: presence.presenceMode,
+    customStatusText: presence.customStatusText,
+    customStatusEmoji: presence.customStatusEmoji,
+    customStatusExpiresAt: presence.customStatusExpiresAt,
   };
 }
 
@@ -340,5 +375,175 @@ export const listFriendRequests = query({
       else incoming.push(card);
     }
     return { incoming, outgoing };
+  },
+});
+
+// ---------------------------------------------------------------------------
+// Blocking (Discord-style). A block reuses the friendship row, flipping its
+// status to "blocked" and recording who initiated it (blockedByUserId). Only
+// the blocker can lift it (which deletes the row → back to "none").
+// ---------------------------------------------------------------------------
+
+export const blockUser = mutation({
+  args: { userId: v.id("users") },
+  handler: async (ctx, { userId: target }) => {
+    const viewer = await requireViewer(ctx);
+    if (String(target) === String(viewer)) {
+      throw new Error("Cannot block yourself");
+    }
+    const key = pairKey(viewer, target);
+    const row = await ctx.db
+      .query("friendships")
+      .withIndex("by_pair", (q) => q.eq("pairKey", key))
+      .unique();
+    if (row) {
+      await ctx.db.patch(row._id, {
+        status: "blocked",
+        blockedByUserId: viewer,
+        acceptedAt: undefined,
+      });
+    } else {
+      const aId = String(viewer) < String(target) ? viewer : target;
+      const bId = aId === viewer ? target : viewer;
+      await ctx.db.insert("friendships", {
+        pairKey: key,
+        userAId: aId,
+        userBId: bId,
+        requestedByUserId: viewer,
+        status: "blocked",
+        blockedByUserId: viewer,
+        createdAt: now(),
+      });
+    }
+    return { ok: true };
+  },
+});
+
+export const unblockUser = mutation({
+  args: { userId: v.id("users") },
+  handler: async (ctx, { userId: target }) => {
+    const viewer = await requireViewer(ctx);
+    const row = await ctx.db
+      .query("friendships")
+      .withIndex("by_pair", (q) => q.eq("pairKey", pairKey(viewer, target)))
+      .unique();
+    // Only the blocker can lift the block; removing the row resets to "none".
+    if (row && row.status === "blocked" && row.blockedByUserId === viewer) {
+      await ctx.db.delete(row._id);
+    }
+    return { ok: true };
+  },
+});
+
+export const listBlocked = query({
+  args: {},
+  handler: async (ctx) => {
+    const viewer = await getViewerId(ctx);
+    if (!viewer) return [];
+    const asA = await ctx.db
+      .query("friendships")
+      .withIndex("by_userA", (q) => q.eq("userAId", viewer))
+      .collect();
+    const asB = await ctx.db
+      .query("friendships")
+      .withIndex("by_userB", (q) => q.eq("userBId", viewer))
+      .collect();
+    const rows = [...asA, ...asB].filter(
+      (r) => r.status === "blocked" && r.blockedByUserId === viewer,
+    );
+    const out = await Promise.all(
+      rows.map((r) => {
+        const other =
+          String(r.userAId) === String(viewer) ? r.userBId : r.userAId;
+        return userCard(ctx, other);
+      }),
+    );
+    return out.sort((a, b) => a.name.localeCompare(b.name));
+  },
+});
+
+// ---------------------------------------------------------------------------
+// getUserCard — the data behind the profile popout/card. Includes presence,
+// custom status, bio/pronouns, member-since, friend/block relationship, and a
+// mutual-server count. Resilient — returns null for a stale/invalid id.
+// ---------------------------------------------------------------------------
+
+export const getUserCard = query({
+  args: { userId: v.id("users") },
+  handler: async (ctx, { userId: target }) => {
+    const viewer = await getViewerId(ctx);
+    if (!viewer) return null;
+    const user = (await ctx.db.get(target)) as Doc<"users"> | null;
+    if (!user) return null;
+    const profile = await ctx.db
+      .query("profiles")
+      .withIndex("by_user", (q) => q.eq("userId", target))
+      .unique();
+    const isViewer = String(target) === String(viewer);
+    const presence = isViewer
+      ? {
+          presenceMode: (profile?.presenceMode as
+            | "online"
+            | "idle"
+            | "dnd"
+            | null) ?? null,
+          lastActiveAt: profile?.lastActiveAt ?? null,
+          customStatusText: profile?.customStatusText ?? null,
+          customStatusEmoji: profile?.customStatusEmoji ?? null,
+          customStatusExpiresAt: profile?.customStatusExpiresAt ?? null,
+        }
+      : publicPresence(profile);
+
+    const { status } = await friendshipWith(ctx, viewer, target);
+    const rel = await ctx.db
+      .query("friendships")
+      .withIndex("by_pair", (q) => q.eq("pairKey", pairKey(viewer, target)))
+      .unique();
+    const blockedByViewer =
+      rel?.status === "blocked" && rel.blockedByUserId === viewer;
+
+    // Mutual servers: companyIds in both members' companyMembers rows.
+    let mutualServers = 0;
+    if (!isViewer) {
+      const mine = await ctx.db
+        .query("companyMembers")
+        .withIndex("by_user", (q) => q.eq("userId", viewer))
+        .collect();
+      const mineSet = new Set(mine.map((m) => String(m.companyId)));
+      const theirs = await ctx.db
+        .query("companyMembers")
+        .withIndex("by_user", (q) => q.eq("userId", target))
+        .collect();
+      mutualServers = theirs.filter((m) =>
+        mineSet.has(String(m.companyId)),
+      ).length;
+    }
+
+    const name =
+      profile?.displayName?.trim() ||
+      (user as { name?: string } | null)?.name ||
+      (user as { email?: string } | null)?.email ||
+      "User";
+
+    return {
+      userId: target,
+      isViewer,
+      name,
+      username: profile?.username ?? null,
+      avatarUrl:
+        profile?.avatarUrl ?? (user as { image?: string } | null)?.image ?? null,
+      bio: profile?.bio ?? null,
+      pronouns: profile?.pronouns ?? null,
+      isBot: profile?.isBot ?? false,
+      memberSince: user._creationTime,
+      presenceMode: presence.presenceMode,
+      lastActiveAt: presence.lastActiveAt,
+      customStatusText: presence.customStatusText,
+      customStatusEmoji: presence.customStatusEmoji,
+      customStatusExpiresAt: presence.customStatusExpiresAt,
+      friendStatus: status,
+      blockedByViewer,
+      mutualServers,
+    };
   },
 });

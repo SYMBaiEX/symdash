@@ -8,6 +8,7 @@ import { agentHue, userHue, type MessageLite, type MessagePart } from "./types";
 import { timeLabel } from "./transcript";
 import { MessageParts } from "./MessageParts";
 import { Markdown } from "./Markdown";
+import { UserProfilePopover } from "./UserProfilePopover";
 import {
   MessageReactions,
   MessageHoverActions,
@@ -119,43 +120,61 @@ export const RoomMessage = React.memo(function RoomMessage({
       )}
     >
       {/* Avatar — everyone except the viewer (teammates use their photo if
-          set). Grouped continuations keep the gutter but drop the picture. */}
+          set). Grouped continuations keep the gutter but drop the picture.
+          For other humans, the avatar opens their profile popout. */}
       {!isOwn && grouped && <div aria-hidden className="size-7 shrink-0" />}
       {!isOwn &&
         !grouped &&
-        (isOtherUser && message.authorAvatarUrl ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img
-            src={message.authorAvatarUrl}
-            alt=""
-            aria-hidden
-            className="mt-0.5 size-7 shrink-0 rounded-full object-cover"
-            style={{
-              border: accent
-                ? `1px solid color-mix(in oklch, ${accent} 45%, transparent)`
-                : undefined,
-            }}
-          />
-        ) : (
-          <div
-            aria-hidden
-            className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold"
-            style={{
-              background: accent
-                ? `color-mix(in oklch, ${accent} 24%, transparent)`
-                : "var(--muted)",
-              color: accent,
-              boxShadow: accent
-                ? `0 0 12px color-mix(in oklch, ${accent} 40%, transparent)`
-                : undefined,
-              border: accent
-                ? `1px solid color-mix(in oklch, ${accent} 45%, transparent)`
-                : undefined,
-            }}
-          >
-            {message.authorName.charAt(0).toUpperCase()}
-          </div>
-        ))}
+        (() => {
+          const avatarEl =
+            isOtherUser && message.authorAvatarUrl ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={message.authorAvatarUrl}
+                alt=""
+                aria-hidden
+                className="size-7 rounded-full object-cover"
+                style={{
+                  border: accent
+                    ? `1px solid color-mix(in oklch, ${accent} 45%, transparent)`
+                    : undefined,
+                }}
+              />
+            ) : (
+              <div
+                aria-hidden
+                className="flex size-7 items-center justify-center rounded-full text-[11px] font-semibold"
+                style={{
+                  background: accent
+                    ? `color-mix(in oklch, ${accent} 24%, transparent)`
+                    : "var(--muted)",
+                  color: accent,
+                  boxShadow: accent
+                    ? `0 0 12px color-mix(in oklch, ${accent} 40%, transparent)`
+                    : undefined,
+                  border: accent
+                    ? `1px solid color-mix(in oklch, ${accent} 45%, transparent)`
+                    : undefined,
+                }}
+              >
+                {message.authorName.charAt(0).toUpperCase()}
+              </div>
+            );
+          if (isOtherUser && message.authorUserId) {
+            return (
+              <UserProfilePopover userId={message.authorUserId} side="right">
+                <button
+                  type="button"
+                  aria-label={`View ${message.authorName}'s profile`}
+                  className="mt-0.5 shrink-0 rounded-full transition-transform hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  {avatarEl}
+                </button>
+              </UserProfilePopover>
+            );
+          }
+          return <div className="mt-0.5 shrink-0">{avatarEl}</div>;
+        })()}
 
       <div
         className={cn(

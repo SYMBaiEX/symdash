@@ -176,6 +176,28 @@ export default defineSchema({
     bannedAt: v.optional(v.number()),
     /** Lightweight presence — updated by a client heartbeat; online if recent. */
     lastActiveAt: v.optional(v.number()),
+    /**
+     * Discord-style presence mode the user picked. `invisible` makes them appear
+     * offline to everyone else (their own UI still shows the real mode). Missing
+     * = "online" (presence derived purely from lastActiveAt).
+     */
+    presenceMode: v.optional(
+      v.union(
+        v.literal("online"),
+        v.literal("idle"),
+        v.literal("dnd"),
+        v.literal("invisible"),
+      ),
+    ),
+    /** Custom status (Discord-style): short text + optional emoji, auto-expiring. */
+    customStatusText: v.optional(v.string()),
+    customStatusEmoji: v.optional(v.string()),
+    /** Epoch ms after which the custom status is cleared (null = never). */
+    customStatusExpiresAt: v.optional(v.number()),
+    /** Profile card "About Me". */
+    bio: v.optional(v.string()),
+    /** Profile card pronouns (e.g. "she/her"). */
+    pronouns: v.optional(v.string()),
     /** True for internal system bots (e.g. "Jenni") — not a real human account. */
     isBot: v.optional(v.boolean()),
     /**
@@ -1049,6 +1071,8 @@ export default defineSchema({
       v.literal("accepted"),
       v.literal("blocked"),
     ),
+    /** For status === "blocked": which side initiated the block. */
+    blockedByUserId: v.optional(v.id("users")),
     createdAt: v.number(),
     acceptedAt: v.optional(v.number()),
   })

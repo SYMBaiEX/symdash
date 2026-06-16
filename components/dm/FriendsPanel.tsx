@@ -25,12 +25,13 @@ type FriendCard = {
   lastActiveAt: number | null;
 };
 
-type Tab = "online" | "all" | "pending" | "add";
+type Tab = "online" | "all" | "pending" | "blocked" | "add";
 
 const TABS: { key: Tab; label: string }[] = [
   { key: "online", label: "Online" },
   { key: "all", label: "All" },
   { key: "pending", label: "Pending" },
+  { key: "blocked", label: "Blocked" },
   { key: "add", label: "Add Friend" },
 ];
 
@@ -89,9 +90,14 @@ export function FriendsPanel({
 
   const friends = useQuery(api.friends.listFriends, {}) as FriendCard[] | undefined;
   const requests = useQuery(api.friends.listFriendRequests, {});
+  const blocked = useQuery(
+    api.friends.listBlocked,
+    tab === "blocked" ? {} : "skip",
+  ) as FriendCard[] | undefined;
   const ensureThread = useMutation(api.directMessages.ensureDirectThread);
   const respond = useMutation(api.friends.respondFriendRequest);
   const removeFriend = useMutation(api.friends.removeFriend);
+  const unblock = useMutation(api.friends.unblockUser);
 
   const list = friends ?? [];
   const online = list.filter((f) => isOnline(f.lastActiveAt, now));
@@ -180,6 +186,48 @@ export function FriendsPanel({
                 )
               }
             />
+          ) : tab === "blocked" ? (
+            blocked === undefined ? (
+              <ListSkeleton />
+            ) : blocked.length === 0 ? (
+              <Empty
+                icon={Lucide.Ban}
+                title="No blocked users"
+                hint="People you block can't DM you or add you as a friend."
+              />
+            ) : (
+              <ul className="space-y-0.5">
+                <li className="px-2 pb-1 text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground/70">
+                  Blocked — {blocked.length}
+                </li>
+                {blocked.map((b) => (
+                  <li
+                    key={String(b.userId)}
+                    className="flex items-center gap-2.5 rounded-xl px-2 py-1.5 hover:bg-muted/40"
+                  >
+                    <span className="min-w-0 flex-1 truncate text-sm text-foreground">
+                      {b.name}
+                      {b.username && (
+                        <span className="ml-1 text-xs text-muted-foreground">
+                          @{b.username}
+                        </span>
+                      )}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void unblock({ userId: b.userId })
+                          .then(() => toast.success(`${b.name} unblocked`))
+                          .catch(() => toast.error("Couldn't unblock."))
+                      }
+                      className="shrink-0 rounded-lg bg-muted/40 px-2.5 py-1 text-xs font-medium text-foreground transition-colors hover:bg-muted/60"
+                    >
+                      Unblock
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )
           ) : friends === undefined ? (
             <ListSkeleton />
           ) : shown.length === 0 ? (

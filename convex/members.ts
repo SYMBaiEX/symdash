@@ -7,6 +7,7 @@ import {
   getProfile,
   getUserEmail,
 } from "./lib/access";
+import { publicPresence } from "./friends";
 
 // ---------------------------------------------------------------------------
 // Member list data for the Discord-style right-rail MembersPanel.
@@ -39,6 +40,11 @@ type PanelMember = {
   username: string | null;
   avatarUrl: string | null;
   lastActiveAt: number | null;
+  /** Public presence mode (null when offline/invisible). Drives dot color. */
+  presenceMode: "online" | "idle" | "dnd" | null;
+  customStatusText: string | null;
+  customStatusEmoji: string | null;
+  customStatusExpiresAt: number | null;
   baseRole: BaseRole;
   /** Cosmetic companyRoles this member is assigned (may be empty). */
   roleIds: Id<"companyRoles">[];
@@ -178,12 +184,33 @@ export const listForPanel = query({
         const resolvedName = await displayNameFor(ctx, userId);
         const name =
           resolvedName ?? (userId === viewerId ? "You" : "Member");
+        // The viewer always sees their own real presence; everyone else gets
+        // the public view (invisible → offline).
+        const presence =
+          userId === viewerId
+            ? {
+                presenceMode:
+                  (profile?.presenceMode as
+                    | "online"
+                    | "idle"
+                    | "dnd"
+                    | null) ?? null,
+                lastActiveAt: profile?.lastActiveAt ?? null,
+                customStatusText: profile?.customStatusText ?? null,
+                customStatusEmoji: profile?.customStatusEmoji ?? null,
+                customStatusExpiresAt: profile?.customStatusExpiresAt ?? null,
+              }
+            : publicPresence(profile);
         return {
           userId,
           name,
           username: profile?.username ?? null,
           avatarUrl: profile?.avatarUrl ?? null,
-          lastActiveAt: profile?.lastActiveAt ?? null,
+          lastActiveAt: presence.lastActiveAt,
+          presenceMode: presence.presenceMode,
+          customStatusText: presence.customStatusText,
+          customStatusEmoji: presence.customStatusEmoji,
+          customStatusExpiresAt: presence.customStatusExpiresAt,
           baseRole: baseRole.get(key) ?? "member",
           roleIds: roleIdsByUser.get(key) ?? [],
           isViewer: userId === viewerId,

@@ -169,6 +169,8 @@ export const updateProfile = mutation({
   args: {
     displayName: v.optional(v.string()),
     avatarUrl: v.optional(v.string()),
+    bio: v.optional(v.string()),
+    pronouns: v.optional(v.string()),
     preferences: v.optional(v.any()),
   },
   handler: async (ctx, args) => {
@@ -179,9 +181,58 @@ export const updateProfile = mutation({
     const patch: Partial<Doc<"profiles">> = {};
     if (args.displayName !== undefined) patch.displayName = args.displayName;
     if (args.avatarUrl !== undefined) patch.avatarUrl = args.avatarUrl;
+    if (args.bio !== undefined) patch.bio = args.bio.trim().slice(0, 400) || undefined;
+    if (args.pronouns !== undefined)
+      patch.pronouns = args.pronouns.trim().slice(0, 40) || undefined;
     if (args.preferences !== undefined) patch.preferences = args.preferences;
 
     await ctx.db.patch(profile._id, patch);
+  },
+});
+
+// ---------------------------------------------------------------------------
+// setPresenceMode — online / idle / dnd / invisible (Discord-style). Invisible
+// makes the user appear offline to everyone else; their own UI still shows it.
+// ---------------------------------------------------------------------------
+
+export const setPresenceMode = mutation({
+  args: {
+    mode: v.union(
+      v.literal("online"),
+      v.literal("idle"),
+      v.literal("dnd"),
+      v.literal("invisible"),
+    ),
+  },
+  handler: async (ctx, args) => {
+    const userId = await requireViewer(ctx);
+    const profile = await getProfile(ctx, userId);
+    if (!profile) throw new Error("Profile not found — run bootstrap first");
+    await ctx.db.patch(profile._id, { presenceMode: args.mode });
+  },
+});
+
+// ---------------------------------------------------------------------------
+// setCustomStatus — short status text + optional emoji, optional auto-expiry.
+// Passing an empty/blank text clears the status.
+// ---------------------------------------------------------------------------
+
+export const setCustomStatus = mutation({
+  args: {
+    text: v.optional(v.string()),
+    emoji: v.optional(v.string()),
+    expiresAt: v.optional(v.number()),
+  },
+  handler: async (ctx, args) => {
+    const userId = await requireViewer(ctx);
+    const profile = await getProfile(ctx, userId);
+    if (!profile) throw new Error("Profile not found — run bootstrap first");
+    const text = args.text?.trim().slice(0, 128);
+    await ctx.db.patch(profile._id, {
+      customStatusText: text || undefined,
+      customStatusEmoji: text ? args.emoji || undefined : undefined,
+      customStatusExpiresAt: text ? args.expiresAt ?? undefined : undefined,
+    });
   },
 });
 
