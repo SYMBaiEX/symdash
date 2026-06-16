@@ -17,6 +17,7 @@ import {
   ScreenShareOff,
   Volume2,
   VolumeX,
+  AudioLines,
   Loader2,
   PhoneOff,
   Settings,
@@ -492,8 +493,15 @@ function CtrlButton({
 }
 
 function DeviceMenu() {
-  const { devices, currentDevices, setDevice, pushToTalk, setPushToTalk } =
-    useVoice();
+  const {
+    devices,
+    currentDevices,
+    setDevice,
+    pushToTalk,
+    setPushToTalk,
+    noiseSuppression,
+    setNoiseSuppression,
+  } = useVoice();
   const hasAny =
     devices.audio.length + devices.video.length + devices.speaker.length > 0;
   return (
@@ -544,6 +552,31 @@ function DeviceMenu() {
               className={cn(
                 "size-3 rounded-full bg-white transition-transform",
                 pushToTalk && "translate-x-3",
+              )}
+            />
+          </span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setNoiseSuppression(!noiseSuppression)}
+          aria-pressed={noiseSuppression}
+          className="flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-sm transition-colors hover:bg-muted/40"
+        >
+          <span className="flex items-center gap-2">
+            <AudioLines className="size-4 text-muted-foreground" aria-hidden />
+            Noise suppression
+          </span>
+          <span
+            aria-hidden
+            className={cn(
+              "flex h-4 w-7 items-center rounded-full p-0.5 transition-colors",
+              noiseSuppression ? "bg-primary" : "bg-muted-foreground/30",
+            )}
+          >
+            <span
+              className={cn(
+                "size-3 rounded-full bg-white transition-transform",
+                noiseSuppression && "translate-x-3",
               )}
             />
           </span>

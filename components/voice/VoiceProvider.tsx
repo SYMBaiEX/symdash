@@ -112,6 +112,10 @@ interface VoiceContextValue {
   serverMuteParticipant: (pid: string) => Promise<void>;
   /** Host action — disconnect a participant from the call (by stable identity). */
   disconnectParticipant: (pid: string) => Promise<void>;
+  /** Browser-native mic noise suppression (best-effort; reflects real state). */
+  noiseSuppression: boolean;
+  /** Toggle mic noise suppression (persisted; applied via track constraints). */
+  setNoiseSuppression: (on: boolean) => void;
 }
 
 const VoiceContext = React.createContext<VoiceContextValue | null>(null);
@@ -216,6 +220,8 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
   const [pushToTalk, setPushToTalkState] = React.useState(false);
   // True when the RealtimeKit preset (host) grants disable-audio / kick.
   const [canModerate, setCanModerate] = React.useState(false);
+  // Mic noise suppression (browser-native via track constraints). Default on.
+  const [noiseSuppression, setNoiseSuppressionState] = React.useState(true);
 
   const meetingRef = React.useRef<RTKClient | null>(null);
   const identityRef = React.useRef<string | null>(null);
@@ -225,6 +231,10 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
   // Per-participant local playback volume (0–1), keyed by RTK peer id. Source
   // of truth for applying el.volume in syncAudio; persisted to localStorage.
   const volumesRef = React.useRef<Map<string, number>>(new Map());
+  // Desired mic noise-suppression state + the track id it was last applied to
+  // (RTK re-acquires the mic track on unmute, so we re-apply on track change).
+  const nsWantRef = React.useRef(true);
+  const nsTrackIdRef = React.useRef<string | null>(null);
   const leavingRef = React.useRef(false);
   const heartbeatRef = React.useRef<ReturnType<typeof setInterval> | null>(null);
   // Peer ids the SDK flagged as poorly-connected (auto-expire after ~12s).
@@ -262,6 +272,29 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
       [];
     return new Set(peers);
   }, []);
+
+  // Apply a noise-suppression constraint to the live mic track, then reflect the
+  // browser's ACTUAL applied value back to state (so the toggle never lies when
+  // a browser ignores runtime changes). Standard Web API — no RTK guessing.
+  const applyNoiseSuppressionTo = React.useCallback(
+    (track: MediaStreamTrack, want: boolean) => {
+      nsTrackIdRef.current = track.id;
+      void (async () => {
+        try {
+          await track.applyConstraints({ noiseSuppression: want });
+        } catch {
+          /* browser may not support runtime toggling */
+        }
+        try {
+          const real = track.getSettings().noiseSuppression;
+          if (typeof real === "boolean") setNoiseSuppressionState(real);
+        } catch {
+          /* getSettings unavailable */
+        }
+      })();
+    },
+    [],
+  );
 
   const sync = React.useCallback(
     (m: RTKClient) => {
@@ -318,8 +351,18 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
       setCanModerate(
         Boolean(perms?.canDisableParticipantAudio || perms?.kickParticipant),
       );
+      // Re-apply mic noise suppression when the track is (re-)acquired.
+      let at: MediaStreamTrack | null = null;
+      try {
+        at = self.audioEnabled ? self.audioTrack : null;
+      } catch {
+        at = null;
+      }
+      if (at && at.id !== nsTrackIdRef.current) {
+        applyNoiseSuppressionTo(at, nsWantRef.current);
+      }
     },
-    [speakingIds],
+    [speakingIds, applyNoiseSuppressionTo],
   );
 
   // Flag a peer as poorly-connected; auto-clears after ~12s (no "recovered"
@@ -638,6 +681,7 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
     setCameraOn(false);
     setScreenSharing(false);
     setCanModerate(false);
+    nsTrackIdRef.current = null;
     for (const t of weakTimersRef.current.values()) clearTimeout(t);
     weakTimersRef.current.clear();
     weakRef.current.clear();
@@ -926,6 +970,41 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  // Noise suppression: load the saved preference once on mount.
+  React.useEffect(() => {
+    try {
+      if (window.localStorage.getItem("sc-voice-ns") === "0") {
+        nsWantRef.current = false;
+        setNoiseSuppressionState(false);
+      }
+    } catch {
+      /* localStorage unavailable */
+    }
+  }, []);
+
+  const setNoiseSuppression = React.useCallback(
+    (on: boolean) => {
+      nsWantRef.current = on;
+      setNoiseSuppressionState(on);
+      try {
+        window.localStorage.setItem("sc-voice-ns", on ? "1" : "0");
+      } catch {
+        /* ignore */
+      }
+      // Apply to the current mic track immediately (if live).
+      const m = meetingRef.current;
+      if (!m) return;
+      let at: MediaStreamTrack | null = null;
+      try {
+        at = m.self.audioEnabled ? m.self.audioTrack : null;
+      } catch {
+        at = null;
+      }
+      if (at) applyNoiseSuppressionTo(at, on);
+    },
+    [applyNoiseSuppressionTo],
+  );
+
   const getParticipantVolume = React.useCallback(
     (pid: string) => volumesRef.current.get(pid) ?? 1,
     [],
@@ -1098,6 +1177,8 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
       canModerate,
       serverMuteParticipant,
       disconnectParticipant,
+      noiseSuppression,
+      setNoiseSuppression,
     }),
     [
       activeTarget,
@@ -1133,6 +1214,8 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
       canModerate,
       serverMuteParticipant,
       disconnectParticipant,
+      noiseSuppression,
+      setNoiseSuppression,
     ],
   );
 
