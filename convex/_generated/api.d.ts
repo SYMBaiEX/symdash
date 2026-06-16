@@ -62,6 +62,7 @@ import type * as nav from "../nav.js";
 import type * as notifications from "../notifications.js";
 import type * as push from "../push.js";
 import type * as pushNode from "../pushNode.js";
+import type * as reports from "../reports.js";
 import type * as roles from "../roles.js";
 import type * as rooms from "../rooms.js";
 import type * as runtime from "../runtime.js";
@@ -142,6 +143,7 @@ declare const fullApi: ApiFromModules<{
   notifications: typeof notifications;
   push: typeof push;
   pushNode: typeof pushNode;
+  reports: typeof reports;
   roles: typeof roles;
   rooms: typeof rooms;
   runtime: typeof runtime;

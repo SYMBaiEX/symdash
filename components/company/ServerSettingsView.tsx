@@ -27,6 +27,7 @@ import {
   TriangleAlert,
   Settings,
   Ban,
+  Flag,
   ScrollText,
   type LucideIcon,
 } from "lucide-react";
@@ -41,6 +42,7 @@ import {
   RolesSection,
   InvitesSection,
   BansSection,
+  ReportsSection,
   AuditLogSection,
   DangerSection,
 } from "@/components/company/SettingsSections";
@@ -56,6 +58,7 @@ export type SettingsSection =
   | "roles"
   | "invites"
   | "bans"
+  | "reports"
   | "audit"
   | "danger";
 
@@ -87,6 +90,11 @@ const SECTIONS: Record<
     title: "Bans",
     description: "People blocked from this server. Review and lift bans.",
     icon: Ban,
+  },
+  reports: {
+    title: "Reports",
+    description: "Member-submitted reports about messages and users.",
+    icon: Flag,
   },
   audit: {
     title: "Audit Log",
@@ -186,6 +194,7 @@ export function ServerSettingsView({
           {section === "bans" && (
             <BansSection companyId={companyId} canManage={canManage} />
           )}
+          {section === "reports" && <ReportsSection companyId={companyId} />}
           {section === "audit" && <AuditLogSection companyId={companyId} />}
           {section === "danger" && (
             <DangerSection

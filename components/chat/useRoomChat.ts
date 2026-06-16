@@ -39,6 +39,7 @@ export function useRoomChat(
   const editMessage = useMutation(api.rooms.editRoomMessage);
   const deleteMessage = useMutation(api.rooms.deleteRoomMessage);
   const setPinned = useMutation(api.rooms.setRoomMessagePinned);
+  const reportMessage = useMutation(api.reports.reportMessage);
 
   const [reply, setReply] = React.useState<RoomReplyTarget | null>(null);
   const [editing, setEditing] = React.useState<{
@@ -87,6 +88,21 @@ export function useRoomChat(
         ...(onCreateThread && !m.deleted && m.kind === "text"
           ? { onCreateThread: () => onCreateThread(m.id) }
           : {}),
+        // You can report anyone else's message (not your own).
+        ...(!isOwn && !m.deleted
+          ? {
+              onReport: () => {
+                const reason =
+                  typeof window !== "undefined"
+                    ? window.prompt("Report this message — why?") ?? ""
+                    : "";
+                if (!reason.trim()) return;
+                void reportMessage({ messageId: m.id, reason })
+                  .then(() => toast.success("Reported — moderators will review."))
+                  .catch(() => toast.error("Couldn't submit the report."));
+              },
+            }
+          : {}),
         ...(isOwn
           ? {
               onEdit: () => {
@@ -98,7 +114,7 @@ export function useRoomChat(
         ...(canDelete ? { onDelete: doDelete } : {}),
       };
     },
-    [react, setPinned, deleteMessage, canManageMessages, onCreateThread],
+    [react, setPinned, deleteMessage, reportMessage, canManageMessages, onCreateThread],
   );
 
   const saveEdit = React.useCallback(async () => {

@@ -15,6 +15,7 @@ export { MembersSection } from "./MembersSection";
 export { RolesSection } from "./RolesSection";
 export { InvitesSection } from "./InvitesSection";
 export { BansSection } from "./BansSection";
+export { ReportsSection } from "./ReportsSection";
 export { AuditLogSection } from "./AuditLogSection";
 export { DangerSection } from "./DangerSection";
 export { NoAccessNote } from "./NoAccessNote";

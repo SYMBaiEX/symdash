@@ -1684,6 +1684,23 @@ export default defineSchema({
     .index("by_event_user", ["eventId", "userId"])
     .index("by_user", ["userId"]),
 
+  /**
+   * User reports (Discord-style "Report message / user"). Visible to moderators
+   * in Server Settings → Reports. A report targets a message and/or a user.
+   */
+  reports: defineTable({
+    companyId: v.id("companies"),
+    reporterUserId: v.id("users"),
+    targetUserId: v.optional(v.id("users")),
+    messageId: v.optional(v.id("roomMessages")),
+    roomId: v.optional(v.id("chatRooms")),
+    reason: v.string(),
+    status: v.union(v.literal("open"), v.literal("resolved")),
+    createdAt: v.number(),
+  })
+    .index("by_company", ["companyId"])
+    .index("by_company_status", ["companyId", "status"]),
+
   /** Shareable invite links to a company ("server"). */
   companyInvites: defineTable({
     code: v.string(),

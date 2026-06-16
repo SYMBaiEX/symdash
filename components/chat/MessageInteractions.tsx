@@ -11,6 +11,7 @@ import {
   Pin,
   PinOff,
   MessageSquarePlus,
+  Flag,
   CornerUpLeft,
   Download,
   FileText,
@@ -306,6 +307,8 @@ export interface MessageActionHandlers {
   onPin: () => void;
   /** Start (or open) a side-thread off this message. */
   onCreateThread?: () => void;
+  /** Report this message to moderators (others' messages only). */
+  onReport?: () => void;
   /** Present only for the viewer's own messages. */
   onEdit?: () => void;
   onDelete?: () => void;
@@ -381,6 +384,16 @@ export function MessageHoverActions({
               label="Create thread"
               onClick={() => {
                 handlers.onCreateThread?.();
+                setMoreOpen(false);
+              }}
+            />
+          )}
+          {handlers.onReport && (
+            <MenuItem
+              icon={Flag}
+              label="Report"
+              onClick={() => {
+                handlers.onReport?.();
                 setMoreOpen(false);
               }}
             />

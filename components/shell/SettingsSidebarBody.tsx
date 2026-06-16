@@ -23,6 +23,7 @@ import {
   Shield,
   Ticket,
   Ban,
+  Flag,
   ScrollText,
   TriangleAlert,
   type LucideIcon,
@@ -38,6 +39,7 @@ type SectionKey =
   | "roles"
   | "invites"
   | "bans"
+  | "reports"
   | "audit"
   | "danger";
 
@@ -62,6 +64,13 @@ const NAV: NavItem[] = [
     label: "Bans",
     hint: "Blocked members",
     icon: Ban,
+    adminOnly: true,
+  },
+  {
+    key: "reports",
+    label: "Reports",
+    hint: "Member reports",
+    icon: Flag,
     adminOnly: true,
   },
   {
