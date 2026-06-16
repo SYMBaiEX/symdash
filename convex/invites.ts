@@ -446,7 +446,34 @@ export const acceptInvite = mutation({
       .query("companyInvites")
       .withIndex("by_code", (q) => q.eq("code", code))
       .first();
-    if (!invite) throw new Error("INVITE_NOT_FOUND");
+    if (!invite) {
+      // Fall back to a vanity slug → join the server directly as a member.
+      const vanity = code.trim().toLowerCase();
+      const byVanity = await ctx.db
+        .query("companies")
+        .withIndex("by_vanity", (q) => q.eq("vanityCode", vanity))
+        .first();
+      if (!byVanity) throw new Error("INVITE_NOT_FOUND");
+      if (await isCompanyBanned(ctx, byVanity._id, userId)) {
+        throw new Error("BANNED_FROM_SERVER");
+      }
+      const has = await ctx.db
+        .query("companyMembers")
+        .withIndex("by_company_user", (q) =>
+          q.eq("companyId", byVanity._id).eq("userId", userId),
+        )
+        .unique();
+      if (!has) {
+        await ctx.db.insert("companyMembers", {
+          companyId: byVanity._id,
+          workspaceId: byVanity.workspaceId,
+          userId,
+          role: "member",
+          createdAt: now(),
+        });
+      }
+      return { companyId: byVanity._id };
+    }
 
     const { expired, revoked, full } = inviteStatus(invite);
     if (revoked) throw new Error("INVITE_REVOKED");

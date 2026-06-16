@@ -36,18 +36,72 @@ export function OverviewSection({
 }) {
   const company = useQuery(api.companies.get, { companyId });
   const iconUrl = useQuery(api.companies.serverIconUrl, { companyId });
+  const bannerUrl = useQuery(api.companies.serverBannerUrl, { companyId });
   const updateSettings = useMutation(api.companies.updateCompanySettings);
   const generateUploadUrl = useMutation(
     api.companies.generateServerIconUploadUrl,
   );
+  const generateBannerUploadUrl = useMutation(
+    api.companies.generateServerBannerUploadUrl,
+  );
+  const setServerBanner = useMutation(api.companies.setServerBanner);
+  const setVanityCode = useMutation(api.companies.setVanityCode);
 
   const [name, setName] = React.useState("");
   const [externalUrl, setExternalUrl] = React.useState("");
+  const [vanity, setVanity] = React.useState("");
   const [savingName, setSavingName] = React.useState(false);
   const [savingUrl, setSavingUrl] = React.useState(false);
+  const [savingVanity, setSavingVanity] = React.useState(false);
   const [uploading, setUploading] = React.useState(false);
+  const [bannerUploading, setBannerUploading] = React.useState(false);
   const [savingPublic, setSavingPublic] = React.useState(false);
   const fileRef = React.useRef<HTMLInputElement>(null);
+  const bannerRef = React.useRef<HTMLInputElement>(null);
+
+  const onBannerChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    if (!file.type.startsWith("image/")) {
+      toast.error("Please choose an image file.");
+      return;
+    }
+    setBannerUploading(true);
+    try {
+      const url = await generateBannerUploadUrl({ companyId });
+      const res = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": file.type },
+        body: file,
+      });
+      if (!res.ok) throw new Error("upload failed");
+      const { storageId } = (await res.json()) as { storageId: Id<"_storage"> };
+      await setServerBanner({ companyId, storageId });
+      toast.success("Server banner updated");
+    } catch {
+      toast.error("Couldn't upload that banner. Try again.");
+    } finally {
+      setBannerUploading(false);
+    }
+  };
+
+  const saveVanity = async () => {
+    if (savingVanity) return;
+    setSavingVanity(true);
+    try {
+      const res = await setVanityCode({ companyId, code: vanity });
+      toast.success(res.code ? `Vanity set: /invite/${res.code}` : "Vanity cleared");
+    } catch (err) {
+      toast.error(
+        String((err as Error)?.message ?? "").includes("VANITY_TAKEN")
+          ? "That URL is already taken."
+          : "Couldn't set that vanity URL.",
+      );
+    } finally {
+      setSavingVanity(false);
+    }
+  };
 
   const isPublic = company?.isPublic ?? false;
   const togglePublic = async (next: boolean) => {
@@ -239,6 +293,102 @@ export function OverviewSection({
           </div>
         )}
       </div>
+
+      {/* Banner */}
+      <div>
+        <label className="mb-1.5 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground/80">
+          <ImageIcon className="size-3.5" aria-hidden />
+          Server banner
+        </label>
+        <div
+          className="relative flex h-28 w-full items-center justify-center overflow-hidden rounded-2xl border border-border/60"
+          style={{
+            background: bannerUrl
+              ? undefined
+              : `linear-gradient(135deg, color-mix(in oklch, ${hue} 35%, transparent), color-mix(in oklch, ${hue} 12%, transparent))`,
+          }}
+        >
+          {bannerUrl ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={bannerUrl} alt="Server banner" className="size-full object-cover" />
+          ) : (
+            <span className="text-xs text-muted-foreground">No banner</span>
+          )}
+        </div>
+        {canManage && (
+          <div className="mt-2 flex gap-2">
+            <input
+              ref={bannerRef}
+              type="file"
+              accept="image/*"
+              onChange={(e) => void onBannerChange(e)}
+              className="hidden"
+            />
+            <button
+              type="button"
+              onClick={() => bannerRef.current?.click()}
+              disabled={bannerUploading}
+              className="flex h-9 items-center gap-1.5 rounded-xl bg-primary/12 px-3 text-sm font-medium text-primary transition-colors hover:bg-primary/20 disabled:opacity-60"
+            >
+              {bannerUploading ? <Loader2 className="size-4 animate-spin" /> : "Upload banner"}
+            </button>
+            {bannerUrl && (
+              <button
+                type="button"
+                onClick={() =>
+                  void setServerBanner({ companyId })
+                    .then(() => toast.success("Banner removed"))
+                    .catch(() => toast.error("Couldn't remove banner."))
+                }
+                className="flex h-9 items-center rounded-xl px-3 text-sm text-muted-foreground transition-colors hover:text-destructive"
+              >
+                Remove
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Vanity invite URL */}
+      {canManage && (
+        <div>
+          <label
+            htmlFor="vanity-code"
+            className="mb-1.5 block text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground/80"
+          >
+            Vanity invite URL
+          </label>
+          <div className="flex gap-2">
+            <div className="glass-inset flex h-10 min-w-0 flex-1 items-center rounded-xl px-3">
+              <span className="shrink-0 text-sm text-muted-foreground">/invite/</span>
+              <input
+                id="vanity-code"
+                value={vanity}
+                onChange={(e) => setVanity(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") void saveVanity();
+                }}
+                placeholder={
+                  (company as { vanityCode?: string } | null)?.vanityCode ??
+                  "my-server"
+                }
+                className="h-full min-w-0 flex-1 bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground/50"
+              />
+            </div>
+            <button
+              type="button"
+              onClick={() => void saveVanity()}
+              disabled={savingVanity}
+              className="flex h-10 shrink-0 items-center justify-center rounded-xl bg-primary/12 px-3.5 text-sm font-medium text-primary transition-colors hover:bg-primary/20 disabled:opacity-60"
+            >
+              {savingVanity ? <Loader2 className="size-4 animate-spin" /> : "Save"}
+            </button>
+          </div>
+          <p className="mt-1 text-[11px] text-muted-foreground">
+            Lowercase letters, numbers, and hyphens. Share it as a memorable join link.
+          </p>
+        </div>
+      )}
 
       {/* Rename */}
       <div>

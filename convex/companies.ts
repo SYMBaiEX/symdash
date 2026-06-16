@@ -886,6 +886,76 @@ export const serverIconUrl = query({
 });
 
 // ---------------------------------------------------------------------------
+// Server banner (top-of-header image) + vanity invite slug. Admin-only writes.
+// ---------------------------------------------------------------------------
+
+export const generateServerBannerUploadUrl = mutation({
+  args: { companyId: v.id("companies") },
+  handler: async (ctx, args) => {
+    await requireCompanyRole(ctx, args.companyId, "admin");
+    return await ctx.storage.generateUploadUrl();
+  },
+});
+
+export const setServerBanner = mutation({
+  args: {
+    companyId: v.id("companies"),
+    storageId: v.optional(v.id("_storage")),
+  },
+  handler: async (ctx, args) => {
+    const { company } = await requireCompanyRole(ctx, args.companyId, "admin");
+    // Free the previous blob when replacing/clearing.
+    if (company.bannerStorageId && company.bannerStorageId !== args.storageId) {
+      await ctx.storage.delete(company.bannerStorageId).catch(() => {});
+    }
+    await ctx.db.patch(args.companyId, {
+      bannerStorageId: args.storageId,
+      updatedAt: now(),
+    });
+    return { ok: true };
+  },
+});
+
+export const serverBannerUrl = query({
+  args: { companyId: v.id("companies") },
+  handler: async (ctx, args): Promise<string | null> => {
+    const access = await tryCompany(ctx, args.companyId);
+    if (!access) return null;
+    const { company } = access;
+    if (company.bannerStorageId) {
+      return await ctx.storage.getUrl(company.bannerStorageId);
+    }
+    return null;
+  },
+});
+
+export const setVanityCode = mutation({
+  args: { companyId: v.id("companies"), code: v.string() },
+  handler: async (ctx, args) => {
+    await requireCompanyRole(ctx, args.companyId, "admin");
+    const code = args.code
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9-]/g, "")
+      .slice(0, 32);
+    if (!code) {
+      await ctx.db.patch(args.companyId, { vanityCode: undefined, updatedAt: now() });
+      return { ok: true, code: null as string | null };
+    }
+    // Uniqueness: reject if another server already owns this slug.
+    const existing = await ctx.db
+      .query("companies")
+      .withIndex("by_vanity", (q) => q.eq("vanityCode", code))
+      .first();
+    if (existing && String(existing._id) !== String(args.companyId)) {
+      throw new Error("VANITY_TAKEN");
+    }
+    await ctx.db.patch(args.companyId, { vanityCode: code, updatedAt: now() });
+    return { ok: true, code };
+  },
+});
+
+// ---------------------------------------------------------------------------
 // setStatus
 // ---------------------------------------------------------------------------
 

@@ -218,6 +218,7 @@ export function ChannelSidebar({
 }: ChannelSidebarProps) {
   const company = useQuery(api.companies.get, { companyId });
   const serverIconUrl = useQuery(api.companies.serverIconUrl, { companyId });
+  const serverBannerUrl = useQuery(api.companies.serverBannerUrl, { companyId });
   const rooms = useQuery(api.rooms.listRooms, { companyId }) as
     | RoomRow[]
     | undefined;
@@ -475,6 +476,19 @@ export function ChannelSidebar({
       aria-label="Channels"
       className="glass-panel flex h-full w-full flex-col overflow-hidden rounded-none sm:w-62 sm:shrink-0 sm:rounded-2xl"
     >
+      {/* Server banner (when set) — a thin image strip atop the header. */}
+      {serverBannerUrl && (
+        <div className="h-16 w-full overflow-hidden border-b border-border/60">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={serverBannerUrl}
+            alt=""
+            aria-hidden
+            className="size-full object-cover"
+          />
+        </div>
+      )}
+
       {/* Server header — dropdown (invite / settings / leave) ------------- */}
       <DropdownMenu>
         <DropdownMenuTrigger asChild>

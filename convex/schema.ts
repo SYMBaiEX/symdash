@@ -303,6 +303,10 @@ export default defineSchema({
     iconUrl: v.optional(v.string()),
     /** Server icon backed by an uploaded blob in Convex storage. */
     avatarStorageId: v.optional(v.id("_storage")),
+    /** Server banner image (top of the server header), an uploaded blob. */
+    bannerStorageId: v.optional(v.id("_storage")),
+    /** Vanity invite slug (lowercased, unique) → join via /invite/<code>. */
+    vanityCode: v.optional(v.string()),
     /** Discoverable in the public server directory — anyone can browse + join. */
     isPublic: v.optional(v.boolean()),
     createdBy: v.id("users"),
@@ -311,7 +315,8 @@ export default defineSchema({
   })
     .index("by_workspace", ["workspaceId"])
     .index("by_workspace_status", ["workspaceId", "status"])
-    .index("by_public", ["isPublic"]),
+    .index("by_public", ["isPublic"])
+    .index("by_vanity", ["vanityCode"]),
 
   // -------------------------------------------------------------------------
   // Agents
