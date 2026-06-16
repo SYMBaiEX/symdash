@@ -27,6 +27,7 @@ import type * as directMessages from "../directMessages.js";
 import type * as dmGroups from "../dmGroups.js";
 import type * as economy from "../economy.js";
 import type * as evals from "../evals.js";
+import type * as forums from "../forums.js";
 import type * as friends from "../friends.js";
 import type * as http from "../http.js";
 import type * as integrations from "../integrations.js";
@@ -108,6 +109,7 @@ declare const fullApi: ApiFromModules<{
   dmGroups: typeof dmGroups;
   economy: typeof economy;
   evals: typeof evals;
+  forums: typeof forums;
   friends: typeof friends;
   http: typeof http;
   integrations: typeof integrations;

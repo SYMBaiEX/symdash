@@ -29,6 +29,7 @@ import { useUIStore } from "@/lib/store";
 
 import { ChannelSidebar } from "@/components/shell/ChannelSidebar";
 import { RoomMainPane } from "@/components/chat/RoomMainPane";
+import { ForumPane } from "@/components/chat/ForumPane";
 import { TaskRoomPane } from "@/components/tasks/TaskRoomPane";
 import { VoiceStage } from "@/components/voice/VoiceStage";
 import { MembersPanel } from "@/components/chat/MembersPanel";
@@ -183,6 +184,9 @@ function MainPane({
             onOpenMembers={onOpenMembers}
           />
         );
+      }
+      if (activeRoom?.kind === "forum" && roomId) {
+        return <ForumPane roomId={roomId} roomName={activeRoom.name} />;
       }
       return (
         <RoomMainPane

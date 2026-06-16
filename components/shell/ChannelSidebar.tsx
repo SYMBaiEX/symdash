@@ -33,6 +33,7 @@ import {
   Archive,
   CalendarClock,
   Radio,
+  LayoutList,
   type LucideIcon,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -126,7 +127,7 @@ interface VoicePresenceRow {
 interface RoomRow {
   id: Id<"chatRooms">;
   folderId: Id<"chatFolders"> | null;
-  kind: "general" | "task" | "dm" | "topic" | "voice" | "stage";
+  kind: "general" | "task" | "dm" | "topic" | "voice" | "stage" | "forum";
   name: string;
   topic: string | null;
   taskId: Id<"tasks"> | null;
@@ -283,7 +284,7 @@ export function ChannelSidebar({
     return m;
   }, [voicePresence]);
 
-  const [creating, setCreating] = React.useState(false);
+  const [creating, setCreating] = React.useState<"topic" | "forum" | null>(null);
   const [newName, setNewName] = React.useState("");
   const [pendingCreate, setPendingCreate] = React.useState(false);
   const [creatingVoice, setCreatingVoice] = React.useState<
@@ -301,7 +302,9 @@ export function ChannelSidebar({
   // channels; "task" rooms and "voice" channels get their own sections.
   const channels = React.useMemo(
     () =>
-      (rooms ?? []).filter((r) => r.kind === "general" || r.kind === "topic"),
+      (rooms ?? []).filter(
+        (r) => r.kind === "general" || r.kind === "topic" || r.kind === "forum",
+      ),
     [rooms],
   );
   const taskRooms = React.useMemo(
@@ -347,14 +350,18 @@ export function ChannelSidebar({
   const submitNewChannel = async () => {
     const name = newName.trim();
     if (!name || pendingCreate) {
-      if (!name) setCreating(false);
+      if (!name) setCreating(null);
       return;
     }
     setPendingCreate(true);
     try {
-      const res = await createRoom({ companyId, name });
+      const res = await createRoom({
+        companyId,
+        name,
+        kind: creating === "forum" ? "forum" : "topic",
+      });
       setNewName("");
-      setCreating(false);
+      setCreating(null);
       onSelectRoom(res.roomId);
     } finally {
       setPendingCreate(false);
@@ -636,14 +643,27 @@ export function ChannelSidebar({
               >
                 <FolderPlus className="size-3.5" />
               </button>
-              <button
-                type="button"
-                onClick={() => setCreating(true)}
-                aria-label="Create a channel"
-                className="flex size-5 items-center justify-center rounded text-muted-foreground/70 transition-colors hover:bg-muted/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                <Plus className="size-3.5" />
-              </button>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <button
+                    type="button"
+                    aria-label="Create a channel"
+                    className="flex size-5 items-center justify-center rounded text-muted-foreground/70 transition-colors hover:bg-muted/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <Plus className="size-3.5" />
+                  </button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="min-w-[10rem]">
+                  <DropdownMenuItem onSelect={() => setCreating("topic")}>
+                    <Hash className="size-4" />
+                    Text channel
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => setCreating("forum")}>
+                    <LayoutList className="size-4" />
+                    Forum channel
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
             </>
           }
         >
@@ -664,15 +684,15 @@ export function ChannelSidebar({
           )}
           {creating && (
             <InlineCreateInput
-              icon={Hash}
+              icon={creating === "forum" ? LayoutList : Hash}
               value={newName}
               onChange={setNewName}
               onSubmit={() => void submitNewChannel()}
               onCancel={() => {
-                setCreating(false);
+                setCreating(null);
                 setNewName("");
               }}
-              placeholder="new-channel"
+              placeholder={creating === "forum" ? "new-forum" : "new-channel"}
               ariaLabel="New channel name"
               pending={pendingCreate}
             />
@@ -686,7 +706,7 @@ export function ChannelSidebar({
                 icon={Hash}
                 text="No channels yet"
                 actionLabel="Create one"
-                onAction={() => setCreating(true)}
+                onAction={() => setCreating("topic")}
               />
             )
           ) : (
@@ -699,7 +719,7 @@ export function ChannelSidebar({
                   <SortableChannelRow
                     key={room.id}
                     sortableId={room.id}
-                    icon={Hash}
+                    icon={room.kind === "forum" ? LayoutList : Hash}
                     name={room.name}
                     unread={room.unread}
                     gated={room.gated}
@@ -1439,7 +1459,7 @@ function FolderCategory({
                   <SortableChannelRow
                     key={room.id}
                     sortableId={room.id}
-                    icon={Hash}
+                    icon={room.kind === "forum" ? LayoutList : Hash}
                     name={room.name}
                     unread={room.unread}
                     gated={room.gated}

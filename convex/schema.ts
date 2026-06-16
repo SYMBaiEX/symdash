@@ -942,6 +942,7 @@ export default defineSchema({
       v.literal("topic"),
       v.literal("voice"),
       v.literal("stage"),
+      v.literal("forum"),
     ),
     name: v.string(),
     topic: v.optional(v.string()),
@@ -1060,6 +1061,33 @@ export default defineSchema({
       searchField: "content",
       filterFields: ["companyId", "roomId"],
     }),
+
+  /**
+   * Forum posts (kind === "forum" channels). Each post is a top-level topic with
+   * a title + body; replies live in forumReplies. Discord-style forum channel.
+   */
+  forumPosts: defineTable({
+    roomId: v.id("chatRooms"),
+    companyId: v.id("companies"),
+    authorUserId: v.id("users"),
+    title: v.string(),
+    content: v.string(),
+    replyCount: v.number(),
+    lastReplyAt: v.optional(v.number()),
+    pinned: v.optional(v.boolean()),
+    createdAt: v.number(),
+  })
+    .index("by_room", ["roomId"])
+    .index("by_company", ["companyId"]),
+
+  /** A reply within a forum post. */
+  forumReplies: defineTable({
+    postId: v.id("forumPosts"),
+    roomId: v.id("chatRooms"),
+    authorUserId: v.id("users"),
+    content: v.string(),
+    createdAt: v.number(),
+  }).index("by_post", ["postId"]),
 
   /**
    * A Discord-style side-thread branching off a specific channel message. Its
