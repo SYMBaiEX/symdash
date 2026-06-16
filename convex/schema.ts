@@ -1076,6 +1076,25 @@ export default defineSchema({
     .index("by_user", ["userId"]),
 
   /**
+   * Per-channel permission overrides (Discord-style allow/deny). Each row grants
+   * or denies one permission to one role within one channel; a row with `roleId`
+   * unset is the @everyone override. Precedence (deny wins): role-deny >
+   * role-allow > everyone-deny > everyone-allow > the member's base server
+   * permission. Drives read-only / restricted channels on top of the
+   * coarse `chatRooms.allowedRoleIds` visibility gate.
+   */
+  channelPermissionOverrides: defineTable({
+    roomId: v.id("chatRooms"),
+    companyId: v.id("companies"),
+    /** Unset = the @everyone override. */
+    roleId: v.optional(v.id("companyRoles")),
+    permission: v.string(),
+    effect: v.union(v.literal("allow"), v.literal("deny")),
+  })
+    .index("by_room", ["roomId"])
+    .index("by_room_role", ["roomId", "roleId"]),
+
+  /**
    * Per-(user, channel) notification preference (Discord-style). `level` gates
    * which notifications fire; `muteUntil` is a timed mute (epoch ms, or a far
    * future value for "until I turn it back on"). A room pref overrides the

@@ -116,6 +116,47 @@ export async function viewerCanAccessChannel(
 }
 
 /**
+ * Resolve a per-channel permission for the viewer using Discord-style overrides
+ * (channelPermissionOverrides) layered on a base allowance. Precedence, deny
+ * wins: role-deny > role-allow > everyone-deny > everyone-allow > base. Server
+ * managers (owner/admin tier) always pass. Never throws — safe in reads.
+ */
+export async function resolveChannelPermission(
+  ctx: AnyCtx,
+  room: Doc<"chatRooms">,
+  permission: string,
+  baseAllowed: boolean,
+): Promise<boolean> {
+  if (await hasCompanyRole(ctx, room.companyId, "admin")) return true;
+  const userId = await getViewerId(ctx);
+  if (!userId) return baseAllowed;
+
+  const overrides = (
+    await ctx.db
+      .query("channelPermissionOverrides")
+      .withIndex("by_room", (q) => q.eq("roomId", room._id))
+      .collect()
+  ).filter((o) => o.permission === permission);
+  if (overrides.length === 0) return baseAllowed;
+
+  const assignments = await ctx.db
+    .query("roleAssignments")
+    .withIndex("by_company_user", (q) =>
+      q.eq("companyId", room.companyId).eq("userId", userId),
+    )
+    .collect();
+  const held = new Set(assignments.map((a) => String(a.roleId)));
+
+  const roleRules = overrides.filter((o) => o.roleId && held.has(String(o.roleId)));
+  if (roleRules.some((o) => o.effect === "deny")) return false;
+  if (roleRules.some((o) => o.effect === "allow")) return true;
+  const everyone = overrides.filter((o) => !o.roleId);
+  if (everyone.some((o) => o.effect === "deny")) return false;
+  if (everyone.some((o) => o.effect === "allow")) return true;
+  return baseAllowed;
+}
+
+/**
  * May a specific *agent* participate in this channel? Open channels: always.
  * Gated channels: the agent must hold one of the allowed roles via its agent
  * roleAssignments. Used to keep @mention routing honest (a gated channel never
@@ -939,6 +980,69 @@ export const setChannelRoles = mutation({
   },
 });
 
+// ---------------------------------------------------------------------------
+// Per-channel permission overrides (allow/deny matrix). Admin-only.
+// ---------------------------------------------------------------------------
+
+export const getChannelPermissionOverrides = query({
+  args: { roomId: v.id("chatRooms") },
+  handler: async (ctx, { roomId }) => {
+    const room = await ctx.db.get(roomId);
+    if (!room) return [];
+    if (!(await hasCompanyRole(ctx, room.companyId, "admin"))) return [];
+    const rows = await ctx.db
+      .query("channelPermissionOverrides")
+      .withIndex("by_room", (q) => q.eq("roomId", roomId))
+      .collect();
+    return rows.map((o) => ({
+      roleId: o.roleId ?? null,
+      permission: o.permission,
+      effect: o.effect,
+    }));
+  },
+});
+
+export const setChannelPermissionOverrides = mutation({
+  args: {
+    roomId: v.id("chatRooms"),
+    overrides: v.array(
+      v.object({
+        roleId: v.optional(v.id("companyRoles")),
+        permission: v.string(),
+        effect: v.union(v.literal("allow"), v.literal("deny")),
+      }),
+    ),
+  },
+  handler: async (ctx, { roomId, overrides }) => {
+    const room = await ctx.db.get(roomId);
+    if (!room) throw new Error("Channel not found");
+    await requireCompanyRole(ctx, room.companyId, "admin");
+
+    // Replace the whole set for this channel (the matrix UI sends the full state).
+    const existing = await ctx.db
+      .query("channelPermissionOverrides")
+      .withIndex("by_room", (q) => q.eq("roomId", roomId))
+      .collect();
+    for (const e of existing) await ctx.db.delete(e._id);
+
+    for (const o of overrides) {
+      // Skip a role that isn't from this server.
+      if (o.roleId) {
+        const role = await ctx.db.get(o.roleId);
+        if (!role || role.companyId !== room.companyId) continue;
+      }
+      await ctx.db.insert("channelPermissionOverrides", {
+        roomId,
+        companyId: room.companyId,
+        roleId: o.roleId,
+        permission: o.permission,
+        effect: o.effect,
+      });
+    }
+    return { ok: true };
+  },
+});
+
 /** Create a folder (category). */
 export const createFolder = mutation({
   args: { companyId: v.id("companies"), name: v.string() },
@@ -1269,6 +1373,10 @@ export const send = mutation({
     // (or is an admin). Friendly message — the client can surface it as a toast.
     if (!(await viewerCanAccessChannel(ctx, room))) {
       throw new Error("You don't have access to this channel.");
+    }
+    // Per-channel override: a read-only / restricted channel can deny posting.
+    if (!(await resolveChannelPermission(ctx, room, "send_messages", true))) {
+      throw new Error("You don't have permission to send messages in this channel.");
     }
 
     const content = args.content.trim();

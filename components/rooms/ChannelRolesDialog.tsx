@@ -90,8 +90,18 @@ function ChannelRolesBody({
     | null
     | undefined;
   const setChannelRoles = useMutation(api.rooms.setChannelRoles);
+  const savedOverrides = useQuery(api.rooms.getChannelPermissionOverrides, {
+    roomId,
+  }) as
+    | { roleId: Id<"companyRoles"> | null; permission: string; effect: "allow" | "deny" }[]
+    | undefined;
+  const setOverrides = useMutation(api.rooms.setChannelPermissionOverrides);
 
   const [selected, setSelected] = React.useState<Set<string>>(new Set());
+  // Per-role "send_messages" override: key = roleId string or "everyone".
+  const [postPerm, setPostPerm] = React.useState<Map<string, "allow" | "deny">>(
+    new Map(),
+  );
   const [submitting, setSubmitting] = React.useState(false);
 
   // Hydrate the selection from the saved gate exactly once (when room loads),
@@ -99,11 +109,26 @@ function ChannelRolesBody({
   // no cascading render): once the room resolves we snapshot its gate and flip
   // `hydrated` so the user's edits aren't clobbered on the next render.
   const [hydrated, setHydrated] = React.useState(false);
-  if (!hydrated && room !== undefined) {
+  if (!hydrated && room !== undefined && savedOverrides !== undefined) {
     const ids = (room?.allowedRoleIds ?? []).map((id) => String(id));
     setSelected(new Set(ids));
+    const m = new Map<string, "allow" | "deny">();
+    for (const o of savedOverrides) {
+      if (o.permission !== "send_messages") continue;
+      m.set(o.roleId ? String(o.roleId) : "everyone", o.effect);
+    }
+    setPostPerm(m);
     setHydrated(true);
   }
+
+  const setPost = (key: string, val: "allow" | "deny" | null) => {
+    setPostPerm((prev) => {
+      const next = new Map(prev);
+      if (val === null) next.delete(key);
+      else next.set(key, val);
+      return next;
+    });
+  };
 
   // Only roles backed by a real doc (have an _id) can gate a channel. The
   // built-in defaults surfaced without an _id (un-seeded servers) are skipped —
@@ -131,12 +156,19 @@ function ChannelRolesBody({
     if (submitting) return;
     setSubmitting(true);
     const ids = [...selected] as Id<"companyRoles">[];
+    const overrides = [...postPerm.entries()].map(([key, effect]) => ({
+      roleId:
+        key === "everyone" ? undefined : (key as unknown as Id<"companyRoles">),
+      permission: "send_messages",
+      effect,
+    }));
     try {
       const res = await setChannelRoles({ roomId, allowedRoleIds: ids });
+      await setOverrides({ roomId, overrides });
       toast.success(
         res.gated
           ? `Channel restricted to ${res.count} role${res.count === 1 ? "" : "s"}.`
-          : "Channel opened to everyone.",
+          : "Channel permissions saved.",
       );
       onOpenChange(false);
     } catch {
@@ -145,7 +177,11 @@ function ChannelRolesBody({
     }
   };
 
-  const loading = roles === undefined || room === undefined || !hydrated;
+  const loading =
+    roles === undefined ||
+    room === undefined ||
+    savedOverrides === undefined ||
+    !hydrated;
   const empty = !loading && selectableRoles.length === 0;
   const restricted = selected.size > 0;
 
@@ -275,6 +311,32 @@ function ChannelRolesBody({
         </div>
       </ScrollArea>
 
+      {/* Who can post — per-role send override (read-only / announcement). */}
+      {!loading && !empty && (
+        <div className="border-t border-border/60 px-5 py-3">
+          <p className="mb-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground/70">
+            Who can post
+          </p>
+          <div className="space-y-1">
+            <PostRow
+              label="@everyone"
+              dot="var(--muted-foreground)"
+              value={postPerm.get("everyone") ?? null}
+              onChange={(v) => setPost("everyone", v)}
+            />
+            {selectableRoles.map((r) => (
+              <PostRow
+                key={String(r._id)}
+                label={r.name}
+                dot={r.color ?? "var(--muted-foreground)"}
+                value={postPerm.get(String(r._id)) ?? null}
+                onChange={(v) => setPost(String(r._id), v)}
+              />
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* Footer */}
       <div className="flex items-center justify-between gap-3 border-t border-border/60 px-5 py-3.5">
         <button
@@ -322,6 +384,55 @@ function ChannelRolesBody({
         </button>
       </div>
     </DialogContent>
+  );
+}
+
+/** A role row with a 3-state Send-Messages control: Default / Allow / Deny. */
+function PostRow({
+  label,
+  dot,
+  value,
+  onChange,
+}: {
+  label: string;
+  dot: string;
+  value: "allow" | "deny" | null;
+  onChange: (v: "allow" | "deny" | null) => void;
+}) {
+  const opts: { v: "allow" | "deny" | null; label: string; cls: string }[] = [
+    { v: null, label: "Default", cls: "text-muted-foreground" },
+    { v: "allow", label: "Allow", cls: "text-emerald-400" },
+    { v: "deny", label: "Deny", cls: "text-destructive" },
+  ];
+  return (
+    <div className="flex items-center gap-2.5 rounded-lg px-1 py-1">
+      <span
+        aria-hidden
+        className="size-2.5 shrink-0 rounded-full ring-1 ring-inset ring-foreground/10"
+        style={{ background: dot }}
+      />
+      <span className="min-w-0 flex-1 truncate text-sm text-foreground">
+        {label}
+      </span>
+      <div className="flex shrink-0 items-center gap-0.5 rounded-lg bg-muted/30 p-0.5">
+        {opts.map((o) => (
+          <button
+            key={o.label}
+            type="button"
+            onClick={() => onChange(o.v)}
+            aria-pressed={value === o.v}
+            className={cn(
+              "rounded-md px-2 py-1 text-[11px] font-medium transition-colors",
+              value === o.v
+                ? cn("bg-background shadow-sm", o.cls)
+                : "text-muted-foreground/70 hover:text-foreground",
+            )}
+          >
+            {o.label}
+          </button>
+        ))}
+      </div>
+    </div>
   );
 }
 
