@@ -43,6 +43,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { UserProfilePopover } from "@/components/chat/UserProfilePopover";
+import { useChatDraft } from "@/hooks/use-chat-draft";
 
 /**
  * GroupDmTranscript — a multi-person (Discord-style) group DM transcript +
@@ -120,7 +121,7 @@ export function GroupDmTranscript({
   const leave = useMutation(api.dmGroups.leaveGroup);
   const uploads = useAttachmentUploads();
 
-  const [draft, setDraft] = React.useState("");
+  const [draft, setDraft] = useChatDraft("group", String(groupId));
   const [sending, setSending] = React.useState(false);
   const [replyTarget, setReplyTarget] = React.useState<ReplyTarget | null>(null);
   const [editing, setEditing] = React.useState<{ id: Id<"dmGroupMessages">; value: string } | null>(null);
@@ -202,7 +203,7 @@ export function GroupDmTranscript({
       setSending(false);
       taRef.current?.focus();
     }
-  }, [draft, uploads, sending, send, groupId, typing, replyTarget]);
+  }, [draft, uploads, sending, send, groupId, typing, replyTarget, setDraft]);
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === "Escape" && replyTarget) {

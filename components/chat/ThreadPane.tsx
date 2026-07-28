@@ -24,6 +24,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
+import { useChatDraft } from "@/hooks/use-chat-draft";
 
 export function ThreadPane({
   threadId,
@@ -46,7 +47,10 @@ export function ThreadPane({
   const send = useMutation(api.threads.sendThreadMessage);
   const chat = useRoomChat(canManageMessages);
 
-  const [draft, setDraft] = React.useState("");
+  const [draft, setDraft] = useChatDraft(
+    "thread",
+    threadId ? String(threadId) : null,
+  );
   const [sending, setSending] = React.useState(false);
   const endRef = React.useRef<HTMLDivElement | null>(null);
 

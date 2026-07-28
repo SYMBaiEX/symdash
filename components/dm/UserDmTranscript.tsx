@@ -30,6 +30,7 @@ import {
   AttachmentTray,
 } from "@/components/chat/AttachmentUploader";
 import { UserProfilePopover } from "@/components/chat/UserProfilePopover";
+import { useChatDraft } from "@/hooks/use-chat-draft";
 
 /**
  * UserDmTranscript — a 1:1 human↔human DM transcript + composer.
@@ -164,7 +165,7 @@ export function UserDmTranscript({
   const setDmMute = useMutation(api.directMessages.setDmMute);
   const uploads = useAttachmentUploads();
 
-  const [draft, setDraft] = React.useState("");
+  const [draft, setDraft] = useChatDraft("dm", String(threadId));
   const [sending, setSending] = React.useState(false);
   const [replyTarget, setReplyTarget] = React.useState<ReplyTarget | null>(null);
   const [editing, setEditing] = React.useState<{ id: Id<"directMessages">; value: string } | null>(null);
@@ -246,7 +247,7 @@ export function UserDmTranscript({
       setSending(false);
       taRef.current?.focus();
     }
-  }, [draft, uploads, sending, send, threadId, typing, replyTarget]);
+  }, [draft, uploads, sending, send, threadId, typing, replyTarget, setDraft]);
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === "Escape" && replyTarget) {

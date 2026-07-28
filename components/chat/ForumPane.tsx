@@ -22,6 +22,7 @@ import type { Id } from "@/convex/_generated/dataModel";
 import { cn } from "@/lib/utils";
 import { agentHue } from "@/components/chat/types";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { useChatDraft } from "@/hooks/use-chat-draft";
 
 interface PostRow {
   id: Id<"forumPosts">;
@@ -271,7 +272,7 @@ function PostView({
 }) {
   const post = useQuery(api.forums.getPost, { postId });
   const addReply = useMutation(api.forums.addReply);
-  const [draft, setDraft] = React.useState("");
+  const [draft, setDraft] = useChatDraft("forum", String(postId));
   const [sending, setSending] = React.useState(false);
 
   const submit = async () => {

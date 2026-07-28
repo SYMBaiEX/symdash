@@ -17,6 +17,7 @@ import {
   AttachButton,
   AttachmentTray,
 } from "./AttachmentUploader";
+import { useChatDraft } from "@/hooks/use-chat-draft";
 
 export interface ComposerReplyTarget {
   id: Id<"roomMessages">;
@@ -49,7 +50,10 @@ export function ChatComposer({
   const typing = useTypingPing("room", roomId ?? "");
   const uploads = useAttachmentUploads();
   const reduceMotion = useReducedMotion();
-  const [value, setValue] = React.useState("");
+  const [value, setValue] = useChatDraft(
+    "room",
+    roomId ? String(roomId) : null,
+  );
   const [sending, setSending] = React.useState(false);
   const [mentionQuery, setMentionQuery] = React.useState<string | null>(null);
   const [activeIdx, setActiveIdx] = React.useState(0);
@@ -109,7 +113,7 @@ export function ChatComposer({
         el?.setSelectionRange(pos, pos);
       });
     },
-    [value],
+    [value, setValue],
   );
 
   const doSend = React.useCallback(async () => {
@@ -149,7 +153,7 @@ export function ChatComposer({
       setSending(false);
       requestAnimationFrame(() => taRef.current?.focus());
     }
-  }, [value, uploads, roomId, sending, send, typing, replyTo, onClearReply]);
+  }, [value, uploads, roomId, sending, send, typing, replyTo, onClearReply, setValue]);
 
   const sendGif = React.useCallback(
     (url: string) => {
