@@ -27,7 +27,7 @@ function safeRedirect(raw: string | null): string {
 
 function errorMessage(error: unknown): string {
   const message = error instanceof Error ? error.message : "";
-  if (/Invalid credentials/i.test(message)) {
+  if (/Invalid credentials|InvalidAccountId/i.test(message)) {
     return "That email and password combination was not recognized.";
   }
   if (/Could not find provider|google/i.test(message)) {
@@ -38,6 +38,9 @@ function errorMessage(error: unknown): string {
   }
   if (/Invalid password/i.test(message)) {
     return "Use a password with at least 8 characters.";
+  }
+  if (/Request ID|Server Error|Uncaught Error/i.test(message)) {
+    return "Authentication failed. Please try again.";
   }
   return message || "Authentication failed. Please try again.";
 }
