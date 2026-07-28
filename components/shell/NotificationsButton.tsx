@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback } from "react";
+import { useCallback, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useQuery, useMutation } from "convex/react";
 import { api } from "@/convex/_generated/api";
@@ -9,7 +9,6 @@ import type { Id } from "@/convex/_generated/dataModel";
 import { Bell, CheckCheck, Info, CheckCircle2, AlertTriangle, XCircle, ClipboardCheck, ArrowRight } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 import { Button } from "@/components/ui/button";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import {
@@ -67,6 +66,7 @@ const LEVEL_CONFIG: Record<
 
 export function NotificationsButton() {
   const router = useRouter();
+  const [open, setOpen] = useState(false);
 
   const unreadCount = useQuery(api.notifications.unreadCount);
   const notifications = useQuery(api.notifications.listForViewer, { limit: 40 });
@@ -77,15 +77,15 @@ export function NotificationsButton() {
   const count = unreadCount ?? 0;
 
   const handleItem = useCallback(
-    async (id: Id<"notifications">, read: boolean, link?: string) => {
+    (id: Id<"notifications">, read: boolean, link?: string) => {
       if (!read) {
-        try {
-          await markRead({ notificationId: id });
-        } catch {
-          // silent — non-blocking
-        }
+        void markRead({ notificationId: id }).catch(() => {
+          // Reading the destination should not be blocked by a best-effort
+          // read-receipt failure.
+        });
       }
       if (link) {
+        setOpen(false);
         if (link.startsWith("http")) {
           window.open(link, "_blank", "noopener,noreferrer");
         } else {
@@ -141,7 +141,7 @@ export function NotificationsButton() {
   // Header + list + footer — shared inner panel. `listClassName` lets the
   // Popover bound the list height while the Sheet lets it fill flex space.
   const panel = (listClassName: string) => (
-    <>
+    <div className="relative z-10 flex min-h-0 flex-1 flex-col">
       {/* Header */}
       <div className="flex items-center justify-between px-4 py-3 border-b border-border/40 bg-muted/10 shrink-0">
         <div className="flex items-center gap-2">
@@ -169,7 +169,14 @@ export function NotificationsButton() {
       </div>
 
       {/* List */}
-      <ScrollArea className={listClassName} aria-busy={!notifications}>
+      <div
+        className={cn(
+          "min-h-0 overflow-y-auto overscroll-contain touch-pan-y",
+          listClassName,
+        )}
+        aria-busy={!notifications}
+        onWheel={(event) => event.stopPropagation()}
+      >
         {!notifications ? (
             // Loading skeleton
             <div className="p-3 space-y-2">
@@ -273,16 +280,19 @@ export function NotificationsButton() {
               })}
             </div>
           )}
-        </ScrollArea>
+      </div>
 
-        {/* Footer */}
+      {/* Footer */}
       <div className="border-t border-border/40 bg-muted/10 px-4 py-2.5 flex items-center justify-between shrink-0">
         <span className="text-[10px] text-muted-foreground/50 uppercase tracking-widest">
           {notifications ? `${notifications.length} shown` : "Loading…"}
         </span>
         <button
           type="button"
-          onClick={() => router.push("/notifications")}
+          onClick={() => {
+            setOpen(false);
+            router.push("/notifications");
+          }}
           className="flex items-center gap-1 text-[10px] text-muted-foreground/60 uppercase tracking-widest hover:text-primary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded"
           aria-label="See all notifications"
         >
@@ -290,14 +300,14 @@ export function NotificationsButton() {
           <ArrowRight className="h-2.5 w-2.5" aria-hidden />
         </button>
       </div>
-    </>
+    </div>
   );
 
   // Mobile (<768px): bottom Sheet, mirroring the Inspector pattern. The list
   // fills the remaining flex space instead of using a fixed max-height.
   if (isMobile) {
     return (
-      <Sheet>
+      <Sheet open={open} onOpenChange={setOpen}>
         <SheetTrigger asChild>{trigger}</SheetTrigger>
         <SheetContent
           side="bottom"
@@ -314,13 +324,14 @@ export function NotificationsButton() {
 
   // Desktop (≥768px): anchored Popover with a viewport-safe width + list height.
   return (
-    <Popover>
+    <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>{trigger}</PopoverTrigger>
 
       <PopoverContent
         align="end"
         sideOffset={8}
-        className="w-[min(380px,calc(100vw-1.5rem))] p-0 glass-panel specular border-primary/20 shadow-2xl rounded-2xl overflow-hidden relative"
+        data-no-drag
+        className="pointer-events-auto isolate z-[var(--z-toast)] w-[min(380px,calc(100vw-1.5rem))] overflow-hidden rounded-2xl border-primary/20 p-0 shadow-2xl"
       >
         {panel("max-h-[min(420px,60vh)]")}
       </PopoverContent>
