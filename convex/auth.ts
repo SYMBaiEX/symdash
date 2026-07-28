@@ -105,12 +105,18 @@ export const { auth, signIn, signOut, store, isAuthenticated } = convexAuth({
       };
 
       const db = ctx.db as unknown as GenericDatabaseReader<DataModel>;
-      const emailMatch = email
-        ? ((await db
+      const emailMatches = email
+        ? await db
             .query("users")
             .withIndex("email", (q) => q.eq("email", email))
-            .first()) ?? null)
-        : null;
+            .collect()
+        : [];
+      const verifiedEmailMatch =
+        emailMatches.find(
+          (candidate) =>
+            candidate._id !== existingUserId &&
+            candidate.emailVerificationTime !== undefined,
+        ) ?? null;
 
       // Verification is the proof required to reclaim a pre-migration user.
       // Reassign the new password account to the stable existing user id and
@@ -118,13 +124,11 @@ export const { auth, signIn, signOut, store, isAuthenticated } = convexAuth({
       if (
         existingUserId !== null &&
         emailIsVerified &&
-        emailMatch &&
-        emailMatch._id !== existingUserId &&
-        emailMatch.emailVerificationTime !== undefined
+        verifiedEmailMatch
       ) {
-        await ctx.db.patch(emailMatch._id, userData);
+        await ctx.db.patch(verifiedEmailMatch._id, userData);
         await ctx.db.delete(existingUserId);
-        return emailMatch._id;
+        return verifiedEmailMatch._id;
       }
 
       if (existingUserId !== null) {
@@ -133,12 +137,11 @@ export const { auth, signIn, signOut, store, isAuthenticated } = convexAuth({
       }
 
       if (
-        emailMatch &&
-        emailIsVerified &&
-        emailMatch.emailVerificationTime !== undefined
+        verifiedEmailMatch &&
+        emailIsVerified
       ) {
-        await ctx.db.patch(emailMatch._id, userData);
-        return emailMatch._id;
+        await ctx.db.patch(verifiedEmailMatch._id, userData);
+        return verifiedEmailMatch._id;
       }
 
       const config = await db
@@ -153,8 +156,7 @@ export const { auth, signIn, signOut, store, isAuthenticated } = convexAuth({
               .withIndex("by_email", (q) => q.eq("email", email))
               .unique()
           : null;
-        const reclaimingExistingAccount =
-          emailMatch?.emailVerificationTime !== undefined;
+        const reclaimingExistingAccount = verifiedEmailMatch !== null;
         if (!isSeed && !invite && !reclaimingExistingAccount) {
           throw new Error(
             "Sign-ups are currently disabled. Contact an administrator for access.",
