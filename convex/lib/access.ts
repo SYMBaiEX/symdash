@@ -4,7 +4,11 @@ import type {
   QueryCtx,
   MutationCtx,
 } from "../_generated/server";
-import { ADMINISTRATOR, MANAGE_AGENTS } from "./permissions";
+import {
+  ADMINISTRATOR,
+  MANAGE_AGENTS,
+  grantsAgentManagement,
+} from "./permissions";
 
 /**
  * Shared access-control + helper utilities for Space Case backend functions.
@@ -421,13 +425,7 @@ export async function hasCompanyAgentManagement(
 
   for (const assignment of assignments) {
     const role = await ctx.db.get(assignment.roleId);
-    const permissions = role?.permissions ?? [];
-    if (
-      permissions.includes(MANAGE_AGENTS) ||
-      permissions.includes(ADMINISTRATOR)
-    ) {
-      return true;
-    }
+    if (grantsAgentManagement(role?.permissions ?? [])) return true;
   }
   return false;
 }

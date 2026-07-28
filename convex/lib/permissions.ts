@@ -39,6 +39,18 @@ export const OWNER_CONTROLLED_PERMISSIONS: ReadonlySet<string> = new Set([
   MANAGE_AGENTS,
 ]);
 
+/** True when an explicitly assigned role delegates agent management. */
+export function grantsAgentManagement(
+  permissions: Iterable<string>,
+): boolean {
+  for (const permission of permissions) {
+    if (permission === MANAGE_AGENTS || permission === ADMINISTRATOR) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export const PERMISSIONS: ReadonlyArray<PermissionDef> = [
   // --- General server management (legacy coarse keys kept for compat) -------
   {
