@@ -5,6 +5,7 @@ const assert = require("node:assert/strict");
 
 const { resolveAppUrl, PRODUCTION_APP_URL } = require("../config.cjs");
 const {
+  authVerifierFromNavigation,
   deepLinkToAppUrl,
   findDeepLink,
   isAuthNavigation,
@@ -62,10 +63,37 @@ test("only explicit Convex and Google identity URLs are recognized", () => {
   );
   assert.equal(isAuthNavigation("https://example.com/login"), false);
   assert.equal(
+    isAuthNavigation(
+      "https://attacker-controlled.convex.site/api/auth/signin/google",
+    ),
+    false,
+  );
+  assert.equal(
     isAuthNavigation("https://api.workos.com/user_management/authorize"),
     false,
   );
   assert.equal(isAuthNavigation("http://accounts.google.com/login"), false);
+});
+
+test("desktop captures the verifier only from a Space Case OAuth start", () => {
+  assert.equal(
+    authVerifierFromNavigation(
+      "https://quirky-condor-196.convex.site/api/auth/signin/google?code=verifier-id&redirectTo=spacecase%3A%2F%2Fauth%2Fcallback",
+    ),
+    "verifier-id",
+  );
+  assert.equal(
+    authVerifierFromNavigation(
+      "https://quirky-condor-196.convex.site/api/auth/callback/google?code=provider-code",
+    ),
+    null,
+  );
+  assert.equal(
+    authVerifierFromNavigation(
+      "https://attacker-controlled.convex.site/api/auth/signin/google?code=verifier-id",
+    ),
+    null,
+  );
 });
 
 test("desktop auth callbacks expose only the OAuth result", () => {

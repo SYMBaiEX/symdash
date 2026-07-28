@@ -8,6 +8,7 @@ interface SpaceCaseDesktopBridge {
   onAuthCallback(
     listener: (payload: {
       readonly code: string | null;
+      readonly verifier: string | null;
       readonly error: string | null;
       readonly errorDescription: string | null;
     }) => void,

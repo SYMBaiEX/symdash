@@ -42,11 +42,17 @@ contextBridge.exposeInMainWorld(
         if (
           payload &&
           (typeof payload.code === "string" ||
-            typeof payload.error === "string")
+            typeof payload.error === "string") &&
+          (typeof payload.verifier === "string" ||
+            payload.verifier === null)
         ) {
           listener(
             Object.freeze({
               code: typeof payload.code === "string" ? payload.code : null,
+              verifier:
+                typeof payload.verifier === "string"
+                  ? payload.verifier
+                  : null,
               error: typeof payload.error === "string" ? payload.error : null,
               errorDescription:
                 typeof payload.errorDescription === "string"

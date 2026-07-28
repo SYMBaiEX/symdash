@@ -3,6 +3,10 @@
 const AUTH_HOSTS = new Set([
   "accounts.google.com",
 ]);
+const CONVEX_AUTH_HOSTS = new Set([
+  "hearty-mosquito-220.convex.site",
+  "quirky-condor-196.convex.site",
+]);
 
 function parseUrl(value) {
   try {
@@ -32,9 +36,25 @@ function isAuthNavigation(value) {
   const host = target.hostname.toLowerCase();
   return (
     AUTH_HOSTS.has(host) ||
-    (host.endsWith(".convex.site") &&
+    (CONVEX_AUTH_HOSTS.has(host) &&
       target.pathname.startsWith("/api/auth/"))
   );
+}
+
+function authVerifierFromNavigation(value) {
+  const target = parseUrl(value);
+  if (
+    !target ||
+    target.protocol !== "https:" ||
+    !CONVEX_AUTH_HOSTS.has(target.hostname.toLowerCase()) ||
+    target.pathname !== "/api/auth/signin/google" ||
+    target.username ||
+    target.password
+  ) {
+    return null;
+  }
+
+  return target.searchParams.get("code");
 }
 
 function isSafeExternalUrl(value) {
@@ -99,6 +119,7 @@ function findDeepLink(argv) {
 }
 
 module.exports = {
+  authVerifierFromNavigation,
   deepLinkToAppUrl,
   findDeepLink,
   isAuthNavigation,

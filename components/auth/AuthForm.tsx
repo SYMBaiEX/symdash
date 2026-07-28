@@ -186,11 +186,17 @@ export function AuthForm({
     setPending(true);
     setError(null);
     try {
-      const googleRedirect =
-        window.spacecaseDesktop?.isDesktop
-          ? "spacecase://auth/callback"
-          : redirectTo;
-      await signIn("google", { redirectTo: googleRedirect });
+      const isDesktop = window.spacecaseDesktop?.isDesktop === true;
+      const googleRedirect = isDesktop
+        ? "spacecase://auth/callback"
+        : redirectTo;
+      const result = await signIn("google", { redirectTo: googleRedirect });
+      if (isDesktop) {
+        setPending(false);
+        if (!result.redirect) {
+          throw new Error("Google sign-in could not be started.");
+        }
+      }
     } catch (authError) {
       setError(errorMessage(authError));
       setPending(false);

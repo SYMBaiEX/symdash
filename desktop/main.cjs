@@ -18,6 +18,7 @@ const {
 
 const { resolveAppUrl } = require("./config.cjs");
 const {
+  authVerifierFromNavigation,
   deepLinkToAppUrl,
   findDeepLink,
   isAuthNavigation,
@@ -45,6 +46,7 @@ const MAC_TITLEBAR_CSS =
 let mainWindow = null;
 let pendingDeepLink = null;
 let pendingAuthCallback = null;
+let pendingAuthVerifier = null;
 let showingOfflinePage = false;
 let appUrl;
 
@@ -82,7 +84,11 @@ function focusMainWindow() {
 function openDeepLink(value) {
   const authCallback = parseAuthCallback(value);
   if (authCallback) {
-    pendingAuthCallback = authCallback;
+    pendingAuthCallback = {
+      ...authCallback,
+      verifier: pendingAuthVerifier,
+    };
+    pendingAuthVerifier = null;
     if (app.isReady()) {
       focusMainWindow();
       deliverPendingAuthCallback();
@@ -122,6 +128,12 @@ function deliverPendingAuthCallback() {
 function openExternal(value) {
   if (!isSafeExternalUrl(value)) return;
   void shell.openExternal(value);
+}
+
+function openAuthNavigation(value) {
+  const verifier = authVerifierFromNavigation(value);
+  if (verifier) pendingAuthVerifier = verifier;
+  openExternal(value);
 }
 
 function permissionOrigin(details, webContents) {
@@ -225,7 +237,7 @@ function installNavigationPolicy(window) {
 
     event.preventDefault();
     if (isAuthNavigation(destination)) {
-      openExternal(destination);
+      openAuthNavigation(destination);
       return;
     }
     openExternal(destination);
@@ -234,6 +246,8 @@ function installNavigationPolicy(window) {
   window.webContents.setWindowOpenHandler(({ url }) => {
     if (isInternalUrl(url, appUrl)) {
       void window.loadURL(url);
+    } else if (isAuthNavigation(url)) {
+      openAuthNavigation(url);
     } else {
       openExternal(url);
     }
