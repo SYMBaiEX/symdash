@@ -8,6 +8,22 @@ const hasAppleNotarizationCredentials = Boolean(
       process.env.APPLE_APP_SPECIFIC_PASSWORD &&
       process.env.APPLE_TEAM_ID),
 );
+const requireAppleNotarization =
+  process.env.SPACECASE_REQUIRE_NOTARIZATION === "true";
+const requireWindowsSigning =
+  process.env.SPACECASE_REQUIRE_WINDOWS_SIGNING === "true";
+
+if (requireAppleNotarization && !hasAppleNotarizationCredentials) {
+  throw new Error(
+    "A release build requires Apple notarization credentials. Configure APPLE_ID, APPLE_APP_SPECIFIC_PASSWORD, and APPLE_TEAM_ID (or an App Store Connect API key) before building.",
+  );
+}
+
+if (requireWindowsSigning && !process.env.CSC_LINK) {
+  throw new Error(
+    "A release build requires a Windows Authenticode certificate in CSC_LINK.",
+  );
+}
 
 module.exports = {
   appId: "app.spacecase.desktop",

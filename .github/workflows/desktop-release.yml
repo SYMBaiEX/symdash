@@ -39,11 +39,25 @@ jobs:
       - run: pnpm --dir desktop install --frozen-lockfile
       - run: pnpm desktop:dist:mac
         env:
+          SPACECASE_REQUIRE_NOTARIZATION: "true"
           CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
           CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      - name: Verify macOS notarization
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          dmgs=(release/spacecase-*-mac-*.dmg)
+          if (( ${#dmgs[@]} == 0 )); then
+            echo "::error::No macOS DMG was produced."
+            exit 1
+          fi
+          for dmg in "${dmgs[@]}"; do
+            xcrun stapler validate "$dmg"
+            spctl --assess --type open --context context:primary-signature -vv "$dmg"
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: spacecase-macos
@@ -66,8 +80,22 @@ jobs:
       - run: pnpm --dir desktop install --frozen-lockfile
       - run: pnpm desktop:dist:win
         env:
+          SPACECASE_REQUIRE_WINDOWS_SIGNING: "true"
           CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
           CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
+      - name: Verify Windows Authenticode signatures
+        shell: pwsh
+        run: |
+          $installers = Get-ChildItem release -Filter "spacecase-*-win*.exe"
+          if (-not $installers) {
+            throw "No Windows installer was produced."
+          }
+          foreach ($installer in $installers) {
+            $signature = Get-AuthenticodeSignature $installer.FullName
+            if ($signature.Status -ne "Valid") {
+              throw "$($installer.Name) has Authenticode status $($signature.Status)."
+            }
+          }
       - uses: actions/upload-artifact@v4
         with:
           name: spacecase-windows
