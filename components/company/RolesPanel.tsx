@@ -8,6 +8,8 @@
  * Owner/admins can create roles (name + color + permission checklist), edit and
  * delete persisted roles (system roles can't be deleted), and assign roles to
  * BOTH human members (api.invites.listMembers) and AI agents (api.world.agentViews).
+ * Administrator and Manage Agents are owner-controlled capabilities: only the
+ * owner can grant, revoke, or assign roles that contain either permission.
  *
  * Built-in default roles surface read-only with a "default" badge until they're
  * persisted (their `_id` is null) — only roles with a real `_id` are editable /
@@ -39,6 +41,7 @@ import { cn } from "@/lib/utils";
 import {
   PERMISSIONS,
   PERMISSION_CATEGORIES,
+  OWNER_CONTROLLED_PERMISSIONS,
 } from "@/convex/lib/permissions";
 import { agentHue } from "@/components/chat/types";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -121,6 +124,7 @@ export function RolesPanel({ companyId }: { companyId: Id<"companies"> }) {
   const reorderRoles = useMutation(api.roles.reorderRoles);
 
   const canManage = summary?.canManage ?? false;
+  const isOwner = summary?.isOwner ?? false;
 
   // Move a role up/down in the hierarchy. Only works once roles are persisted
   // (every row has a real _id); swaps the two and saves the full new order.
@@ -206,6 +210,17 @@ export function RolesPanel({ companyId }: { companyId: Id<"companies"> }) {
         </div>
       )}
 
+      {isOwner && !loading && (
+        <div className="mb-3 flex items-start gap-2 rounded-xl border border-primary/20 bg-primary/[0.06] px-3 py-2 text-xs text-muted-foreground">
+          <Crown className="mt-0.5 size-3.5 shrink-0 text-primary" aria-hidden />
+          <span>
+            To delegate AI management, enable <strong>Manage Agents</strong> on
+            an Admin or Moderator role, then assign that role to the trusted
+            member.
+          </span>
+        </div>
+      )}
+
       <ScrollArea className="min-h-0 flex-1 -mx-1">
         <div className="space-y-1.5 px-1 pb-2">
           {creating && (
@@ -214,6 +229,7 @@ export function RolesPanel({ companyId }: { companyId: Id<"companies"> }) {
               initialName=""
               initialColor={ROLE_COLORS[5]}
               initialPermissions={[]}
+              canManageOwnerPermissions={isOwner}
               onCancel={() => setCreating(false)}
               onSubmit={handleCreate}
             />
@@ -239,6 +255,7 @@ export function RolesPanel({ companyId }: { companyId: Id<"companies"> }) {
                   initialName={role.name}
                   initialColor={role.color ?? DEFAULT_SWATCH}
                   initialPermissions={role.permissions}
+                  canManageOwnerPermissions={isOwner}
                   initialHoist={role.hoist}
                   initialMentionable={role.mentionable}
                   isSystem={role.isSystem}
@@ -253,6 +270,7 @@ export function RolesPanel({ companyId }: { companyId: Id<"companies"> }) {
                   memberCount={c.members}
                   agentCount={c.agents}
                   canManage={canManage}
+                  isOwner={isOwner}
                   assignments={assignments ?? []}
                   onEdit={() => role._id && setEditingId(id)}
                   onMoveUp={idx > 0 ? () => moveRole(idx, -1) : undefined}
@@ -282,6 +300,7 @@ function RoleCard({
   memberCount,
   agentCount,
   canManage,
+  isOwner,
   assignments,
   onEdit,
   onMoveUp,
@@ -292,6 +311,7 @@ function RoleCard({
   memberCount: number;
   agentCount: number;
   canManage: boolean;
+  isOwner: boolean;
   assignments: AssignmentRow[];
   onEdit: () => void;
   onMoveUp?: () => void;
@@ -299,6 +319,9 @@ function RoleCard({
 }) {
   const swatch = role.color ?? DEFAULT_SWATCH;
   const persisted = role._id != null;
+  const hasOwnerControlledAccess = role.permissions.some((permission) =>
+    OWNER_CONTROLLED_PERMISSIONS.has(permission),
+  );
   const [assignOpen, setAssignOpen] = React.useState(false);
   const deleteRole = useMutation(api.roles.deleteRole);
   const [deleting, setDeleting] = React.useState(false);
@@ -399,26 +422,28 @@ function RoleCard({
                 <ChevronDown className="size-3.5" aria-hidden />
               </button>
             </div>
-            <button
-              type="button"
-              onClick={() => setAssignOpen((o) => !o)}
-              aria-expanded={assignOpen}
-              className={cn(
-                "flex h-8 items-center gap-1 rounded-lg px-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                assignOpen
-                  ? "bg-primary/15 text-primary"
-                  : "text-muted-foreground hover:bg-muted/40 hover:text-foreground",
-              )}
-            >
-              Assign
-              <ChevronRight
+            {(!hasOwnerControlledAccess || isOwner) && (
+              <button
+                type="button"
+                onClick={() => setAssignOpen((o) => !o)}
+                aria-expanded={assignOpen}
                 className={cn(
-                  "size-3.5 transition-transform",
-                  assignOpen && "motion-safe:rotate-90",
+                  "flex h-8 items-center gap-1 rounded-lg px-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  assignOpen
+                    ? "bg-primary/15 text-primary"
+                    : "text-muted-foreground hover:bg-muted/40 hover:text-foreground",
                 )}
-                aria-hidden
-              />
-            </button>
+              >
+                Assign
+                <ChevronRight
+                  className={cn(
+                    "size-3.5 transition-transform",
+                    assignOpen && "motion-safe:rotate-90",
+                  )}
+                  aria-hidden
+                />
+              </button>
+            )}
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <button
@@ -454,13 +479,16 @@ function RoleCard({
         )}
       </div>
 
-      {assignOpen && canManage && role._id && (
-        <AssignPanel
-          companyId={companyId}
-          roleId={role._id}
-          assignments={assignments}
-        />
-      )}
+      {assignOpen &&
+        canManage &&
+        role._id &&
+        (!hasOwnerControlledAccess || isOwner) && (
+          <AssignPanel
+            companyId={companyId}
+            roleId={role._id}
+            assignments={assignments}
+          />
+        )}
     </div>
   );
 }
@@ -694,6 +722,7 @@ function RoleEditor({
   initialName,
   initialColor,
   initialPermissions,
+  canManageOwnerPermissions,
   initialHoist = false,
   initialMentionable = false,
   isSystem,
@@ -706,6 +735,7 @@ function RoleEditor({
   initialName: string;
   initialColor: string;
   initialPermissions: string[];
+  canManageOwnerPermissions: boolean;
   initialHoist?: boolean;
   initialMentionable?: boolean;
   isSystem?: boolean;
@@ -834,17 +864,25 @@ function RoleEditor({
                 <ul className="space-y-1">
                   {permsInCat.map((p) => {
                     const on = perms.has(p.key);
+                    const ownerOnly =
+                      OWNER_CONTROLLED_PERMISSIONS.has(p.key);
+                    const disabled =
+                      ownerOnly && !canManageOwnerPermissions;
                     return (
                       <li key={p.key}>
                         <button
                           type="button"
                           role="checkbox"
                           aria-checked={on}
+                          aria-disabled={disabled}
+                          disabled={disabled}
                           onClick={() => togglePerm(p.key)}
                           className={cn(
                             "group flex w-full items-start gap-2.5 rounded-lg px-2 py-1.5 text-left transition-colors",
                             "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                             on ? "bg-primary/10" : "hover:bg-muted/40",
+                            disabled &&
+                              "cursor-not-allowed opacity-55 hover:bg-transparent",
                           )}
                         >
                           <span
@@ -864,6 +902,11 @@ function RoleEditor({
                             </span>
                             <span className="block text-[11px] text-muted-foreground">
                               {p.hint}
+                              {ownerOnly && (
+                                <span className="ml-1 text-amber-400">
+                                  Owner controlled.
+                                </span>
+                              )}
                             </span>
                           </span>
                         </button>
