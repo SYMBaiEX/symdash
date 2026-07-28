@@ -50,6 +50,24 @@ Environment (see `.env.example`):
 
 Seed reference data: `npx convex run seed:seedCatalog`
 
+## Desktop apps
+
+The installable macOS and Windows client lives in `desktop/`. It uses Electron
+as a hardened native shell around the same deployed Space Case application, so
+chat, voice, auth, workflows, and Convex realtime state stay linked to the web
+product rather than branching into a second frontend.
+
+```bash
+pnpm desktop:test       # desktop policy/state regression tests
+pnpm desktop:dev        # open the verified live Space Case origin
+pnpm desktop:dist:mac   # universal macOS DMG + ZIP
+pnpm desktop:dist:win   # Windows x64 + ARM64 NSIS installers (run on Windows)
+```
+
+See [`desktop/README.md`](desktop/README.md) for local-origin development,
+signing/notarization requirements, installer outputs, and the tagged release
+workflow.
+
 ## Deploy
 
 - **Vercel** is connected to this GitHub repo (auto-deploy on push to `main`).
