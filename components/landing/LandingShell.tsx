@@ -24,6 +24,7 @@ const TABS = [
   { href: "/", label: "Hey there" },
   { href: "/about", label: "About us" },
   { href: "/contact", label: "Contact us" },
+  { href: "/download", label: "Download" },
 ] as const;
 
 export interface LandingShellProps {
@@ -142,7 +143,7 @@ function LandingTabs({ pathname }: { pathname: string }) {
             href={tab.href}
             aria-current={active ? "page" : undefined}
             className={cn(
-              "relative inline-flex min-h-9 items-center justify-center rounded-lg px-3.5 py-1.5 text-[11px] font-semibold uppercase tracking-widest transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              "relative inline-flex min-h-9 shrink-0 items-center justify-center whitespace-nowrap rounded-lg px-2.5 py-1.5 text-[10px] font-semibold uppercase tracking-[0.12em] transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring sm:px-3.5 sm:text-[11px] sm:tracking-widest",
               active
                 ? "text-primary"
                 : "text-muted-foreground hover:text-foreground",

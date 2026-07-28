@@ -1,6 +1,8 @@
 "use client";
 
+import Link from "next/link";
 import { motion } from "motion/react";
+import { ArrowRight, Download } from "lucide-react";
 import { LandingShell } from "@/components/landing/LandingShell";
 import { HeroCTA } from "@/components/landing/HeroCTA";
 
@@ -38,12 +40,31 @@ export default function LandingPage() {
         {/* CTA */}
         <HeroCTA />
 
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          transition={{ delay: 0.42, duration: 0.4 }}
+          className="mt-5"
+        >
+          <Link
+            href="/download"
+            className="group inline-flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-medium text-muted-foreground outline-none transition-colors hover:text-primary focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <Download className="size-3.5" aria-hidden />
+            Download for macOS or Windows
+            <ArrowRight
+              className="size-3.5 transition-transform group-hover:translate-x-0.5"
+              aria-hidden
+            />
+          </Link>
+        </motion.div>
+
         {/* Reassurance line */}
         <motion.p
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           transition={{ delay: 0.5, duration: 0.5 }}
-          className="mt-8 text-xs tracking-wide text-muted-foreground/50"
+          className="mt-5 text-xs tracking-wide text-muted-foreground/50"
         >
           No credit card required &middot; Free to start
         </motion.p>

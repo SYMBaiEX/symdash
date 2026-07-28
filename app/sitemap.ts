@@ -6,6 +6,7 @@ const publicRoutes = [
   { path: "/", priority: 1 },
   { path: "/about", priority: 0.7 },
   { path: "/contact", priority: 0.7 },
+  { path: "/download", priority: 0.9 },
   { path: "/signin", priority: 0.4 },
   { path: "/signup", priority: 0.5 },
 ] as const;

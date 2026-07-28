@@ -2,6 +2,7 @@ const STATIC_TITLES: Record<string, string> = {
   "/": "Welcome",
   "/about": "About",
   "/contact": "Contact",
+  "/download": "Download",
   "/signin": "Sign in",
   "/signup": "Sign up",
   "/reset-password": "Reset password",
