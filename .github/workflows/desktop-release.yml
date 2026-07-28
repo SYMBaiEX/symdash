@@ -2,6 +2,16 @@ name: Desktop release
 
 on:
   workflow_dispatch:
+    inputs:
+      platform:
+        description: Installer platform to build
+        required: true
+        default: all
+        type: choice
+        options:
+          - all
+          - macos
+          - windows
   push:
     tags:
       - "v*.*.*"
@@ -26,6 +36,7 @@ jobs:
       - run: pnpm lint
 
   build-macos:
+    if: github.event_name == 'push' || inputs.platform == 'all' || inputs.platform == 'macos'
     needs: verify
     runs-on: macos-15
     steps:
@@ -88,6 +99,7 @@ jobs:
           if-no-files-found: error
 
   build-windows:
+    if: github.event_name == 'push' || inputs.platform == 'all' || inputs.platform == 'windows'
     needs: verify
     runs-on: windows-latest
     steps:
