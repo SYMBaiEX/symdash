@@ -44,6 +44,14 @@ const eslintConfig = defineConfig([
       "react/no-unescaped-entities": "warn",
     },
   },
+  {
+    files: ["desktop/**/*.cjs"],
+    rules: {
+      // Electron's main/preload entrypoints intentionally ship as CommonJS so
+      // the packaged runtime can start without a transpilation step.
+      "@typescript-eslint/no-require-imports": "off",
+    },
+  },
 ]);
 
 export default eslintConfig;

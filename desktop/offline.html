@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; img-src 'self'; style-src 'self'; script-src 'self'"
+    />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Space Case is offline</title>
+    <link rel="stylesheet" href="./offline.css" />
+  </head>
+  <body>
+    <main class="card">
+      <img src="./resources/icon.png" width="80" height="80" alt="" />
+      <p class="eyebrow">CONNECTION LOST</p>
+      <h1>Space is quiet right now.</h1>
+      <p class="copy">
+        Space Case could not reach the command center. Check your connection,
+        then try again. Your account and workspace data are safe.
+      </p>
+      <div class="actions">
+        <button id="retry" class="primary" type="button">Try again</button>
+        <button id="browser" class="secondary" type="button">
+          Open in browser
+        </button>
+      </div>
+      <p id="status" class="status" role="status" aria-live="polite"></p>
+    </main>
+    <script src="./offline.js"></script>
+  </body>
+</html>
