@@ -11,6 +11,7 @@ import { cn } from "@/lib/utils";
 import { agentHue } from "@/components/chat/types";
 import { isOnline, useNowTick } from "@/lib/presence";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { UserProfilePopover } from "@/components/chat/UserProfilePopover";
 
 /**
  * FriendsPanel — the Discord-style Friends view (Online / All / Pending / Add).
@@ -75,6 +76,43 @@ function Avatar({
         />
       )}
     </span>
+  );
+}
+
+function ProfileIdentity({
+  user,
+  now,
+  detail,
+}: {
+  user: FriendCard;
+  now: number;
+  detail?: string;
+}) {
+  return (
+    <UserProfilePopover userId={user.userId} side="right">
+      <button
+        type="button"
+        aria-label={`View ${user.name}'s profile`}
+        className="flex min-w-0 flex-1 items-center gap-3 rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        <Avatar
+          name={user.name}
+          avatarUrl={user.avatarUrl}
+          online={isOnline(user.lastActiveAt, now)}
+        />
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-sm font-medium text-foreground">
+            {user.name}
+          </span>
+          <span className="block truncate text-[11px] text-muted-foreground">
+            {detail ??
+              `${isOnline(user.lastActiveAt, now) ? "Online" : "Offline"}${
+                user.username ? ` · @${user.username}` : ""
+              }`}
+          </span>
+        </span>
+      </button>
+    </UserProfilePopover>
   );
 }
 
@@ -248,20 +286,7 @@ export function FriendsPanel({
               {shown.map((f) => (
                 <li key={f.userId}>
                   <div className="group flex items-center gap-3 rounded-xl px-2 py-1.5 transition-colors hover:bg-muted/40">
-                    <Avatar
-                      name={f.name}
-                      avatarUrl={f.avatarUrl}
-                      online={isOnline(f.lastActiveAt, now)}
-                    />
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-sm font-medium text-foreground">
-                        {f.name}
-                      </span>
-                      <span className="block truncate text-[11px] text-muted-foreground">
-                        {isOnline(f.lastActiveAt, now) ? "Online" : "Offline"}
-                        {f.username ? ` · @${f.username}` : ""}
-                      </span>
-                    </span>
+                    <ProfileIdentity user={f} now={now} />
                     <button
                       type="button"
                       onClick={() => void message(f.userId)}
@@ -332,13 +357,11 @@ function PendingTab({
                 key={f.userId}
                 className="flex items-center gap-3 rounded-xl px-2 py-1.5 hover:bg-muted/40"
               >
-                <Avatar name={f.name} avatarUrl={f.avatarUrl} online={isOnline(f.lastActiveAt, now)} />
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm font-medium text-foreground">{f.name}</span>
-                  <span className="block truncate text-[11px] text-muted-foreground">
-                    Incoming friend request
-                  </span>
-                </span>
+                <ProfileIdentity
+                  user={f}
+                  now={now}
+                  detail="Incoming friend request"
+                />
                 <button
                   type="button"
                   onClick={() => onRespond(f.userId, true)}
@@ -371,11 +394,7 @@ function PendingTab({
                 key={f.userId}
                 className="flex items-center gap-3 rounded-xl px-2 py-1.5 hover:bg-muted/40"
               >
-                <Avatar name={f.name} avatarUrl={f.avatarUrl} />
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm font-medium text-foreground">{f.name}</span>
-                  <span className="block truncate text-[11px] text-muted-foreground">Request sent</span>
-                </span>
+                <ProfileIdentity user={f} now={now} detail="Request sent" />
                 <button
                   type="button"
                   onClick={() => onCancel(f.userId)}
@@ -448,13 +467,11 @@ function AddFriend() {
               key={u.userId}
               className="flex items-center gap-3 rounded-xl px-2 py-1.5 hover:bg-muted/40"
             >
-              <Avatar name={u.name} avatarUrl={u.avatarUrl} online={isOnline(u.lastActiveAt, now)} />
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-sm font-medium text-foreground">{u.name}</span>
-                {u.username && (
-                  <span className="block truncate text-[11px] text-muted-foreground">@{u.username}</span>
-                )}
-              </span>
+              <ProfileIdentity
+                user={u}
+                now={now}
+                detail={u.username ? `@${u.username}` : "Space Case member"}
+              />
               {u.friendStatus === "friends" ? (
                 <span className="text-[11px] font-medium text-emerald-400">Friends</span>
               ) : u.friendStatus === "outgoing" ? (

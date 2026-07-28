@@ -11,7 +11,16 @@
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import { useQuery, useMutation } from "convex/react";
-import { MessageSquare, UserPlus, Ban, Check, Bot, Shield } from "lucide-react";
+import {
+  MessageSquare,
+  UserPlus,
+  Ban,
+  Check,
+  Bot,
+  Shield,
+  Copy,
+  UserRoundX,
+} from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
@@ -94,6 +103,17 @@ export function UserProfilePopover({
     }
   };
 
+  const copyIdentity = async () => {
+    if (!card) return;
+    const identity = card.username ? `@${card.username}` : String(userId);
+    try {
+      await navigator.clipboard.writeText(identity);
+      toast.success(`${identity} copied`);
+    } catch {
+      toast.error("Couldn't copy that profile.");
+    }
+  };
+
   const hue = agentHue(String(userId));
   const presence = card
     ? resolvePresence(card.presenceMode, card.lastActiveAt, now)
@@ -150,10 +170,15 @@ export function UserProfilePopover({
             </span>
           </div>
 
-          {!card ? (
+          {card === undefined ? (
             <div className="space-y-2">
               <div className="h-4 w-1/2 animate-pulse rounded bg-muted/50" />
               <div className="h-3 w-2/3 animate-pulse rounded bg-muted/40" />
+            </div>
+          ) : card === null ? (
+            <div className="flex items-center gap-2 py-3 text-sm text-muted-foreground">
+              <UserRoundX className="size-4" aria-hidden />
+              This profile is no longer available.
             </div>
           ) : (
             <>
@@ -309,6 +334,14 @@ export function UserProfilePopover({
                   )}
                 </div>
               )}
+              <button
+                type="button"
+                onClick={() => void copyIdentity()}
+                className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-muted/40 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <Copy className="size-3" aria-hidden />
+                Copy {card.username ? "username" : "user ID"}
+              </button>
             </>
           )}
         </div>

@@ -42,6 +42,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { UserProfilePopover } from "@/components/chat/UserProfilePopover";
 
 /**
  * GroupDmTranscript — a multi-person (Discord-style) group DM transcript +
@@ -443,24 +444,32 @@ export function GroupDmTranscript({
                 <div className={cn("flex gap-2.5", grouped ? "mt-0.5" : "mt-2")}>
                   <span className="w-7 shrink-0">
                     {!grouped && (
-                      <span
-                        aria-hidden
-                        className="flex size-7 items-center justify-center overflow-hidden rounded-full text-xs font-semibold"
-                        style={{
-                          background: m.authorAvatarUrl
-                            ? undefined
-                            : `color-mix(in oklch, ${mhue} 22%, transparent)`,
-                          color: mhue,
-                          border: `1px solid color-mix(in oklch, ${mhue} 40%, transparent)`,
-                        }}
-                      >
-                        {m.authorAvatarUrl ? (
-                          // eslint-disable-next-line @next/next/no-img-element
-                          <img src={m.authorAvatarUrl} alt="" className="size-full object-cover" />
-                        ) : (
-                          m.authorName.charAt(0).toUpperCase()
-                        )}
-                      </span>
+                      <UserProfilePopover userId={m.authorUserId} side="right">
+                        <button
+                          type="button"
+                          aria-label={`View ${m.authorName}'s profile`}
+                          className="rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        >
+                          <span
+                            aria-hidden
+                            className="flex size-7 items-center justify-center overflow-hidden rounded-full text-xs font-semibold"
+                            style={{
+                              background: m.authorAvatarUrl
+                                ? undefined
+                                : `color-mix(in oklch, ${mhue} 22%, transparent)`,
+                              color: mhue,
+                              border: `1px solid color-mix(in oklch, ${mhue} 40%, transparent)`,
+                            }}
+                          >
+                            {m.authorAvatarUrl ? (
+                              // eslint-disable-next-line @next/next/no-img-element
+                              <img src={m.authorAvatarUrl} alt="" className="size-full object-cover" />
+                            ) : (
+                              m.authorName.charAt(0).toUpperCase()
+                            )}
+                          </span>
+                        </button>
+                      </UserProfilePopover>
                     )}
                   </span>
                   <div className="flex min-w-0 flex-1 flex-col items-start gap-1">

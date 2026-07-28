@@ -29,6 +29,7 @@ import {
   AttachButton,
   AttachmentTray,
 } from "@/components/chat/AttachmentUploader";
+import { UserProfilePopover } from "@/components/chat/UserProfilePopover";
 
 /**
  * UserDmTranscript — a 1:1 human↔human DM transcript + composer.
@@ -76,6 +77,62 @@ function quickPreview(m: UserMessage): string {
   const n = m.attachments?.length ?? 0;
   if (n) return n === 1 ? "Attachment" : `${n} attachments`;
   return "";
+}
+
+function DmHeaderIdentity({
+  name,
+  avatarUrl,
+  username,
+  online,
+  hue,
+}: {
+  name: string;
+  avatarUrl: string | null;
+  username: string | null;
+  online: boolean;
+  hue: string;
+}) {
+  return (
+    <>
+      <span className="relative shrink-0">
+        <span
+          aria-hidden
+          className="flex size-9 items-center justify-center overflow-hidden rounded-full text-sm font-semibold"
+          style={{
+            background: avatarUrl
+              ? undefined
+              : `color-mix(in oklch, ${hue} 22%, transparent)`,
+            color: hue,
+            border: `1px solid color-mix(in oklch, ${hue} 45%, transparent)`,
+            boxShadow: `0 0 12px color-mix(in oklch, ${hue} 28%, transparent)`,
+          }}
+        >
+          {avatarUrl ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={avatarUrl} alt="" className="size-full object-cover" />
+          ) : (
+            name.charAt(0).toUpperCase()
+          )}
+        </span>
+        <span
+          aria-hidden
+          className={cn(
+            "absolute -bottom-0.5 -right-0.5 size-3 rounded-full ring-2 ring-background",
+            online ? "bg-emerald-400" : "bg-muted-foreground/50",
+          )}
+        />
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-sm font-semibold text-foreground">
+          {name}
+        </span>
+        <span className="block truncate text-xs text-muted-foreground">
+          {online ? "Online" : "Offline"}
+          {username ? ` · @${username}` : ""}
+        </span>
+      </span>
+    </>
+  );
 }
 
 export function UserDmTranscript({
@@ -276,39 +333,33 @@ export function UserDmTranscript({
         >
           <Lucide.ChevronLeft className="size-5" />
         </button>
-        <span className="relative shrink-0">
-          <span
-            aria-hidden
-            className="flex size-9 items-center justify-center overflow-hidden rounded-full text-sm font-semibold"
-            style={{
-              background: thread?.avatarUrl ? undefined : `color-mix(in oklch, ${hue} 22%, transparent)`,
-              color: hue,
-              border: `1px solid color-mix(in oklch, ${hue} 45%, transparent)`,
-              boxShadow: `0 0 12px color-mix(in oklch, ${hue} 28%, transparent)`,
-            }}
-          >
-            {thread?.avatarUrl ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={thread.avatarUrl} alt="" className="size-full object-cover" />
-            ) : (
-              name.charAt(0).toUpperCase()
-            )}
-          </span>
-          <span
-            aria-hidden
-            className={cn(
-              "absolute -bottom-0.5 -right-0.5 size-3 rounded-full ring-2 ring-background",
-              online ? "bg-emerald-400" : "bg-muted-foreground/50",
-            )}
-          />
-        </span>
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-semibold text-foreground">{name}</p>
-          <p className="truncate text-xs text-muted-foreground">
-            {online ? "Online" : "Offline"}
-            {thread?.username ? ` · @${thread.username}` : ""}
-          </p>
-        </div>
+        {thread?.otherUserId ? (
+          <UserProfilePopover userId={thread.otherUserId} side="bottom">
+            <button
+              type="button"
+              aria-label={`View ${name}'s profile`}
+              className="flex min-w-0 flex-1 items-center gap-3 rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <DmHeaderIdentity
+                name={name}
+                avatarUrl={thread.avatarUrl}
+                username={thread.username}
+                online={online}
+                hue={hue}
+              />
+            </button>
+          </UserProfilePopover>
+        ) : (
+          <div className="flex min-w-0 flex-1 items-center gap-3">
+            <DmHeaderIdentity
+              name={name}
+              avatarUrl={thread?.avatarUrl ?? null}
+              username={thread?.username ?? null}
+              online={online}
+              hue={hue}
+            />
+          </div>
+        )}
         <button
           type="button"
           onClick={() =>
@@ -409,24 +460,32 @@ export function UserDmTranscript({
                   {!m.mine ? (
                     <span className="w-7 shrink-0">
                       {!grouped && (
-                        <span
-                          aria-hidden
-                          className="flex size-7 items-center justify-center overflow-hidden rounded-full text-xs font-semibold"
-                          style={{
-                            background: m.authorAvatarUrl
-                              ? undefined
-                              : `color-mix(in oklch, ${hue} 22%, transparent)`,
-                            color: hue,
-                            border: `1px solid color-mix(in oklch, ${hue} 40%, transparent)`,
-                          }}
-                        >
-                          {m.authorAvatarUrl ? (
-                            // eslint-disable-next-line @next/next/no-img-element
-                            <img src={m.authorAvatarUrl} alt="" className="size-full object-cover" />
-                          ) : (
-                            m.authorName.charAt(0).toUpperCase()
-                          )}
-                        </span>
+                        <UserProfilePopover userId={m.authorUserId} side="right">
+                          <button
+                            type="button"
+                            aria-label={`View ${m.authorName}'s profile`}
+                            className="rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          >
+                            <span
+                              aria-hidden
+                              className="flex size-7 items-center justify-center overflow-hidden rounded-full text-xs font-semibold"
+                              style={{
+                                background: m.authorAvatarUrl
+                                  ? undefined
+                                  : `color-mix(in oklch, ${hue} 22%, transparent)`,
+                                color: hue,
+                                border: `1px solid color-mix(in oklch, ${hue} 40%, transparent)`,
+                              }}
+                            >
+                              {m.authorAvatarUrl ? (
+                                // eslint-disable-next-line @next/next/no-img-element
+                                <img src={m.authorAvatarUrl} alt="" className="size-full object-cover" />
+                              ) : (
+                                m.authorName.charAt(0).toUpperCase()
+                              )}
+                            </span>
+                          </button>
+                        </UserProfilePopover>
                       )}
                     </span>
                   ) : null}
