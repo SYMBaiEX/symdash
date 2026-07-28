@@ -57,6 +57,8 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { useMediaQuery } from "@/hooks/use-media-query";
+import { PanelResizeHandle } from "@/components/ui/panel-resize-handle";
+import { SHELL_PANEL_WIDTHS } from "@/lib/store";
 
 // Must mirror ChannelSidebar's local ShellView union exactly.
 type ShellView =
@@ -313,6 +315,14 @@ export default function CompanyPage() {
   const integrationsTab = useUIStore((s) => s.integrationsTab);
   const tracesTab = useUIStore((s) => s.tracesTab);
   const settingsSection = useUIStore((s) => s.settingsSection);
+  const channelSidebarWidth = useUIStore((s) => s.channelSidebarWidth);
+  const membersPanelWidth = useUIStore((s) => s.membersPanelWidth);
+  const setChannelSidebarWidth = useUIStore((s) => s.setChannelSidebarWidth);
+  const setMembersPanelWidth = useUIStore((s) => s.setMembersPanelWidth);
+  const resetChannelSidebarWidth = useUIStore(
+    (s) => s.resetChannelSidebarWidth,
+  );
+  const resetMembersPanelWidth = useUIStore((s) => s.resetMembersPanelWidth);
   // When the active room/view (or a tool's sub-view) changes, reveal the content
   // pane on mobile. Reconciled during render — no effect — so the initial
   // channel-list view + the "back" button still work.
@@ -423,19 +433,36 @@ export default function CompanyPage() {
       {/* ── Column 2: Channel sidebar (full-width on mobile when browsing) ── */}
       <div
         className={cn(
-          "min-h-0 shrink-0",
-          mobileShowChannels ? "flex w-full md:w-auto" : "hidden",
+          "relative min-h-0 shrink-0",
+          mobileShowChannels ? "flex w-full" : "hidden",
           "md:flex",
         )}
+        style={
+          {
+            "--channel-sidebar-width": `${channelSidebarWidth}px`,
+          } as React.CSSProperties
+        }
       >
-        <ChannelSidebar
-          companyId={companyId}
-          activeView={view}
-          activeRoomId={activeRoomId}
-          onSelectView={onSelectView}
-          onSelectRoom={onSelectRoom}
-          onOpenVoiceChat={onOpenVoiceChat}
-          onHome={onHome}
+        <div className="w-full md:w-[var(--channel-sidebar-width)]">
+          <ChannelSidebar
+            companyId={companyId}
+            activeView={view}
+            activeRoomId={activeRoomId}
+            onSelectView={onSelectView}
+            onSelectRoom={onSelectRoom}
+            onOpenVoiceChat={onOpenVoiceChat}
+            onHome={onHome}
+            resizable
+          />
+        </div>
+        <PanelResizeHandle
+          edge="right"
+          label="Resize channel sidebar"
+          min={SHELL_PANEL_WIDTHS.channels.min}
+          max={SHELL_PANEL_WIDTHS.channels.max}
+          value={channelSidebarWidth}
+          onResize={setChannelSidebarWidth}
+          onReset={resetChannelSidebarWidth}
         />
       </div>
 
@@ -505,8 +532,25 @@ export default function CompanyPage() {
           <ArtifactsPanel companyId={companyId} resizable />
         </div>
       ) : isRoomView && membersVisible ? (
-        <div className="hidden min-h-0 shrink-0 xl:flex">
-          <MembersPanel roomId={activeRoomId} companyId={companyId} />
+        <div
+          className="relative hidden min-h-0 shrink-0 xl:flex"
+          style={{ width: membersPanelWidth }}
+        >
+          <PanelResizeHandle
+            edge="left"
+            label="Resize members panel"
+            min={SHELL_PANEL_WIDTHS.members.min}
+            max={SHELL_PANEL_WIDTHS.members.max}
+            value={membersPanelWidth}
+            onResize={setMembersPanelWidth}
+            onReset={resetMembersPanelWidth}
+            className="xl:flex"
+          />
+          <MembersPanel
+            roomId={activeRoomId}
+            companyId={companyId}
+            resizable
+          />
         </div>
       ) : null}
 

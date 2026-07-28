@@ -134,11 +134,14 @@ export function MembersPanel({
   roomId,
   companyId,
   embedded = false,
+  resizable = false,
 }: {
   roomId: Id<"chatRooms"> | null;
   companyId: Id<"companies">;
   /** When hosted inside a Sheet, the Sheet supplies the glass chrome + width. */
   embedded?: boolean;
+  /** Fill a parent-owned resizable desktop column. */
+  resizable?: boolean;
 }) {
   const data = useQuery(api.members.listForPanel, { companyId }) as
     | { roles: PanelRole[]; members: PanelMember[] }
@@ -305,7 +308,10 @@ export function MembersPanel({
       aria-label="Room members"
       className={cn(
         "flex h-full min-h-0 flex-col overflow-hidden",
-        embedded ? "w-full" : "glass-panel w-56 shrink-0 rounded-2xl",
+        embedded || resizable
+          ? "w-full"
+          : "glass-panel w-56 shrink-0 rounded-2xl",
+        !embedded && "glass-panel rounded-2xl",
       )}
     >
       {/* Header */}

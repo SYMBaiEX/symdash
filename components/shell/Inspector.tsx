@@ -9,7 +9,11 @@ import type { LucideIcon } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 
 import { cn } from "@/lib/utils";
-import { useUIStore, type InspectorTab } from "@/lib/store";
+import {
+  SHELL_PANEL_WIDTHS,
+  useUIStore,
+  type InspectorTab,
+} from "@/lib/store";
 import { archetypeByKey } from "@/lib/catalog";
 import { STATION_GLYPH } from "@/lib/sprites";
 import { useIsMobile, useIsTablet } from "@/hooks/use-media-query";
@@ -22,6 +26,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { AgentProfilePanel } from "@/components/agents/AgentProfilePanel";
 import { TaskDetail } from "@/components/tasks/TaskDetail";
+import { PanelResizeHandle } from "@/components/ui/panel-resize-handle";
 
 const LucideIcons = Lucide as unknown as Record<string, LucideIcon>;
 
@@ -326,7 +331,14 @@ function InspectorContent() {
 // ---------------------------------------------------------------------------
 
 export function Inspector() {
-  const { inspectorOpen, setInspectorOpen, clearSelection } = useUIStore();
+  const {
+    inspectorOpen,
+    setInspectorOpen,
+    clearSelection,
+    inspectorWidth,
+    setInspectorWidth,
+    resetInspectorWidth,
+  } = useUIStore();
   const isMobile = useIsMobile(); // <768
   const isTablet = useIsTablet(); // 768–1023
   // Sheet (non-desktop) handles tablet + mobile; the inline panel handles ≥lg.
@@ -348,9 +360,20 @@ export function Inspector() {
             animate={{ opacity: 1, x: 0 }}
             exit={{ opacity: 0, x: 40 }}
             transition={{ duration: 0.22, ease: "easeOut" }}
-            className="hidden lg:flex w-96 shrink-0 flex-col h-full border-l border-border/40 glass-panel specular relative"
+            className="relative hidden h-full shrink-0 flex-col border-l border-border/40 glass-panel specular lg:flex"
+            style={{ width: inspectorWidth }}
             aria-label="Inspector"
           >
+            <PanelResizeHandle
+              edge="left"
+              label="Resize inspector"
+              min={SHELL_PANEL_WIDTHS.inspector.min}
+              max={SHELL_PANEL_WIDTHS.inspector.max}
+              value={inspectorWidth}
+              onResize={setInspectorWidth}
+              onReset={resetInspectorWidth}
+              className="lg:flex"
+            />
             <InspectorContent />
           </motion.aside>
         )}

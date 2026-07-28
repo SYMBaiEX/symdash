@@ -9,11 +9,24 @@ import { ssrSafeStorage } from "./stores/persist";
  * holds ephemeral selection, inspector, camera and command-menu state shared by
  * the game canvas and the React shell.
  *
- * Only `sidebarCollapsed` is persisted (localStorage) — every other field is
- * ephemeral and resets on reload.
+ * Navigation state is ephemeral, while durable desktop layout preferences
+ * (collapsed state and user-sized panels) persist in localStorage.
  */
 
 export type InspectorTab = "agent" | "task" | "company" | "station";
+
+export const SHELL_PANEL_WIDTHS = {
+  channels: { default: 248, min: 220, max: 380 },
+  members: { default: 224, min: 208, max: 360 },
+  inspector: { default: 384, min: 320, max: 720 },
+} as const;
+
+function clampPanelWidth(
+  value: number,
+  bounds: { min: number; max: number },
+) {
+  return Math.max(bounds.min, Math.min(bounds.max, Math.round(value)));
+}
 
 interface UIState {
   selectedAgentId: string | null;
@@ -54,6 +67,10 @@ interface UIState {
    * default icon-only strip. Persisted so the preference sticks.
    */
   railExpanded: boolean;
+  /** User-sized desktop workspace columns (persisted). */
+  channelSidebarWidth: number;
+  membersPanelWidth: number;
+  inspectorWidth: number;
   worldSpeed: number;
   hoveredAgentId: string | null;
 
@@ -80,6 +97,12 @@ interface UIState {
   toggleSidebarCollapsed: () => void;
   setRailExpanded: (expanded: boolean) => void;
   toggleRailExpanded: () => void;
+  setChannelSidebarWidth: (width: number) => void;
+  setMembersPanelWidth: (width: number) => void;
+  setInspectorWidth: (width: number) => void;
+  resetChannelSidebarWidth: () => void;
+  resetMembersPanelWidth: () => void;
+  resetInspectorWidth: () => void;
   setHoveredAgent: (id: string | null) => void;
   setWorldSpeed: (n: number) => void;
   clearSelection: () => void;
@@ -107,6 +130,9 @@ export const useUIStore = create<UIState>()(
       navDrawerOpen: false,
       sidebarCollapsed: false,
       railExpanded: false,
+      channelSidebarWidth: SHELL_PANEL_WIDTHS.channels.default,
+      membersPanelWidth: SHELL_PANEL_WIDTHS.members.default,
+      inspectorWidth: SHELL_PANEL_WIDTHS.inspector.default,
       worldSpeed: 1,
       hoveredAgentId: null,
 
@@ -153,6 +179,33 @@ export const useUIStore = create<UIState>()(
         set((s) => ({ sidebarCollapsed: !s.sidebarCollapsed })),
       setRailExpanded: (expanded) => set({ railExpanded: expanded }),
       toggleRailExpanded: () => set((s) => ({ railExpanded: !s.railExpanded })),
+      setChannelSidebarWidth: (width) =>
+        set({
+          channelSidebarWidth: clampPanelWidth(
+            width,
+            SHELL_PANEL_WIDTHS.channels,
+          ),
+        }),
+      setMembersPanelWidth: (width) =>
+        set({
+          membersPanelWidth: clampPanelWidth(
+            width,
+            SHELL_PANEL_WIDTHS.members,
+          ),
+        }),
+      setInspectorWidth: (width) =>
+        set({
+          inspectorWidth: clampPanelWidth(
+            width,
+            SHELL_PANEL_WIDTHS.inspector,
+          ),
+        }),
+      resetChannelSidebarWidth: () =>
+        set({ channelSidebarWidth: SHELL_PANEL_WIDTHS.channels.default }),
+      resetMembersPanelWidth: () =>
+        set({ membersPanelWidth: SHELL_PANEL_WIDTHS.members.default }),
+      resetInspectorWidth: () =>
+        set({ inspectorWidth: SHELL_PANEL_WIDTHS.inspector.default }),
       setHoveredAgent: (id) => set({ hoveredAgentId: id }),
       setWorldSpeed: (n) => set({ worldSpeed: n }),
       clearSelection: () =>
@@ -165,11 +218,20 @@ export const useUIStore = create<UIState>()(
     }),
     {
       name: "spacecase-ui",
-      storage: ssrSafeStorage<{ sidebarCollapsed: boolean; railExpanded: boolean }>(),
-      // Only persist the durable sidebar preferences; everything else is ephemeral.
+      storage: ssrSafeStorage<{
+        sidebarCollapsed: boolean;
+        railExpanded: boolean;
+        channelSidebarWidth: number;
+        membersPanelWidth: number;
+        inspectorWidth: number;
+      }>(),
+      // Only persist durable shell preferences; selections remain ephemeral.
       partialize: (s) => ({
         sidebarCollapsed: s.sidebarCollapsed,
         railExpanded: s.railExpanded,
+        channelSidebarWidth: s.channelSidebarWidth,
+        membersPanelWidth: s.membersPanelWidth,
+        inspectorWidth: s.inspectorWidth,
       }),
     },
   ),

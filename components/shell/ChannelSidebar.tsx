@@ -177,6 +177,8 @@ export interface ChannelSidebarProps {
   /** Return to the channel list (Home) — resets to the room view and reveals
    *  the sidebar on mobile. */
   onHome: () => void;
+  /** Fill a parent-owned resizable desktop column instead of using 248px. */
+  resizable?: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -218,6 +220,7 @@ export function ChannelSidebar({
   onSelectRoom,
   onOpenVoiceChat,
   onHome,
+  resizable = false,
 }: ChannelSidebarProps) {
   const company = useQuery(api.companies.get, { companyId });
   const serverIconUrl = useQuery(api.companies.serverIconUrl, { companyId });
@@ -483,7 +486,10 @@ export function ChannelSidebar({
   return (
     <nav
       aria-label="Channels"
-      className="glass-panel flex h-full w-full flex-col overflow-hidden rounded-none sm:w-62 sm:shrink-0 sm:rounded-2xl"
+      className={cn(
+        "glass-panel flex h-full w-full flex-col overflow-hidden rounded-none sm:shrink-0 sm:rounded-2xl",
+        !resizable && "sm:w-62",
+      )}
     >
       {/* Server banner (when set) — a thin image strip atop the header. */}
       {serverBannerUrl && (
