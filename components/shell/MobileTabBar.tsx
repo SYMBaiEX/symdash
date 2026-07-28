@@ -15,6 +15,7 @@ import type { Id } from "@/convex/_generated/dataModel";
 import { SPRING_SMOOTH } from "@/lib/motion";
 import {
   GLOBAL_DESTINATIONS,
+  isAgentManagementDestination,
   isDestinationActive,
   navIcon,
 } from "@/components/shell/PrimaryNav";
@@ -172,12 +173,29 @@ export function MobileTabBar() {
 
   const companyId = (params?.companyId as Id<"companies"> | undefined) ?? undefined;
   const currentView = (searchParams.get("view") ?? "room") as CompanyView;
+  const manageableCompanies = useQuery(
+    api.agentBuilder.listManageableCompanies,
+  );
+  const companyRole = useQuery(
+    api.roles.myRoleSummary,
+    companyId ? { companyId } : "skip",
+  );
+  const canManageAnyAgents = (manageableCompanies?.length ?? 0) > 0;
+  const canManageCompanyAgents = companyRole?.canManageAgents ?? false;
 
   const [moreOpen, setMoreOpen] = useState(false);
   const [globalMoreOpen, setGlobalMoreOpen] = useState(false);
 
   // Off-company overflow destinations (respecting admin-only entries).
-  const globalOverflow = GLOBAL_OVERFLOW.filter((d) => !d.adminOnly || isAdmin);
+  const globalOverflow = GLOBAL_OVERFLOW.filter(
+    (destination) =>
+      (!destination.adminOnly || isAdmin) &&
+      (!isAgentManagementDestination(destination.key) ||
+        canManageAnyAgents),
+  );
+  const companyPrimaryViews = PRIMARY_VIEWS.filter(
+    (item) => item.view !== "agents" || canManageCompanyAgents,
+  );
   const globalOverflowActive = globalOverflow.some((d) =>
     isDestinationActive(d.href, pathname),
   );
@@ -204,7 +222,7 @@ export function MobileTabBar() {
       >
         {companyId ? (
           <>
-            {PRIMARY_VIEWS.map((v) => (
+            {companyPrimaryViews.map((v) => (
               <TabButton
                 key={v.view}
                 label={v.label}

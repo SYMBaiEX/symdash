@@ -35,6 +35,9 @@ import {
 export function WorkspaceSection() {
   const viewer = useQuery(api.users.viewer);
   const workspaces = useQuery(api.workspaces.list);
+  const manageableCompanies = useQuery(
+    api.agentBuilder.listManageableCompanies,
+  );
   const setActiveWorkspace = useMutation(api.users.setActiveWorkspace);
   const router = useRouter();
 
@@ -134,7 +137,10 @@ export function WorkspaceSection() {
         </SettingsCardBody>
       </SettingsCard>
 
-      <WorkspaceToolsCard isAdmin={viewer?.isAdmin ?? false} />
+      <WorkspaceToolsCard
+        isAdmin={viewer?.isAdmin ?? false}
+        canManageAgents={(manageableCompanies?.length ?? 0) > 0}
+      />
     </>
   );
 }
@@ -149,6 +155,7 @@ interface WorkspaceTool {
   title: string;
   blurb: string;
   adminOnly?: boolean;
+  agentManagementOnly?: boolean;
 }
 
 const TOOLS: WorkspaceTool[] = [
@@ -169,6 +176,7 @@ const TOOLS: WorkspaceTool[] = [
     icon: Lucide.Bot,
     title: "Agent Builder",
     blurb: "Design and configure your AI agents.",
+    agentManagementOnly: true,
   },
   {
     href: "/admin",
@@ -179,8 +187,18 @@ const TOOLS: WorkspaceTool[] = [
   },
 ];
 
-function WorkspaceToolsCard({ isAdmin }: { isAdmin: boolean }) {
-  const visible = TOOLS.filter((t) => !t.adminOnly || isAdmin);
+function WorkspaceToolsCard({
+  isAdmin,
+  canManageAgents,
+}: {
+  isAdmin: boolean;
+  canManageAgents: boolean;
+}) {
+  const visible = TOOLS.filter(
+    (tool) =>
+      (!tool.adminOnly || isAdmin) &&
+      (!tool.agentManagementOnly || canManageAgents),
+  );
 
   return (
     <SettingsCard>

@@ -11,6 +11,7 @@ import { api } from "@/convex/_generated/api";
 import { cn } from "@/lib/utils";
 import {
   GLOBAL_DESTINATIONS,
+  isAgentManagementDestination,
   isDestinationActive,
   navIcon,
 } from "@/components/shell/PrimaryNav";
@@ -54,6 +55,10 @@ export function HomeSidebar({ className }: { className?: string }) {
   const pathname = usePathname() ?? "";
   const viewer = useQuery(api.users.viewer);
   const isAdmin = viewer?.isAdmin ?? false;
+  const manageableCompanies = useQuery(
+    api.agentBuilder.listManageableCompanies,
+  );
+  const canManageAnyAgents = (manageableCompanies?.length ?? 0) > 0;
 
   const byKey = React.useMemo(
     () => new Map(GLOBAL_DESTINATIONS.map((d) => [d.key, d])),
@@ -93,7 +98,12 @@ export function HomeSidebar({ className }: { className?: string }) {
           const items = group.keys
             .map((k) => byKey.get(k))
             .filter((d): d is NonNullable<typeof d> => Boolean(d))
-            .filter((d) => !d.adminOnly || isAdmin);
+            .filter((d) => !d.adminOnly || isAdmin)
+            .filter(
+              (d) =>
+                !isAgentManagementDestination(d.key) ||
+                canManageAnyAgents,
+            );
           if (items.length === 0) return null;
           return (
             <section key={group.label} className="mb-1.5 last:mb-0">

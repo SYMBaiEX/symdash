@@ -78,6 +78,10 @@ export function CommandMenu() {
 
   const viewer = useQuery(api.users.viewer);
   const isAdmin = viewer?.isAdmin ?? false;
+  const manageableCompanies = useQuery(
+    api.agentBuilder.listManageableCompanies,
+  );
+  const canManageAnyAgents = (manageableCompanies?.length ?? 0) > 0;
 
   // Per-user server rail layout (folders + top-level servers) — the canonical
   // source for "which servers can I switch to".
@@ -95,13 +99,22 @@ export function CommandMenu() {
     () => servers.find((s) => s._id === activeCompanyId) ?? null,
     [servers, activeCompanyId],
   );
+  const activeCompanyRole = useQuery(
+    api.roles.myRoleSummary,
+    activeCompanyId ? { companyId: activeCompanyId } : "skip",
+  );
+  const canManageActiveCompanyAgents =
+    activeCompanyRole?.canManageAgents ?? false;
 
   // Live in-company data — only fetched while a company is active AND the
   // palette is open (skip otherwise so we don't hold needless subscriptions).
   const queryArgs =
     activeCompanyId && commandOpen ? { companyId: activeCompanyId } : "skip";
   const rooms = useQuery(api.rooms.listRooms, queryArgs);
-  const agents = useQuery(api.agentBuilder.listAgents, queryArgs);
+  const agents = useQuery(
+    api.agentBuilder.listAgents,
+    canManageActiveCompanyAgents ? queryArgs : "skip",
+  );
   const tasks = useQuery(api.tasks.listByCompany, queryArgs);
 
   const channels = useMemo(
@@ -117,7 +130,15 @@ export function CommandMenu() {
 
   // The ordered main destinations that ⌘1..⌘n maps to (matches the rail order).
   // Only non-adminOnly items are included; admin gets ⌘9 as the last primary slot.
-  const shortcutDestinations = GLOBAL_NAV_ITEMS.filter((d) => !d.adminOnly || isAdmin);
+  const shortcutDestinations = GLOBAL_NAV_ITEMS.filter(
+    (destination) =>
+      (!destination.adminOnly || isAdmin) &&
+      (!destination.agentManagementOnly || canManageAnyAgents),
+  );
+  const companyViewItems = COMPANY_VIEW_ITEMS.filter(
+    (item) =>
+      !item.agentManagementOnly || canManageActiveCompanyAgents,
+  );
 
   // Global keyboard shortcuts — ⌘K for the palette, ⌘1..⌘9 for nav.
   // Skips when focus is inside an input, textarea, or contenteditable so
@@ -232,7 +253,7 @@ export function CommandMenu() {
                 activeCompany ? `In ${activeCompany.name}` : "This Server"
               }
             >
-              {COMPANY_VIEW_ITEMS.map((item) => {
+              {companyViewItems.map((item) => {
                 const Icon = item.icon;
                 return (
                   <CommandItem
@@ -400,19 +421,23 @@ export function CommandMenu() {
               New task
             </CommandItem>
           )}
-          <CommandItem
-            value="action create new agent crew builder"
-            onSelect={() =>
-              run(() => {
-                setBuilderAgentId(null);
-                if (activeCompanyId) goView("agents");
-                else router.push("/agents/builder");
-              })
-            }
-          >
-            <Bot className="text-violet-400" />
-            New agent
-          </CommandItem>
+          {(activeCompanyId
+            ? canManageActiveCompanyAgents
+            : canManageAnyAgents) && (
+            <CommandItem
+              value="action create new agent crew builder"
+              onSelect={() =>
+                run(() => {
+                  setBuilderAgentId(null);
+                  if (activeCompanyId) goView("agents");
+                  else router.push("/agents/builder");
+                })
+              }
+            >
+              <Bot className="text-violet-400" />
+              New agent
+            </CommandItem>
+          )}
           <CommandItem
             value="action create new workflow automation"
             onSelect={() =>
@@ -435,7 +460,7 @@ export function CommandMenu() {
           </CommandItem>
           {/* Off-server fallback when there are no live in-company shortcuts:
               still let the user reach the global Tasks-equivalent affordances. */}
-          {!activeCompanyId && (
+          {!activeCompanyId && canManageAnyAgents && (
             <CommandItem
               value="action agent builder roster"
               onSelect={() => run(() => router.push("/agents/builder"))}

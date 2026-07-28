@@ -46,6 +46,8 @@ export type GlobalNavItem = {
   tint: string;
   /** Only surface for workspace admins. */
   adminOnly?: boolean;
+  /** Only surface when the viewer can manage agents on at least one server. */
+  agentManagementOnly?: boolean;
 };
 
 /**
@@ -110,6 +112,7 @@ export const GLOBAL_NAV_ITEMS: GlobalNavItem[] = [
     keywords: "agents crew roster index all agents workspace",
     icon: Users,
     tint: "text-violet-400",
+    agentManagementOnly: true,
   },
   {
     key: "workflows",
@@ -134,6 +137,7 @@ export const GLOBAL_NAV_ITEMS: GlobalNavItem[] = [
     keywords: "agent builder crew roster create agent",
     icon: Bot,
     tint: "text-violet-400",
+    agentManagementOnly: true,
   },
   {
     key: "analytics",
@@ -170,6 +174,7 @@ export type CompanyViewItem = {
   keywords: string;
   icon: LucideIcon;
   tint: string;
+  agentManagementOnly?: boolean;
 };
 
 /**
@@ -206,6 +211,7 @@ export const COMPANY_VIEW_ITEMS: CompanyViewItem[] = [
     keywords: "agents crew builder roster",
     icon: Bot,
     tint: "text-violet-400",
+    agentManagementOnly: true,
   },
   {
     view: "integrations",

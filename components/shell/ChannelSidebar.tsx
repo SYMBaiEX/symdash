@@ -234,9 +234,14 @@ export function ChannelSidebar({
   // Whether the viewer can manage the server (admin) — gates the "Channel
   // permissions" menu item. Defaults to false until the query resolves.
   const roleSummary = useQuery(api.roles.myRoleSummary, { companyId }) as
-    | { canManage: boolean; roleIds: Id<"companyRoles">[] }
+    | {
+        canManage: boolean;
+        canManageAgents: boolean;
+        roleIds: Id<"companyRoles">[];
+      }
     | undefined;
   const canManage = roleSummary?.canManage ?? false;
+  const canManageAgents = roleSummary?.canManageAgents ?? false;
   const createRoom = useMutation(api.rooms.createRoom);
   const createFolder = useMutation(api.rooms.createFolder);
   const renameFolder = useMutation(api.rooms.renameFolder);
@@ -592,7 +597,7 @@ export function ChannelSidebar({
 
       {/* Scroll body ------------------------------------------------------ */}
       <div className="min-h-0 flex-1 overflow-y-auto px-2 py-2.5">
-        {activeView === "agents" ? (
+        {activeView === "agents" && canManageAgents ? (
           // Agents view: the roster REPLACES the channels/tasks/voice list (the
           // footer tool row + identity stay). Selecting an agent drives the
           // embedded AgentBuilder in the main pane via the UI store.
@@ -732,6 +737,7 @@ export function ChannelSidebar({
                     unread={room.unread}
                     gated={room.gated}
                     canManage={canManage}
+                    canManageAgents={canManageAgents}
                     active={activeView === "room" && room.id === activeRoomId}
                     onClick={() => onSelectRoom(room.id)}
                     roomId={room.id}
@@ -764,6 +770,7 @@ export function ChannelSidebar({
               )}
               folders={sortedFolders}
               canManage={canManage}
+              canManageAgents={canManageAgents}
               activeView={activeView}
               activeRoomId={activeRoomId}
               onSelectRoom={onSelectRoom}
@@ -1061,7 +1068,9 @@ export function ChannelSidebar({
               Events
             </TooltipContent>
           </Tooltip>
-          {FOOTER_TOOLS.map((tool) => {
+          {FOOTER_TOOLS.filter(
+            (tool) => tool.key !== "agents" || canManageAgents,
+          ).map((tool) => {
             // Every footer tool flips the in-company shell view (Settings is
             // now a routable full view, not a dialog).
             const active = activeView === tool.key;
@@ -1367,6 +1376,7 @@ function FolderCategory({
   channels,
   folders,
   canManage,
+  canManageAgents,
   activeView,
   activeRoomId,
   onSelectRoom,
@@ -1379,6 +1389,7 @@ function FolderCategory({
   channels: RoomRow[];
   folders: FolderRow[];
   canManage: boolean;
+  canManageAgents: boolean;
   activeView: ShellView;
   activeRoomId: Id<"chatRooms"> | null;
   onSelectRoom: (roomId: Id<"chatRooms">) => void;
@@ -1494,6 +1505,7 @@ function FolderCategory({
                     unread={room.unread}
                     gated={room.gated}
                     canManage={canManage}
+                    canManageAgents={canManageAgents}
                     active={activeView === "room" && room.id === activeRoomId}
                     onClick={() => onSelectRoom(room.id)}
                     roomId={room.id}
@@ -1592,6 +1604,7 @@ function ChannelRow({
   unread,
   gated,
   canManage,
+  canManageAgents,
   active,
   onClick,
   roomId,
@@ -1611,6 +1624,8 @@ function ChannelRow({
   gated?: boolean;
   /** True when the viewer is a server admin — unlocks the permissions item. */
   canManage?: boolean;
+  /** True when the owner explicitly allows this viewer to manage agents. */
+  canManageAgents?: boolean;
   active: boolean;
   onClick: () => void;
   /** When set (text channels), the ⋯ menu offers "Add agents" to this room. */
@@ -1627,7 +1642,7 @@ function ChannelRow({
 }) {
   const movable = !!onMoveToFolder;
   const draggable = !!dragHandleProps;
-  const canAddAgents = !!roomId && !!companyId;
+  const canAddAgents = !!roomId && !!companyId && !!canManageAgents;
   const canEditRoles = !!roomId && !!companyId && !!canManage;
   const [addOpen, setAddOpen] = React.useState(false);
   const [rolesOpen, setRolesOpen] = React.useState(false);

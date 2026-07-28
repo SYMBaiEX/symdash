@@ -68,6 +68,16 @@ export const GLOBAL_DESTINATIONS: GlobalDestination[] = [
   { key: "analytics", href: "/analytics", icon: "BarChart3", label: "Analytics", placement: "overflow" },
 ];
 
+/** Destinations that expose agent creation/configuration rather than chat. */
+export const AGENT_MANAGEMENT_DESTINATION_KEYS = new Set([
+  "agents",
+  "agent-builder",
+]);
+
+export function isAgentManagementDestination(key: string): boolean {
+  return AGENT_MANAGEMENT_DESTINATION_KEYS.has(key);
+}
+
 /** Convenience selectors. */
 export function destinationsFor(
   placement: NavPlacement,
