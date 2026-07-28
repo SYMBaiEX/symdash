@@ -18,6 +18,7 @@ import {
   SendHorizonal,
   UserCheck,
   Check as CheckIcon,
+  Share2,
 } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/convex/_generated/api";
@@ -312,6 +313,27 @@ function InviteBody({ companyId }: { companyId: Id<"companies"> }) {
     }
   }, [displayCode]);
 
+  const share = React.useCallback(async () => {
+    if (!displayCode) return;
+    const shareUrl = inviteUrl(displayCode);
+    const serverName = company?.name ?? "Space Case";
+    if (typeof navigator.share !== "function") {
+      await copy();
+      return;
+    }
+    try {
+      await navigator.share({
+        title: `Join ${serverName} on Space Case`,
+        text: `Come join ${serverName} on Space Case.`,
+        url: shareUrl,
+      });
+      toast.success("Invite shared");
+    } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") return;
+      await copy();
+    }
+  }, [company?.name, copy, displayCode]);
+
   const revoke = React.useCallback(
     async (id: Id<"companyInvites">, code: string) => {
       setRevoking(id);
@@ -372,6 +394,22 @@ function InviteBody({ companyId }: { companyId: Id<"companies"> }) {
               onFocus={(e) => e.currentTarget.select()}
               className="h-full min-w-0 flex-1 bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground/60"
             />
+            <button
+              type="button"
+              onClick={() => void share()}
+              disabled={!displayCode}
+              aria-label="Share invite"
+              title="Share invite"
+              className={cn(
+                "flex size-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors",
+                "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                displayCode
+                  ? "hover:bg-primary/15 hover:text-primary"
+                  : "cursor-not-allowed opacity-40",
+              )}
+            >
+              <Share2 className="size-3.5" aria-hidden />
+            </button>
             <button
               type="button"
               onClick={() => void copy()}
