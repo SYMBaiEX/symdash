@@ -1,5 +1,6 @@
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
+import { authTables } from "@convex-dev/auth/server";
 
 /**
  * Space Case data model.
@@ -126,21 +127,10 @@ export const runStatus = v.union(
 const position = v.object({ x: v.number(), y: v.number() });
 
 export default defineSchema({
-  // User identity. Defined canonically here — formerly injected by Convex Auth's
-  // `authTables`, but we've fully migrated to WorkOS (see convex/authWorkos.ts),
-  // so the 6 Convex Auth session/credential tables are dropped and `users` is
-  // owned by us. WorkOS logins map to a row via `authIdentities` below.
-  users: defineTable({
-    name: v.optional(v.string()),
-    image: v.optional(v.string()),
-    email: v.optional(v.string()),
-    emailVerificationTime: v.optional(v.number()),
-    phone: v.optional(v.string()),
-    phoneVerificationTime: v.optional(v.number()),
-    isAnonymous: v.optional(v.boolean()),
-  })
-    .index("email", ["email"])
-    .index("phone", ["phone"]),
+  // Convex Auth owns the users, account, session, verifier, and token tables.
+  // Existing users keep their document ids, so every workspace/message/member
+  // reference remains valid through the authentication migration.
+  ...authTables,
 
   // -------------------------------------------------------------------------
   // WorkOS AuthKit identity mapping

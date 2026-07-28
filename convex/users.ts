@@ -1,4 +1,4 @@
-import { query, mutation } from "./_generated/server";
+import { query, mutation, internalQuery } from "./_generated/server";
 import { v } from "convex/values";
 import type { Id, Doc } from "./_generated/dataModel";
 import {
@@ -38,6 +38,12 @@ export const viewer = query({
       activeWorkspaceId: profile?.activeWorkspaceId ?? null,
     };
   },
+});
+
+/** Resolve the authenticated user id for actions, which do not have ctx.db. */
+export const viewerId = internalQuery({
+  args: {},
+  handler: async (ctx) => await getViewerId(ctx),
 });
 
 // ---------------------------------------------------------------------------

@@ -2,25 +2,23 @@ import { httpRouter } from "convex/server";
 import { httpAction } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { timingSafeEqual } from "./lib/crypto";
+import { auth } from "./auth";
 
 const http = httpRouter();
+auth.addHttpRoutes(http);
 
 /**
  * Validate a client-supplied OAuth `returnOrigin` (carried in the single-use
  * state row) against the app's known origins, to prevent an OPEN REDIRECT — an
  * attacker who crafts an OAuth-initiation link with a foreign returnOrigin could
  * otherwise bounce the victim to a phishing page after the real flow completes.
- * Allowed: the canonical app origin (SITE_URL, falling back to
- * NEXT_PUBLIC_WORKOS_REDIRECT_URI) plus any in ALLOWED_RETURN_ORIGINS
+ * Allowed: the canonical app origin (SITE_URL) plus any in ALLOWED_RETURN_ORIGINS
  * (comma-separated). Falls back to a known-good origin when the supplied value
  * isn't allow-listed — never to the attacker's value.
  */
 function safeReturnBase(returnOrigin: string): string {
   let canonical = "";
-  for (const src of [
-    process.env.SITE_URL,
-    process.env.NEXT_PUBLIC_WORKOS_REDIRECT_URI,
-  ]) {
+  for (const src of [process.env.SITE_URL]) {
     if (canonical || !src) continue;
     try {
       canonical = new URL(src).origin;

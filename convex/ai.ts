@@ -70,17 +70,9 @@ export const generateCompanyPlan = action({
   },
   handler: async (ctx, args) => {
     // Authorize: this is a PUBLIC action, so it must verify the caller is a
-    // real, signed-in viewer before spending inference. Company setup runs
-    // before a company row exists, so there's no company/workspace to scope to
-    // yet — requiring a linked WorkOS viewer is the correct gate (mirrors the
-    // action auth pattern in push.ts / authWorkos.ts). Actions have no ctx.db,
-    // so the subject → users id resolution goes through an internal query.
-    const identity = await ctx.auth.getUserIdentity();
-    const userId = identity
-      ? await ctx.runQuery(internal.authWorkos.isLinked, {
-          workosId: identity.subject,
-        })
-      : null;
+    // real, signed-in viewer before spending inference. Actions have no ctx.db,
+    // so the canonical auth resolution runs through an internal query.
+    const userId = await ctx.runQuery(internal.users.viewerId, {});
     if (!userId) throw new Error("Not authenticated");
 
     // Rate-limit: each call spends real inference, so cap per-user burst.

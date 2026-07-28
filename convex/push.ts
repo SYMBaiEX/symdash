@@ -105,11 +105,8 @@ export const listMine = query({
 export const sendTest = action({
   args: {},
   handler: async (ctx): Promise<{ sent: number }> => {
-    // Actions have no ctx.db; resolve the WorkOS subject → users id via query.
-    const identity = await ctx.auth.getUserIdentity();
-    const userId = identity
-      ? await ctx.runQuery(internal.authWorkos.isLinked, { workosId: identity.subject })
-      : null;
+    // Actions have no ctx.db; resolve the canonical authenticated user via query.
+    const userId = await ctx.runQuery(internal.users.viewerId, {});
     if (!userId) throw new Error("Not authenticated");
     return await ctx.runAction(internal.pushNode.deliver, {
       userId,

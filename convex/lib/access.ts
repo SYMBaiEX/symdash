@@ -1,3 +1,4 @@
+import { getAuthUserId } from "@convex-dev/auth/server";
 import type { Id, Doc } from "../_generated/dataModel";
 import type {
   QueryCtx,
@@ -26,19 +27,21 @@ export function now(): number {
 }
 
 /**
- * Current authenticated user id, or null. WorkOS AuthKit is the sole auth
- * provider: the access-token subject is a WorkOS user id, resolved to our
- * `users` row via the `authIdentities` map (populated at first login by
- * authWorkos.ensureWorkosUser).
+ * Current authenticated user id, or null. Convex Auth subjects contain the
+ * user/session delimiter. WorkOS subjects are supported only during the
+ * cutover and resolve through the legacy identity map.
  */
 export async function getViewerId(ctx: AnyCtx): Promise<Id<"users"> | null> {
   const identity = await ctx.auth.getUserIdentity();
   if (!identity) return null;
-  const link = await ctx.db
-    .query("authIdentities")
-    .withIndex("by_workos", (q) => q.eq("workosId", identity.subject))
-    .unique();
-  const userId = link?.userId ?? null;
+  const userId = identity.subject.includes("|")
+    ? ((await getAuthUserId(ctx)) as Id<"users"> | null)
+    : ((
+        await ctx.db
+          .query("authIdentities")
+          .withIndex("by_workos", (q) => q.eq("workosId", identity.subject))
+          .unique()
+      )?.userId ?? null);
   if (!userId) return null;
   // Banned users are treated as signed-out EVERYWHERE — this single choke point
   // means reads return empty and writes throw (via requireViewer/requireCompany),
