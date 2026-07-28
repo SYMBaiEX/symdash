@@ -22,6 +22,7 @@ const RELEASES = [
     detail: "Universal build for Apple silicon and Intel Macs",
     icon: Apple,
     href: DESKTOP_RELEASE.mac.url,
+    version: DESKTOP_RELEASE.mac.version,
     size: DESKTOP_RELEASE.mac.size,
     checksum: DESKTOP_RELEASE.mac.sha256,
     status: "Apple notarized",
@@ -35,6 +36,7 @@ const RELEASES = [
     detail: "One installer with x64 and ARM64 application builds",
     icon: MonitorDown,
     href: DESKTOP_RELEASE.windows.url,
+    version: DESKTOP_RELEASE.windows.version,
     size: DESKTOP_RELEASE.windows.size,
     checksum: DESKTOP_RELEASE.windows.sha256,
     status: "Unsigned early access",
@@ -102,7 +104,7 @@ export function DesktopDownloads() {
               </p>
 
               <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-2 text-[11px] text-muted-foreground">
-                <span>Version {DESKTOP_RELEASE.version}</span>
+                <span>Version {release.version}</span>
                 <span>{release.size}</span>
                 <span
                   className={cn(
