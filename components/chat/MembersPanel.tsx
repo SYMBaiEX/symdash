@@ -150,12 +150,14 @@ export function MembersPanel({
     api.rooms.listRoomAgents,
     roomId ? { roomId } : "skip",
   ) as RoomAgent[] | undefined;
+  const roleSummary = useQuery(api.roles.myRoleSummary, { companyId });
+  const canManageAgents = roleSummary?.canManageAgents ?? false;
 
   const now = useNowTick();
   const [addOpen, setAddOpen] = React.useState(false);
 
-  // Remove an agent from the room (mirrors addAgentToRoom's gating: any member
-  // of the room's company — the same audience that sees the "Add agent" button).
+  // Remove an agent from the room only when the owner delegated Agent Builder
+  // access (or the viewer is the owner).
   const removeAgent = useMutation(api.rooms.removeAgentFromRoom);
   const handleRemoveAgent = React.useCallback(
     (agent: RoomAgent) => {
@@ -456,7 +458,11 @@ export function MembersPanel({
                         <AgentRow
                           key={a.id}
                           agent={a}
-                          onRemove={roomId ? handleRemoveAgent : undefined}
+                          onRemove={
+                            roomId && canManageAgents
+                              ? handleRemoveAgent
+                              : undefined
+                          }
                         />
                       ))}
                     </MemberGroup>
@@ -471,7 +477,11 @@ export function MembersPanel({
                         <AgentRow
                           key={a.id}
                           agent={a}
-                          onRemove={roomId ? handleRemoveAgent : undefined}
+                          onRemove={
+                            roomId && canManageAgents
+                              ? handleRemoveAgent
+                              : undefined
+                          }
                         />
                       ))}
                     </MemberGroup>
@@ -483,31 +493,35 @@ export function MembersPanel({
         </div>
       </ScrollArea>
 
-      {/* Footer — add agent */}
-      <div className="border-t border-border/60 p-2">
-        <button
-          type="button"
-          onClick={() => setAddOpen(true)}
-          disabled={!roomId}
-          className={cn(
-            "flex h-10 w-full items-center justify-center gap-2 rounded-xl px-3 text-sm font-medium transition-colors",
-            "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-            roomId
-              ? "bg-primary/12 text-primary hover:bg-primary/20"
-              : "cursor-not-allowed text-muted-foreground/60",
-          )}
-        >
-          <UserPlus className="size-4" aria-hidden />
-          Add agent
-        </button>
-      </div>
+      {canManageAgents && (
+        <>
+          {/* Footer — owner/delegated agent management only. */}
+          <div className="border-t border-border/60 p-2">
+            <button
+              type="button"
+              onClick={() => setAddOpen(true)}
+              disabled={!roomId}
+              className={cn(
+                "flex h-10 w-full items-center justify-center gap-2 rounded-xl px-3 text-sm font-medium transition-colors",
+                "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                roomId
+                  ? "bg-primary/12 text-primary hover:bg-primary/20"
+                  : "cursor-not-allowed text-muted-foreground/60",
+              )}
+            >
+              <UserPlus className="size-4" aria-hidden />
+              Add agent
+            </button>
+          </div>
 
-      <AddAgentDialog
-        roomId={roomId}
-        companyId={companyId}
-        open={addOpen}
-        onOpenChange={setAddOpen}
-      />
+          <AddAgentDialog
+            roomId={roomId}
+            companyId={companyId}
+            open={addOpen}
+            onOpenChange={setAddOpen}
+          />
+        </>
+      )}
     </aside>
   );
 }

@@ -356,6 +356,13 @@ function StatCell({ label, icon: Icon, value, tone = "default" }: StatCellProps)
 
 export function AgentProfilePanel({ agentId }: { agentId: Id<"agents"> }) {
   const profile = useQuery(api.agents.getProfile, { agentId });
+  const profileCompanyId =
+    profile && profile !== null ? profile.agent.companyId : null;
+  const roleSummary = useQuery(
+    api.roles.myRoleSummary,
+    profileCompanyId ? { companyId: profileCompanyId } : "skip",
+  );
+  const canManageAgents = roleSummary?.canManageAgents ?? false;
   const pauseAgent = useMutation(api.agents.pause);
   const resumeAgent = useMutation(api.agents.resume);
 
@@ -939,38 +946,42 @@ export function AgentProfilePanel({ agentId }: { agentId: Id<"agents"> }) {
             <TooltipContent side="top">New task for {agent.name}</TooltipContent>
           </Tooltip>
 
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                disabled={pending}
-                className={cn(
-                  "h-11 flex-1 gap-1.5 rounded-xl sm:h-9",
-                  isPaused &&
-                    "text-[var(--chart-4)] hover:border-[var(--chart-4)]/40 hover:text-[var(--chart-4)]",
-                )}
-                onClick={handlePauseResume}
-                aria-label={isPaused ? `Resume ${agent.name}` : `Pause ${agent.name}`}
-              >
-                {pending ? (
-                  <Lucide.Loader2
-                    aria-hidden
-                    className="size-3.5 motion-safe:animate-spin"
-                  />
-                ) : isPaused ? (
-                  <Lucide.Play aria-hidden className="size-3.5" />
-                ) : (
-                  <Lucide.Pause aria-hidden className="size-3.5" />
-                )}
-                {isPaused ? "Resume" : "Pause"}
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent side="top">
-              {isPaused ? "Resume this agent" : "Pause this agent"}
-            </TooltipContent>
-          </Tooltip>
+          {canManageAgents && (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={pending}
+                  className={cn(
+                    "h-11 flex-1 gap-1.5 rounded-xl sm:h-9",
+                    isPaused &&
+                      "text-[var(--chart-4)] hover:border-[var(--chart-4)]/40 hover:text-[var(--chart-4)]",
+                  )}
+                  onClick={handlePauseResume}
+                  aria-label={
+                    isPaused ? `Resume ${agent.name}` : `Pause ${agent.name}`
+                  }
+                >
+                  {pending ? (
+                    <Lucide.Loader2
+                      aria-hidden
+                      className="size-3.5 motion-safe:animate-spin"
+                    />
+                  ) : isPaused ? (
+                    <Lucide.Play aria-hidden className="size-3.5" />
+                  ) : (
+                    <Lucide.Pause aria-hidden className="size-3.5" />
+                  )}
+                  {isPaused ? "Resume" : "Pause"}
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent side="top">
+                {isPaused ? "Resume this agent" : "Pause this agent"}
+              </TooltipContent>
+            </Tooltip>
+          )}
         </div>
       </div>
     </motion.div>

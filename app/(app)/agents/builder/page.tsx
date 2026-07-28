@@ -24,7 +24,7 @@ import { useSearchParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
-import type { Doc, Id } from "@/convex/_generated/dataModel";
+import type { Id } from "@/convex/_generated/dataModel";
 import * as Lucide from "lucide-react";
 import { motion } from "motion/react";
 
@@ -96,19 +96,19 @@ function BuilderSkeleton() {
   );
 }
 
-/** No company yet → push to create one. */
-function NoCompany() {
+/** No manageable company → keep the protected route useful and explanatory. */
+function NoAgentManagementAccess() {
   return (
     <div className="flex h-full items-center justify-center p-8">
       <EmptyState
-        icon={Lucide.Building2}
-        title="No server yet"
-        description="Agents live inside a server. Create one to start building your crew."
+        icon={Lucide.ShieldAlert}
+        title="Agent management unavailable"
+        description="Only server owners and roles with Manage Agents can use the Agent Builder."
         action={
           <Button asChild className="gap-1.5 rounded-xl font-semibold ring-glow">
-            <Link href="/">
-              <Lucide.Plus aria-hidden className="size-4" />
-              Create a server
+            <Link href="/command-center">
+              <Lucide.ArrowLeft aria-hidden className="size-4" />
+              Back to Command Center
             </Link>
           </Button>
         }
@@ -118,7 +118,15 @@ function NoCompany() {
 }
 
 /** Multiple companies, none selected → pick one. */
-function CompanyPicker({ companies }: { companies: Doc<"companies">[] }) {
+function CompanyPicker({
+  companies,
+}: {
+  companies: Array<{
+    _id: Id<"companies">;
+    name: string;
+    goal: string;
+  }>;
+}) {
   const router = useRouter();
   return (
     <div className="flex h-full items-center justify-center p-6">
@@ -179,23 +187,23 @@ function AgentBuilderPageInner() {
   const explicitCompanyId = params.get("companyId") as Id<"companies"> | null;
   const agentId = params.get("agentId") as Id<"agents"> | null;
 
-  const viewer = useQuery(api.users.viewer, {});
-  const workspaceId = viewer?.activeWorkspaceId ?? null;
-  const companies = useQuery(
-    api.companies.list,
-    workspaceId ? { workspaceId } : "skip",
-  );
+  const companies = useQuery(api.agentBuilder.listManageableCompanies);
 
   // Resolve the company to build in: explicit param wins, else the only one,
   // else null (→ picker).
   const resolvedCompanyId = useMemo<Id<"companies"> | null>(() => {
-    if (explicitCompanyId) return explicitCompanyId;
+    if (
+      explicitCompanyId &&
+      companies?.some((company) => company._id === explicitCompanyId)
+    ) {
+      return explicitCompanyId;
+    }
     if (companies && companies.length === 1) return companies[0]._id;
     return null;
   }, [explicitCompanyId, companies]);
 
   // --- Loading the prerequisites. ---
-  if (viewer === undefined || (workspaceId && companies === undefined)) {
+  if (companies === undefined) {
     return (
       <BuilderShell>
         <BuilderPane subtitle="Loading workspace…">
@@ -205,14 +213,17 @@ function AgentBuilderPageInner() {
     );
   }
 
-  // --- No workspace / no companies. ---
-  const noCompanies = !workspaceId || !companies || companies.length === 0;
+  // --- No manageable server, or an explicit cross-server/unauthorized id. ---
+  const noCompanies = companies.length === 0;
+  const explicitDenied =
+    explicitCompanyId !== null &&
+    !companies.some((company) => company._id === explicitCompanyId);
 
-  if (noCompanies) {
+  if (noCompanies || explicitDenied) {
     return (
       <BuilderShell>
-        <BuilderPane subtitle="Create a server">
-          <NoCompany />
+        <BuilderPane subtitle="Owner permission required">
+          <NoAgentManagementAccess />
         </BuilderPane>
       </BuilderShell>
     );

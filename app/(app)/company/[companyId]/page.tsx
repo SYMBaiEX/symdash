@@ -150,6 +150,7 @@ function MainPane({
   roomId,
   activeRoom,
   onOpenMembers,
+  canManageAgents,
   voiceChatSignal = 0,
 }: {
   view: ShellView;
@@ -157,6 +158,7 @@ function MainPane({
   roomId: Id<"chatRooms"> | null;
   activeRoom: { kind: string; name: string } | null;
   onOpenMembers: () => void;
+  canManageAgents: boolean | undefined;
   /** Bumped by the sidebar's voice text-chat button — forces the stage's
       chat panel open without joining the call. */
   voiceChatSignal?: number;
@@ -213,6 +215,32 @@ function MainPane({
         </div>
       );
     case "agents":
+      if (canManageAgents === undefined) {
+        return (
+          <div
+            role="status"
+            className="flex h-full items-center justify-center text-sm text-muted-foreground"
+          >
+            Checking Agent Builder access…
+          </div>
+        );
+      }
+      if (!canManageAgents) {
+        return (
+          <div className="flex h-full flex-col items-center justify-center gap-3 p-8 text-center">
+            <Lucide.ShieldAlert className="size-8 text-amber-400" />
+            <div>
+              <h2 className="font-heading text-base font-semibold">
+                Owner permission required
+              </h2>
+              <p className="mt-1 max-w-sm text-sm text-muted-foreground">
+                Only the server owner and roles with Manage Agents can open the
+                Agent Builder.
+              </p>
+            </div>
+          </div>
+        );
+      }
       // Canonical Agent Builder IN-COMPANY (roster + editor) — the SAME
       // component as the global /agents/builder page, embedded so selecting an
       // agent stays in the company shell instead of jumping to the Home shell.
@@ -286,11 +314,30 @@ export default function CompanyPage() {
 
   const company = useQuery(api.companies.get, { companyId });
   const rooms = useQuery(api.rooms.listRooms, { companyId });
+  const roleSummary = useQuery(api.roles.myRoleSummary, { companyId });
+  const canManageAgents = roleSummary?.canManageAgents;
   const ensureRooms = useMutation(api.rooms.ensureRooms);
 
   const urlView = searchParams.get("view") as ShellView | null;
   const urlRoom = searchParams.get("room") as Id<"chatRooms"> | null;
-  const view: ShellView = urlView ?? "room";
+  const requestedView: ShellView = urlView ?? "room";
+  const view: ShellView =
+    requestedView === "agents" && canManageAgents === false
+      ? "room"
+      : requestedView;
+
+  React.useEffect(() => {
+    if (requestedView !== "agents" || canManageAgents !== false) return;
+    const params = new URLSearchParams(searchParams.toString());
+    params.set("view", "room");
+    router.replace(`/company/${companyId}?${params.toString()}`);
+  }, [
+    requestedView,
+    canManageAgents,
+    searchParams,
+    router,
+    companyId,
+  ]);
 
   // Ensure the company's baseline rooms exist once per company.
   const ensuredRef = React.useRef<string | null>(null);
@@ -382,10 +429,11 @@ export default function CompanyPage() {
 
   const onSelectView = React.useCallback(
     (v: string) => {
+      if (v === "agents" && canManageAgents !== true) return;
       setParams({ view: v as ShellView });
       setMobileShowChannels(false);
     },
-    [setParams],
+    [setParams, canManageAgents],
   );
 
   // Home — return to the channel list: reset to the room view AND reveal the
@@ -513,6 +561,7 @@ export default function CompanyPage() {
                     : null
                 }
                 onOpenMembers={toggleMembers}
+                canManageAgents={canManageAgents}
                 voiceChatSignal={
                   voiceChatSignal &&
                   voiceChatSignal.roomId === String(activeRoomId)

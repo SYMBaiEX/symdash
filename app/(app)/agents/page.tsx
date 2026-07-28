@@ -282,15 +282,8 @@ function CompanySection({
 // ---------------------------------------------------------------------------
 
 export default function AgentsPage() {
-  const viewer = useQuery(api.users.viewer, {});
-  const workspaceId = viewer?.activeWorkspaceId ?? null;
-
-  const companies = useQuery(
-    api.companies.list,
-    workspaceId ? { workspaceId } : "skip",
-  );
-
-  const isLoading = viewer === undefined || (workspaceId && companies === undefined);
+  const companies = useQuery(api.agentBuilder.listManageableCompanies);
+  const isLoading = companies === undefined;
   const isEmpty = !isLoading && (companies?.length ?? 0) === 0;
 
   const totalLabel = useMemo(() => {
@@ -319,17 +312,18 @@ export default function AgentsPage() {
           </p>
         </div>
 
-        {/* New agent CTA */}
-        <Button
-          asChild
-          size="sm"
-          className="h-8 shrink-0 gap-1.5 rounded-xl text-xs font-semibold ring-glow"
-        >
-          <Link href="/agents/builder" aria-label="Create a new agent">
-            <Lucide.UserPlus aria-hidden className="size-3.5" />
-            <span className="hidden sm:inline">New agent</span>
-          </Link>
-        </Button>
+        {!isEmpty && !isLoading && (
+          <Button
+            asChild
+            size="sm"
+            className="h-8 shrink-0 gap-1.5 rounded-xl text-xs font-semibold ring-glow"
+          >
+            <Link href="/agents/builder" aria-label="Create a new agent">
+              <Lucide.UserPlus aria-hidden className="size-3.5" />
+              <span className="hidden sm:inline">New agent</span>
+            </Link>
+          </Button>
+        )}
       </header>
 
       {/* ── Body ── */}
@@ -368,14 +362,14 @@ export default function AgentsPage() {
                 exit={{ opacity: 0, transition: TWEEN_EXIT }}
               >
                 <EmptyState
-                  icon={Lucide.Rocket}
-                  title="No servers yet"
-                  description="Create a server first, then hire agents to run your operation."
+                  icon={Lucide.ShieldAlert}
+                  title="Agent management unavailable"
+                  description="Only server owners and roles with Manage Agents can open the agent roster."
                   action={
                     <Button asChild className="gap-1.5 rounded-xl font-semibold ring-glow">
                       <Link href="/command-center">
-                        <Lucide.Plus aria-hidden className="size-4" />
-                        Get started
+                        <Lucide.ArrowLeft aria-hidden className="size-4" />
+                        Back to Command Center
                       </Link>
                     </Button>
                   }
