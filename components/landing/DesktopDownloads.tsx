@@ -24,9 +24,10 @@ const RELEASES = [
     href: DESKTOP_RELEASE.mac.url,
     size: DESKTOP_RELEASE.mac.size,
     checksum: DESKTOP_RELEASE.mac.sha256,
-    status: "Developer ID signed",
-    warning:
-      "Apple notarization is pending. On first launch, macOS may ask you to approve Space Case in Privacy & Security.",
+    status: "Apple notarized",
+    notice:
+      "Signed with a Developer ID and notarized by Apple for a standard, verified macOS installation.",
+    verified: true,
     recommended: true,
   },
   {
@@ -36,9 +37,10 @@ const RELEASES = [
     href: DESKTOP_RELEASE.windows.url,
     size: DESKTOP_RELEASE.windows.size,
     checksum: DESKTOP_RELEASE.windows.sha256,
-    status: "Early access build",
-    warning:
+    status: "Unsigned early access",
+    notice:
       "Authenticode signing is pending. Windows SmartScreen may ask you to confirm before installation.",
+    verified: false,
     recommended: false,
   },
 ] as const;
@@ -69,6 +71,7 @@ export function DesktopDownloads() {
       <div className="mt-9 grid gap-4 lg:grid-cols-2">
         {RELEASES.map((release, index) => {
           const Icon = release.icon;
+          const NoticeIcon = release.verified ? ShieldCheck : CircleAlert;
 
           return (
             <motion.article
@@ -101,8 +104,15 @@ export function DesktopDownloads() {
               <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-2 text-[11px] text-muted-foreground">
                 <span>Version {DESKTOP_RELEASE.version}</span>
                 <span>{release.size}</span>
-                <span className="inline-flex items-center gap-1 text-emerald-300/90">
-                  <ShieldCheck className="size-3.5" aria-hidden />
+                <span
+                  className={cn(
+                    "inline-flex items-center gap-1",
+                    release.verified
+                      ? "text-emerald-300/90"
+                      : "text-amber-200/80",
+                  )}
+                >
+                  <NoticeIcon className="size-3.5" aria-hidden />
                   {release.status}
                 </span>
               </div>
@@ -114,9 +124,19 @@ export function DesktopDownloads() {
                 </a>
               </Button>
 
-              <p className="mt-4 flex items-start gap-2 rounded-xl bg-amber-500/[0.07] px-3 py-2.5 text-[11px] leading-relaxed text-amber-100/70 ring-1 ring-amber-400/15">
-                <CircleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden />
-                {release.warning}
+              <p
+                className={cn(
+                  "mt-4 flex items-start gap-2 rounded-xl px-3 py-2.5 text-[11px] leading-relaxed ring-1",
+                  release.verified
+                    ? "bg-emerald-500/[0.07] text-emerald-100/70 ring-emerald-400/15"
+                    : "bg-amber-500/[0.07] text-amber-100/70 ring-amber-400/15",
+                )}
+              >
+                <NoticeIcon
+                  className="mt-0.5 size-3.5 shrink-0"
+                  aria-hidden
+                />
+                {release.notice}
               </p>
 
               <details className="mt-3 text-[10px] text-muted-foreground/60">
