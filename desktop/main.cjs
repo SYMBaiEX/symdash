@@ -217,13 +217,18 @@ function configureSession() {
 
 function installNavigationPolicy(window) {
   window.webContents.on("dom-ready", () => {
-    if (
-      process.platform === "darwin" &&
-      isInternalUrl(window.webContents.getURL(), appUrl)
-    ) {
-      void window.webContents.insertCSS(MAC_TITLEBAR_CSS, {
-        cssOrigin: "user",
-      });
+    if (process.platform === "darwin") {
+      // The selectors are scoped to the runtime marker, so injecting on every
+      // document is safe. Do not gate this on getURL() during dom-ready: after
+      // a native callback/redirect Electron can briefly report the previous
+      // navigation URL and skip the CSS that keeps the renderer frame-correct.
+      void window.webContents
+        .insertCSS(MAC_TITLEBAR_CSS, {
+          cssOrigin: "user",
+        })
+        .catch((error) => {
+          console.error("[desktop] Unable to apply macOS window CSS", error);
+        });
     }
   });
 

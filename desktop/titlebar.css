@@ -1,41 +1,32 @@
 /*
- * Electron's macOS window uses a hidden-inset native title bar. Reserve a
- * compact, draggable strip for the traffic lights without changing the web or
- * Windows layouts. This file is both imported by Next.js and injected by the
- * packaged client, so an installer is safe against web/native version skew.
+ * Electron's hidden-inset title bar already makes the renderer fill the native
+ * content view. Keep that full viewport instead of drawing a second web title
+ * bar. Only the fixed company rail needs a small top inset so its first control
+ * clears the native macOS traffic lights.
+ *
+ * This file is both imported by Next.js and injected by the packaged client, so
+ * an installer is safe against web/native version skew.
  */
 html[data-spacecase-desktop="true"][data-spacecase-platform="darwin"] body {
-  height: 100dvh;
-  overflow: hidden;
-  padding-top: 30px;
+  height: 100dvh !important;
+  overflow: hidden !important;
+  padding-top: 0 !important;
 }
 
-html[data-spacecase-desktop="true"][data-spacecase-platform="darwin"] body::before {
-  content: "SPACE CASE";
-  position: fixed;
-  inset: 0 0 auto;
-  z-index: 9997;
-  display: flex;
-  height: 30px;
-  align-items: center;
-  justify-content: center;
-  border-bottom: 1px solid color-mix(in oklch, var(--foreground) 8%, transparent);
-  background:
-    linear-gradient(
-      180deg,
-      color-mix(in oklch, var(--background) 96%, transparent),
-      color-mix(in oklch, var(--background) 88%, transparent)
-    );
-  color: color-mix(in oklch, var(--foreground) 58%, transparent);
-  font-family: var(--font-heading), var(--font-sans), sans-serif;
-  font-size: 10px;
-  font-weight: 650;
-  letter-spacing: 0.16em;
-  -webkit-app-region: drag;
-  -webkit-user-select: none;
-  user-select: none;
+html[data-spacecase-desktop="true"][data-spacecase-platform="darwin"]
+  body::before {
+  content: none !important;
+  display: none !important;
 }
 
 html[data-spacecase-desktop="true"][data-spacecase-platform="darwin"] .h-dvh {
-  height: calc(100dvh - 30px);
+  height: 100dvh !important;
+}
+
+html[data-spacecase-desktop="true"][data-spacecase-platform="darwin"]
+  #company-rail-nav {
+  padding-top: max(
+    2.75rem,
+    calc(0.75rem + env(safe-area-inset-top))
+  ) !important;
 }
