@@ -1,0 +1,22 @@
+{
+  "name": "@spacecase/desktop",
+  "productName": "Space Case",
+  "version": "0.1.0",
+  "private": true,
+  "packageManager": "pnpm@10.30.0",
+  "description": "The installable Space Case desktop client for macOS and Windows.",
+  "author": "Space Case",
+  "license": "UNLICENSED",
+  "main": "main.cjs",
+  "scripts": {
+    "dev": "electron .",
+    "test": "node --test tests/*.test.cjs",
+    "pack": "electron-builder --config electron-builder.config.cjs --dir --publish never",
+    "dist:mac": "electron-builder --config electron-builder.config.cjs --mac --publish never",
+    "dist:win": "electron-builder --config electron-builder.config.cjs --win --publish never"
+  },
+  "devDependencies": {
+    "electron": "43.2.0",
+    "electron-builder": "26.15.3"
+  }
+}

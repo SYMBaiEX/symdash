@@ -2,6 +2,7 @@
 
 # dependencies
 /node_modules
+/desktop/node_modules
 /.pnp
 .pnp.*
 .yarn/*
@@ -19,6 +20,7 @@
 
 # production
 /build
+/release
 
 # misc
 .DS_Store
