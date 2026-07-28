@@ -10,6 +10,7 @@ import { Toaster } from "@/components/ui/sonner";
 import { ServiceWorkerRegistrar } from "@/components/pwa/ServiceWorkerRegistrar";
 import { AccessibilityApplier } from "@/components/AccessibilityApplier";
 import { InstallPrompt } from "@/components/pwa/InstallPrompt";
+import { DesktopRuntimeBridge } from "@/components/desktop/DesktopRuntimeBridge";
 import { MediaViewer } from "@/components/common/MediaViewer";
 import { RouteTitleManager } from "@/components/common/RouteTitleManager";
 import ShortcutsOverlay from "@/components/shell/ShortcutsOverlay";
@@ -62,6 +63,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
         disableTransitionOnChange
       >
       <MotionConfig reducedMotion="user" transition={SPRING_SETTLE}>
+        <DesktopRuntimeBridge />
         <RouteTitleManager />
 
         {/* Skip link — first focusable (WCAG 2.4.1). */}
