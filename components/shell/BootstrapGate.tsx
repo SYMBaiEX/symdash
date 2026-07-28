@@ -1,10 +1,12 @@
 "use client";
 
-import { useEffect, useRef } from "react";
-import { useQuery, useMutation, useAction } from "convex/react";
+import { useEffect, useRef, useState } from "react";
+import { useQuery, useMutation } from "convex/react";
+import { useAuthActions } from "@convex-dev/auth/react";
 import { api } from "@/convex/_generated/api";
-import { motion, useReducedMotion } from "motion/react";
+import { motion } from "motion/react";
 import * as Lucide from "lucide-react";
+import { Button } from "@/components/ui/button";
 
 // ---------------------------------------------------------------------------
 // Full-screen branded loader
@@ -63,32 +65,62 @@ function SpaceCaseLoader() {
 
 export function BootstrapGate({ children }: { children: React.ReactNode }) {
   const bootstrapped = useRef(false);
-  const ensureWorkosUser = useAction(api.authWorkos.ensureWorkosUser);
   const bootstrap = useMutation(api.users.bootstrap);
   const viewer = useQuery(api.users.viewer);
+  const { signOut } = useAuthActions();
+  const [bootstrapDone, setBootstrapDone] = useState(false);
+  const [bootstrapError, setBootstrapError] = useState(false);
 
-  // Run once per mount: first link the WorkOS identity to a users row (no-op for
-  // legacy Convex Auth / already-linked), THEN bootstrap (needs the link so
-  // requireViewer resolves). viewer query is the source of truth either way.
+  // Convex Auth resolves directly to the stable users row; bootstrap creates
+  // any missing profile/workspace records and is safe to retry.
   useEffect(() => {
     if (bootstrapped.current) return;
     bootstrapped.current = true;
     void (async () => {
       try {
-        await ensureWorkosUser({});
-      } catch {
-        // Best-effort; bootstrap + viewer still gate access.
-      }
-      try {
         await bootstrap({});
       } catch {
-        // Idempotent — viewer query is the source of truth.
+        setBootstrapError(true);
+      } finally {
+        setBootstrapDone(true);
       }
     })();
-  }, [ensureWorkosUser, bootstrap]);
+  }, [bootstrap]);
 
-  // viewer === undefined → loading; null → brief post-bootstrap gap.
-  if (viewer === undefined || viewer === null) return <SpaceCaseLoader />;
+  if (viewer === undefined || (viewer === null && !bootstrapDone)) {
+    return <SpaceCaseLoader />;
+  }
+
+  if (viewer === null || bootstrapError) {
+    return (
+      <div className="fixed inset-0 z-[200] flex items-center justify-center bg-background px-6">
+        <div className="glass-panel max-w-md rounded-3xl p-7 text-center">
+          <Lucide.Satellite className="mx-auto size-8 text-primary" />
+          <h1 className="mt-4 font-heading text-xl font-semibold">
+            We couldn&apos;t open your command center
+          </h1>
+          <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
+            Your session is valid, but the Space Case profile bootstrap did not
+            finish. Retry now or sign in again.
+          </p>
+          <div className="mt-5 grid grid-cols-2 gap-2">
+            <Button variant="outline" onClick={() => window.location.reload()}>
+              <Lucide.RefreshCw className="mr-2 size-4" />
+              Retry
+            </Button>
+            <Button
+              onClick={() => {
+                void signOut().finally(() => window.location.assign("/signin"));
+              }}
+            >
+              <Lucide.LogOut className="mr-2 size-4" />
+              Sign in again
+            </Button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return <>{children}</>;
 }

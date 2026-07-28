@@ -3,13 +3,13 @@
 /**
  * AccountSection — the viewer's sign-in identity + the session danger zone.
  * Reads api.users.viewer for the email + admin flag; the only mutation is the
- * auth sign-out (WorkOS signOut server action), which on success replaces to "/".
+ * auth sign-out, which on success replaces to "/".
  */
 
 import { useTransition } from "react";
 import { useQuery } from "convex/react";
+import { useAuthActions } from "@convex-dev/auth/react";
 import { api } from "@/convex/_generated/api";
-import { signOut } from "@/lib/auth/actions";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import * as Lucide from "lucide-react";
@@ -25,6 +25,7 @@ import {
 
 export function AccountSection() {
   const viewer = useQuery(api.users.viewer);
+  const { signOut } = useAuthActions();
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
 
@@ -91,8 +92,8 @@ export function AccountSection() {
                   Password &amp; sign-in providers
                 </p>
                 <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                  Credentials are managed by WorkOS AuthKit — your identity
-                  provider controls password resets and linked accounts.
+                  Credentials and sessions are managed by the Space Case
+                  backend. Use the sign-in screen to reset your password.
                 </p>
               </div>
             </div>

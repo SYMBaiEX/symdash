@@ -1,65 +1,210 @@
 "use client";
 
-import { useActionState, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useAuth } from "@workos-inc/authkit-nextjs/components";
+import {
+  useAuthActions,
+  useConvexAuth,
+} from "@convex-dev/auth/react";
+import { useQuery } from "convex/react";
 import { motion } from "motion/react";
-import { Loader2, Rocket, Mail, ArrowLeft, CheckCircle2 } from "lucide-react";
+import {
+  ArrowLeft,
+  KeyRound,
+  Loader2,
+  Lock,
+  Mail,
+  Rocket,
+} from "lucide-react";
+import { api } from "@/convex/_generated/api";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import {
-  passwordSignIn,
-  passwordSignUp,
-  verifyEmail,
-  requestPasswordReset,
-} from "@/lib/auth/actions";
-import { AUTH_INITIAL } from "@/lib/auth/state";
 
 function safeRedirect(raw: string | null): string {
   if (raw && raw.startsWith("/") && !raw.startsWith("//")) return raw;
   return "/command-center";
 }
 
+function errorMessage(error: unknown): string {
+  const message = error instanceof Error ? error.message : "";
+  if (/Invalid credentials/i.test(message)) {
+    return "That email and password combination was not recognized.";
+  }
+  if (/Could not find provider|google/i.test(message)) {
+    return "Google sign-in is not configured yet. Use email and password for now.";
+  }
+  if (/Invalid code|verification/i.test(message)) {
+    return "That code is invalid or expired. Request a new code and try again.";
+  }
+  if (/Invalid password/i.test(message)) {
+    return "Use a password with at least 8 characters.";
+  }
+  return message || "Authentication failed. Please try again.";
+}
+
 export type AuthMode = "signin" | "signup";
+type AuthView = AuthMode | "verify" | "forgot" | "reset";
 
 const inputCls =
-  "w-full rounded-xl border border-white/10 bg-white/[0.04] px-3.5 py-2.5 text-sm text-foreground placeholder:text-muted-foreground/50 transition-colors focus-visible:border-primary/50 focus-visible:bg-white/[0.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30";
+  "w-full rounded-xl border border-white/10 bg-white/[0.04] px-3.5 py-2.5 text-sm text-foreground placeholder:text-muted-foreground/50 transition-colors focus-visible:border-primary/50 focus-visible:bg-white/[0.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 disabled:cursor-not-allowed disabled:opacity-60";
 const labelCls = "mb-1.5 block text-xs font-medium text-muted-foreground";
 
-export function AuthForm({ defaultMode = "signin" }: { defaultMode?: AuthMode } = {}) {
+export function AuthForm({
+  defaultMode = "signin",
+  defaultView,
+}: {
+  defaultMode?: AuthMode;
+  defaultView?: AuthView;
+} = {}) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const redirectTo = safeRedirect(searchParams.get("redirectTo"));
-  const justReset = searchParams.get("reset") === "1";
-  const { user, loading } = useAuth();
+  const { signIn } = useAuthActions();
+  const { isAuthenticated, isLoading } = useConvexAuth();
+  const signupStatus = useQuery(api.users.signupStatus);
 
-  const [view, setView] = useState<"signin" | "signup" | "forgot">(
-    defaultMode === "signup" ? "signup" : "signin",
+  const [view, setView] = useState<AuthView>(
+    defaultView ?? (defaultMode === "signup" ? "signup" : "signin"),
   );
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [firstName, setFirstName] = useState("");
+  const [lastName, setLastName] = useState("");
+  const [code, setCode] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
-  const [signInState, signInAction, signInPending] = useActionState(passwordSignIn, AUTH_INITIAL);
-  const [signUpState, signUpAction, signUpPending] = useActionState(passwordSignUp, AUTH_INITIAL);
-  const [verifyState, verifyAction, verifyPending] = useActionState(verifyEmail, AUTH_INITIAL);
-  const [forgotState, forgotAction, forgotPending] = useActionState(requestPasswordReset, AUTH_INITIAL);
-
-  // Already authenticated → bounce to destination (effect, never during render).
   useEffect(() => {
-    if (user && !loading) router.replace(redirectTo);
-  }, [user, loading, redirectTo, router]);
+    if (!isLoading && isAuthenticated) router.replace(redirectTo);
+  }, [isAuthenticated, isLoading, redirectTo, router]);
 
-  const pendingVerify = signInState.verify ?? signUpState.verify ?? verifyState.verify;
-  // Straight to Google's consent screen (no hosted AuthKit selector). See
-  // app/auth/google/route.ts.
-  const googleHref = `/auth/google?returnTo=${encodeURIComponent(redirectTo)}`;
+  const signupsLocked = signupStatus?.signupsLocked ?? false;
   const isSignUp = view === "signup";
-  const authError = isSignUp ? signUpState.error : signInState.error;
+
+  function changeView(next: AuthView) {
+    setView(next);
+    setError(null);
+    setNotice(null);
+    setCode("");
+  }
+
+  async function handlePassword(event: React.FormEvent) {
+    event.preventDefault();
+    setPending(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const result = await signIn("password", {
+        email,
+        password,
+        firstName,
+        lastName,
+        flow: isSignUp ? "signUp" : "signIn",
+      });
+      if (result.signingIn) {
+        router.replace(redirectTo);
+        return;
+      }
+      if (isSignUp) {
+        setView("verify");
+        setNotice(`We sent an 8-digit verification code to ${email}.`);
+      } else {
+        setError("Sign-in needs one more step. Check your email for a verification code.");
+        setView("verify");
+      }
+    } catch (authError) {
+      setError(errorMessage(authError));
+    } finally {
+      setPending(false);
+    }
+  }
+
+  async function handleVerification(event: React.FormEvent) {
+    event.preventDefault();
+    setPending(true);
+    setError(null);
+    try {
+      const result = await signIn("password", {
+        email,
+        code,
+        flow: "email-verification",
+      });
+      if (!result.signingIn) throw new Error("Invalid code");
+      router.replace(redirectTo);
+    } catch (authError) {
+      setError(errorMessage(authError));
+    } finally {
+      setPending(false);
+    }
+  }
+
+  async function handleResetRequest(event: React.FormEvent) {
+    event.preventDefault();
+    setPending(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await signIn("password", { email, flow: "reset" });
+      setView("reset");
+      setNotice(`If ${email} has a password account, an 8-digit reset code is on its way.`);
+    } catch {
+      // Keep password reset account enumeration-resistant. The recovery screen
+      // explains the verified-email reclaim route for pre-migration accounts.
+      setView("reset");
+      setNotice(`If ${email} has a password account, an 8-digit reset code is on its way.`);
+    } finally {
+      setPending(false);
+    }
+  }
+
+  async function handleResetVerification(event: React.FormEvent) {
+    event.preventDefault();
+    setPending(true);
+    setError(null);
+    try {
+      const result = await signIn("password", {
+        email,
+        code,
+        newPassword,
+        flow: "reset-verification",
+      });
+      if (!result.signingIn) throw new Error("Invalid code");
+      router.replace(redirectTo);
+    } catch (authError) {
+      setError(errorMessage(authError));
+    } finally {
+      setPending(false);
+    }
+  }
+
+  async function handleGoogle() {
+    setPending(true);
+    setError(null);
+    try {
+      await signIn("google", { redirectTo });
+    } catch (authError) {
+      setError(errorMessage(authError));
+      setPending(false);
+    }
+  }
+
+  const subtitle =
+    view === "verify"
+      ? "Verify your email to continue."
+      : view === "forgot" || view === "reset"
+        ? "Securely reset your password."
+        : isSignUp
+          ? "Create your command center."
+          : "Run AI companies. Watch them work.";
 
   return (
-    <main className="relative min-h-screen w-full bg-starfield flex items-center justify-center px-4 py-12 overflow-hidden">
+    <main className="relative flex min-h-screen w-full items-center justify-center overflow-hidden bg-starfield px-4 py-12">
       <div className="pointer-events-none absolute inset-0 overflow-hidden">
-        <div className="absolute -top-40 left-1/2 -translate-x-1/2 w-[600px] h-[400px] rounded-full bg-primary/12 blur-[120px]" />
-        <div className="absolute bottom-0 right-0 w-[400px] h-[300px] rounded-full bg-primary/6 blur-[100px]" />
-        <div className="absolute top-1/3 left-0 w-[300px] h-[300px] rounded-full bg-accent/8 blur-[100px]" />
+        <div className="absolute -top-40 left-1/2 h-[400px] w-[600px] -translate-x-1/2 rounded-full bg-primary/12 blur-[120px]" />
+        <div className="absolute bottom-0 right-0 h-[300px] w-[400px] rounded-full bg-primary/6 blur-[100px]" />
+        <div className="absolute left-0 top-1/3 h-[300px] w-[300px] rounded-full bg-accent/8 blur-[100px]" />
       </div>
 
       <motion.div
@@ -69,193 +214,340 @@ export function AuthForm({ defaultMode = "signin" }: { defaultMode?: AuthMode } 
         className="relative z-10 w-full max-w-md"
       >
         <div className="mb-8 text-center">
-          <h1 className="font-heading text-3xl font-bold text-glow tracking-tight text-primary">
+          <h1 className="font-heading text-3xl font-bold tracking-tight text-primary text-glow">
             Space Case
           </h1>
-          <p className="mt-3 text-sm text-muted-foreground tracking-wide">
-            {pendingVerify
-              ? "Verify your email to continue."
-              : view === "forgot"
-                ? "Reset your password."
-                : isSignUp
-                  ? "Create your command center."
-                  : "Run AI companies. Watch them work."}
+          <p className="mt-3 text-sm tracking-wide text-muted-foreground">
+            {subtitle}
           </p>
         </div>
 
-        <div className="relative glass-panel specular rounded-3xl p-7">
-          {loading ? (
+        <div className="glass-panel specular relative rounded-3xl p-7">
+          {isLoading ? (
             <div className="flex items-center justify-center py-8">
-              <Loader2 className="w-6 h-6 animate-spin text-primary" />
+              <Loader2 className="size-6 animate-spin text-primary" />
             </div>
-          ) : pendingVerify ? (
-            // ---- Email verification (code) ----
-            <form action={verifyAction} className="space-y-4">
-              <input type="hidden" name="pendingAuthenticationToken" value={pendingVerify.pendingAuthenticationToken} />
-              <input type="hidden" name="email" value={pendingVerify.email} />
-              <div className="flex items-center gap-2 rounded-xl bg-primary/8 px-3 py-2.5 text-xs text-muted-foreground ring-1 ring-primary/15">
-                <Mail className="size-4 shrink-0 text-primary" aria-hidden />
-                <span>
-                  We emailed a code to <span className="font-medium text-foreground">{pendingVerify.email}</span>.
-                </span>
-              </div>
-              <div>
-                <label htmlFor="code" className={labelCls}>Verification code</label>
-                <input
-                  id="code"
-                  name="code"
-                  inputMode="numeric"
-                  autoComplete="one-time-code"
-                  autoFocus
-                  placeholder="123456"
-                  aria-invalid={!!verifyState.error}
-                  aria-describedby={verifyState.error ? "verification-code-error" : undefined}
-                  className={cn(inputCls, "text-center text-lg tracking-[0.3em]")}
-                />
-              </div>
-              {verifyState.error && <ErrorNote id="verification-code-error">{verifyState.error}</ErrorNote>}
-              <SubmitButton pending={verifyPending}>Verify &amp; continue</SubmitButton>
+          ) : view === "verify" ? (
+            <form onSubmit={handleVerification} className="space-y-4">
+              <InfoNote icon={Mail}>
+                {notice ?? `Enter the code sent to ${email}.`}
+              </InfoNote>
+              <Field
+                id="verification-code"
+                label="Verification code"
+                value={code}
+                onChange={setCode}
+                autoComplete="one-time-code"
+                inputMode="numeric"
+                placeholder="12345678"
+                maxLength={8}
+                autoFocus
+                className="text-center text-lg tracking-[0.28em]"
+                disabled={pending}
+              />
+              {error && <ErrorNote>{error}</ErrorNote>}
+              <SubmitButton pending={pending}>Verify &amp; continue</SubmitButton>
+              <BackButton onClick={() => changeView("signup")}>
+                Back to account details
+              </BackButton>
             </form>
           ) : view === "forgot" ? (
-            // ---- Forgot password ----
-            <form action={forgotAction} className="space-y-4">
-              <div>
-                <label htmlFor="fp-email" className={labelCls}>Email</label>
-                <input
-                  id="fp-email"
-                  name="email"
-                  type="email"
-                  autoComplete="email"
-                  autoFocus
-                  placeholder="you@company.com"
-                  aria-invalid={!!forgotState.error}
-                  aria-describedby={forgotState.error ? "forgot-password-error" : undefined}
-                  className={inputCls}
-                />
-              </div>
-              {forgotState.error && <ErrorNote id="forgot-password-error">{forgotState.error}</ErrorNote>}
-              {forgotState.notice ? (
-                <div className="flex items-center gap-2 rounded-xl bg-emerald-500/10 px-3 py-2.5 text-xs text-emerald-300 ring-1 ring-emerald-500/20">
-                  <CheckCircle2 className="size-4 shrink-0" aria-hidden />
-                  {forgotState.notice}
-                </div>
-              ) : (
-                <SubmitButton pending={forgotPending}>Send reset link</SubmitButton>
-              )}
-              <button type="button" onClick={() => setView("signin")} className="flex items-center gap-1.5 text-xs text-muted-foreground transition-colors hover:text-foreground">
-                <ArrowLeft className="size-3.5" /> Back to sign in
-              </button>
+            <form onSubmit={handleResetRequest} className="space-y-4">
+              <Field
+                id="reset-email"
+                label="Email"
+                type="email"
+                value={email}
+                onChange={setEmail}
+                autoComplete="email"
+                placeholder="you@company.com"
+                autoFocus
+                disabled={pending}
+              />
+              {error && <ErrorNote>{error}</ErrorNote>}
+              <SubmitButton pending={pending}>Send reset code</SubmitButton>
+              <BackButton onClick={() => changeView("signin")}>
+                Back to sign in
+              </BackButton>
+            </form>
+          ) : view === "reset" ? (
+            <form onSubmit={handleResetVerification} className="space-y-4">
+              <InfoNote icon={KeyRound}>
+                {notice ?? "Enter your reset code and choose a new password."}
+              </InfoNote>
+              <Field
+                id="reset-code"
+                label="Reset code"
+                value={code}
+                onChange={setCode}
+                autoComplete="one-time-code"
+                inputMode="numeric"
+                placeholder="12345678"
+                maxLength={8}
+                autoFocus
+                className="text-center text-lg tracking-[0.28em]"
+                disabled={pending}
+              />
+              <Field
+                id="new-password"
+                label="New password"
+                type="password"
+                value={newPassword}
+                onChange={setNewPassword}
+                autoComplete="new-password"
+                placeholder="At least 8 characters"
+                minLength={8}
+                disabled={pending}
+              />
+              {error && <ErrorNote>{error}</ErrorNote>}
+              <SubmitButton pending={pending}>Update password</SubmitButton>
+              <p className="text-xs leading-relaxed text-muted-foreground">
+                Had an account before this auth upgrade but no reset code arrived?{" "}
+                <button
+                  type="button"
+                  onClick={() => changeView("signup")}
+                  className="font-medium text-primary hover:underline"
+                >
+                  Create a password with the same verified email.
+                </button>
+              </p>
             </form>
           ) : (
-            // ---- Sign in / Sign up ----
             <div className="space-y-4">
-              <form action={isSignUp ? signUpAction : signInAction} className="space-y-3.5">
+              <div className="grid grid-cols-2 gap-1 rounded-xl bg-muted/60 p-1 ring-1 ring-border/40">
+                <ModeButton active={!isSignUp} onClick={() => changeView("signin")}>
+                  Sign in
+                </ModeButton>
+                <ModeButton active={isSignUp} onClick={() => changeView("signup")}>
+                  Create account
+                </ModeButton>
+              </div>
+
+              {isSignUp && signupsLocked && (
+                <InfoNote icon={Lock}>
+                  New accounts require an invite. Existing Space Case users can
+                  reclaim their account by using the same email and verifying it.
+                </InfoNote>
+              )}
+
+              <form onSubmit={handlePassword} className="space-y-3.5">
                 {isSignUp && (
                   <div className="grid grid-cols-2 gap-2.5">
-                    <div>
-                      <label htmlFor="firstName" className={labelCls}>First name</label>
-                      <input id="firstName" name="firstName" autoComplete="given-name" placeholder="Ada" className={inputCls} />
-                    </div>
-                    <div>
-                      <label htmlFor="lastName" className={labelCls}>Last name</label>
-                      <input id="lastName" name="lastName" autoComplete="family-name" placeholder="Lovelace" className={inputCls} />
-                    </div>
+                    <Field
+                      id="first-name"
+                      label="First name"
+                      value={firstName}
+                      onChange={setFirstName}
+                      autoComplete="given-name"
+                      placeholder="Ada"
+                      disabled={pending}
+                    />
+                    <Field
+                      id="last-name"
+                      label="Last name"
+                      value={lastName}
+                      onChange={setLastName}
+                      autoComplete="family-name"
+                      placeholder="Lovelace"
+                      disabled={pending}
+                    />
                   </div>
                 )}
-                <div>
-                  <label htmlFor="email" className={labelCls}>Email</label>
-                  <input
-                    id="email"
-                    name="email"
-                    type="email"
-                    autoComplete="email"
-                    required
-                    placeholder="you@company.com"
-                    aria-invalid={!!authError}
-                    aria-describedby={authError ? "auth-form-error" : undefined}
-                    className={inputCls}
-                  />
-                </div>
+                <Field
+                  id="auth-email"
+                  label="Email"
+                  type="email"
+                  value={email}
+                  onChange={setEmail}
+                  autoComplete="email"
+                  placeholder="you@company.com"
+                  disabled={pending}
+                />
                 <div>
                   <div className="flex items-center justify-between">
-                    <label htmlFor="password" className={labelCls}>Password</label>
+                    <label htmlFor="auth-password" className={labelCls}>
+                      Password
+                    </label>
                     {!isSignUp && (
-                      <button type="button" onClick={() => setView("forgot")} className="mb-1.5 text-[11px] text-muted-foreground transition-colors hover:text-primary">
+                      <button
+                        type="button"
+                        onClick={() => changeView("forgot")}
+                        className="mb-1.5 text-[11px] text-muted-foreground transition-colors hover:text-primary"
+                      >
                         Forgot?
                       </button>
                     )}
                   </div>
                   <input
-                    id="password"
-                    name="password"
+                    id="auth-password"
                     type="password"
+                    value={password}
+                    onChange={(event) => setPassword(event.target.value)}
                     autoComplete={isSignUp ? "new-password" : "current-password"}
                     required
+                    minLength={isSignUp ? 8 : undefined}
                     placeholder={isSignUp ? "At least 8 characters" : "Password"}
-                    aria-invalid={!!authError}
-                    aria-describedby={authError ? "auth-form-error" : undefined}
+                    disabled={pending}
                     className={inputCls}
                   />
                 </div>
-                {justReset && !isSignUp && (
-                  <div className="flex items-center gap-2 rounded-xl bg-emerald-500/10 px-3 py-2 text-xs text-emerald-300 ring-1 ring-emerald-500/20">
-                    <CheckCircle2 className="size-4 shrink-0" aria-hidden /> Password updated — sign in below.
-                  </div>
-                )}
-                {authError && (
-                  <ErrorNote id="auth-form-error">{authError}</ErrorNote>
-                )}
-                <SubmitButton pending={isSignUp ? signUpPending : signInPending}>
-                  <Rocket className="w-4 h-4 mr-2" />
+                {error && <ErrorNote>{error}</ErrorNote>}
+                <SubmitButton pending={pending}>
+                  <Rocket className="mr-2 size-4" />
                   {isSignUp ? "Create account" : "Sign in"}
                 </SubmitButton>
               </form>
 
               <div className="flex items-center gap-3 py-0.5">
                 <span className="h-px flex-1 bg-white/10" />
-                <span className="text-[10px] uppercase tracking-wider text-muted-foreground/60">or</span>
+                <span className="text-[10px] uppercase tracking-wider text-muted-foreground/60">
+                  or
+                </span>
                 <span className="h-px flex-1 bg-white/10" />
               </div>
 
-              <Button asChild variant="outline" className="w-full rounded-xl border-white/12 bg-white/[0.03] tactile">
-                <a href={googleHref}>
-                  <GoogleGlyph /> Continue with Google
-                </a>
+              <Button
+                type="button"
+                variant="outline"
+                className="w-full rounded-xl border-white/12 bg-white/[0.03] tactile"
+                onClick={handleGoogle}
+                disabled={pending}
+              >
+                <GoogleGlyph />
+                Continue with Google
               </Button>
-
-              <p className="pt-1 text-center text-xs text-muted-foreground">
-                {isSignUp ? "Already have an account?" : "New to Space Case?"}{" "}
-                <button
-                  type="button"
-                  onClick={() => setView(isSignUp ? "signin" : "signup")}
-                  className="font-medium text-primary transition-colors hover:underline"
-                >
-                  {isSignUp ? "Sign in" : "Create one"}
-                </button>
-              </p>
             </div>
           )}
         </div>
 
-        <p className="mt-6 text-center text-xs text-muted-foreground/40 tracking-wide">
-          Secure authentication powered by WorkOS
+        <p className="mt-6 text-center text-xs tracking-wide text-muted-foreground/40">
+          Secure authentication powered by your Space Case backend
         </p>
       </motion.div>
     </main>
   );
 }
 
-function SubmitButton({ pending, children }: { pending: boolean; children: React.ReactNode }) {
+function Field({
+  id,
+  label,
+  value,
+  onChange,
+  type = "text",
+  className,
+  ...props
+}: {
+  id: string;
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  type?: React.HTMLInputTypeAttribute;
+  className?: string;
+} & Omit<
+  React.InputHTMLAttributes<HTMLInputElement>,
+  "id" | "value" | "onChange" | "type"
+>) {
   return (
-    <Button type="submit" disabled={pending} className="w-full font-semibold tracking-wide rounded-xl tactile ring-glow">
-      {pending ? <Loader2 className="w-4 h-4 animate-spin" /> : children}
+    <div>
+      <label htmlFor={id} className={labelCls}>
+        {label}
+      </label>
+      <input
+        {...props}
+        id={id}
+        type={type}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        required
+        className={cn(inputCls, className)}
+      />
+    </div>
+  );
+}
+
+function ModeButton({
+  active,
+  onClick,
+  children,
+}: {
+  active: boolean;
+  onClick: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={cn(
+        "rounded-lg py-2 text-[11px] uppercase tracking-widest transition-all",
+        active
+          ? "bg-primary/15 text-primary ring-1 ring-primary/30"
+          : "text-muted-foreground hover:text-foreground",
+      )}
+    >
+      {children}
+    </button>
+  );
+}
+
+function SubmitButton({
+  pending,
+  children,
+}: {
+  pending: boolean;
+  children: React.ReactNode;
+}) {
+  return (
+    <Button
+      type="submit"
+      disabled={pending}
+      className="w-full rounded-xl font-semibold tracking-wide tactile ring-glow"
+    >
+      {pending ? <Loader2 className="size-4 animate-spin" /> : children}
     </Button>
   );
 }
 
-function ErrorNote({ children, id }: { children: React.ReactNode; id?: string }) {
+function BackButton({
+  onClick,
+  children,
+}: {
+  onClick: () => void;
+  children: React.ReactNode;
+}) {
   return (
-    <p id={id} className="rounded-xl bg-destructive/10 px-3 py-2 text-xs text-destructive ring-1 ring-destructive/20" role="alert">
+    <button
+      type="button"
+      onClick={onClick}
+      className="flex items-center gap-1.5 text-xs text-muted-foreground transition-colors hover:text-foreground"
+    >
+      <ArrowLeft className="size-3.5" />
+      {children}
+    </button>
+  );
+}
+
+function InfoNote({
+  icon: Icon,
+  children,
+}: {
+  icon: typeof Mail;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="flex items-start gap-2 rounded-xl bg-primary/8 px-3 py-2.5 text-xs leading-relaxed text-muted-foreground ring-1 ring-primary/15">
+      <Icon className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden />
+      <span>{children}</span>
+    </div>
+  );
+}
+
+function ErrorNote({ children }: { children: React.ReactNode }) {
+  return (
+    <p
+      className="rounded-xl bg-destructive/10 px-3 py-2 text-xs text-destructive ring-1 ring-destructive/20"
+      role="alert"
+    >
       {children}
     </p>
   );
@@ -264,10 +556,22 @@ function ErrorNote({ children, id }: { children: React.ReactNode; id?: string })
 function GoogleGlyph() {
   return (
     <svg className="mr-2 size-4" viewBox="0 0 24 24" aria-hidden>
-      <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.06 5.06 0 0 1-2.2 3.32v2.77h3.57c2.08-1.92 3.27-4.74 3.27-8.1Z" />
-      <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.99.66-2.26 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84A11 11 0 0 0 12 23Z" />
-      <path fill="#FBBC05" d="M5.84 14.1a6.6 6.6 0 0 1 0-4.2V7.06H2.18a11 11 0 0 0 0 9.88l3.66-2.84Z" />
-      <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84C6.71 7.31 9.14 5.38 12 5.38Z" />
+      <path
+        fill="#4285F4"
+        d="M23.52 12.27c0-.79-.07-1.54-.2-2.27H12v4.51h6.47a5.53 5.53 0 0 1-2.4 3.63v3h3.88c2.27-2.09 3.57-5.17 3.57-8.87Z"
+      />
+      <path
+        fill="#34A853"
+        d="M12 24c3.24 0 5.96-1.08 7.95-2.91l-3.88-3.01c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96H1.29v3.11A12 12 0 0 0 12 24Z"
+      />
+      <path
+        fill="#FBBC05"
+        d="M5.27 14.28a7.2 7.2 0 0 1 0-4.56V6.61H1.29a12 12 0 0 0 0 10.78l3.98-3.11Z"
+      />
+      <path
+        fill="#EA4335"
+        d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.43-3.43A11.95 11.95 0 0 0 12 0 12 12 0 0 0 1.29 6.61l3.98 3.11C6.22 6.86 8.87 4.75 12 4.75Z"
+      />
     </svg>
   );
 }

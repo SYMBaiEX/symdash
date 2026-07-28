@@ -1,8 +1,8 @@
 "use client";
 
 import * as React from "react";
-import { ConvexProviderWithAuth, ConvexReactClient } from "convex/react";
-import { useAccessToken, useAuth } from "@workos-inc/authkit-nextjs/components";
+import { ConvexAuthNextjsProvider } from "@convex-dev/auth/nextjs";
+import { ConvexReactClient } from "convex/react";
 import { ThemeProvider } from "next-themes";
 import { MotionConfig } from "motion/react";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -16,44 +16,11 @@ import { RouteTitleManager } from "@/components/common/RouteTitleManager";
 import ShortcutsOverlay from "@/components/shell/ShortcutsOverlay";
 import { SPRING_SETTLE } from "@/lib/motion";
 
-// Convex client. Auth tokens come from WorkOS AuthKit (see useWorkosConvexAuth).
 const convex = new ConvexReactClient(process.env.NEXT_PUBLIC_CONVEX_URL!);
-
-/**
- * Bridge WorkOS AuthKit → Convex's auth contract. ConvexProviderWithAuth calls
- * this as a hook; it must live under <AuthKitProvider> (mounted in app/layout).
- * Convex sends the returned access token to the deployment, which validates it
- * against the WorkOS customJwt provider in convex/auth.config.ts.
- */
-function useWorkosConvexAuth() {
-  const { user, loading: authLoading } = useAuth();
-  const { getAccessToken, refresh } = useAccessToken();
-
-  const fetchAccessToken = React.useCallback(
-    async ({ forceRefreshToken }: { forceRefreshToken: boolean }) => {
-      try {
-        const token = forceRefreshToken ? await refresh() : await getAccessToken();
-        return token ?? null;
-      } catch {
-        return null;
-      }
-    },
-    [getAccessToken, refresh],
-  );
-
-  return React.useMemo(
-    () => ({
-      isLoading: authLoading,
-      isAuthenticated: !!user,
-      fetchAccessToken,
-    }),
-    [authLoading, user, fetchAccessToken],
-  );
-}
 
 export function Providers({ children }: { children: React.ReactNode }) {
   return (
-    <ConvexProviderWithAuth client={convex} useAuth={useWorkosConvexAuth}>
+    <ConvexAuthNextjsProvider client={convex}>
       {/* Theme: dark-first STARLIGHT; the Appearance setting (System/Dark/Light)
           drives next-themes, which swaps the `dark` class on <html>. */}
       <ThemeProvider
@@ -94,6 +61,6 @@ export function Providers({ children }: { children: React.ReactNode }) {
         <InstallPrompt />
       </MotionConfig>
       </ThemeProvider>
-    </ConvexProviderWithAuth>
+    </ConvexAuthNextjsProvider>
   );
 }

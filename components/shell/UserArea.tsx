@@ -5,7 +5,7 @@ import { useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useQuery, useMutation } from "convex/react";
-import { signOut } from "@/lib/auth/actions";
+import { useAuthActions } from "@convex-dev/auth/react";
 import { Settings, LogOut, Smile, X, Check } from "lucide-react";
 import { toast } from "sonner";
 
@@ -61,6 +61,7 @@ const STATUS_DURATIONS: { label: string; ms: number | null }[] = [
 // ---------------------------------------------------------------------------
 
 export function UserArea({ className }: { className?: string }) {
+  const { signOut } = useAuthActions();
   const viewer = useQuery(api.users.viewer);
   const router = useRouter();
   const [_isPending, startTransition] = useTransition();
