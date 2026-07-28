@@ -13,6 +13,8 @@ import {
   tryCompany,
   getViewerId,
   requireCompanyRole,
+  requireCompanyAgentManagement,
+  hasCompanyAgentManagement,
   hasCompanyRole,
   hasCompanyPermission,
   now,
@@ -618,8 +620,7 @@ export const listAddableAgents = query({
   handler: async (ctx, args) => {
     const room = await ctx.db.get(args.roomId);
     if (!room) return [];
-    const access = await tryCompany(ctx, room.companyId);
-    if (!access) return [];
+    if (!(await hasCompanyAgentManagement(ctx, room.companyId))) return [];
 
     const participants = await ctx.db
       .query("roomParticipants")
@@ -1554,7 +1555,7 @@ export const addAgentToRoom = mutation({
   handler: async (ctx, args): Promise<{ added: boolean }> => {
     const room = await ctx.db.get(args.roomId);
     if (!room) throw new Error("Room not found");
-    await requireCompanyRole(ctx, room.companyId, "admin");
+    await requireCompanyAgentManagement(ctx, room.companyId);
 
     const agent = await ctx.db.get(args.agentId);
     if (!agent || agent.companyId !== room.companyId) {
@@ -1590,7 +1591,7 @@ export const removeAgentFromRoom = mutation({
   handler: async (ctx, args): Promise<{ removed: boolean }> => {
     const room = await ctx.db.get(args.roomId);
     if (!room) throw new Error("Room not found");
-    await requireCompanyRole(ctx, room.companyId, "admin");
+    await requireCompanyAgentManagement(ctx, room.companyId);
 
     const existing = await ctx.db
       .query("roomParticipants")

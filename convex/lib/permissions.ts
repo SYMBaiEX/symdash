@@ -22,6 +22,23 @@ export type PermissionDef = {
 /** Grants EVERYTHING — short-circuits every permission check. */
 export const ADMINISTRATOR = "administrator";
 
+/**
+ * Owner-delegated access to the Agent Builder and every agent-management
+ * mutation. Server owners receive this implicitly; non-owners only receive it
+ * through an explicitly assigned company role.
+ */
+export const MANAGE_AGENTS = "manage_agents";
+
+/**
+ * Permissions whose grant/revocation is itself owner-only. Without this guard,
+ * a coarse server admin who can edit roles could silently grant themselves
+ * Agent Builder or full Administrator access.
+ */
+export const OWNER_CONTROLLED_PERMISSIONS: ReadonlySet<string> = new Set([
+  ADMINISTRATOR,
+  MANAGE_AGENTS,
+]);
+
 export const PERMISSIONS: ReadonlyArray<PermissionDef> = [
   // --- General server management (legacy coarse keys kept for compat) -------
   {
@@ -46,6 +63,12 @@ export const PERMISSIONS: ReadonlyArray<PermissionDef> = [
     key: "manage_channels",
     label: "Manage Channels",
     hint: "Create, edit, reorder, and delete channels.",
+    category: "general",
+  },
+  {
+    key: MANAGE_AGENTS,
+    label: "Manage Agents",
+    hint: "Create, configure, pause, archive, and assign AI agents.",
     category: "general",
   },
   {

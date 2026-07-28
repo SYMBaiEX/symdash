@@ -4,7 +4,7 @@ import type {
   QueryCtx,
   MutationCtx,
 } from "../_generated/server";
-import { ADMINISTRATOR } from "./permissions";
+import { ADMINISTRATOR, MANAGE_AGENTS } from "./permissions";
 
 /**
  * Shared access-control + helper utilities for Space Case backend functions.
@@ -387,6 +387,60 @@ export async function requireCompanyPermission(
   if (!(eff.all || eff.keys.has(permission))) {
     throw new Error(
       `COMPANY_PERMISSION_DENIED: requires ${permission} on company ${companyId}`,
+    );
+  }
+  return { userId, company };
+}
+
+// ---------------------------------------------------------------------------
+// Agent management — owner by default, explicit delegation for non-owners
+//
+// Deliberately does NOT inherit the coarse companyMembers "admin" tier. That
+// tier remains useful for ordinary server moderation, but AI configuration can
+// change prompts, tools, spend caps, and integrations, so it requires the
+// owner-controlled Manage Agents role permission (or Administrator).
+// ---------------------------------------------------------------------------
+
+/** May the viewer create, configure, pause, archive, or assign company agents? */
+export async function hasCompanyAgentManagement(
+  ctx: AnyCtx,
+  companyId: Id<"companies">,
+): Promise<boolean> {
+  const tier = await tryCompanyRoleTier(ctx, companyId);
+  if (!tier) return false;
+  if (tier === "owner") return true;
+
+  const userId = await getViewerId(ctx);
+  if (!userId) return false;
+  const assignments = await ctx.db
+    .query("roleAssignments")
+    .withIndex("by_company_user", (q) =>
+      q.eq("companyId", companyId).eq("userId", userId),
+    )
+    .collect();
+
+  for (const assignment of assignments) {
+    const role = await ctx.db.get(assignment.roleId);
+    const permissions = role?.permissions ?? [];
+    if (
+      permissions.includes(MANAGE_AGENTS) ||
+      permissions.includes(ADMINISTRATOR)
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** Throw unless the viewer is the server owner or has Manage Agents. */
+export async function requireCompanyAgentManagement(
+  ctx: AnyCtx,
+  companyId: Id<"companies">,
+): Promise<{ userId: Id<"users">; company: Doc<"companies"> }> {
+  const { userId, company } = await requireCompany(ctx, companyId);
+  if (!(await hasCompanyAgentManagement(ctx, companyId))) {
+    throw new Error(
+      `COMPANY_PERMISSION_DENIED: requires ${MANAGE_AGENTS} on company ${companyId}`,
     );
   }
   return { userId, company };

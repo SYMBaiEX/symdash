@@ -7,6 +7,7 @@ import { v } from "convex/values";
 import type { Doc } from "./_generated/dataModel";
 import {
   requireCompany,
+  requireCompanyAgentManagement,
   requireAgent,
   tryAgent,
   now,
@@ -116,7 +117,7 @@ export const createFromRole = mutation({
     personality: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    await requireCompany(ctx, args.companyId);
+    await requireCompanyAgentManagement(ctx, args.companyId);
 
     const template = roleTemplateByKey(args.roleKey);
     if (!template) throw new Error(`Unknown role key: ${args.roleKey}`);
@@ -213,7 +214,7 @@ export const hire = mutation({
     }),
   },
   handler: async (ctx, args) => {
-    await requireCompany(ctx, args.companyId);
+    await requireCompanyAgentManagement(ctx, args.companyId);
     if (isReservedAgentName(args.proposal.name)) {
       throw new Error(
         '"Jenni" is reserved for the Space Case system assistant. Pick another name.',
@@ -287,7 +288,8 @@ export const hire = mutation({
 export const pause = mutation({
   args: { agentId: v.id("agents") },
   handler: async (ctx, args) => {
-    await requireAgent(ctx, args.agentId);
+    const { agent } = await requireAgent(ctx, args.agentId);
+    await requireCompanyAgentManagement(ctx, agent.companyId);
     await ctx.db.patch(args.agentId, {
       status: "paused",
       currentState: "paused",
@@ -300,7 +302,8 @@ export const pause = mutation({
 export const resume = mutation({
   args: { agentId: v.id("agents") },
   handler: async (ctx, args) => {
-    await requireAgent(ctx, args.agentId);
+    const { agent } = await requireAgent(ctx, args.agentId);
+    await requireCompanyAgentManagement(ctx, agent.companyId);
     await ctx.db.patch(args.agentId, {
       status: "active",
       currentState: "idle",

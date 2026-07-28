@@ -29,8 +29,9 @@ import { generateText } from "ai";
 import { chatModel, resolveModelId } from "./lib/ai";
 import { estimateCostCents } from "./lib/agentContext";
 import {
-  requireCompany,
-  requireCompanyRole,
+  getViewerId,
+  hasCompanyAgentManagement,
+  requireCompanyAgentManagement,
   requireAgent,
   tryCompany,
   tryAgent,
@@ -149,6 +150,61 @@ async function joinGeneralRoom(
 // ---------------------------------------------------------------------------
 
 /**
+ * Every accessible server where the viewer may manage agents. This powers the
+ * global Agent Builder picker and navigation visibility without trusting a
+ * client-supplied workspace or exposing inaccessible companies.
+ */
+export const listManageableCompanies = query({
+  args: {},
+  handler: async (ctx) => {
+    const userId = await getViewerId(ctx);
+    if (!userId) return [];
+
+    const companyIds = new Set<Id<"companies">>();
+    const workspaceMemberships = await ctx.db
+      .query("workspaceMembers")
+      .withIndex("by_user", (q) => q.eq("userId", userId))
+      .collect();
+    for (const membership of workspaceMemberships) {
+      const companies = await ctx.db
+        .query("companies")
+        .withIndex("by_workspace", (q) =>
+          q.eq("workspaceId", membership.workspaceId),
+        )
+        .collect();
+      for (const company of companies) companyIds.add(company._id);
+    }
+
+    const directMemberships = await ctx.db
+      .query("companyMembers")
+      .withIndex("by_user", (q) => q.eq("userId", userId))
+      .collect();
+    for (const membership of directMemberships) {
+      companyIds.add(membership.companyId);
+    }
+
+    const manageable: Array<{
+      _id: Id<"companies">;
+      name: string;
+      goal: string;
+      status: Doc<"companies">["status"];
+    }> = [];
+    for (const companyId of companyIds) {
+      if (!(await hasCompanyAgentManagement(ctx, companyId))) continue;
+      const company = await ctx.db.get(companyId);
+      if (!company || company.status === "archived") continue;
+      manageable.push({
+        _id: company._id,
+        name: company.name,
+        goal: company.goal,
+        status: company.status,
+      });
+    }
+    return manageable.sort((a, b) => a.name.localeCompare(b.name));
+  },
+});
+
+/**
  * List a company's agents with the builder-extended fields surfaced.
  * Resilient: a stale / inaccessible companyId returns [].
  * Excludes archived agents unless includeArchived is set.
@@ -161,6 +217,10 @@ export const listAgents = query({
   handler: async (ctx, args) => {
     const access = await tryCompany(ctx, args.companyId);
     if (!access) return [];
+    const canManageAgents = await hasCompanyAgentManagement(
+      ctx,
+      args.companyId,
+    );
 
     const agents = await ctx.db
       .query("agents")
@@ -177,17 +237,17 @@ export const listAgents = query({
         isCeo: a.isCeo,
         status: a.status,
         currentState: a.currentState,
-        model: a.model ?? null,
+        model: canManageAgents ? (a.model ?? null) : null,
         avatarUrl: a.avatarUrl ?? null,
         accentColor: a.accentColor ?? null,
         tagline: a.tagline ?? null,
         spriteAssetId: a.spriteAssetId,
         dmEnabled: a.dmEnabled ?? true,
         statusBehavior: a.statusBehavior ?? "always_on",
-        toolsAllowed: a.toolsAllowed,
-        spendLimitCents: a.spendLimitCents,
-        skillProfile: a.skillProfile ?? null,
-        createdVia: a.createdVia ?? null,
+        toolsAllowed: canManageAgents ? a.toolsAllowed : [],
+        spendLimitCents: canManageAgents ? a.spendLimitCents : 0,
+        skillProfile: canManageAgents ? (a.skillProfile ?? null) : null,
+        createdVia: canManageAgents ? (a.createdVia ?? null) : null,
         level: a.level,
         xp: a.xp,
         morale: a.morale,
@@ -206,6 +266,7 @@ export const getAgentFull = query({
     const access = await tryAgent(ctx, args.agentId);
     if (!access) return null;
     const { agent, company } = access;
+    if (!(await hasCompanyAgentManagement(ctx, agent.companyId))) return null;
 
     const workflowPerms = await ctx.db
       .query("agentWorkflowPermissions")
@@ -251,6 +312,9 @@ export const listAgentWorkflows = query({
   handler: async (ctx, args) => {
     const access = await tryAgent(ctx, args.agentId);
     if (!access) return [];
+    if (!(await hasCompanyAgentManagement(ctx, access.agent.companyId))) {
+      return [];
+    }
     const perms = await ctx.db
       .query("agentWorkflowPermissions")
       .withIndex("by_agent", (q) => q.eq("agentId", args.agentId))
@@ -274,6 +338,9 @@ export const listAgentTools = query({
   handler: async (ctx, args) => {
     const access = await tryAgent(ctx, args.agentId);
     if (!access) return [];
+    if (!(await hasCompanyAgentManagement(ctx, access.agent.companyId))) {
+      return [];
+    }
     const perms = await ctx.db
       .query("agentToolPermissions")
       .withIndex("by_agent", (q) => q.eq("agentId", args.agentId))
@@ -323,10 +390,9 @@ export const createAgent = mutation({
   handler: async (ctx, args): Promise<{ agentId: Id<"agents"> }> => {
     // Admin-gated: createAgent accepts isCeo / spendLimitCents / toolsAllowed,
     // so a member/guest could otherwise stand up an over-privileged agent.
-    const { userId, company } = await requireCompanyRole(
+    const { userId, company } = await requireCompanyAgentManagement(
       ctx,
       args.companyId,
-      "admin",
     );
     if (isReservedAgentName(args.name)) {
       throw new Error(
@@ -448,7 +514,7 @@ export const updateAgent = mutation({
     // Editing agent config (prompt, model, status, tool permissions, spend,
     // CEO) is server management — admin-gated so members/guests can't repurpose,
     // pause, archive, or escalate an agent.
-    await requireCompanyRole(ctx, agent.companyId, "admin");
+    await requireCompanyAgentManagement(ctx, agent.companyId);
 
     const patch: Partial<Doc<"agents">> = { updatedAt: now() };
     if (args.name !== undefined) {
@@ -522,7 +588,7 @@ export const archiveAgent = mutation({
   args: { agentId: v.id("agents") },
   handler: async (ctx, args): Promise<{ ok: true }> => {
     const { agent } = await requireAgent(ctx, args.agentId);
-    await requireCompanyRole(ctx, agent.companyId, "admin");
+    await requireCompanyAgentManagement(ctx, agent.companyId);
     if (agent.isCeo) {
       throw new Error("Cannot archive the CEO. Reassign the founder first.");
     }
@@ -553,7 +619,7 @@ export const grantWorkflow = mutation({
   handler: async (ctx, args): Promise<{ ok: true }> => {
     const { userId, agent } = await requireAgent(ctx, args.agentId);
     // Granting workflow permissions is an admin-level structural action.
-    await requireCompanyRole(ctx, agent.companyId, "admin");
+    await requireCompanyAgentManagement(ctx, agent.companyId);
 
     const workflow = await ctx.db.get(args.workflowId);
     if (!workflow) throw new Error("Workflow not found");
@@ -597,7 +663,7 @@ export const revokeWorkflow = mutation({
   handler: async (ctx, args): Promise<{ ok: true }> => {
     const { agent } = await requireAgent(ctx, args.agentId);
     // Revoking workflow permissions is an admin-level structural action.
-    await requireCompanyRole(ctx, agent.companyId, "admin");
+    await requireCompanyAgentManagement(ctx, agent.companyId);
     const existing = await ctx.db
       .query("agentWorkflowPermissions")
       .withIndex("by_agent_workflow", (q) =>
@@ -630,7 +696,7 @@ export const setAgentToolPermission = mutation({
   handler: async (ctx, args): Promise<{ ok: true }> => {
     const { userId, agent } = await requireAgent(ctx, args.agentId);
     // Setting tool permissions (incl. spend caps) is an admin-level action.
-    await requireCompanyRole(ctx, agent.companyId, "admin");
+    await requireCompanyAgentManagement(ctx, agent.companyId);
 
     const ts = now();
     const existing = await ctx.db
@@ -677,7 +743,7 @@ export const removeAgentToolPermission = mutation({
   handler: async (ctx, args): Promise<{ ok: true }> => {
     const { agent } = await requireAgent(ctx, args.agentId);
     // Removing tool permissions is an admin-level action.
-    await requireCompanyRole(ctx, agent.companyId, "admin");
+    await requireCompanyAgentManagement(ctx, agent.companyId);
     const existing = await ctx.db
       .query("agentToolPermissions")
       .withIndex("by_agent_tool", (q) =>
@@ -699,11 +765,14 @@ export const removeAgentToolPermission = mutation({
 // an internal query (actions have no ctx.db).
 // ---------------------------------------------------------------------------
 
-/** Internal: assert the viewer can access the company (actions can't use ctx.db). */
+/** Internal: assert the viewer can manage company agents (actions lack ctx.db). */
 export const assertCompanyAccess = internalQuery({
   args: { companyId: v.id("companies") },
   handler: async (ctx, args): Promise<{ ok: true; companyName: string }> => {
-    const { company } = await requireCompany(ctx, args.companyId);
+    const { company } = await requireCompanyAgentManagement(
+      ctx,
+      args.companyId,
+    );
     return { ok: true, companyName: company.name };
   },
 });

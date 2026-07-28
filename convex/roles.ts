@@ -11,10 +11,15 @@ import {
   tryCompany,
   requireCompanyRole,
   hasCompanyRole,
+  hasCompanyAgentManagement,
+  requireCompanyAgentManagement,
   resolveEffectivePermissions,
   logEvent,
   now,
 } from "./lib/access";
+import {
+  OWNER_CONTROLLED_PERMISSIONS,
+} from "./lib/permissions";
 
 // ---------------------------------------------------------------------------
 // Role system — Discord-style roles for a company ("server").
@@ -97,6 +102,22 @@ const DEFAULT_ROLES: ReadonlyArray<{
 ];
 
 const SUBJECT_TYPE = v.union(v.literal("member"), v.literal("agent"));
+
+function hasOwnerControlledPermission(permissions: readonly string[]): boolean {
+  return permissions.some((permission) =>
+    OWNER_CONTROLLED_PERMISSIONS.has(permission),
+  );
+}
+
+function ownerControlledPermissionsChanged(
+  before: readonly string[],
+  after: readonly string[],
+): boolean {
+  for (const permission of OWNER_CONTROLLED_PERMISSIONS) {
+    if (before.includes(permission) !== after.includes(permission)) return true;
+  }
+  return false;
+}
 
 /** Shape returned to the UI for a role (real doc or synthesized default). */
 type RoleView = {
@@ -241,7 +262,17 @@ export const createRole = mutation({
     order: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
-    const { userId } = await requireCompanyRole(ctx, args.companyId, "admin");
+    const { userId, tier } = await requireCompanyRole(
+      ctx,
+      args.companyId,
+      "admin",
+    );
+    if (
+      tier !== "owner" &&
+      hasOwnerControlledPermission(args.permissions ?? [])
+    ) {
+      throw new Error("OWNER_REQUIRED_FOR_PROTECTED_PERMISSIONS");
+    }
 
     const name = args.name.trim() || "New Role";
     // Derive a stable, unique-ish key from the name.
@@ -309,7 +340,21 @@ export const updateRole = mutation({
   handler: async (ctx, args) => {
     const role = await ctx.db.get(args.roleId);
     if (!role) throw new Error("Role not found");
-    const { userId } = await requireCompanyRole(ctx, role.companyId, "admin");
+    const { userId, tier } = await requireCompanyRole(
+      ctx,
+      role.companyId,
+      "admin",
+    );
+    if (
+      tier !== "owner" &&
+      args.permissions !== undefined &&
+      ownerControlledPermissionsChanged(
+        role.permissions ?? [],
+        args.permissions,
+      )
+    ) {
+      throw new Error("OWNER_REQUIRED_FOR_PROTECTED_PERMISSIONS");
+    }
 
     const patch: Partial<Doc<"companyRoles">> = {};
     if (args.name !== undefined) patch.name = args.name.trim() || role.name;
@@ -350,7 +395,17 @@ export const deleteRole = mutation({
   handler: async (ctx, args) => {
     const role = await ctx.db.get(args.roleId);
     if (!role) throw new Error("Role not found");
-    const { userId } = await requireCompanyRole(ctx, role.companyId, "admin");
+    const { userId, tier } = await requireCompanyRole(
+      ctx,
+      role.companyId,
+      "admin",
+    );
+    if (
+      tier !== "owner" &&
+      hasOwnerControlledPermission(role.permissions ?? [])
+    ) {
+      throw new Error("OWNER_REQUIRED_FOR_PROTECTED_PERMISSIONS");
+    }
     if (role.isSystem) throw new Error("CANNOT_DELETE_SYSTEM_ROLE");
 
     // Cascade: drop every assignment of this role first.
@@ -392,15 +447,26 @@ export const assignRole = mutation({
     agentId: v.optional(v.id("agents")),
   },
   handler: async (ctx, args) => {
-    const { userId: actorId } = await requireCompanyRole(
-      ctx,
-      args.companyId,
-      "admin",
-    );
-
     const role = await ctx.db.get(args.roleId);
     if (!role || role.companyId !== args.companyId) {
       throw new Error("Role not found for this company");
+    }
+
+    let actorId: Id<"users">;
+    if (args.subjectType === "agent") {
+      ({ userId: actorId } = await requireCompanyAgentManagement(
+        ctx,
+        args.companyId,
+      ));
+    } else {
+      const access = await requireCompanyRole(ctx, args.companyId, "admin");
+      actorId = access.userId;
+      if (
+        access.tier !== "owner" &&
+        hasOwnerControlledPermission(role.permissions ?? [])
+      ) {
+        throw new Error("OWNER_REQUIRED_FOR_PROTECTED_PERMISSIONS");
+      }
     }
 
     // Validate the subject matches the declared subjectType.
@@ -475,11 +541,23 @@ export const unassignRole = mutation({
     if (args.assignmentId) {
       const row = await ctx.db.get(args.assignmentId);
       if (!row) return { ok: true };
-      const { userId: actorId } = await requireCompanyRole(
-        ctx,
-        row.companyId,
-        "admin",
-      );
+      const role = await ctx.db.get(row.roleId);
+      let actorId: Id<"users">;
+      if (row.subjectType === "agent") {
+        ({ userId: actorId } = await requireCompanyAgentManagement(
+          ctx,
+          row.companyId,
+        ));
+      } else {
+        const access = await requireCompanyRole(ctx, row.companyId, "admin");
+        actorId = access.userId;
+        if (
+          access.tier !== "owner" &&
+          hasOwnerControlledPermission(role?.permissions ?? [])
+        ) {
+          throw new Error("OWNER_REQUIRED_FOR_PROTECTED_PERMISSIONS");
+        }
+      }
       await ctx.db.delete(args.assignmentId);
       await logEvent(ctx, {
         companyId: row.companyId,
@@ -500,11 +578,27 @@ export const unassignRole = mutation({
     if (!args.companyId || !args.roleId) {
       throw new Error("assignmentId, or (companyId + roleId + subject) required");
     }
-    const { userId: actorId } = await requireCompanyRole(
-      ctx,
-      args.companyId,
-      "admin",
-    );
+    const role = await ctx.db.get(args.roleId);
+    if (!role || role.companyId !== args.companyId) {
+      throw new Error("Role not found for this company");
+    }
+    const subjectType = args.userId ? "member" : "agent";
+    let actorId: Id<"users">;
+    if (subjectType === "agent") {
+      ({ userId: actorId } = await requireCompanyAgentManagement(
+        ctx,
+        args.companyId,
+      ));
+    } else {
+      const access = await requireCompanyRole(ctx, args.companyId, "admin");
+      actorId = access.userId;
+      if (
+        access.tier !== "owner" &&
+        hasOwnerControlledPermission(role.permissions ?? [])
+      ) {
+        throw new Error("OWNER_REQUIRED_FOR_PROTECTED_PERMISSIONS");
+      }
+    }
 
     const candidates = args.userId
       ? await ctx.db
@@ -556,9 +650,23 @@ export const myRoleSummary = query({
   args: { companyId: v.id("companies") },
   handler: async (ctx, args) => {
     const userId = await getViewerId(ctx);
-    if (!userId) return { canManage: false, roleIds: [] as Id<"companyRoles">[] };
+    if (!userId) {
+      return {
+        canManage: false,
+        canManageAgents: false,
+        isOwner: false,
+        roleIds: [] as Id<"companyRoles">[],
+      };
+    }
     const access = await tryCompany(ctx, args.companyId);
-    if (!access) return { canManage: false, roleIds: [] as Id<"companyRoles">[] };
+    if (!access) {
+      return {
+        canManage: false,
+        canManageAgents: false,
+        isOwner: false,
+        roleIds: [] as Id<"companyRoles">[],
+      };
+    }
 
     const assignments = await ctx.db
       .query("roleAssignments")
@@ -570,9 +678,16 @@ export const myRoleSummary = query({
     // Owner OR admin can manage server settings/roles/members (not just the
     // creator) — the underlying mutations already gate on the "admin" tier.
     const canManage = await hasCompanyRole(ctx, args.companyId, "admin");
+    const isOwner = await hasCompanyRole(ctx, args.companyId, "owner");
+    const canManageAgents = await hasCompanyAgentManagement(
+      ctx,
+      args.companyId,
+    );
 
     return {
       canManage,
+      canManageAgents,
+      isOwner,
       roleIds: assignments.map((a) => a.roleId),
     };
   },
