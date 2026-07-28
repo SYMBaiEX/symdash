@@ -92,12 +92,8 @@ function shouldBypass(request, url) {
   if (request.headers.get("accept")?.includes("text/event-stream")) return true;
   // Range requests (audio/video scrubbing) must hit the network directly.
   if (request.headers.has("range")) return true;
-  // WorkOS AuthKit OAuth routes (/auth/sign-in, /auth/sign-up, /auth/callback)
-  // MUST be handled natively by the browser: they rely on 3xx redirects that
-  // carry Set-Cookie (the PKCE verifier). If the SW intercepts the navigation,
-  // its fetch() follows the redirect internally and the Set-Cookie is dropped —
-  // the callback then fails with "Auth cookie missing".
-  if (url.pathname.startsWith("/auth/")) return true;
+  // Convex Auth actions carry one-time verifiers and must hit the network.
+  if (url.pathname.startsWith("/api/auth")) return true;
   // Never let the worker cache/serve its own script or the manifest — those
   // must always be fetched fresh so update checks see new versions.
   if (url.pathname === "/sw.js" || url.pathname === "/manifest.webmanifest") return true;

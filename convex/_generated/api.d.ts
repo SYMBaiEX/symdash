@@ -19,7 +19,6 @@ import type * as approvals from "../approvals.js";
 import type * as artifacts from "../artifacts.js";
 import type * as auth from "../auth.js";
 import type * as authEmail from "../authEmail.js";
-import type * as authWorkos from "../authWorkos.js";
 import type * as automod from "../automod.js";
 import type * as calendar from "../calendar.js";
 import type * as chat from "../chat.js";
@@ -108,7 +107,6 @@ declare const fullApi: ApiFromModules<{
   artifacts: typeof artifacts;
   auth: typeof auth;
   authEmail: typeof authEmail;
-  authWorkos: typeof authWorkos;
   automod: typeof automod;
   calendar: typeof calendar;
   chat: typeof chat;

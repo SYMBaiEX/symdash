@@ -27,21 +27,10 @@ export function now(): number {
 }
 
 /**
- * Current authenticated user id, or null. Convex Auth subjects contain the
- * user/session delimiter. WorkOS subjects are supported only during the
- * cutover and resolve through the legacy identity map.
+ * Current authenticated Convex Auth user id, or null.
  */
 export async function getViewerId(ctx: AnyCtx): Promise<Id<"users"> | null> {
-  const identity = await ctx.auth.getUserIdentity();
-  if (!identity) return null;
-  const userId = identity.subject.includes("|")
-    ? ((await getAuthUserId(ctx)) as Id<"users"> | null)
-    : ((
-        await ctx.db
-          .query("authIdentities")
-          .withIndex("by_workos", (q) => q.eq("workosId", identity.subject))
-          .unique()
-      )?.userId ?? null);
+  const userId = (await getAuthUserId(ctx)) as Id<"users"> | null;
   if (!userId) return null;
   // Banned users are treated as signed-out EVERYWHERE — this single choke point
   // means reads return empty and writes throw (via requireViewer/requireCompany),
