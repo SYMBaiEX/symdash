@@ -5,6 +5,13 @@ interface SpaceCaseDesktopBridge {
   readonly electronVersion: string;
   retry(): void;
   openInBrowser(): void;
+  onAuthCallback(
+    listener: (payload: {
+      readonly code: string | null;
+      readonly error: string | null;
+      readonly errorDescription: string | null;
+    }) => void,
+  ): () => void;
 }
 
 interface Window {

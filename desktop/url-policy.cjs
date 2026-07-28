@@ -1,10 +1,7 @@
 "use strict";
 
 const AUTH_HOSTS = new Set([
-  "api.workos.com",
-  "id.workos.com",
   "accounts.google.com",
-  "login.microsoftonline.com",
 ]);
 
 function parseUrl(value) {
@@ -35,8 +32,8 @@ function isAuthNavigation(value) {
   const host = target.hostname.toLowerCase();
   return (
     AUTH_HOSTS.has(host) ||
-    host.endsWith(".googleusercontent.com") ||
-    (host === "github.com" && target.pathname.startsWith("/login/"))
+    (host.endsWith(".convex.site") &&
+      target.pathname.startsWith("/api/auth/"))
   );
 }
 
@@ -70,6 +67,29 @@ function deepLinkToAppUrl(value, appUrl) {
   return app.toString();
 }
 
+function parseAuthCallback(value) {
+  const target = parseUrl(value);
+  if (
+    !target ||
+    target.protocol !== "spacecase:" ||
+    target.hostname !== "auth" ||
+    target.pathname !== "/callback" ||
+    target.username ||
+    target.password
+  ) {
+    return null;
+  }
+
+  const code = target.searchParams.get("code");
+  const error = target.searchParams.get("error");
+  if (!code && !error) return null;
+  return {
+    code: code || null,
+    error: error || null,
+    errorDescription: target.searchParams.get("error_description"),
+  };
+}
+
 function findDeepLink(argv) {
   return argv.find(
     (argument) =>
@@ -84,4 +104,5 @@ module.exports = {
   isAuthNavigation,
   isInternalUrl,
   isSafeExternalUrl,
+  parseAuthCallback,
 };

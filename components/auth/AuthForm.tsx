@@ -183,7 +183,11 @@ export function AuthForm({
     setPending(true);
     setError(null);
     try {
-      await signIn("google", { redirectTo });
+      const googleRedirect =
+        window.spacecaseDesktop?.isDesktop
+          ? "spacecase://auth/callback"
+          : redirectTo;
+      await signIn("google", { redirectTo: googleRedirect });
     } catch (authError) {
       setError(errorMessage(authError));
       setPending(false);

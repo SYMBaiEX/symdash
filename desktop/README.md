@@ -2,14 +2,14 @@
 
 The desktop client is a secure Electron shell around the deployed Space Case
 application. It intentionally does not bundle a second Next.js server. That
-keeps WorkOS sessions, Convex realtime data, voice calls, workflows, and web
+keeps Convex Auth sessions, realtime data, voice calls, workflows, and web
 deployments on one product/backend while Electron supplies native windows,
 menus, media permissions, deep links, and installers.
 
 The packaged client currently targets the verified live origin:
 `https://spacecase-one.vercel.app`. Change `PRODUCTION_APP_URL` in
-`config.cjs` only when a replacement canonical domain is live and its WorkOS
-callback is configured.
+`config.cjs` only when a replacement canonical domain is live. Google OAuth
+opens in the system browser and returns through `spacecase://auth/callback`.
 
 ## Local development
 

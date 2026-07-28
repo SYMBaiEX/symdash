@@ -10,6 +10,7 @@ const {
   isAuthNavigation,
   isInternalUrl,
   isSafeExternalUrl,
+  parseAuthCallback,
 } = require("../url-policy.cjs");
 
 test("packaged builds always resolve to the verified production origin", () => {
@@ -50,9 +51,9 @@ test("internal navigation requires an exact origin match", () => {
   );
 });
 
-test("only explicit HTTPS identity providers are trusted in-app", () => {
+test("only explicit Convex and Google identity URLs are recognized", () => {
   assert.equal(
-    isAuthNavigation("https://api.workos.com/user_management/authorize"),
+    isAuthNavigation("https://quirky-condor-196.convex.site/api/auth/signin/google"),
     true,
   );
   assert.equal(
@@ -60,7 +61,34 @@ test("only explicit HTTPS identity providers are trusted in-app", () => {
     true,
   );
   assert.equal(isAuthNavigation("https://example.com/login"), false);
+  assert.equal(
+    isAuthNavigation("https://api.workos.com/user_management/authorize"),
+    false,
+  );
   assert.equal(isAuthNavigation("http://accounts.google.com/login"), false);
+});
+
+test("desktop auth callbacks expose only the OAuth result", () => {
+  assert.deepEqual(
+    parseAuthCallback("spacecase://auth/callback?code=one-time-code"),
+    {
+      code: "one-time-code",
+      error: null,
+      errorDescription: null,
+    },
+  );
+  assert.deepEqual(
+    parseAuthCallback(
+      "spacecase://auth/callback?error=access_denied&error_description=Cancelled",
+    ),
+    {
+      code: null,
+      error: "access_denied",
+      errorDescription: "Cancelled",
+    },
+  );
+  assert.equal(parseAuthCallback("spacecase://invite/code?code=secret"), null);
+  assert.equal(parseAuthCallback("spacecase://auth/callback"), null);
 });
 
 test("external opening rejects executable and credential-bearing URLs", () => {

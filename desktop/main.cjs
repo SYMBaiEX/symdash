@@ -23,6 +23,7 @@ const {
   isAuthNavigation,
   isInternalUrl,
   isSafeExternalUrl,
+  parseAuthCallback,
 } = require("./url-policy.cjs");
 const { readWindowState, writeWindowState } = require("./window-state.cjs");
 
@@ -43,6 +44,7 @@ const MAC_TITLEBAR_CSS =
 
 let mainWindow = null;
 let pendingDeepLink = null;
+let pendingAuthCallback = null;
 let showingOfflinePage = false;
 let appUrl;
 
@@ -78,6 +80,16 @@ function focusMainWindow() {
 }
 
 function openDeepLink(value) {
+  const authCallback = parseAuthCallback(value);
+  if (authCallback) {
+    pendingAuthCallback = authCallback;
+    if (app.isReady()) {
+      focusMainWindow();
+      deliverPendingAuthCallback();
+    }
+    return;
+  }
+
   const destination = deepLinkToAppUrl(value, appUrl);
   if (!destination) return;
 
@@ -89,6 +101,22 @@ function openDeepLink(value) {
   showingOfflinePage = false;
   void mainWindow.loadURL(destination);
   focusMainWindow();
+}
+
+function deliverPendingAuthCallback() {
+  if (
+    !pendingAuthCallback ||
+    !mainWindow ||
+    mainWindow.isDestroyed() ||
+    mainWindow.webContents.isLoadingMainFrame()
+  ) {
+    return;
+  }
+  mainWindow.webContents.send(
+    "spacecase:auth-callback",
+    pendingAuthCallback,
+  );
+  pendingAuthCallback = null;
 }
 
 function openExternal(value) {
@@ -190,13 +218,16 @@ function installNavigationPolicy(window) {
   window.webContents.on("will-navigate", (event, destination) => {
     if (
       isInternalUrl(destination, appUrl) ||
-      isAuthNavigation(destination) ||
       (showingOfflinePage && destination === OFFLINE_PAGE_URL)
     ) {
       return;
     }
 
     event.preventDefault();
+    if (isAuthNavigation(destination)) {
+      openExternal(destination);
+      return;
+    }
     openExternal(destination);
   });
 
@@ -361,6 +392,7 @@ function createMainWindow() {
   mainWindow.webContents.on("did-finish-load", () => {
     const currentUrl = mainWindow?.webContents.getURL() ?? "";
     if (isInternalUrl(currentUrl, appUrl)) showingOfflinePage = false;
+    deliverPendingAuthCallback();
   });
 
   mainWindow.on("close", () => {

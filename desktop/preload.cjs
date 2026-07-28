@@ -36,5 +36,28 @@ contextBridge.exposeInMainWorld(
     electronVersion: process.versions.electron,
     retry: () => ipcRenderer.send("spacecase:retry"),
     openInBrowser: () => ipcRenderer.send("spacecase:open-in-browser"),
+    onAuthCallback: (listener) => {
+      if (typeof listener !== "function") return () => {};
+      const handler = (_event, payload) => {
+        if (
+          payload &&
+          (typeof payload.code === "string" ||
+            typeof payload.error === "string")
+        ) {
+          listener(
+            Object.freeze({
+              code: typeof payload.code === "string" ? payload.code : null,
+              error: typeof payload.error === "string" ? payload.error : null,
+              errorDescription:
+                typeof payload.errorDescription === "string"
+                  ? payload.errorDescription
+                  : null,
+            }),
+          );
+        }
+      };
+      ipcRenderer.on("spacecase:auth-callback", handler);
+      return () => ipcRenderer.removeListener("spacecase:auth-callback", handler);
+    },
   }),
 );
