@@ -44,6 +44,7 @@ import type * as ledger from "../ledger.js";
 import type * as lib_access from "../lib/access.js";
 import type * as lib_agentContext from "../lib/agentContext.js";
 import type * as lib_ai from "../lib/ai.js";
+import type * as lib_aiRuntime from "../lib/aiRuntime.js";
 import type * as lib_crypto from "../lib/crypto.js";
 import type * as lib_email from "../lib/email.js";
 import type * as lib_integrationAuth from "../lib/integrationAuth.js";
@@ -133,6 +134,7 @@ declare const fullApi: ApiFromModules<{
   "lib/access": typeof lib_access;
   "lib/agentContext": typeof lib_agentContext;
   "lib/ai": typeof lib_ai;
+  "lib/aiRuntime": typeof lib_aiRuntime;
   "lib/crypto": typeof lib_crypto;
   "lib/email": typeof lib_email;
   "lib/integrationAuth": typeof lib_integrationAuth;
