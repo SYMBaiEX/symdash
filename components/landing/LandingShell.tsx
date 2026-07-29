@@ -10,11 +10,11 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 // ---------------------------------------------------------------------------
-// LandingShell — the shared chrome for the three signed-out marketing pages
-// (/, /about, /contact). A starfield void with ambient glow blobs, a brushed
-// top nav with a segmented tab switcher, and a viewport-locked frame whose
-// CONTENT scrolls internally (no page-level scroll). Auth-aware: the right side
-// of the nav swaps Sign in / Get started for "Command Center" once signed in.
+// LandingShell — the shared chrome for signed-out marketing and legal pages.
+// A starfield void with ambient glow blobs, a brushed top nav with a segmented
+// tab switcher, and a viewport-locked frame whose content scrolls internally.
+// Auth-aware: the right side of the nav swaps Sign in / Get started for
+// "Command Center" once signed in.
 //
 // The page itself is locked to h-dvh; each page passes its body as children and
 // is responsible for letting its own content scroll within `.landing-scroll`.
@@ -120,6 +120,22 @@ export function LandingShell({ children }: LandingShellProps) {
       >
         {children}
       </main>
+
+      <footer className="relative z-10 flex shrink-0 items-center justify-center gap-4 border-t border-border/30 px-4 py-2 text-[10px] text-muted-foreground">
+        <span>© 2026 SYMX Labs</span>
+        <Link
+          href="/privacy"
+          className="rounded-sm underline-offset-4 transition-colors hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          Privacy
+        </Link>
+        <Link
+          href="/terms"
+          className="rounded-sm underline-offset-4 transition-colors hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          Terms
+        </Link>
+      </footer>
     </div>
   );
 }

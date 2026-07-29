@@ -7,8 +7,10 @@ const publicRoutes = [
   { path: "/about", priority: 0.7 },
   { path: "/contact", priority: 0.7 },
   { path: "/download", priority: 0.9 },
+  { path: "/privacy", priority: 0.5 },
   { path: "/signin", priority: 0.4 },
   { path: "/signup", priority: 0.5 },
+  { path: "/terms", priority: 0.5 },
 ] as const;
 
 export default function sitemap(): MetadataRoute.Sitemap {
