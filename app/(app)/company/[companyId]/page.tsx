@@ -268,6 +268,7 @@ export default function CompanyPage() {
 
   const urlView = searchParams.get("view");
   const urlRoom = searchParams.get("room") as Id<"chatRooms"> | null;
+  const invalidUrlView = urlView !== null && !isCompanyView(urlView);
   const requestedView: CompanyView = isCompanyView(urlView) ? urlView : "room";
   const roleResolved = roleSummary !== undefined;
   const requestedViewAllowed =
@@ -277,6 +278,13 @@ export default function CompanyPage() {
       canManageAgents: canManageAgents ?? false,
     });
   const view: CompanyView = requestedViewAllowed ? requestedView : "room";
+
+  React.useEffect(() => {
+    if (!invalidUrlView) return;
+    const params = new URLSearchParams(searchParams.toString());
+    params.set("view", "room");
+    router.replace(`/company/${companyId}?${params.toString()}`);
+  }, [invalidUrlView, searchParams, router, companyId]);
 
   React.useEffect(() => {
     if (!roleResolved || requestedViewAllowed) return;
