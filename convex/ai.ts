@@ -3,13 +3,22 @@ import type { ActionCtx } from "./_generated/server";
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
-import { generateText, isStepCount, Output } from "ai";
+import { generateText, isStepCount, Output, ToolLoopAgent } from "ai";
 import { z } from "zod";
-import { chatModel, companyChatModel } from "./lib/ai";
+import { chatModel, companyChatModel, resolveModelId } from "./lib/ai";
+import {
+  companyAiRuntimeOptions,
+  gatewayProviderOptions,
+  privateTelemetry,
+} from "./lib/aiRuntime";
 import { buildAgentTools, type Teammate } from "./agentTools";
 import { buildFallbackPlan, ALL_ROLE_KEYS } from "./lib/planFallback";
 import { computeRewardScore, rewardToEconomy } from "./lib/scoring";
 import { buildSystemPrompt, estimateCostCents } from "./lib/agentContext";
+import {
+  stableChatToolOrder,
+  synthesisReadOnlyTools,
+} from "@/lib/ai-models";
 
 /**
  * AI runtime entry points.
@@ -109,12 +118,19 @@ export const generateCompanyPlan = action({
         `Risk tolerance: ${args.riskTolerance}\n\n` +
         "Draft the founding plan.";
 
+      const planModelId = resolveModelId();
       const result = await generateText({
-        model: chatModel(),
+        model: chatModel(planModelId),
         output: Output.object({ schema: companyPlanSchema }),
         instructions: system,
         prompt,
         maxRetries: 2,
+        providerOptions: gatewayProviderOptions(planModelId, {
+          functionId: "generate_company_plan",
+        }),
+        telemetry: privateTelemetry(ctx, {
+          functionId: "generate_company_plan",
+        }),
       });
       const object = result.output;
 
@@ -479,6 +495,12 @@ export const runTask = internalAction({
           prompt,
           maxRetries: 2,
           abortSignal: controller.signal,
+          ...companyAiRuntimeOptions(ctx, resolvedModel, {
+            functionId: "run_task",
+            companyId: company._id,
+            agentId: agent._id,
+            taskId: args.taskId,
+          }),
         });
         object = gen.output;
         usage = gen.usage;
@@ -896,13 +918,35 @@ export const replyToChat = internalAction({
         provider: agent.aiProvider,
         model: agent.model ?? undefined,
       });
-      const result = await generateText({
+      const availableToolNames = Object.keys(tools);
+      const toolOrder = stableChatToolOrder(availableToolNames);
+      const synthesisTools = synthesisReadOnlyTools(availableToolNames);
+      const runtime = companyAiRuntimeOptions(ctx, resolvedModel, {
+        functionId: "reply_to_chat",
+        companyId: company._id,
+        agentId: agent._id,
+      });
+      const loopAgent = new ToolLoopAgent({
+        id: "symdash-company-dm",
         model: resolvedModel.model,
         instructions: system,
-        messages,
         tools,
         stopWhen: isStepCount(12),
         maxRetries: 2,
+        toolOrder,
+        ...runtime,
+        prepareStep: ({ stepNumber }) => {
+          if (stepNumber < 8) return undefined;
+          return {
+            activeTools: synthesisTools,
+            toolOrder,
+            instructions:
+              `${system}\n\nSYNTHESIS MODE: You have completed eight tool-loop ` +
+              "steps. Do not take any new mutating action. You may only use the " +
+              "remaining read-only/status tools when essential; otherwise stop " +
+              "calling tools and deliver a concise final answer now.",
+          };
+        },
         onStepEnd: async ({ toolCalls, toolResults }) => {
           for (const call of toolCalls ?? []) {
             const res = (toolResults ?? []).find(
@@ -934,6 +978,7 @@ export const replyToChat = internalAction({
           }
         },
       });
+      const result = await loopAgent.generate({ messages });
 
       // AI SDK 7 aggregates every step in usage for complete ledger cost.
       const costCents = estimateCostCents(
@@ -1148,10 +1193,19 @@ export const replyInRoom = internalAction({
         provider: agent.aiProvider,
         model: agent.model ?? undefined,
       });
-      const result = await generateText({
+      const availableToolNames = Object.keys(tools);
+      const toolOrder = stableChatToolOrder(availableToolNames);
+      const synthesisTools = synthesisReadOnlyTools(availableToolNames);
+      const runtime = companyAiRuntimeOptions(ctx, resolvedModel, {
+        functionId: "reply_in_room",
+        companyId: company._id,
+        agentId: agent._id,
+        taskId: task?._id,
+      });
+      const loopAgent = new ToolLoopAgent({
+        id: "symdash-company-room",
         model: resolvedModel.model,
         instructions: system,
-        messages,
         tools,
         // 12 steps gives the advertised tool menu room to chain (search →
         // create_task → check status → answer) without runaway loops. If the
@@ -1159,6 +1213,20 @@ export const replyInRoom = internalAction({
         // operator always gets a closing line.
         stopWhen: isStepCount(12),
         maxRetries: 2,
+        toolOrder,
+        ...runtime,
+        prepareStep: ({ stepNumber }) => {
+          if (stepNumber < 8) return undefined;
+          return {
+            activeTools: synthesisTools,
+            toolOrder,
+            instructions:
+              `${system}\n\nSYNTHESIS MODE: You have completed eight tool-loop ` +
+              "steps. Do not take any new mutating action. You may only use the " +
+              "remaining read-only/status tools when essential; otherwise stop " +
+              "calling tools and deliver a concise final answer now.",
+          };
+        },
         onStepEnd: async ({ text, toolCalls, toolResults }) => {
           // Stream the agent's words as soon as a step produces them. A step
           // that both speaks AND calls tools (e.g. the opening "on it" line, or
@@ -1213,6 +1281,7 @@ export const replyInRoom = internalAction({
           }
         },
       });
+      const result = await loopAgent.generate({ messages });
 
       // AI SDK 7 aggregates every step in usage for complete ledger cost.
       const costCents = estimateCostCents(

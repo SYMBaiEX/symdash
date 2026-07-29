@@ -8,11 +8,15 @@ import {
   DEFAULT_AI_MODEL,
   DEFAULT_AI_PROVIDER,
   defaultModelForProvider,
+  gatewayFallbackModels,
   isAIProviderId,
   isModelForProvider,
   modelsForProvider,
   nativeModelId,
   normalizeModelForProvider,
+  operationalErrorData,
+  stableChatToolOrder,
+  synthesisReadOnlyTools,
 } from "../lib/ai-models.ts";
 
 test("every supported provider has a valid default and a non-empty model catalog", () => {
@@ -73,4 +77,54 @@ test("provider guards and native model ids are deterministic", () => {
   assert.equal(isAIProviderId("unknown"), false);
   assert.equal(nativeModelId("anthropic/claude-sonnet-4"), "claude-sonnet-4");
   assert.equal(nativeModelId("custom-model"), "custom-model");
+});
+
+test("Gateway fallback chains are deterministic and never repeat the primary", () => {
+  const primary = "anthropic/claude-sonnet-4";
+  const first = gatewayFallbackModels(primary);
+  const second = gatewayFallbackModels(primary);
+  assert.deepEqual(first, second);
+  assert.equal(first.includes(primary), false);
+  assert.ok(first.length >= 3);
+
+  const custom = gatewayFallbackModels("custom/private-model");
+  assert.equal(custom.includes("custom/private-model"), false);
+  assert.equal(new Set(custom).size, custom.length);
+});
+
+test("chat tool ordering and synthesis mode intersect the tools actually available", () => {
+  const available = [
+    "create_task",
+    "list_tasks",
+    "web_search",
+    "cancel_task",
+    "unknown_plugin_tool",
+  ];
+  assert.deepEqual(stableChatToolOrder(available), [
+    "list_tasks",
+    "web_search",
+    "create_task",
+    "cancel_task",
+  ]);
+  assert.deepEqual(synthesisReadOnlyTools(available), [
+    "list_tasks",
+    "web_search",
+  ]);
+  assert.equal(synthesisReadOnlyTools(available).includes("create_task"), false);
+  assert.equal(synthesisReadOnlyTools(available).includes("cancel_task"), false);
+});
+
+test("operational error telemetry never returns provider messages or secrets", () => {
+  class AuthenticationError extends Error {}
+  const secret = "sk-proj-super-secret";
+  const error = new AuthenticationError(
+    `Request failed for ${secret}: private prompt text`,
+  );
+  const sanitized = operationalErrorData(error);
+  assert.deepEqual(sanitized, {
+    errorClass: "AuthenticationError",
+    message: "authentication_failed",
+  });
+  assert.equal(JSON.stringify(sanitized).includes(secret), false);
+  assert.equal(JSON.stringify(sanitized).includes("private prompt"), false);
 });

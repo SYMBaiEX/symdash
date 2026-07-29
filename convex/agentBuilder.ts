@@ -27,6 +27,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
 import { generateText } from "ai";
 import { companyChatModel } from "./lib/ai";
+import { companyAiRuntimeOptions } from "./lib/aiRuntime";
 import { estimateCostCents } from "./lib/agentContext";
 import {
   getViewerId,
@@ -876,6 +877,10 @@ export const previewAgent = action({
         model: resolved.model,
         instructions: system,
         messages: [{ role: "user" as const, content: args.message }],
+        ...companyAiRuntimeOptions(ctx, resolved, {
+          functionId: "preview_agent",
+          companyId: args.companyId,
+        }),
       });
       return {
         text:

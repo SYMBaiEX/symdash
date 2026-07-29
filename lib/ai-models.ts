@@ -178,6 +178,130 @@ export const AI_MODELS: readonly AIModelOption[] = [
 export const DEFAULT_AI_PROVIDER: AIProviderId = "gateway";
 export const DEFAULT_AI_MODEL = "deepseek/deepseek-v4-flash";
 
+/**
+ * Cross-provider Gateway fallback order. Keep fast, broadly capable models
+ * first so transient provider failures degrade predictably without silently
+ * routing direct BYOK requests through the Gateway.
+ */
+export const GATEWAY_FALLBACK_MODEL_ORDER = [
+  "deepseek/deepseek-v4-flash",
+  "anthropic/claude-sonnet-4",
+  "openai/gpt-5-mini",
+  "google/gemini-3-flash",
+] as const;
+
+/** Stable tool order improves provider-side prompt-cache reuse. */
+export const CHAT_TOOL_ORDER = [
+  "list_tasks",
+  "get_task_status",
+  "list_approvals",
+  "list_workflows",
+  "get_weather",
+  "web_search",
+  "create_task",
+  "update_task",
+  "cancel_task",
+  "start_task",
+  "retry_task",
+  "reassign_task",
+  "decide_approval",
+  "create_artifact",
+  "trigger_workflow",
+  "handoff_to_teammate",
+] as const;
+
+/** Tools that cannot mutate SYMDash state and remain available for synthesis. */
+export const SYNTHESIS_READ_ONLY_TOOL_ORDER = [
+  "list_tasks",
+  "get_task_status",
+  "list_approvals",
+  "list_workflows",
+  "get_weather",
+  "web_search",
+] as const;
+
+export function gatewayFallbackModels(primaryModel: string): string[] {
+  return GATEWAY_FALLBACK_MODEL_ORDER.filter(
+    (model) => model !== primaryModel,
+  );
+}
+
+function intersectToolOrder(
+  availableTools: readonly string[],
+  preferredOrder: readonly string[],
+): string[] {
+  const available = new Set(availableTools);
+  return preferredOrder.filter((toolName) => available.has(toolName));
+}
+
+export function stableChatToolOrder(availableTools: readonly string[]): string[] {
+  return intersectToolOrder(availableTools, CHAT_TOOL_ORDER);
+}
+
+export function synthesisReadOnlyTools(
+  availableTools: readonly string[],
+): string[] {
+  return intersectToolOrder(availableTools, SYNTHESIS_READ_ONLY_TOOL_ORDER);
+}
+
+export interface OperationalErrorData {
+  errorClass: string;
+  message:
+    | "aborted"
+    | "authentication_failed"
+    | "invalid_request"
+    | "rate_limited"
+    | "timed_out"
+    | "provider_unavailable";
+}
+
+/**
+ * Reduce an arbitrary provider error to a fixed operational category. The raw
+ * message is deliberately never returned because it may contain prompt or key
+ * fragments supplied by an upstream provider.
+ */
+export function operationalErrorData(error: unknown): OperationalErrorData {
+  const rawClass =
+    error instanceof Error
+      ? error.constructor?.name
+      : typeof error === "object" && error !== null
+        ? error.constructor?.name
+        : typeof error;
+  const safeClass = String(rawClass || "UnknownError")
+    .replace(/[^A-Za-z0-9_.-]/g, "")
+    .slice(0, 80) || "UnknownError";
+  const lowerClass = safeClass.toLowerCase();
+  const errorClass =
+    lowerClass.includes("abort")
+      ? "AbortError"
+      : lowerClass.includes("auth") ||
+          lowerClass.includes("forbidden") ||
+          lowerClass.includes("permission")
+        ? "AuthenticationError"
+        : lowerClass.includes("rate")
+          ? "RateLimitError"
+          : lowerClass.includes("timeout")
+            ? "TimeoutError"
+            : lowerClass.includes("invalid") ||
+                lowerClass.includes("validation") ||
+                lowerClass.includes("schema")
+              ? "InvalidRequestError"
+              : "ProviderError";
+  const message =
+    errorClass === "AbortError"
+      ? "aborted"
+      : errorClass === "AuthenticationError"
+        ? "authentication_failed"
+        : errorClass === "RateLimitError"
+          ? "rate_limited"
+          : errorClass === "TimeoutError"
+            ? "timed_out"
+            : errorClass === "InvalidRequestError"
+          ? "invalid_request"
+          : "provider_unavailable";
+  return { errorClass, message };
+}
+
 export function isAIProviderId(value: unknown): value is AIProviderId {
   return (
     typeof value === "string" &&

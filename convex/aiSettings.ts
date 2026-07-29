@@ -14,6 +14,7 @@ import {
   now,
 } from "./lib/access";
 import { companyChatModel } from "./lib/ai";
+import { companyAiRuntimeOptions } from "./lib/aiRuntime";
 import {
   AI_PROVIDERS,
   DEFAULT_AI_MODEL,
@@ -212,6 +213,15 @@ export const testProvider = action({
           "You are a connectivity check. Follow the instruction exactly.",
         prompt: "Reply with the single word OK.",
         maxOutputTokens: 8,
+        ...companyAiRuntimeOptions(
+          ctx,
+          resolved,
+          {
+            functionId: "test_ai_provider",
+            companyId: args.companyId,
+          },
+          { includeFallbacks: false },
+        ),
       });
       return { ok: true, latencyMs: Date.now() - startedAt };
     } catch (error) {
