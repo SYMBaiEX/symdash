@@ -576,6 +576,10 @@ export function AgentChat() {
                 id="agent-chat-input"
                 ref={inputRef}
                 value={input}
+                autoCapitalize="sentences"
+                autoCorrect="on"
+                enterKeyHint="send"
+                spellCheck
                 onChange={(e) => {
                   setInput(e.target.value);
                   if (sendError) setSendError(false);

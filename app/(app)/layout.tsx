@@ -12,6 +12,7 @@ import { CommandMenu } from "@/components/shell/CommandMenu";
 import { TopBar } from "@/components/shell/TopBar";
 import { MobileNavDrawer, EdgeSwipeOpener } from "@/components/shell/MobileNavDrawer";
 import { MobileTabBar } from "@/components/shell/MobileTabBar";
+import { MobileViewportBridge } from "@/components/shell/MobileViewportBridge";
 import { AnnouncementBanner } from "@/components/shell/AnnouncementBanner";
 import { ApprovalsInbox } from "@/components/approvals/ApprovalsInbox";
 import { AgentChat } from "@/components/agents/AgentChat";
@@ -177,12 +178,13 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
             {/* Presence heartbeat — keeps the viewer marked online (renders null). */}
             <PresenceHeartbeat />
             <ShellRouteAnnouncer />
+            <MobileViewportBridge />
             {/*
               Root shell: full-viewport flex row.
               Starlight ambiance — faint ice-blue crown glow fading to deep charcoal.
             */}
             <div
-              className="relative flex h-dvh w-full overflow-hidden bg-background"
+              className="mobile-app-shell relative flex w-full overflow-hidden bg-background"
               style={{
                 background:
                   "radial-gradient(ellipse 90% 45% at 50% -5%, hsl(var(--primary)/0.09) 0%, transparent 70%), hsl(var(--background))",
@@ -226,7 +228,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
                   office canvas / scroll areas fill the remaining height and are
                   never hidden behind the fixed MobileTabBar.
                 */}
-                <div className="flex flex-1 min-h-0 overflow-hidden pb-[calc(4rem+env(safe-area-inset-bottom))] md:pb-0">
+                <div className="mobile-app-content flex flex-1 min-h-0 overflow-hidden pb-[calc(4rem+env(safe-area-inset-bottom))] md:pb-0">
                   {/* Page content — each page is responsible for its own panel /
                       sidebar. `min-h-0` + `min-w-0` let this flex child shrink
                       below its content so pages own their scroll instead of

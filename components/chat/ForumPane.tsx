@@ -373,6 +373,10 @@ function PostView({
         >
           <textarea
             value={draft}
+            autoCapitalize="sentences"
+            autoCorrect="on"
+            enterKeyHint="send"
+            spellCheck
             onChange={(e) => setDraft(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === "Enter" && !e.shiftKey) {

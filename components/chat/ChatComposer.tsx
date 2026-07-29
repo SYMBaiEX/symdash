@@ -317,6 +317,10 @@ export function ChatComposer({
           value={value}
           disabled={disabled}
           autoFocus={autoFocus}
+          autoCapitalize="sentences"
+          autoCorrect="on"
+          enterKeyHint="send"
+          spellCheck
           placeholder={disabled ? "Linking comms…" : placeholder}
           onChange={(e) => {
             setValue(e.target.value);

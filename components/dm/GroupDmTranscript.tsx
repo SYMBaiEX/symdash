@@ -626,6 +626,10 @@ export function GroupDmTranscript({
           <textarea
             ref={taRef}
             value={draft}
+            autoCapitalize="sentences"
+            autoCorrect="on"
+            enterKeyHint="send"
+            spellCheck
             onChange={(e) => {
               setDraft(e.target.value);
               if (e.target.value.trim()) typing.ping();

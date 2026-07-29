@@ -543,3 +543,41 @@ html[data-reduce-motion="true"] *::after {
   transition-duration: 0.001ms !important;
   scroll-behavior: auto !important;
 }
+
+/*
+ * Mobile app ergonomics:
+ * - iOS zooms the page when a focused form control renders below 16px.
+ * - The authenticated shell follows VisualViewport while the keyboard is open.
+ * - Bottom navigation yields to the keyboard/composer instead of stacking above it.
+ */
+.mobile-app-shell {
+  height: var(--app-viewport-height, 100dvh);
+}
+
+.mobile-bottom-dock {
+  transition:
+    transform var(--dur-fast) var(--ease-exit),
+    opacity var(--dur-fast) var(--ease-exit);
+}
+
+@media (max-width: 767px) {
+  input:not([type="button"]):not([type="checkbox"]):not([type="color"]):not([type="file"]):not([type="hidden"]):not([type="radio"]):not([type="range"]):not([type="reset"]):not([type="submit"]),
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+
+  .mobile-app-shell {
+    overscroll-behavior: none;
+  }
+
+  html[data-mobile-input-active="true"] .mobile-app-content {
+    padding-bottom: 0;
+  }
+
+  html[data-mobile-input-active="true"] .mobile-bottom-dock {
+    pointer-events: none;
+    opacity: 0;
+    transform: translateY(100%);
+  }
+}

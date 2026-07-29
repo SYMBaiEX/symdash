@@ -399,7 +399,7 @@ export function MobileTabBar() {
         aria-label={companyId ? "Company navigation" : "Primary navigation"}
         style={SAFE_AREA_STYLE}
         className={cn(
-          "brushed fixed inset-x-0 bottom-0 z-[var(--z-chrome)] flex h-[calc(4rem+env(safe-area-inset-bottom))] items-stretch gap-0.5 border-t border-border/55 px-2 pt-1 md:hidden",
+          "mobile-bottom-dock brushed fixed inset-x-0 bottom-0 z-[var(--z-chrome)] flex h-[calc(4rem+env(safe-area-inset-bottom))] items-stretch gap-0.5 border-t border-border/55 px-2 pt-1 md:hidden",
           "shadow-[0_-10px_35px_-20px_rgba(0,0,0,0.95)] backdrop-blur-xl",
           navDrawerOpen && "pointer-events-none opacity-0",
         )}
