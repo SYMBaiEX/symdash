@@ -18,7 +18,7 @@ import { Textarea } from "@/components/ui/textarea";
 // glass-inset field idioms.
 // ---------------------------------------------------------------------------
 
-const CONTACT_EMAIL = "hello@spacecase.app";
+const CONTACT_EMAIL = "hello@symdash.com";
 
 export function ContactForm() {
   const [name, setName] = React.useState("");
@@ -34,7 +34,7 @@ export function ContactForm() {
     // pre-filled. We deliberately do NOT claim the message was sent: if no mail
     // client picks up the mailto, nothing went anywhere.
     const subject = encodeURIComponent(
-      name ? `Space Case — message from ${name}` : "Space Case — hello",
+      name ? `SYMDash — message from ${name}` : "SYMDash — hello",
     );
     const body = encodeURIComponent(
       `${message}\n\n— ${name || "A space cowboy"}${email ? ` (${email})` : ""}`,

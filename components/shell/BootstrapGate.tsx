@@ -12,7 +12,7 @@ import { Button } from "@/components/ui/button";
 // Full-screen branded loader
 // ---------------------------------------------------------------------------
 
-function SpaceCaseLoader() {
+function SYMDashLoader() {
   return (
     <div className="fixed inset-0 z-[200] flex flex-col items-center justify-center bg-background">
       {/* Starfield-like subtle radial gradient overlay */}
@@ -31,7 +31,7 @@ function SpaceCaseLoader() {
 
         <div className="flex flex-col items-center gap-1.5 text-center">
           <h1 className="font-heading text-2xl font-bold tracking-tight text-glow">
-            Space Case
+            SYMDash
           </h1>
           <p className="text-sm text-muted-foreground">
             Initializing your command center&hellip;
@@ -88,7 +88,7 @@ export function BootstrapGate({ children }: { children: React.ReactNode }) {
   }, [bootstrap]);
 
   if (viewer === undefined || (viewer === null && !bootstrapDone)) {
-    return <SpaceCaseLoader />;
+    return <SYMDashLoader />;
   }
 
   if (viewer === null || bootstrapError) {
@@ -100,7 +100,7 @@ export function BootstrapGate({ children }: { children: React.ReactNode }) {
             We couldn&apos;t open your command center
           </h1>
           <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-            Your session is valid, but the Space Case profile bootstrap did not
+            Your session is valid, but the SYMDash profile bootstrap did not
             finish. Retry now or sign in again.
           </p>
           <div className="mt-5 grid grid-cols-2 gap-2">

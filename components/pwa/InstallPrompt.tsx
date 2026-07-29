@@ -37,7 +37,7 @@ export function InstallPrompt() {
   useEffect(() => {
     // The Electron build is already installed and exposes this frozen marker
     // from its sandboxed preload. Never offer to install a second PWA shell.
-    if (window.spacecaseDesktop?.isDesktop) return;
+    if (window.symdashDesktop?.isDesktop) return;
     if (isStandalone() || dismissedRecently()) return;
 
     if (isIOS()) {
@@ -93,7 +93,7 @@ export function InstallPrompt() {
     <div
       role="dialog"
       aria-modal="false"
-      aria-label="Install Space Case"
+      aria-label="Install SYMDash"
       className={cn(
         "fixed inset-x-0 bottom-0 z-[9998] mx-auto mb-[max(1rem,env(safe-area-inset-bottom))]",
         "w-[min(28rem,calc(100%-1.5rem))]",
@@ -121,7 +121,7 @@ export function InstallPrompt() {
         />
         <div className="min-w-0">
           <p className="text-sm font-semibold text-foreground">
-            Install Space Case
+            Install SYMDash
           </p>
           {showIOS ? (
             <p className="mt-1 text-xs leading-relaxed text-muted-foreground">

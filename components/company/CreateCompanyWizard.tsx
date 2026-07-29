@@ -334,7 +334,7 @@ export function CreateCompanyWizard({
               id="server-name-hint"
               className="text-[11px] text-muted-foreground/70"
             >
-              This is how your server shows up across Space Case.
+              This is how your server shows up across SYMDash.
             </p>
           </div>
 

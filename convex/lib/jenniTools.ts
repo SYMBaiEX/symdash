@@ -22,7 +22,7 @@ export function buildJenniTools(ctx: ActionCtx, userId: Id<"users">): ToolSet {
 
     list_my_servers: tool({
       description:
-        "List the Space Case servers THIS person is a member of. Use when they ask about their servers — which communities/teams they're in.",
+        "List the SYMDash servers THIS person is a member of. Use when they ask about their servers — which communities/teams they're in.",
       inputSchema: z.object({}),
       execute: async () => {
         const servers = await ctx.runQuery(internal.jenni.listUserCompanies, {

@@ -1,4 +1,4 @@
-# Space Case 🤠🚀
+# SYMDash 🤠🚀
 
 An **AI command center, company simulator, and agent-orchestration platform** that feels like a premium iPad-native management game crossed with a serious ops tool. Create AI-run companies, approve integrations, and watch your agents do real work inside a living office — space cowboys meet space pirates meet AI factory ops.
 
@@ -53,15 +53,16 @@ Seed reference data: `npx convex run seed:seedCatalog`
 ## Desktop apps
 
 The installable macOS and Windows client lives in `desktop/`. It uses Electron
-as a hardened native shell around the same deployed Space Case application, so
+as a hardened native shell around the same deployed SYMDash application, so
 chat, voice, auth, workflows, and Convex realtime state stay linked to the web
 product rather than branching into a second frontend.
 
 ```bash
 pnpm desktop:test       # desktop policy/state regression tests
-pnpm desktop:dev        # open the verified live Space Case origin
+pnpm desktop:dev        # open the verified live SYMDash origin
 pnpm desktop:dist:mac   # universal macOS DMG + ZIP
 pnpm desktop:dist:win   # Windows x64 + ARM64 NSIS installers (run on Windows)
+pnpm desktop:dist:win:store # Microsoft Store x64 + ARM64 AppX packages
 ```
 
 See [`desktop/README.md`](desktop/README.md) for local-origin development,

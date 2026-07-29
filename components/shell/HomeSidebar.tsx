@@ -90,7 +90,7 @@ export function HomeSidebar({ className }: { className?: string }) {
             Home
           </span>
           <span className="mt-0.5 block text-[10px] uppercase tracking-[0.16em] text-muted-foreground/70">
-            Space Case
+            SYMDash
           </span>
         </span>
       </header>

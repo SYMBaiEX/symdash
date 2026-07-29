@@ -70,7 +70,7 @@ function isSafeExternalUrl(value) {
 function deepLinkToAppUrl(value, appUrl) {
   const target = parseUrl(value);
   const app = parseUrl(appUrl);
-  if (!target || !app || target.protocol !== "spacecase:") return null;
+  if (!target || !app || target.protocol !== "symdash:") return null;
   if (target.username || target.password) return null;
 
   const hostSegment = target.hostname
@@ -91,7 +91,7 @@ function parseAuthCallback(value) {
   const target = parseUrl(value);
   if (
     !target ||
-    target.protocol !== "spacecase:" ||
+    target.protocol !== "symdash:" ||
     target.hostname !== "auth" ||
     target.pathname !== "/callback" ||
     target.username ||
@@ -114,7 +114,7 @@ function findDeepLink(argv) {
   return argv.find(
     (argument) =>
       typeof argument === "string" &&
-      argument.toLowerCase().startsWith("spacecase:"),
+      argument.toLowerCase().startsWith("symdash:"),
   );
 }
 

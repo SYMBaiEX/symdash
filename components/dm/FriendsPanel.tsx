@@ -470,7 +470,7 @@ function AddFriend() {
               <ProfileIdentity
                 user={u}
                 now={now}
-                detail={u.username ? `@${u.username}` : "Space Case member"}
+                detail={u.username ? `@${u.username}` : "SYMDash member"}
               />
               {u.friendStatus === "friends" ? (
                 <span className="text-[11px] font-medium text-emerald-400">Friends</span>

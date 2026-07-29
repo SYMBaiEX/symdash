@@ -106,7 +106,7 @@ export function ServerHome() {
         <div className="min-w-0">
           <span className="inline-flex items-center gap-2 text-[11px] font-medium uppercase tracking-[0.18em] text-primary/80">
             <Lucide.Satellite aria-hidden className="size-3.5" />
-            Space Case
+            SYMDash
           </span>
           <h1 className="mt-1.5 font-heading text-3xl font-bold tracking-tight text-foreground sm:text-4xl">
             Your servers

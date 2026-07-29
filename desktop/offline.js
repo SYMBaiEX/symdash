@@ -7,12 +7,12 @@ const status = document.querySelector("#status");
 retryButton?.addEventListener("click", () => {
   retryButton.disabled = true;
   status.textContent = "Reconnecting…";
-  window.spacecaseDesktop?.retry();
+  window.symdashDesktop?.retry();
   window.setTimeout(() => {
     retryButton.disabled = false;
   }, 2500);
 });
 
 browserButton?.addEventListener("click", () => {
-  window.spacecaseDesktop?.openInBrowser();
+  window.symdashDesktop?.openInBrowser();
 });

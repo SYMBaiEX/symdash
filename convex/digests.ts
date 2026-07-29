@@ -113,7 +113,7 @@ function renderDigestEmail(
     )
     .join("");
   return `<div style="font-family:system-ui,sans-serif;background:#0b0f17;color:#ddd;padding:24px;">
-    <h2 style="color:#fff;margin:0 0 12px;">Your Space Case digest</h2>
+    <h2 style="color:#fff;margin:0 0 12px;">Your SYMDash digest</h2>
     <p style="color:#999;margin:0 0 16px;">You have ${items.length} unread notification${items.length === 1 ? "" : "s"}.</p>
     <table style="width:100%;border-collapse:collapse;">${rows}</table>
   </div>`;
@@ -136,7 +136,7 @@ export const sendDigests = internalAction({
       if (unread.length > 0) {
         await sendEmail({
           to: r.email,
-          subject: `You have ${unread.length} unread notification${unread.length === 1 ? "" : "s"} on Space Case`,
+          subject: `You have ${unread.length} unread notification${unread.length === 1 ? "" : "s"} on SYMDash`,
           html: renderDigestEmail(unread),
         });
         sent += 1;

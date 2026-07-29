@@ -33,7 +33,7 @@ export const SETTINGS_SECTIONS: SettingsSectionMeta[] = [
     key: "profile",
     label: "Profile",
     hint: "Public identity",
-    blurb: "Your display name and avatar across Space Case.",
+    blurb: "Your display name and avatar across SYMDash.",
     icon: Lucide.User,
   },
   {

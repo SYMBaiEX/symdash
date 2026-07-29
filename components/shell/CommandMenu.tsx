@@ -484,7 +484,7 @@ export function CommandMenu() {
       {/* Footer hint */}
       <div className="flex items-center gap-3 border-t border-border/40 px-3 py-2 text-[11px] text-muted-foreground">
         <Rocket className="size-3 text-primary/60" />
-        <span>Space Case Command</span>
+        <span>SYMDash Command</span>
         <span className="ml-auto opacity-60">
           ↑↓ navigate · ↵ select · esc close
         </span>

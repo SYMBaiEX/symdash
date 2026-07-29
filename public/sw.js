@@ -1,4 +1,4 @@
-/* Space Case service worker.
+/* SYMDash service worker.
  *
  * Scope: app shell offline support + web push. Deliberately conservative — it
  * NEVER touches Convex (realtime WebSocket / HTTP), auth, the AI gateway, or
@@ -12,8 +12,8 @@
  * placeholder; do NOT rely on bumping it by hand.
  */
 const CACHE_VERSION = "dev";
-const PRECACHE = `spacecase-precache-${CACHE_VERSION}`;
-const RUNTIME = `spacecase-runtime-${CACHE_VERSION}`;
+const PRECACHE = `symdash-precache-${CACHE_VERSION}`;
+const RUNTIME = `symdash-runtime-${CACHE_VERSION}`;
 const OFFLINE_URL = "/offline.html";
 
 // On localhost we keep push working but DON'T intercept fetches, so the runtime
@@ -173,10 +173,10 @@ self.addEventListener("push", (event) => {
   try {
     payload = event.data ? event.data.json() : {};
   } catch {
-    payload = { title: "Space Case", body: event.data?.text() ?? "" };
+    payload = { title: "SYMDash", body: event.data?.text() ?? "" };
   }
 
-  const title = payload.title || "Space Case";
+  const title = payload.title || "SYMDash";
   const options = {
     body: payload.body || "",
     icon: payload.icon || "/icon-192.png",

@@ -8,7 +8,7 @@ import { toast } from "sonner";
 function restoreConvexAuthVerifier(verifier: string) {
   const deploymentUrl = process.env.NEXT_PUBLIC_CONVEX_URL;
   if (!deploymentUrl) {
-    throw new Error("The Space Case authentication service is unavailable.");
+    throw new Error("The SYMDash authentication service is unavailable.");
   }
   const storageNamespace = deploymentUrl.replace(/[^a-zA-Z0-9]/g, "");
   window.localStorage.setItem(
@@ -27,12 +27,12 @@ export function DesktopRuntimeBridge() {
   const { signIn } = useAuthActions();
 
   useEffect(() => {
-    const desktop = window.spacecaseDesktop;
+    const desktop = window.symdashDesktop;
     if (!desktop?.isDesktop) return;
 
     const root = document.documentElement;
-    root.dataset.spacecaseDesktop = "true";
-    root.dataset.spacecasePlatform = desktop.platform;
+    root.dataset.symdashDesktop = "true";
+    root.dataset.symdashPlatform = desktop.platform;
 
     let handlingCallback = false;
     const unsubscribe = desktop.onAuthCallback(async (payload) => {
@@ -40,7 +40,7 @@ export function DesktopRuntimeBridge() {
       if (payload.error || !payload.code || !payload.verifier) {
         toast.error(
           payload.errorDescription ||
-            "Google sign-in expired. Please start it again from Space Case.",
+            "Google sign-in expired. Please start it again from SYMDash.",
         );
         return;
       }
@@ -68,8 +68,8 @@ export function DesktopRuntimeBridge() {
 
     return () => {
       unsubscribe();
-      delete root.dataset.spacecaseDesktop;
-      delete root.dataset.spacecasePlatform;
+      delete root.dataset.symdashDesktop;
+      delete root.dataset.symdashPlatform;
     };
   }, [router, signIn]);
 

@@ -215,7 +215,7 @@ export function ProfileSection() {
       <SettingsCardHead
         icon={Lucide.User}
         title="Profile"
-        description="Your public identity across Space Case"
+        description="Your public identity across SYMDash"
       />
       <SettingsCardBody>
         {viewer === undefined ? (

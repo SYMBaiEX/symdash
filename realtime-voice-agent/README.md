@@ -1,9 +1,9 @@
-# Space Case — Realtime Voice Agent Worker
+# SYMDash — Realtime Voice Agent Worker
 
-A Cloudflare Worker that joins a Space Case RealtimeKit call as a voice agent and
+A Cloudflare Worker that joins a SYMDash RealtimeKit call as a voice agent and
 **speaks** the agent's replies via **Workers AI TTS**.
 
-This is a **speak-only** bot. All the smart parts live in the Space Case app +
+This is a **speak-only** bot. All the smart parts live in the SYMDash app +
 Convex:
 
 - **Wake word** (`"hey <agent>"`) is detected client-side in `VoiceProvider`
@@ -64,7 +64,7 @@ npx wrangler deploy
 ```
 
 `wrangler deploy` prints the Worker URL, e.g.
-`https://spacecase-realtime-voice-agent.<subdomain>.workers.dev`.
+`https://symdash-realtime-voice-agent.<subdomain>.workers.dev`.
 
 ## Wire it to Convex
 
@@ -72,7 +72,7 @@ Set these on the **Convex** deployment (prod) so the app starts using the Worker
 (until they're set, voice is a no-op and replies are chat-only):
 
 ```bash
-npx convex env set VOICE_AGENT_WORKER_URL    https://spacecase-realtime-voice-agent.<subdomain>.workers.dev
+npx convex env set VOICE_AGENT_WORKER_URL    https://symdash-realtime-voice-agent.<subdomain>.workers.dev
 npx convex env set VOICE_AGENT_WORKER_SECRET <same value as WORKER_SHARED_SECRET>
 ```
 

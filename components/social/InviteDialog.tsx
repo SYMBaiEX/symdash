@@ -316,15 +316,15 @@ function InviteBody({ companyId }: { companyId: Id<"companies"> }) {
   const share = React.useCallback(async () => {
     if (!displayCode) return;
     const shareUrl = inviteUrl(displayCode);
-    const serverName = company?.name ?? "Space Case";
+    const serverName = company?.name ?? "SYMDash";
     if (typeof navigator.share !== "function") {
       await copy();
       return;
     }
     try {
       await navigator.share({
-        title: `Join ${serverName} on Space Case`,
-        text: `Come join ${serverName} on Space Case.`,
+        title: `Join ${serverName} on SYMDash`,
+        text: `Come join ${serverName} on SYMDash.`,
         url: shareUrl,
       });
       toast.success("Invite shared");

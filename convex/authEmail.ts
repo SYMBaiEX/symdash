@@ -20,12 +20,12 @@ function renderCodeEmail(options: {
 }): { subject: string; html: string; text: string } {
   const reset = options.purpose === "reset";
   const subject = reset
-    ? "Reset your Space Case password"
-    : "Verify your Space Case email";
+    ? "Reset your SYMDash password"
+    : "Verify your SYMDash email";
   const heading = reset ? "Reset your password" : "Verify your email";
   const intro = reset
-    ? "Use this one-time code to choose a new Space Case password."
-    : "Use this one-time code to finish creating your Space Case account.";
+    ? "Use this one-time code to choose a new SYMDash password."
+    : "Use this one-time code to finish creating your SYMDash account.";
 
   return {
     subject,
@@ -33,7 +33,7 @@ function renderCodeEmail(options: {
 <html>
   <body style="margin:0;background:#0a0c12;color:#e7ebf3;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
     <div style="max-width:480px;margin:0 auto;padding:40px 24px;">
-      <p style="margin:0 0 10px;text-align:center;font-size:12px;letter-spacing:2px;text-transform:uppercase;color:#8b93a7;">Space Case</p>
+      <p style="margin:0 0 10px;text-align:center;font-size:12px;letter-spacing:2px;text-transform:uppercase;color:#8b93a7;">SYMDash</p>
       <div style="background:#11141d;border:1px solid #232838;border-radius:20px;padding:32px 28px;text-align:center;">
         <h1 style="margin:0 0 12px;font-size:24px;color:#f3f6fc;">${heading}</h1>
         <p style="margin:0 0 24px;font-size:14px;line-height:1.6;color:#a6adc0;">${intro}</p>
@@ -48,14 +48,14 @@ function renderCodeEmail(options: {
 }
 
 function codeProvider(
-  id: "spacecase-verify" | "spacecase-reset",
+  id: "symdash-verify" | "symdash-reset",
   purpose: "verify" | "reset",
 ): EmailConfig {
   return {
     id,
     type: "email",
-    name: purpose === "reset" ? "Space Case password reset" : "Space Case email verification",
-    from: process.env.INVITE_FROM_EMAIL || "Space Case <onboarding@resend.dev>",
+    name: purpose === "reset" ? "SYMDash password reset" : "SYMDash email verification",
+    from: process.env.INVITE_FROM_EMAIL || "SYMDash <onboarding@resend.dev>",
     maxAge: CODE_TTL_SECONDS,
     generateVerificationToken: () =>
       generateRandomString(secureRandom, DIGITS, 8),
@@ -76,12 +76,12 @@ function codeProvider(
   };
 }
 
-export const SpaceCaseVerificationCode = codeProvider(
-  "spacecase-verify",
+export const SYMDashVerificationCode = codeProvider(
+  "symdash-verify",
   "verify",
 );
 
-export const SpaceCasePasswordResetCode = codeProvider(
-  "spacecase-reset",
+export const SYMDashPasswordResetCode = codeProvider(
+  "symdash-reset",
   "reset",
 );

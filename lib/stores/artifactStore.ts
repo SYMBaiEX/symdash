@@ -49,7 +49,7 @@ export const useArtifactStore = create<ArtifactState>()(
       setPanelWidth: (w) => set({ panelWidth: clampWidth(w) }),
     }),
     {
-      name: "spacecase:artifacts",
+      name: "symdash:artifacts",
       storage: ssrSafeStorage<{ panelWidth: number }>(),
       // Only the panel width is durable; open/activeId reset each session.
       partialize: (s) => ({ panelWidth: s.panelWidth }),

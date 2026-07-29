@@ -7,9 +7,9 @@ import {
 } from "@cloudflare/realtime-agents";
 
 /**
- * Space Case — Realtime Voice Agent Worker.
+ * SYMDash — Realtime Voice Agent Worker.
  *
- * A "speak-only" voice bot. The Space Case app + Convex own everything smart:
+ * A "speak-only" voice bot. The SYMDash app + Convex own everything smart:
  * wake-word detection ("hey <agent>"), the agent's brain (room AI loop), the
  * Siri overlay, and the chat reply. When a reply is finalized, Convex
  * (`voiceAgents.speakViaWorker`) mints a RealtimeKit participant token for

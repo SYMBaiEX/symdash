@@ -4,7 +4,7 @@ import { AuthForm } from "@/components/auth/AuthForm";
 
 export const metadata: Metadata = {
   title: "Reset password",
-  description: "Set a new password for your Space Case account.",
+  description: "Set a new password for your SYMDash account.",
 };
 
 export default function ResetPasswordPage() {

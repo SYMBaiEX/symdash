@@ -18,17 +18,17 @@ test("packaged builds always resolve to the verified production origin", () => {
   assert.equal(
     resolveAppUrl({
       isPackaged: true,
-      environment: { SPACECASE_APP_URL: "http://malicious.test" },
+      environment: { SYMDASH_APP_URL: "http://malicious.test" },
     }),
     PRODUCTION_APP_URL,
   );
 });
 
-test("development builds may target a local Space Case server", () => {
+test("development builds may target a local SYMDash server", () => {
   assert.equal(
     resolveAppUrl({
       isPackaged: false,
-      environment: { SPACECASE_APP_URL: "http://localhost:3000/" },
+      environment: { SYMDASH_APP_URL: "http://localhost:3000/" },
     }),
     "http://localhost:3000",
   );
@@ -36,18 +36,18 @@ test("development builds may target a local Space Case server", () => {
 
 test("internal navigation requires an exact origin match", () => {
   assert.equal(
-    isInternalUrl("https://spacecase-one.vercel.app/dms", PRODUCTION_APP_URL),
+    isInternalUrl("https://symdash.com/dms", PRODUCTION_APP_URL),
     true,
   );
   assert.equal(
     isInternalUrl(
-      "https://spacecase-one.vercel.app.attacker.test/dms",
+      "https://symdash.com.attacker.test/dms",
       PRODUCTION_APP_URL,
     ),
     false,
   );
   assert.equal(
-    isInternalUrl("http://spacecase-one.vercel.app/dms", PRODUCTION_APP_URL),
+    isInternalUrl("http://symdash.com/dms", PRODUCTION_APP_URL),
     false,
   );
 });
@@ -75,10 +75,10 @@ test("only explicit Convex and Google identity URLs are recognized", () => {
   assert.equal(isAuthNavigation("http://accounts.google.com/login"), false);
 });
 
-test("desktop captures the verifier only from a Space Case OAuth start", () => {
+test("desktop captures the verifier only from a SYMDash OAuth start", () => {
   assert.equal(
     authVerifierFromNavigation(
-      "https://quirky-condor-196.convex.site/api/auth/signin/google?code=verifier-id&redirectTo=spacecase%3A%2F%2Fauth%2Fcallback",
+      "https://quirky-condor-196.convex.site/api/auth/signin/google?code=verifier-id&redirectTo=symdash%3A%2F%2Fauth%2Fcallback",
     ),
     "verifier-id",
   );
@@ -98,7 +98,7 @@ test("desktop captures the verifier only from a Space Case OAuth start", () => {
 
 test("desktop auth callbacks expose only the OAuth result", () => {
   assert.deepEqual(
-    parseAuthCallback("spacecase://auth/callback?code=one-time-code"),
+    parseAuthCallback("symdash://auth/callback?code=one-time-code"),
     {
       code: "one-time-code",
       error: null,
@@ -107,7 +107,7 @@ test("desktop auth callbacks expose only the OAuth result", () => {
   );
   assert.deepEqual(
     parseAuthCallback(
-      "spacecase://auth/callback?error=access_denied&error_description=Cancelled",
+      "symdash://auth/callback?error=access_denied&error_description=Cancelled",
     ),
     {
       code: null,
@@ -115,28 +115,28 @@ test("desktop auth callbacks expose only the OAuth result", () => {
       errorDescription: "Cancelled",
     },
   );
-  assert.equal(parseAuthCallback("spacecase://invite/code?code=secret"), null);
-  assert.equal(parseAuthCallback("spacecase://auth/callback"), null);
+  assert.equal(parseAuthCallback("symdash://invite/code?code=secret"), null);
+  assert.equal(parseAuthCallback("symdash://auth/callback"), null);
 });
 
 test("external opening rejects executable and credential-bearing URLs", () => {
   assert.equal(isSafeExternalUrl("https://example.com/docs"), true);
-  assert.equal(isSafeExternalUrl("mailto:hello@spacecase.app"), true);
+  assert.equal(isSafeExternalUrl("mailto:hello@symdash.com"), true);
   assert.equal(isSafeExternalUrl("file:///etc/passwd"), false);
   assert.equal(isSafeExternalUrl("javascript:alert(1)"), false);
   assert.equal(isSafeExternalUrl("https://user:pass@example.com"), false);
 });
 
-test("spacecase deep links map to routes on the configured app origin", () => {
+test("symdash deep links map to routes on the configured app origin", () => {
   assert.equal(
     deepLinkToAppUrl(
-      "spacecase://invite/abc123?source=email#join",
+      "symdash://invite/abc123?source=email#join",
       PRODUCTION_APP_URL,
     ),
     `${PRODUCTION_APP_URL}/invite/abc123?source=email#join`,
   );
   assert.equal(
-    deepLinkToAppUrl("spacecase:///command-center", PRODUCTION_APP_URL),
+    deepLinkToAppUrl("symdash:///command-center", PRODUCTION_APP_URL),
     `${PRODUCTION_APP_URL}/command-center`,
   );
   assert.equal(
@@ -147,8 +147,8 @@ test("spacecase deep links map to routes on the configured app origin", () => {
 
 test("findDeepLink ignores unrelated process arguments", () => {
   assert.equal(
-    findDeepLink(["Space Case.exe", "--flag", "spacecase://dms"]),
-    "spacecase://dms",
+    findDeepLink(["SYMDash.exe", "--flag", "symdash://dms"]),
+    "symdash://dms",
   );
-  assert.equal(findDeepLink(["Space Case.exe", "--flag"]), undefined);
+  assert.equal(findDeepLink(["SYMDash.exe", "--flag"]), undefined);
 });

@@ -92,7 +92,7 @@ export function AccountSection() {
                   Password &amp; sign-in providers
                 </p>
                 <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                  Credentials and sessions are managed by the Space Case
+                  Credentials and sessions are managed by the SYMDash
                   backend. Use the sign-in screen to reset your password.
                 </p>
               </div>
@@ -123,7 +123,7 @@ export function AccountSection() {
               onClick={handleSignOut}
               disabled={isPending}
               aria-busy={isPending}
-              aria-label="Sign out of Space Case"
+              aria-label="Sign out of SYMDash"
               className="h-11 shrink-0 gap-2 rounded-xl border-destructive/30 px-4 text-destructive hover:border-destructive/50 hover:bg-destructive/10 hover:text-destructive sm:h-9"
             >
               {isPending ? (

@@ -20,7 +20,7 @@ import { internal } from "./_generated/api";
 const PUBLIC_KEY =
   process.env.VAPID_PUBLIC_KEY ?? process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY;
 const PRIVATE_KEY = process.env.VAPID_PRIVATE_KEY;
-const SUBJECT = process.env.VAPID_SUBJECT ?? "mailto:notifications@spacecase.app";
+const SUBJECT = process.env.VAPID_SUBJECT ?? "mailto:notifications@symdash.com";
 
 let configured = false;
 function ensureConfigured(): boolean {

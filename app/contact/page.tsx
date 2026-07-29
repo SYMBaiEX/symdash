@@ -11,7 +11,7 @@ import { ContactForm } from "@/components/landing/ContactForm";
 // success state). Viewport-locked by the shared LandingShell, scrolls within.
 // ---------------------------------------------------------------------------
 
-const CONTACT_EMAIL = "hello@spacecase.app";
+const CONTACT_EMAIL = "hello@symdash.com";
 
 export default function ContactPage() {
   const prefersReducedMotion = useReducedMotion();

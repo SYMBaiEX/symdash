@@ -219,7 +219,7 @@ export function CompanyRail() {
         {expanded ? (
           <div className="mb-0.5 flex items-center gap-2 px-1.5">
             <span className="flex-1 truncate text-sm font-semibold tracking-tight text-foreground">
-              Space Case
+              SYMDash
             </span>
             <button
               type="button"

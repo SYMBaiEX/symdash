@@ -174,7 +174,7 @@ export function JenniAdminSection() {
                 <Input
                   value={form.tagline}
                   onChange={(e) => set({ tagline: e.target.value })}
-                  placeholder="Space Case assistant"
+                  placeholder="SYMDash assistant"
                 />
               </Field>
               <Field label="Model (blank = default)">
@@ -246,7 +246,7 @@ export function JenniAdminSection() {
                 value={form.systemPrompt}
                 onChange={(e) => set({ systemPrompt: e.target.value })}
                 rows={6}
-                placeholder="You are Jenni, the Space Case assistant…"
+                placeholder="You are Jenni, the SYMDash assistant…"
               />
             </Field>
           </fieldset>

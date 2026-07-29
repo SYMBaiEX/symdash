@@ -9,7 +9,7 @@
  *
  * Env:
  *  - RESEND_API_KEY    — Resend secret (required to actually send).
- *  - INVITE_FROM_EMAIL — "From" header, e.g. `Space Case <onboarding@resend.dev>`.
+ *  - INVITE_FROM_EMAIL — "From" header, e.g. `SYMDash <onboarding@resend.dev>`.
  *                        Resend only sends from a VERIFIED domain; the
  *                        `onboarding@resend.dev` sender works out of the box but
  *                        delivers only to the Resend account owner until you
@@ -18,7 +18,7 @@
  */
 
 const RESEND_ENDPOINT = "https://api.resend.com/emails";
-const DEFAULT_FROM = "Space Case <onboarding@resend.dev>";
+const DEFAULT_FROM = "SYMDash <onboarding@resend.dev>";
 
 export interface SendEmailArgs {
   to: string | string[];
@@ -111,15 +111,15 @@ export function renderInviteEmail(opts: {
     : "You've been invited to join";
 
   const subject = inviter
-    ? `${opts.inviterName} invited you to ${opts.companyName} on Space Case`
-    : `You're invited to ${opts.companyName} on Space Case`;
+    ? `${opts.inviterName} invited you to ${opts.companyName} on SYMDash`
+    : `You're invited to ${opts.companyName} on SYMDash`;
 
   const html = `<!doctype html>
 <html>
   <body style="margin:0;background:#0a0c12;color:#e7ebf3;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
     <div style="max-width:480px;margin:0 auto;padding:40px 24px;">
       <div style="text-align:center;margin-bottom:8px;">
-        <span style="display:inline-block;font-size:13px;letter-spacing:2px;text-transform:uppercase;color:#8b93a7;">Space Case</span>
+        <span style="display:inline-block;font-size:13px;letter-spacing:2px;text-transform:uppercase;color:#8b93a7;">SYMDash</span>
       </div>
       <div style="background:#11141d;border:1px solid #232838;border-radius:20px;padding:32px 28px;text-align:center;">
         <div style="width:64px;height:64px;line-height:64px;margin:0 auto 16px;border-radius:18px;background:rgba(99,140,255,0.14);color:#7aa2ff;font-size:28px;font-weight:700;">${initial}</div>
@@ -134,7 +134,7 @@ export function renderInviteEmail(opts: {
   </body>
 </html>`;
 
-  const text = `${opts.inviterName ? `${opts.inviterName} invited you` : "You've been invited"} to join ${opts.companyName} on Space Case (as ${opts.role}).
+  const text = `${opts.inviterName ? `${opts.inviterName} invited you` : "You've been invited"} to join ${opts.companyName} on SYMDash (as ${opts.role}).
 
 Join here: ${opts.url}
 

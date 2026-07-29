@@ -25,7 +25,7 @@ const STATIC_TITLES: Record<string, string> = {
 export function routeTitleForPathname(pathname: string | null | undefined) {
   const cleanPathname = normalizePathname(pathname);
   const baseTitle = resolveBaseTitle(cleanPathname);
-  return `${baseTitle} - Space Case`;
+  return `${baseTitle} - SYMDash`;
 }
 
 function normalizePathname(pathname: string | null | undefined) {

@@ -52,7 +52,7 @@ export function LandingShell({ children }: LandingShellProps) {
           {/* Wordmark — home link */}
           <Link
             href="/"
-            aria-label="Space Case — home"
+            aria-label="SYMDash — home"
             className="group flex shrink-0 items-center gap-2.5 rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <span
@@ -63,7 +63,7 @@ export function LandingShell({ children }: LandingShellProps) {
               <Rocket className="size-4.5 text-primary" strokeWidth={1.5} />
             </span>
             <span className="font-heading text-lg font-bold tracking-tight text-primary text-glow">
-              Space Case
+              SYMDash
             </span>
           </Link>
 

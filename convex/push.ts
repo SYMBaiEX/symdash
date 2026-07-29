@@ -111,7 +111,7 @@ export const sendTest = action({
     return await ctx.runAction(internal.pushNode.deliver, {
       userId,
       payload: {
-        title: "Space Case",
+        title: "SYMDash",
         body: "Push notifications are live. You're all set. 🛰️",
         url: "/settings",
         tag: "sc-test",

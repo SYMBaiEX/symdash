@@ -14,12 +14,12 @@ const spaceGrotesk = Space_Grotesk({
 
 export const metadata: Metadata = {
   metadataBase: new URL(
-    process.env.NEXT_PUBLIC_SITE_URL ?? "https://spacecase.app",
+    process.env.NEXT_PUBLIC_SITE_URL ?? "https://symdash.com",
   ),
-  applicationName: "Space Case",
+  applicationName: "SYMDash",
   title: {
-    default: "Space Case - AI Command Center",
-    template: "%s - Space Case",
+    default: "SYMDash - AI Command Center",
+    template: "%s - SYMDash",
   },
   description:
     "Create AI-run companies, approve integrations, and watch agents do real work in a living deep-space command center.",
@@ -30,30 +30,30 @@ export const metadata: Metadata = {
     "workflow automation",
     "AI companies",
   ],
-  creator: "Space Case",
-  publisher: "Space Case",
+  creator: "SYMDash",
+  publisher: "SYMDash",
   category: "productivity",
   alternates: {
     canonical: "/",
   },
   openGraph: {
     type: "website",
-    siteName: "Space Case",
-    title: "Space Case - AI Command Center",
+    siteName: "SYMDash",
+    title: "SYMDash - AI Command Center",
     description:
       "Create AI-run companies, approve integrations, and watch agents do real work in a living deep-space command center.",
     url: "/",
   },
   twitter: {
     card: "summary",
-    title: "Space Case - AI Command Center",
+    title: "SYMDash - AI Command Center",
     description:
       "Create AI-run companies, approve integrations, and watch agents do real work in a living deep-space command center.",
   },
   // The <link rel="manifest"> is injected automatically from app/manifest.ts.
   appleWebApp: {
     capable: true,
-    title: "Space Case",
+    title: "SYMDash",
     statusBarStyle: "black-translucent",
   },
   formatDetection: { telephone: false },

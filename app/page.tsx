@@ -34,7 +34,7 @@ export default function LandingPage() {
           transition={{ delay: 0.16, duration: 0.45 }}
           className="mb-10 max-w-xl text-base leading-relaxed text-muted-foreground sm:text-lg"
         >
-          Space Case is a place for you and your friends to hang out and use AI together.
+          SYMDash is a place for you and your friends to hang out and use AI together.
         </motion.p>
 
         {/* CTA */}

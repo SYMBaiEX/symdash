@@ -11,7 +11,7 @@ const css = fs.readFileSync(
 );
 
 test("macOS uses the full renderer viewport without a duplicate title bar", () => {
-  assert.doesNotMatch(css, /content:\s*["']SPACE CASE["']/);
+  assert.doesNotMatch(css, /content:\s*["']SYMDASH["']/);
   assert.match(css, /padding-top:\s*0\s*!important/);
   assert.match(css, /body::before\s*\{\s*content:\s*none\s*!important/);
   assert.match(css, /\.h-dvh\s*\{\s*height:\s*100dvh\s*!important/);

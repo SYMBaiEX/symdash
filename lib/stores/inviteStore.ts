@@ -11,7 +11,7 @@ import { ssrSafeStorage } from "./persist";
  * stash the code here so it survives the auth round-trip (incl. the Google
  * OAuth redirect, which can drop query params). On return — now authenticated —
  * the invite page reads `pendingCode`, auto-accepts the matching invite, and
- * clears it. Replaces the ad-hoc `spacecase:pendingInvite` localStorage key.
+ * clears it. Replaces the ad-hoc `symdash:pendingInvite` localStorage key.
  */
 
 interface InviteState {
@@ -28,7 +28,7 @@ export const useInviteStore = create<InviteState>()(
       clearPendingCode: () => set({ pendingCode: null }),
     }),
     {
-      name: "spacecase:pendingInvite",
+      name: "symdash:pendingInvite",
       storage: ssrSafeStorage<InviteState>(),
     },
   ),

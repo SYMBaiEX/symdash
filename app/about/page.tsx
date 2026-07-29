@@ -6,7 +6,7 @@ import { LandingShell } from "@/components/landing/LandingShell";
 import { cn } from "@/lib/utils";
 
 // ---------------------------------------------------------------------------
-// About us — a short, minimal statement of what Space Case is, plus three
+// About us — a short, minimal statement of what SYMDash is, plus three
 // terse value pillars rendered as Liquid Glass tiles. Viewport-locked by the
 // shared LandingShell; the body scrolls internally if it ever overflows.
 // ---------------------------------------------------------------------------
@@ -62,7 +62,7 @@ export default function AboutPage() {
           transition={{ delay: 0.12, duration: 0.45 }}
           className="mb-9 max-w-xl text-base leading-relaxed text-muted-foreground"
         >
-          Space Case turns a roster of specialized AI agents into a deep-space
+          SYMDash turns a roster of specialized AI agents into a deep-space
           command center you actually operate. You set the mission; the crew
           runs the work; you approve what ships. Built for space-cowboy
           operators who want real output, not another conversation.

@@ -27,7 +27,7 @@ export default function GlobalError({
     <html lang="en" className="dark" suppressHydrationWarning>
       <body className="bg-background text-foreground antialiased">
         {/* React's <title> works here — global-error can't export metadata. */}
-        <title>Something went wrong — Space Case</title>
+        <title>Something went wrong — SYMDash</title>
         <main
           className="relative flex min-h-dvh w-full flex-col items-center justify-center px-6 py-12"
           style={{

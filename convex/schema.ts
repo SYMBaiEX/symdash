@@ -3,7 +3,7 @@ import { v } from "convex/values";
 import { authTables } from "@convex-dev/auth/server";
 
 /**
- * Space Case data model.
+ * SYMDash data model.
  *
  * Convex owns canonical state. The game/simulation layer is purely a
  * visualization of backend task + agent state — agents never reason about

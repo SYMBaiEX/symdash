@@ -186,9 +186,9 @@ export function AuthForm({
     setPending(true);
     setError(null);
     try {
-      const isDesktop = window.spacecaseDesktop?.isDesktop === true;
+      const isDesktop = window.symdashDesktop?.isDesktop === true;
       const googleRedirect = isDesktop
-        ? "spacecase://auth/callback"
+        ? "symdash://auth/callback"
         : redirectTo;
       const result = await signIn("google", { redirectTo: googleRedirect });
       if (isDesktop) {
@@ -228,7 +228,7 @@ export function AuthForm({
       >
         <div className="mb-8 text-center">
           <h1 className="font-heading text-3xl font-bold tracking-tight text-primary text-glow">
-            Space Case
+            SYMDash
           </h1>
           <p className="mt-3 text-sm tracking-wide text-muted-foreground">
             {subtitle}
@@ -338,7 +338,7 @@ export function AuthForm({
 
               {isSignUp && signupsLocked && (
                 <InfoNote icon={Lock}>
-                  New accounts require an invite. Existing Space Case users can
+                  New accounts require an invite. Existing SYMDash users can
                   reclaim their account by using the same email and verifying it.
                 </InfoNote>
               )}
@@ -434,7 +434,7 @@ export function AuthForm({
         </div>
 
         <p className="mt-6 text-center text-xs tracking-wide text-muted-foreground/40">
-          Secure authentication powered by your Space Case backend
+          Secure authentication powered by your SYMDash backend
         </p>
       </motion.div>
     </main>

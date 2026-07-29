@@ -9,9 +9,9 @@ const hasAppleNotarizationCredentials = Boolean(
       process.env.APPLE_TEAM_ID),
 );
 const requireAppleNotarization =
-  process.env.SPACECASE_REQUIRE_NOTARIZATION === "true";
+  process.env.SYMDASH_REQUIRE_NOTARIZATION === "true";
 const requireWindowsSigning =
-  process.env.SPACECASE_REQUIRE_WINDOWS_SIGNING === "true";
+  process.env.SYMDASH_REQUIRE_WINDOWS_SIGNING === "true";
 
 if (requireAppleNotarization && !hasAppleNotarizationCredentials) {
   throw new Error(
@@ -26,9 +26,9 @@ if (requireWindowsSigning && !process.env.CSC_LINK) {
 }
 
 module.exports = {
-  appId: "app.spacecase.desktop",
-  productName: "Space Case",
-  copyright: `Copyright © ${new Date().getFullYear()} Space Case`,
+  appId: "com.symxlabs.symdash",
+  productName: "SYMDash",
+  copyright: `Copyright © ${new Date().getFullYear()} SYMX Labs`,
   asar: true,
   compression: "maximum",
   npmRebuild: false,
@@ -53,11 +53,11 @@ module.exports = {
   ],
   protocols: [
     {
-      name: "Space Case links",
-      schemes: ["spacecase"],
+      name: "SYMDash links",
+      schemes: ["symdash"],
     },
   ],
-  artifactName: "spacecase-${version}-${os}-${arch}.${ext}",
+  artifactName: "symdash-${version}-${os}-${arch}.${ext}",
   mac: {
     category: "public.app-category.productivity",
     icon: "resources/icon.icns",
@@ -77,17 +77,17 @@ module.exports = {
     entitlementsInherit: "resources/entitlements.mac.plist",
     extendInfo: {
       NSMicrophoneUsageDescription:
-        "Space Case uses your microphone when you join a voice call.",
+        "SYMDash uses your microphone when you join a voice call.",
       NSCameraUsageDescription:
-        "Space Case uses your camera when you enable video in a call.",
+        "SYMDash uses your camera when you enable video in a call.",
       NSScreenCaptureUsageDescription:
-        "Space Case lets you share a screen or window with people in a call.",
+        "SYMDash lets you share a screen or window with people in a call.",
       NSAudioCaptureUsageDescription:
-        "Space Case can include system audio when you share your screen.",
+        "SYMDash can include system audio when you share your screen.",
       NSBluetoothAlwaysUsageDescription:
-        "Space Case uses Bluetooth only when you choose a wireless call device.",
+        "SYMDash uses Bluetooth only when you choose a wireless call device.",
       NSBluetoothPeripheralUsageDescription:
-        "Space Case uses Bluetooth only when you choose a wireless call device.",
+        "SYMDash uses Bluetooth only when you choose a wireless call device.",
     },
   },
   dmg: {
@@ -105,12 +105,19 @@ module.exports = {
   },
   win: {
     icon: "resources/icon.ico",
-    target: [
-      {
-        target: "nsis",
-        arch: ["x64", "arm64"],
-      },
-    ],
+    target: [{ target: "nsis", arch: ["x64", "arm64"] }],
+  },
+  appx: {
+    applicationId: "SYMDash",
+    identityName: "SYMXLabs.SYMDash",
+    publisher: "CN=835B3A7A-A37B-40F9-A8C0-9AE9C48B77AF",
+    publisherDisplayName: "SYMX Labs",
+    displayName: "SYMDash",
+    backgroundColor: "#0B0C0E",
+    languages: ["en-US"],
+    minVersion: "10.0.17763.0",
+    maxVersionTested: "10.0.26100.0",
+    showNameOnTiles: true,
   },
   nsis: {
     oneClick: false,
@@ -118,8 +125,8 @@ module.exports = {
     perMachine: false,
     createDesktopShortcut: true,
     createStartMenuShortcut: true,
-    shortcutName: "Space Case",
-    uninstallDisplayName: "Space Case",
+    shortcutName: "SYMDash",
+    uninstallDisplayName: "SYMDash",
     runAfterFinish: true,
     deleteAppDataOnUninstall: false,
   },

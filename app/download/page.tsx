@@ -5,7 +5,7 @@ import { LandingShell } from "@/components/landing/LandingShell";
 export const metadata: Metadata = {
   title: "Download",
   description:
-    "Download the Space Case desktop app for macOS or Windows, then sign in or create your command center.",
+    "Download the SYMDash desktop app for macOS or Windows, then sign in or create your command center.",
   alternates: {
     canonical: "/download",
   },

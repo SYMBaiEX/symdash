@@ -2,7 +2,7 @@
 
 /**
  * Per-section collapsed state for the channel sidebar, persisted to
- * localStorage. Keyed by `spacecase:chan-collapsed:<companyId>:<key>` so each
+ * localStorage. Keyed by `symdash:chan-collapsed:<companyId>:<key>` so each
  * workspace remembers which categories you've folded away. SSR-safe: defaults
  * to expanded (false) on the server and on first paint, then reflects the
  * stored value once the client mounts. Built on `useSyncExternalStore` (the
@@ -12,7 +12,7 @@
 import * as React from "react";
 
 function storageKey(companyId: string, key: string): string {
-  return `spacecase:chan-collapsed:${companyId}:${key}`;
+  return `symdash:chan-collapsed:${companyId}:${key}`;
 }
 
 /** Notify subscribers in the current tab when a collapsed key flips. */

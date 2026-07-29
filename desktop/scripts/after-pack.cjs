@@ -5,7 +5,7 @@ const { execFileSync } = require("node:child_process");
 
 /**
  * Electron's base macOS plist enables broad ATS exceptions for generic apps.
- * The packaged Space Case client only loads its fixed HTTPS production origin,
+ * The packaged SYMDash client only loads its fixed HTTPS production origin,
  * so replace that dictionary before code signing seals the bundle.
  */
 module.exports = async function afterPack(context) {

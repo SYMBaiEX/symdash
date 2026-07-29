@@ -1,5 +1,5 @@
 /**
- * Shared TypeScript types for Space Case. Pure types only — safe to import
+ * Shared TypeScript types for SYMDash. Pure types only — safe to import
  * from client, server and game layer. Runtime enums live in `lib/catalog.ts`.
  */
 import type { Id } from "@/convex/_generated/dataModel";

@@ -919,7 +919,7 @@ export function CommandCenter() {
                 <span className="flex size-9 items-center justify-center rounded-xl bg-primary/10 ring-1 ring-primary/25">
                   <Lucide.Satellite aria-hidden className="size-4.5 text-primary" />
                 </span>
-                <HudMeta className="text-primary/70">Space Case</HudMeta>
+                <HudMeta className="text-primary/70">SYMDash</HudMeta>
               </div>
               <h1 className="font-heading text-4xl leading-none font-black tracking-[-0.025em] text-foreground text-glow sm:text-5xl">
                 Command Center

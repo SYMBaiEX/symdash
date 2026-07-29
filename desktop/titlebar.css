@@ -7,23 +7,23 @@
  * This file is both imported by Next.js and injected by the packaged client, so
  * an installer is safe against web/native version skew.
  */
-html[data-spacecase-desktop="true"][data-spacecase-platform="darwin"] body {
+html[data-symdash-desktop="true"][data-symdash-platform="darwin"] body {
   height: 100dvh !important;
   overflow: hidden !important;
   padding-top: 0 !important;
 }
 
-html[data-spacecase-desktop="true"][data-spacecase-platform="darwin"]
+html[data-symdash-desktop="true"][data-symdash-platform="darwin"]
   body::before {
   content: none !important;
   display: none !important;
 }
 
-html[data-spacecase-desktop="true"][data-spacecase-platform="darwin"] .h-dvh {
+html[data-symdash-desktop="true"][data-symdash-platform="darwin"] .h-dvh {
   height: 100dvh !important;
 }
 
-html[data-spacecase-desktop="true"][data-spacecase-platform="darwin"]
+html[data-symdash-desktop="true"][data-symdash-platform="darwin"]
   #company-rail-nav {
   padding-top: max(
     2.75rem,

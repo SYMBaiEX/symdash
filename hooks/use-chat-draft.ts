@@ -2,7 +2,7 @@
 
 import * as React from "react";
 
-const DRAFT_PREFIX = "spacecase:chat-draft:";
+const DRAFT_PREFIX = "symdash:chat-draft:";
 const listeners = new Map<string, Set<() => void>>();
 
 function storageKey(scope: string, id: string | null | undefined) {

@@ -3,17 +3,17 @@
 const { contextBridge, ipcRenderer } = require("electron");
 
 const appVersionArgument = process.argv.find((value) =>
-  value.startsWith("--spacecase-app-version="),
+  value.startsWith("--symdash-app-version="),
 );
 const appVersion = appVersionArgument
-  ? appVersionArgument.slice("--spacecase-app-version=".length)
+  ? appVersionArgument.slice("--symdash-app-version=".length)
   : "0.0.0";
 
 function markDesktopDocument() {
   const root = document.documentElement;
   if (!root) return;
-  root.dataset.spacecaseDesktop = "true";
-  root.dataset.spacecasePlatform = process.platform;
+  root.dataset.symdashDesktop = "true";
+  root.dataset.symdashPlatform = process.platform;
 }
 
 markDesktopDocument();
@@ -28,14 +28,14 @@ window.addEventListener(
 );
 
 contextBridge.exposeInMainWorld(
-  "spacecaseDesktop",
+  "symdashDesktop",
   Object.freeze({
     isDesktop: true,
     platform: process.platform,
     appVersion,
     electronVersion: process.versions.electron,
-    retry: () => ipcRenderer.send("spacecase:retry"),
-    openInBrowser: () => ipcRenderer.send("spacecase:open-in-browser"),
+    retry: () => ipcRenderer.send("symdash:retry"),
+    openInBrowser: () => ipcRenderer.send("symdash:open-in-browser"),
     onAuthCallback: (listener) => {
       if (typeof listener !== "function") return () => {};
       const handler = (_event, payload) => {
@@ -62,8 +62,8 @@ contextBridge.exposeInMainWorld(
           );
         }
       };
-      ipcRenderer.on("spacecase:auth-callback", handler);
-      return () => ipcRenderer.removeListener("spacecase:auth-callback", handler);
+      ipcRenderer.on("symdash:auth-callback", handler);
+      return () => ipcRenderer.removeListener("symdash:auth-callback", handler);
     },
   }),
 );

@@ -45,7 +45,7 @@ const GITHUB_API_HEADERS = (token: string) => ({
   Authorization: `Bearer ${token}`,
   Accept: "application/vnd.github+json",
   // GitHub rejects requests without a User-Agent.
-  "User-Agent": "spacecase-integrations",
+  "User-Agent": "symdash-integrations",
 });
 
 export const OAUTH_PROVIDERS: Record<string, OAuthProviderConfig> = {
@@ -73,7 +73,7 @@ export const OAUTH_PROVIDERS: Record<string, OAuthProviderConfig> = {
         headers: {
           Authorization: `Basic ${btoa(`${clientId}:${clientSecret}`)}`,
           Accept: "application/vnd.github+json",
-          "User-Agent": "spacecase-integrations",
+          "User-Agent": "symdash-integrations",
         },
         body: JSON.stringify({ access_token: token }),
       });

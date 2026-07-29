@@ -1,4 +1,4 @@
-# Brand — Space Case
+# Brand — SYMDash
 
 _Status: active. Source of truth for color, type, material, and voice. Tokens live in `app/globals.css`; the full system is in `docs/DESIGN_BIBLE.md`._
 

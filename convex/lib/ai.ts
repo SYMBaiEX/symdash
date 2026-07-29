@@ -1,7 +1,7 @@
 import { createGateway } from "@ai-sdk/gateway";
 
 /**
- * Vercel AI Gateway helper. All Space Case inference routes through the
+ * Vercel AI Gateway helper. All SYMDash inference routes through the
  * gateway (observability, fallbacks, zero data retention). The API key and
  * default model are set as Convex deployment env vars.
  */

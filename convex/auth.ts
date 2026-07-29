@@ -6,8 +6,8 @@ import type { GenericDatabaseReader } from "convex/server";
 import type { DataModel } from "./_generated/dataModel";
 import { APP_CONFIG_KEY, SEED_ADMIN_EMAIL } from "./lib/access";
 import {
-  SpaceCasePasswordResetCode,
-  SpaceCaseVerificationCode,
+  SYMDashPasswordResetCode,
+  SYMDashVerificationCode,
 } from "./authEmail";
 
 const googleConfigured = Boolean(
@@ -23,7 +23,7 @@ function normalizedEmail(value: unknown): string {
 }
 
 async function allowedRedirect(redirectTo: string): Promise<string> {
-  if (redirectTo === "spacecase://auth/callback") return redirectTo;
+  if (redirectTo === "symdash://auth/callback") return redirectTo;
 
   const canonical = process.env.SITE_URL;
   const allowed = new Set<string>();
@@ -60,8 +60,8 @@ async function allowedRedirect(redirectTo: string): Promise<string> {
 export const { auth, signIn, signOut, store, isAuthenticated } = convexAuth({
   providers: [
     Password({
-      verify: SpaceCaseVerificationCode,
-      reset: SpaceCasePasswordResetCode,
+      verify: SYMDashVerificationCode,
+      reset: SYMDashPasswordResetCode,
       profile(params) {
         const firstName =
           typeof params.firstName === "string" ? params.firstName.trim() : "";

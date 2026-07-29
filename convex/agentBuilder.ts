@@ -396,7 +396,7 @@ export const createAgent = mutation({
     );
     if (isReservedAgentName(args.name)) {
       throw new Error(
-        '"Jenni" is reserved for the Space Case system assistant. Pick another name.',
+        '"Jenni" is reserved for the SYMDash system assistant. Pick another name.',
       );
     }
 
@@ -520,7 +520,7 @@ export const updateAgent = mutation({
     if (args.name !== undefined) {
       if (isReservedAgentName(args.name)) {
         throw new Error(
-          '"Jenni" is reserved for the Space Case system assistant. Pick another name.',
+          '"Jenni" is reserved for the SYMDash system assistant. Pick another name.',
         );
       }
       patch.name = args.name;

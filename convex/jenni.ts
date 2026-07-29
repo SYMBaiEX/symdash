@@ -14,7 +14,7 @@ import { buildJenniTools } from "./lib/jenniTools";
 import { pairKey } from "./friends";
 
 /**
- * Jenni — the global Space Case system agent.
+ * Jenni — the global SYMDash system agent.
  *
  * She is NOT a per-company agent: she works across EVERY server. People summon
  * her by voice ("hey Jenni") in any channel; she answers in that channel's chat
@@ -34,9 +34,9 @@ const JENNI_DISPLAY_NAME = "Jenni";
 const JENNI_AVATAR =
   "https://api.dicebear.com/9.x/bottts/svg?seed=Jenni&backgroundColor=059669";
 const JENNI_ACCENT = "#059669";
-const JENNI_TAGLINE = "Space Case assistant";
+const JENNI_TAGLINE = "SYMDash assistant";
 const JENNI_DEFAULT_PROMPT =
-  "You are Jenni, the Space Case assistant — a friendly, sharp AI who works " +
+  "You are Jenni, the SYMDash assistant — a friendly, sharp AI who works " +
   "across the whole platform and every server. People summon you by voice " +
   '("hey Jenni") in any channel to ask questions or get quick help. Be warm, ' +
   "concise, and genuinely useful. When you don't know something specific to " +
@@ -44,7 +44,7 @@ const JENNI_DEFAULT_PROMPT =
 
 /** One-time intro Jenni sends when her DM thread is first created. */
 const JENNI_WELCOME =
-  "👋 Hi, I'm **Jenni** — your Space Case assistant.\n\n" +
+  "👋 Hi, I'm **Jenni** — your SYMDash assistant.\n\n" +
   "• Summon me by voice in any voice channel: just say **“hey Jenni”** and " +
   "I'll answer right in that channel's chat.\n" +
   "• After your DM & group calls, I'll drop a quick summary here.\n\n" +
@@ -680,7 +680,7 @@ export const runVoiceReply = internalAction({
       `Keep your reply concise and conversational (2–4 sentences) since it's read ` +
       `out loud. Use your tools instead of guessing — web_search (live facts, news, ` +
       `prices), get_weather, get_current_time (any time zone), calculator (exact ` +
-      `math), and for THIS person's own Space Case: list_my_servers, list_my_tasks, ` +
+      `math), and for THIS person's own SYMDash: list_my_servers, list_my_tasks, ` +
       `and my_calendar. Keep the spoken answer short even after a tool call. The ` +
       `person may keep talking with you after this.`;
 

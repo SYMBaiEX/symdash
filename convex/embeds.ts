@@ -60,7 +60,7 @@ export const fetchLinkPreview = internalAction({
     try {
       const res = await fetch(parsed.toString(), {
         redirect: "error",
-        headers: { "user-agent": "SpaceCaseBot/1.0 (+link-preview)" },
+        headers: { "user-agent": "SYMDashBot/1.0 (+link-preview)" },
       });
       const ct = res.headers.get("content-type") ?? "";
       if (!ct.includes("text/html")) return;

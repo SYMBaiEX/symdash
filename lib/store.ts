@@ -217,7 +217,7 @@ export const useUIStore = create<UIState>()(
         }),
     }),
     {
-      name: "spacecase-ui",
+      name: "symdash-ui",
       storage: ssrSafeStorage<{
         sidebarCollapsed: boolean;
         railExpanded: boolean;

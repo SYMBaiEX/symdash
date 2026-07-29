@@ -11,7 +11,7 @@ import {
 } from "./permissions";
 
 /**
- * Shared access-control + helper utilities for Space Case backend functions.
+ * Shared access-control + helper utilities for SYMDash backend functions.
  * Every query/mutation should authorize through these helpers so the rules
  * stay consistent across modules.
  */

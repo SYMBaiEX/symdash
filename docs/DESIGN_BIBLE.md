@@ -1,4 +1,4 @@
-# SPACE CASE — DESIGN BIBLE
+# SYMDASH — DESIGN BIBLE
 
 > **Status:** Source of truth. Every implementation agent follows this to reach AAA quality.
 > **Stack:** Next.js 16 (App Router) · Tailwind v4 · shadcn/ui (unified `radix-ui` package) · Convex · Zustand · `motion` (formerly framer-motion).

@@ -1,8 +1,8 @@
 {
-  "name": "spacecase-realtime-voice-agent",
-  "version": "0.1.0",
+  "name": "symdash-realtime-voice-agent",
+  "version": "0.2.0",
   "private": true,
-  "description": "Cloudflare Worker that joins a Space Case RealtimeKit call as a voice agent and speaks replies via Workers AI TTS.",
+  "description": "Cloudflare Worker that joins a SYMDash RealtimeKit call as a voice agent and speaks replies via Workers AI TTS.",
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",

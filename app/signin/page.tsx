@@ -4,7 +4,7 @@ import { AuthForm } from "@/components/auth/AuthForm";
 
 export const metadata: Metadata = {
   title: "Sign in",
-  description: "Sign in to your Space Case command center.",
+  description: "Sign in to your SYMDash command center.",
 };
 
 export default function SignInPage() {

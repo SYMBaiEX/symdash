@@ -140,7 +140,7 @@ export const createFromRole = mutation({
       args.name ?? template.name ?? generateAgentName(agentCount);
     if (isReservedAgentName(resolvedName)) {
       throw new Error(
-        '"Jenni" is reserved for the Space Case system assistant. Pick another name.',
+        '"Jenni" is reserved for the SYMDash system assistant. Pick another name.',
       );
     }
 
@@ -217,7 +217,7 @@ export const hire = mutation({
     await requireCompanyAgentManagement(ctx, args.companyId);
     if (isReservedAgentName(args.proposal.name)) {
       throw new Error(
-        '"Jenni" is reserved for the Space Case system assistant. Pick another name.',
+        '"Jenni" is reserved for the SYMDash system assistant. Pick another name.',
       );
     }
 

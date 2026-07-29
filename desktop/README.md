@@ -1,15 +1,15 @@
-# Space Case desktop
+# SYMDash desktop
 
-The desktop client is a secure Electron shell around the deployed Space Case
+The desktop client is a secure Electron shell around the deployed SYMDash
 application. It intentionally does not bundle a second Next.js server. That
 keeps Convex Auth sessions, realtime data, voice calls, workflows, and web
 deployments on one product/backend while Electron supplies native windows,
 menus, media permissions, deep links, and installers.
 
 The packaged client currently targets the verified live origin:
-`https://spacecase-one.vercel.app`. Change `PRODUCTION_APP_URL` in
+`https://symdash.com`. Change `PRODUCTION_APP_URL` in
 `config.cjs` only when a replacement canonical domain is live. Google OAuth
-opens in the system browser and returns through `spacecase://auth/callback`.
+opens in the system browser and returns through `symdash://auth/callback`.
 
 ## Local development
 
@@ -23,10 +23,10 @@ Or point Electron at a separately running local web app:
 
 ```bash
 pnpm dev
-SPACECASE_APP_URL=http://localhost:3000 pnpm desktop:dev
+SYMDASH_APP_URL=http://localhost:3000 pnpm desktop:dev
 ```
 
-Packaged builds ignore `SPACECASE_APP_URL`; this prevents a local environment
+Packaged builds ignore `SYMDASH_APP_URL`; this prevents a local environment
 variable from turning an installed app into a privileged browser for another
 origin.
 
@@ -37,6 +37,7 @@ pnpm desktop:test
 pnpm desktop:pack
 pnpm desktop:dist:mac
 pnpm desktop:dist:win
+pnpm desktop:dist:win:store
 ```
 
 Artifacts are written to `release/`. Build Windows installers on Windows (or
@@ -51,9 +52,16 @@ API credentials (`APPLE_API_KEY`, `APPLE_API_KEY_ID`, `APPLE_API_ISSUER`) or
 the Apple ID credentials used in `.github/workflows/desktop-release.yml`.
 Notarization is enabled automatically when a complete credential set exists.
 
-Windows distribution should use an Authenticode code-signing certificate via
-`WIN_CSC_LINK` and `WIN_CSC_KEY_PASSWORD` in GitHub Actions. Unsigned NSIS
-installers still build, but Windows SmartScreen will warn recipients.
+The direct Windows NSIS installer should use an Authenticode code-signing
+certificate via `WIN_CSC_LINK` and `WIN_CSC_KEY_PASSWORD` in GitHub Actions.
+Unsigned NSIS installers still build, but Windows SmartScreen will warn
+recipients.
+
+The Microsoft Store build uses the reserved `SYMXLabs.SYMDash` package
+identity and `SYMX Labs` publisher display name. Run
+`pnpm desktop:dist:win:store` to produce x64 and ARM64 AppX packages. Microsoft
+signs accepted Store packages after certification, so this submission path does
+not require buying a separate code-signing certificate.
 
 Tagging `vX.Y.Z` runs the macOS and Windows jobs and attaches their artifacts to
 a GitHub release. Because this repository is private, those release downloads

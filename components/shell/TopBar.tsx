@@ -22,7 +22,7 @@ const LucideIcons = Lucide as unknown as Record<string, LucideIcon>;
  * Mobile-only top app-bar (DESIGN_BIBLE §5.2).
  *
  * - Hamburger (left) opens the MobileNavDrawer: company switcher + sidebar nav + crew.
- * - Title shows the active company name (or "Space Case" elsewhere).
+ * - Title shows the active company name (or "SYMDash" elsewhere).
  * - Command palette + notifications on the right.
  *
  * Rendered only below `md` — at tablet+ the CompanyRail (left strip) and the
@@ -47,7 +47,7 @@ export function TopBar() {
   // safe) with a module-level fallback — mirrors Inspector/Sidebar.
   const destination = currentGlobalDestination(pathname);
   const meta = {
-    title: destination?.label ?? "Space Case",
+    title: destination?.label ?? "SYMDash",
     icon: destination?.icon ?? "Rocket",
   };
   const ArchIcon =

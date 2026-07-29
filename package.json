@@ -1,6 +1,6 @@
 {
-  "name": "spacecase",
-  "version": "0.1.0",
+  "name": "symdash",
+  "version": "0.2.0",
   "private": true,
   "packageManager": "pnpm@10.30.0",
   "scripts": {
@@ -13,6 +13,7 @@
     "desktop:pack": "pnpm --dir desktop run pack",
     "desktop:dist:mac": "pnpm --dir desktop run dist:mac",
     "desktop:dist:win": "pnpm --dir desktop run dist:win",
+    "desktop:dist:win:store": "pnpm --dir desktop run dist:win:store",
     "build:vercel": "node scripts/stamp-sw.mjs && convex deploy --cmd 'next build'",
     "start": "next start",
     "lint": "eslint",

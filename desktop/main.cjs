@@ -28,8 +28,8 @@ const {
 } = require("./url-policy.cjs");
 const { readWindowState, writeWindowState } = require("./window-state.cjs");
 
-const APP_NAME = "Space Case";
-const APP_PROTOCOL = "spacecase";
+const APP_NAME = "SYMDash";
+const APP_PROTOCOL = "symdash";
 const OFFLINE_PAGE_PATH = path.join(__dirname, "offline.html");
 const OFFLINE_PAGE_URL = pathToFileURL(OFFLINE_PAGE_PATH).toString();
 const ALLOWED_PERMISSIONS = new Set([
@@ -58,7 +58,7 @@ try {
 }
 
 app.setName(APP_NAME);
-app.setAppUserModelId("app.spacecase.desktop");
+app.setAppUserModelId("com.symxlabs.symdash");
 nativeTheme.themeSource = "system";
 
 const gotSingleInstanceLock = app.requestSingleInstanceLock();
@@ -119,7 +119,7 @@ function deliverPendingAuthCallback() {
     return;
   }
   mainWindow.webContents.send(
-    "spacecase:auth-callback",
+    "symdash:auth-callback",
     pendingAuthCallback,
   );
   pendingAuthCallback = null;
@@ -146,7 +146,7 @@ function permissionOrigin(details, webContents) {
 }
 
 function configureSession() {
-  const desktopSession = session.fromPartition("persist:spacecase");
+  const desktopSession = session.fromPartition("persist:symdash");
 
   desktopSession.setPermissionCheckHandler(
     (webContents, permission, requestingOrigin, details) =>
@@ -187,7 +187,7 @@ function configureSession() {
           type: "question",
           title: "Share your screen",
           message: "Choose a screen or window to share",
-          detail: "Space Case will stop sharing when you leave the stream.",
+          detail: "SYMDash will stop sharing when you leave the stream.",
           buttons: [...visibleSources.map((source) => source.name), "Cancel"],
           cancelId,
           defaultId: cancelId,
@@ -307,7 +307,7 @@ function buildApplicationMenu() {
       label: "View",
       submenu: [
         {
-          label: "Reload Space Case",
+          label: "Reload SYMDash",
           accelerator: "CmdOrCtrl+R",
           click: () => {
             showingOfflinePage = false;
@@ -330,13 +330,13 @@ function buildApplicationMenu() {
       role: "help",
       submenu: [
         {
-          label: "Open Space Case in Browser",
+          label: "Open SYMDash in Browser",
           click: () => openExternal(appUrl),
         },
         {
-          label: "Space Case on GitHub",
+          label: "SYMDash on GitHub",
           click: () =>
-            openExternal("https://github.com/SYMBaiEX/spacecase"),
+            openExternal("https://github.com/SYMBaiEX/symdash"),
         },
       ],
     },
@@ -375,7 +375,7 @@ function createMainWindow() {
         }
       : {}),
     webPreferences: {
-      partition: "persist:spacecase",
+      partition: "persist:symdash",
       preload: path.join(__dirname, "preload.cjs"),
       contextIsolation: true,
       sandbox: true,
@@ -386,13 +386,13 @@ function createMainWindow() {
       backgroundThrottling: false,
       spellcheck: true,
       additionalArguments: [
-        `--spacecase-app-version=${app.getVersion()}`,
+        `--symdash-app-version=${app.getVersion()}`,
       ],
     },
   });
 
   mainWindow.webContents.setUserAgent(
-    `${mainWindow.webContents.getUserAgent()} SpaceCaseDesktop/${app.getVersion()}`,
+    `${mainWindow.webContents.getUserAgent()} SYMDashDesktop/${app.getVersion()}`,
   );
   installNavigationPolicy(mainWindow);
 
@@ -443,7 +443,7 @@ app.whenReady().then(() => {
     applicationName: APP_NAME,
     applicationVersion: app.getVersion(),
     version: `Electron ${process.versions.electron}`,
-    copyright: `Copyright © ${new Date().getFullYear()} Space Case`,
+    copyright: `Copyright © ${new Date().getFullYear()} SYMX Labs`,
     website: appUrl,
     iconPath: path.join(__dirname, "resources", "icon.png"),
   });
@@ -463,11 +463,11 @@ app.on("window-all-closed", () => {
   if (process.platform !== "darwin") app.quit();
 });
 
-ipcMain.on("spacecase:retry", () => {
+ipcMain.on("symdash:retry", () => {
   showingOfflinePage = false;
   void mainWindow?.loadURL(appEntryUrl());
 });
 
-ipcMain.on("spacecase:open-in-browser", () => {
+ipcMain.on("symdash:open-in-browser", () => {
   openExternal(appUrl);
 });

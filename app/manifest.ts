@@ -13,8 +13,8 @@ import type { MetadataRoute } from "next";
 export default function manifest(): MetadataRoute.Manifest {
   return {
     id: "/",
-    name: "Space Case — AI Command Center",
-    short_name: "Space Case",
+    name: "SYMDash — AI Command Center",
+    short_name: "SYMDash",
     description:
       "Create AI-run companies, approve integrations, and watch agents do real work in a living deep-space command center.",
     start_url: "/command-center?source=pwa",

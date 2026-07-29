@@ -52,7 +52,7 @@ const VIEWS: Record<
 };
 
 const GAP = 6;
-const STORAGE_KEY = "spacecase-call-overlay-pos";
+const STORAGE_KEY = "symdash-call-overlay-pos";
 
 const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n));
 

@@ -6,7 +6,7 @@ export default function RootLoading() {
       aria-busy="true"
       aria-live="polite"
     >
-      <span className="sr-only">Loading Space Case</span>
+      <span className="sr-only">Loading SYMDash</span>
       <div className="pointer-events-none absolute inset-0 overflow-hidden">
         <div className="absolute -top-40 left-1/2 h-[520px] w-[820px] -translate-x-1/2 rounded-full bg-primary/10 blur-[150px]" />
         <div className="absolute bottom-0 left-0 h-[360px] w-[440px] rounded-full bg-primary/[0.06] blur-[120px]" />

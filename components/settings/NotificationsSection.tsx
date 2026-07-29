@@ -117,7 +117,7 @@ function PushCard() {
       <ComingSoon
         icon={Lucide.BellRing}
         title="Push notifications"
-        blurb="On iPhone & iPad, add Space Case to your Home Screen first — then push notifications can be enabled here."
+        blurb="On iPhone & iPad, add SYMDash to your Home Screen first — then push notifications can be enabled here."
       />
     );
   }
@@ -155,7 +155,7 @@ function PushCard() {
             : "Active on this device."
           : permission === "denied"
             ? "Blocked — re-enable notifications for this site in your browser."
-            : "Get approval, mention & task alerts even when Space Case is closed."
+            : "Get approval, mention & task alerts even when SYMDash is closed."
       }
       trailing={
         <div className="flex items-center gap-2">

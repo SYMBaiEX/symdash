@@ -1,4 +1,4 @@
-interface SpaceCaseDesktopBridge {
+interface SymDashDesktopBridge {
   readonly isDesktop: true;
   readonly platform: "darwin" | "win32" | "linux";
   readonly appVersion: string;
@@ -16,5 +16,5 @@ interface SpaceCaseDesktopBridge {
 }
 
 interface Window {
-  readonly spacecaseDesktop?: SpaceCaseDesktopBridge;
+  readonly symdashDesktop?: SymDashDesktopBridge;
 }

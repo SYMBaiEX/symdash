@@ -14,7 +14,7 @@ const {
 const displays = [{ bounds: { x: 0, y: 0, width: 1920, height: 1080 } }];
 
 test("window state falls back cleanly on first run", () => {
-  const temp = fs.mkdtempSync(path.join(os.tmpdir(), "spacecase-state-"));
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), "symdash-state-"));
   assert.deepEqual(readWindowState(temp, displays), {
     bounds: DEFAULT_BOUNDS,
     maximized: false,
@@ -22,7 +22,7 @@ test("window state falls back cleanly on first run", () => {
 });
 
 test("window state restores visible, minimum-sized bounds", () => {
-  const temp = fs.mkdtempSync(path.join(os.tmpdir(), "spacecase-state-"));
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), "symdash-state-"));
   const saved = {
     bounds: { x: 100, y: 80, width: 1280, height: 760 },
     maximized: true,
@@ -36,7 +36,7 @@ test("window state restores visible, minimum-sized bounds", () => {
 });
 
 test("window state rejects windows stranded off-screen", () => {
-  const temp = fs.mkdtempSync(path.join(os.tmpdir(), "spacecase-state-"));
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), "symdash-state-"));
   fs.writeFileSync(
     path.join(temp, "window-state.json"),
     JSON.stringify({
