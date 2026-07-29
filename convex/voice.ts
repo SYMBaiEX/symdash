@@ -2,6 +2,7 @@ import { action, internalAction } from "./_generated/server";
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import { VOICE_MEETING_CONFIG_VERSION } from "./voiceData";
+import { realtimeKitCaptionLanguage } from "./lib/realtimekit";
 
 /**
  * Voice/video token minting — Cloudflare RealtimeKit.
@@ -20,6 +21,8 @@ import { VOICE_MEETING_CONFIG_VERSION } from "./voiceData";
  * Optional preset names (defaults shown):
  *   - REALTIMEKIT_PRESET_HOST   ("group_call_host")
  *   - REALTIMEKIT_PRESET_MEMBER ("group_call_participant")
+ *   - REALTIMEKIT_CAPTION_LANGUAGE ("multi" by default; supported real-time
+ *     language code only)
  * If any required var is missing, returns `{ configured: false }`.
  */
 
@@ -84,6 +87,9 @@ export const getToken = action({
     const hostPreset = process.env.REALTIMEKIT_PRESET_HOST ?? "group_call_host";
     const memberPreset =
       process.env.REALTIMEKIT_PRESET_MEMBER ?? "group_call_participant";
+    const captionLanguage = realtimeKitCaptionLanguage(
+      process.env.REALTIMEKIT_CAPTION_LANGUAGE,
+    );
 
     const base = `${RTK_API_BASE}/accounts/${accountId}/realtime/kit/${appId}`;
     const headers = {
@@ -112,12 +118,14 @@ export const getToken = action({
       }
     }
     if (!meetingId || stale) {
-      // Live captions (transcription) are enabled for ALL calls. Post-call AI
-      // summaries are ONLY for human DM / group calls — never voice channels.
+      // Live captions are enabled for ALL calls. Language defaults to `multi`
+      // automatic detection and is only configurable through a validated
+      // server environment value. Post-call AI summaries are ONLY for human DM
+      // / group calls — never voice channels.
       const wantSummary = args.scope === "dm" || args.scope === "group";
       const meetingBody: Record<string, unknown> = {
         title: resolved.title || "Call",
-        ai_config: { transcription: { language: "en-US" } },
+        ai_config: { transcription: { language: captionLanguage } },
       };
       if (wantSummary) {
         meetingBody.transcribe_on_end = true;

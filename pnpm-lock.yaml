@@ -30,8 +30,8 @@ importers:
         specifier: 0.41.3
         version: 0.41.3
       '@cloudflare/realtimekit':
-        specifier: ^1.5.1
-        version: 1.5.1
+        specifier: 2.0.1
+        version: 2.0.1
       '@cloudflare/realtimekit-virtual-background':
         specifier: ^0.0.2
         version: 0.0.2
@@ -404,8 +404,8 @@ packages:
   '@cloudflare/realtimekit-virtual-background@0.0.2':
     resolution: {integrity: sha512-4rP9zswpnDwizlfZdf/Ym4AzZiKCQedK4/BqkWhxqk05SKCYNp9nIW+OEot/2dVJgA5/O9mR3X5hoZ5/EGURhw==}
 
-  '@cloudflare/realtimekit@1.5.1':
-    resolution: {integrity: sha512-3ymELEXoT2MbWlqnUrx3+XFm51oScby5WfrWaB8mqoQzlihAPrh+qGa9ag2Q1t4yL8vtMMI+jaJpHJgPSD6O1g==}
+  '@cloudflare/realtimekit@2.0.1':
+    resolution: {integrity: sha512-GDZpFWqC/+ZHUfVSCIc8dpZza2E4HsyyU+48ENmGY2bB2EYyzsr5YNGUXtqLkap8YiUmPS1ZA1YPUA5e8d5mNA==}
 
   '@convex-dev/auth@0.0.94':
     resolution: {integrity: sha512-A/ily6mXQFhSOUAYoiVZdzAZj3RBhiU4d2MOqpEByL7Uzzub6Y+MYQCzSTi0hQzE1dv7dVHprFku0lQuiq6A5w==}
@@ -5431,7 +5431,7 @@ snapshots:
 
   '@cloudflare/realtimekit-virtual-background@0.0.2': {}
 
-  '@cloudflare/realtimekit@1.5.1':
+  '@cloudflare/realtimekit@2.0.1':
     dependencies:
       '@protobuf-ts/runtime': 2.11.1
       bowser: 2.14.1

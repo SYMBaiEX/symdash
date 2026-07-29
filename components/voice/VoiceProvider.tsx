@@ -1035,14 +1035,14 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
-  // Resolve a live RTK peer id from a stable participant identity.
-  const peerIdForIdentity = React.useCallback((pid: string): string | null => {
+  // Resolve a live RTK participant instance from a stable participant identity.
+  // RealtimeKit browser SDK v2 exposes host moderation on the participant,
+  // rather than the participants collection.
+  const peerForIdentity = React.useCallback((pid: string) => {
     const m = meetingRef.current;
-    if (!m) return null;
-    const peer = m.participants.joined
+    return m?.participants.joined
       .toArray()
       .find((p) => (p.customParticipantId || p.id) === pid);
-    return peer?.id ?? null;
   }, []);
 
   // Host action — server-mute a participant for everyone. Server-authoritative
@@ -1050,24 +1050,22 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
   // their mic path here). Gated by the preset's disableParticipantAudio.
   const serverMuteParticipant = React.useCallback(
     async (pid: string) => {
-      const m = meetingRef.current;
-      const peerId = peerIdForIdentity(pid);
-      if (!m || !peerId) return;
-      await m.participants.disableAudio(peerId);
+      const peer = peerForIdentity(pid);
+      if (!peer) return;
+      await peer.disableAudio();
     },
-    [peerIdForIdentity],
+    [peerForIdentity],
   );
 
   // Host action — disconnect a participant from the call (kick). Gated by the
   // preset's kickParticipant; the SDK rejects if the preset doesn't allow it.
   const disconnectParticipant = React.useCallback(
     async (pid: string) => {
-      const m = meetingRef.current;
-      const peerId = peerIdForIdentity(pid);
-      if (!m || !peerId) return;
-      await m.participants.kick(peerId);
+      const peer = peerForIdentity(pid);
+      if (!peer) return;
+      await peer.kick();
     },
-    [peerIdForIdentity],
+    [peerForIdentity],
   );
 
   // While push-to-talk is on + connected, hold Space to transmit.

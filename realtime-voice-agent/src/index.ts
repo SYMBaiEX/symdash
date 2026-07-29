@@ -16,6 +16,12 @@ import {
  * `agent:<id>` and POSTs `/speak` here. This Worker joins the meeting once (a
  * Durable Object keyed by meetingId) and SPEAKS the text.
  *
+ * COMPATIBILITY: Keep this worker on `@cloudflare/realtime-agents` 0.0.6 and
+ * its transitively pinned RealtimeKit v1 transport. The browser app uses
+ * `@cloudflare/realtimekit` v2, but these are separate clients for the same
+ * meeting protocol; do not unify their SDK versions until realtime-agents
+ * publishes v2 transport support.
+ *
  * NOTE on TTS: the published `@cloudflare/realtime-agents` (0.0.6) ships only
  * DeepgramSTT + ElevenLabsTTS — there is no Workers AI TTS component yet. So
  * this Worker speaks via ElevenLabs and transcribes via Deepgram. Swap to the

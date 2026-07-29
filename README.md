@@ -48,6 +48,10 @@ pnpm dev          # runs Next.js + `convex dev` together
 Environment (see `.env.example`):
 - `.env.local` — `NEXT_PUBLIC_CONVEX_URL`, `AI_GATEWAY_API_KEY`, `AI_GATEWAY_MODEL`
 - On the **Convex deployment** (`npx convex env set …`): `JWT_PRIVATE_KEY`, `JWKS`, `SITE_URL`, `AI_GATEWAY_API_KEY`, `AI_GATEWAY_MODEL`
+- Voice captions: optional Convex `REALTIMEKIT_CAPTION_LANGUAGE` selects one of
+  `multi` (default), `en`, `en-US`, `en-AU`, `en-GB`, `en-IN`, `en-NZ`, `es`,
+  `es-419`, `fr`, `fr-CA`, `de`, `de-CH`, `hi`, `ru`, `pt`, `pt-BR`, `pt-PT`,
+  `ja`, `it`, or `nl`. Invalid values safely use `multi`.
 
 Seed reference data: `npx convex run seed:seedCatalog`
 

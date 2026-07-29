@@ -35,7 +35,7 @@
     "@ai-sdk/provider": "^4.0.4",
     "@ai-sdk/react": "^4.0.45",
     "@auth/core": "0.41.3",
-    "@cloudflare/realtimekit": "^1.5.1",
+    "@cloudflare/realtimekit": "2.0.1",
     "@cloudflare/realtimekit-virtual-background": "^0.0.2",
     "@convex-dev/auth": "^0.0.94",
     "@convex-dev/workflow": "^0.4.3",

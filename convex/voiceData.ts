@@ -45,7 +45,7 @@ type Scope = "room" | "dm" | "group";
  * presets are re-read on every join, so PATCHing a preset already applies to all
  * existing meetings. Only baked-in meeting `ai_config` needs versioning.
  */
-export const VOICE_MEETING_CONFIG_VERSION = 1;
+export const VOICE_MEETING_CONFIG_VERSION = 2;
 
 interface ResolvedScope {
   viewerId: Id<"users">;
