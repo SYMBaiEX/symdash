@@ -3,7 +3,15 @@ import type { ActionCtx } from "./_generated/server";
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
-import { generateText, isStepCount, Output, ToolLoopAgent } from "ai";
+import {
+  generateText,
+  isStepCount,
+  Output,
+  ToolLoopAgent,
+  type FilePart,
+  type ModelMessage,
+  type UserContent,
+} from "ai";
 import { z } from "zod";
 import { chatModel, companyChatModel, resolveModelId } from "./lib/ai";
 import {
@@ -1078,10 +1086,56 @@ export const replyInRoom = internalAction({
       return companyAgents.find((a) => String(a._id) === String(id))?.name ?? null;
     };
 
+    // Select at most three recent, storage-resolved attachments before building
+    // the transcript. Human turns take priority; agent teammates are a fallback
+    // only when no newer human attachment occupies the small multimodal budget.
+    // We intentionally never include attachment metadata in telemetry.
+    const attachmentsByMessageId = new Map<string, FilePart[]>();
+    let remainingAttachments = 3;
+    const multimodalCandidates = [...recent]
+      .reverse()
+      .filter(
+        (m) =>
+          !(m.authorType === "agent" && String(m.authorAgentId) === String(agent._id)) &&
+          m.authorType !== "system",
+      )
+      .sort((a, b) => {
+        const aHuman = a.authorType === "user" ? 0 : 1;
+        const bHuman = b.authorType === "user" ? 0 : 1;
+        return aHuman - bHuman;
+      });
+    for (const message of multimodalCandidates) {
+      if (remainingAttachments === 0) break;
+      const files: FilePart[] = [];
+      for (const attachment of message.attachments ?? []) {
+        if (remainingAttachments === 0) break;
+        if (
+          !attachment.url ||
+          attachment.size > 10 * 1024 * 1024 ||
+          !(attachment.mime.startsWith("image/") || attachment.mime === "application/pdf")
+        ) {
+          continue;
+        }
+        try {
+          files.push({
+            type: "file",
+            data: new URL(attachment.url),
+            filename: attachment.name,
+            mediaType: attachment.mime,
+          });
+          remainingAttachments -= 1;
+        } catch {
+          // A storage URL should always be valid. Ignore a malformed URL rather
+          // than failing the entire chat turn or exposing it to the provider.
+        }
+      }
+      if (files.length > 0) attachmentsByMessageId.set(String(message._id), files);
+    }
+
     // Build the conversation from the recent transcript. The responding agent's
     // own lines are "assistant"; teammates/operator/system are "user" with a
     // speaker prefix so the model can follow a multi-party room.
-    const messages = recent.map((m) => {
+    const messages: ModelMessage[] = recent.map((m) => {
       if (m.authorType === "agent" && String(m.authorAgentId) === String(agent._id)) {
         return { role: "assistant" as const, content: m.content };
       }
@@ -1091,7 +1145,11 @@ export const replyInRoom = internalAction({
           : m.authorType === "system"
             ? "System"
             : "Operator";
-      return { role: "user" as const, content: `${speaker}: ${m.content}` };
+      const text = `${speaker}: ${m.content || "[Attachment]"}`;
+      const files = attachmentsByMessageId.get(String(m._id));
+      if (!files?.length) return { role: "user" as const, content: text };
+      const content: UserContent = [{ type: "text", text }, ...files];
+      return { role: "user" as const, content };
     });
     if (messages.length === 0) {
       messages.push({ role: "user", content: "Hello" });
@@ -1230,19 +1288,7 @@ export const replyInRoom = internalAction({
               "calling tools and deliver a concise final answer now.",
           };
         },
-        onStepEnd: async ({ text, toolCalls, toolResults }) => {
-          // Stream the agent's words as soon as a step produces them. A step
-          // that both speaks AND calls tools (e.g. the opening "on it" line, or
-          // per-step status) overwrites the single live text line so the
-          // operator hears back mid-run without the lines stacking up. The
-          // closing answer replaces it via finalizeAgentMessage.
-          const stepText = text?.trim();
-          if (stepText && (toolCalls?.length ?? 0) > 0) {
-            await ctx.runMutation(internal.rooms.streamAgentText, {
-              messageId,
-              text: stepText,
-            });
-          }
+        onStepEnd: async ({ toolCalls, toolResults }) => {
           for (const call of toolCalls ?? []) {
             const res = (toolResults ?? []).find(
               (r) => r.toolCallId === call.toolCallId,
@@ -1284,11 +1330,52 @@ export const replyInRoom = internalAction({
           }
         },
       });
-      const result = await loopAgent.generate({ messages });
+      const result = await loopAgent.stream({ messages });
+
+      // Persist just a bounded number of evolving text snapshots. Stream parts
+      // are model output only; reasoning deltas and raw provider errors are
+      // deliberately never stored in Convex.
+      let currentStepText = "";
+      let lastFlushedText = "";
+      let lastFlushAt = Date.now();
+      const flushStepText = async (force = false) => {
+        const text = currentStepText.trim();
+        if (!text || text === lastFlushedText) return;
+        const now = Date.now();
+        const enoughNewText = text.length - lastFlushedText.length >= 80;
+        if (!force && !enoughNewText && now - lastFlushAt < 120) return;
+        await ctx.runMutation(internal.rooms.streamAgentText, {
+          messageId,
+          text,
+        });
+        lastFlushedText = text;
+        lastFlushAt = now;
+      };
+      for await (const part of result.stream) {
+        if (part.type === "start-step") {
+          currentStepText = "";
+          lastFlushedText = "";
+          lastFlushAt = Date.now();
+        } else if (part.type === "text-delta") {
+          currentStepText += part.text;
+          await flushStepText();
+        } else if (part.type === "text-end" || part.type === "finish-step") {
+          await flushStepText(true);
+        } else if (part.type === "error" || part.type === "abort") {
+          // The SDK carries provider detail here; do not store it or allow a
+          // partial tool-loop acknowledgement to be presented as success.
+          throw new Error("AI room stream did not complete");
+        }
+      }
+      const [resultText, usage, finishReason] = await Promise.all([
+        result.text,
+        result.usage,
+        result.finishReason,
+      ]);
 
       // AI SDK 7 aggregates every step in usage for complete ledger cost.
       const costCents = estimateCostCents(
-        result.usage,
+        usage,
         resolvedModel.modelId,
       );
       if (costCents > 0) {
@@ -1303,9 +1390,9 @@ export const replyInRoom = internalAction({
       // the model was still calling tools (finishReason "tool-calls"), the run
       // has no closing prose — surface an honest hand-off instead of "On it.".
       const ranOutMidTool =
-        result.finishReason === "tool-calls" && !result.text?.trim();
-      const finalText = result.text?.trim()
-        ? result.text.trim()
+        finishReason === "tool-calls" && !resultText?.trim();
+      const finalText = resultText?.trim()
+        ? resultText.trim()
         : ranOutMidTool
           ? "I've taken it as far as I can in one pass — the work is queued and moving. Ask me for a status check anytime."
           : "On it.";

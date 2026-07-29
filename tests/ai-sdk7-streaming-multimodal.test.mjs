@@ -1,0 +1,50 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import test from "node:test";
+
+const root = new URL("../", import.meta.url);
+const read = (path) => readFile(new URL(path, root), "utf8");
+
+test("room replies consume the supported SDK 7 stream with bounded snapshots", async () => {
+  const source = await read("convex/ai.ts");
+  const roomReply = source.slice(source.indexOf("export const replyInRoom"));
+
+  assert.match(roomReply, /loopAgent\.stream\(\{ messages \}\)/);
+  assert.match(roomReply, /for await \(const part of result\.stream\)/);
+  assert.doesNotMatch(roomReply, /\.fullStream/);
+  assert.doesNotMatch(roomReply, /loopAgent\.generate\(\{ messages \}\)/);
+  assert.match(roomReply, /part\.type === "start-step"/);
+  assert.match(roomReply, /part\.type === "text-delta"/);
+  assert.match(roomReply, /currentStepText \+= part\.text/);
+  assert.match(roomReply, /text\.length - lastFlushedText\.length >= 80/);
+  assert.match(roomReply, /now - lastFlushAt < 120/);
+  assert.match(roomReply, /part\.type === "text-end" \|\| part\.type === "finish-step"/);
+  assert.match(roomReply, /await flushStepText\(true\)/);
+  assert.match(roomReply, /part\.type === "error" \|\| part\.type === "abort"/);
+  assert.match(roomReply, /throw new Error\("AI room stream did not complete"\)/);
+});
+
+test("room replies use safe bounded FileParts for resolved multimodal context", async () => {
+  const source = await read("convex/ai.ts");
+  const roomReply = source.slice(source.indexOf("export const replyInRoom"));
+
+  assert.match(source, /type FilePart/);
+  assert.match(source, /type UserContent/);
+  assert.match(roomReply, /let remainingAttachments = 3/);
+  assert.match(roomReply, /\.reverse\(\)/);
+  assert.match(roomReply, /aHuman - bHuman/);
+  assert.match(roomReply, /attachment\.size > 10 \* 1024 \* 1024/);
+  assert.match(roomReply, /attachment\.mime\.startsWith\("image\/"\)/);
+  assert.match(roomReply, /attachment\.mime === "application\/pdf"/);
+  assert.match(roomReply, /data: new URL\(attachment\.url\)/);
+  assert.match(roomReply, /filename: attachment\.name/);
+  assert.match(roomReply, /mediaType: attachment\.mime/);
+  assert.match(roomReply, /\{ type: "text", text \}, \.\.\.files/);
+});
+
+test("room bundle resolves stored attachment URLs before the action builds prompts", async () => {
+  const source = await read("convex/rooms.ts");
+  const bundle = source.slice(source.indexOf("export const loadRoomBundle"));
+
+  assert.match(bundle, /attachments: await resolveAttachments\(ctx, message\.attachments\)/);
+});

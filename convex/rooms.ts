@@ -2417,7 +2417,12 @@ export const loadRoomBundle = internalQuery({
           .order("desc")
           .take(24)
       : [];
-    const recent = recentDesc.reverse();
+    const recent = await Promise.all(
+      recentDesc.reverse().map(async (message) => ({
+        ...message,
+        attachments: await resolveAttachments(ctx, message.attachments),
+      })),
+    );
 
     const task = room?.taskId ? await ctx.db.get(room.taskId) : null;
 
