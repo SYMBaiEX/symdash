@@ -2,13 +2,14 @@
 
 /**
  * MessageSearchDialog — full-text search across a server's channels
- * (api.rooms.searchMessages). Debounced input + a results list; clicking a
+ * (api.semantic.searchMessages). Debounced hybrid semantic + lexical search;
+ * clicking a
  * result calls onJump(roomId, messageId) so the host can navigate to the channel
  * and scroll/flash the message. Scoped to one channel when `roomId` is passed.
  */
 
 import * as React from "react";
-import { useQuery } from "convex/react";
+import { useAction } from "convex/react";
 import { Search, Hash, Loader2 } from "lucide-react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
@@ -83,6 +84,11 @@ export function MessageSearchDialog({
 }) {
   const [raw, setRaw] = React.useState("");
   const [term, setTerm] = React.useState("");
+  const [searchState, setSearchState] = React.useState<{
+    term: string;
+    results: SearchResult[];
+  }>({ term: "", results: [] });
+  const runSearch = useAction(api.semantic.searchMessages);
 
   // Debounce the query so we don't fire a search on every keystroke.
   React.useEffect(() => {
@@ -102,13 +108,32 @@ export function MessageSearchDialog({
     [onOpenChange],
   );
 
-  const results = useQuery(
-    api.rooms.searchMessages,
-    term.length >= 2
-      ? { companyId, query: term, roomId: roomId ?? undefined, limit: 30 }
-      : "skip",
-  ) as SearchResult[] | undefined;
+  React.useEffect(() => {
+    if (term.length < 2) return;
+    let active = true;
+    void runSearch({
+      companyId,
+      query: term,
+      roomId: roomId ?? undefined,
+      limit: 30,
+    })
+      .then((next) => {
+        if (active) {
+          setSearchState({ term, results: next as SearchResult[] });
+        }
+      })
+      .catch(() => {
+        if (active) setSearchState({ term, results: [] });
+      });
+    return () => {
+      active = false;
+    };
+  }, [companyId, roomId, runSearch, term]);
 
+  const results =
+    term.length >= 2 && searchState.term === term
+      ? searchState.results
+      : undefined;
   const searching = term.length >= 2 && results === undefined;
 
   return (

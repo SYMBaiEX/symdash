@@ -1369,6 +1369,36 @@ export default defineSchema({
     .index("by_company", ["companyId"])
     .index("by_agent", ["agentId"]),
 
+  /**
+   * One canonical vector store for retrievable product content. Source rows
+   * remain authoritative and are always re-hydrated with their current ACL;
+   * this table is only a prefiltered similarity index.
+   */
+  semanticDocuments: defineTable({
+    companyId: v.id("companies"),
+    sourceType: v.union(
+      v.literal("agentMemory"),
+      v.literal("roomMessage"),
+      v.literal("artifact"),
+    ),
+    /** Composite vector prefilter because Convex vector filters support eq/or. */
+    scopeKey: v.string(),
+    sourceId: v.string(),
+    sourceHash: v.string(),
+    model: v.string(),
+    version: v.string(),
+    embedding: v.array(v.float64()),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_source", ["sourceType", "sourceId"])
+    .index("by_company_source", ["companyId", "sourceType"])
+    .vectorIndex("by_embedding", {
+      vectorField: "embedding",
+      dimensions: 1536,
+      filterFields: ["scopeKey"],
+    }),
+
   // -------------------------------------------------------------------------
   // Agent-Ops: workflow builder (n8n/Zapier-style) — definitions + versions
   // -------------------------------------------------------------------------

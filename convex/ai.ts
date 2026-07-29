@@ -442,10 +442,15 @@ export const runTask = internalAction({
 
       // 3. Generate the deliverable.
       // Recall the agent's recent/important long-term memories so it builds on
-      // past work instead of repeating it (near-zero cost — a single read).
-      const memories = await ctx.runQuery(internal.agentMemory.recallForAgent, {
+      // past work instead of repeating it. Semantic recall safely falls back
+      // to the deterministic importance/recency query when embeddings are not
+      // configured or temporarily unavailable.
+      const memories = await ctx.runAction(internal.semantic.recallAgentMemory, {
         agentId: agent._id,
         companyId: company._id,
+        query: [task.title, task.goal, task.expectedOutput]
+          .filter(Boolean)
+          .join("\n"),
       });
       const system =
         `${buildSystemPrompt({ agent, company, memories })}\n\n` +
@@ -888,9 +893,13 @@ export const replyToChat = internalAction({
     try {
       // Same persona composition as the room path: role template + company
       // context + recalled long-term memories + the safety rule.
-      const memories = await ctx.runQuery(internal.agentMemory.recallForAgent, {
+      const memories = await ctx.runAction(internal.semantic.recallAgentMemory, {
         agentId: agent._id,
         companyId: company._id,
+        query: bundle.recentChat
+          .slice(-4)
+          .map((message) => message.content)
+          .join("\n"),
       });
       const persona = buildSystemPrompt({ agent, company, memories });
 
@@ -1248,10 +1257,22 @@ export const replyInRoom = internalAction({
         isCeo: a.isCeo,
       }));
 
-    // Recall the agent's recent/important long-term memories (near-zero cost).
-    const memories = await ctx.runQuery(internal.agentMemory.recallForAgent, {
+    // Recall semantically relevant long-term memories with deterministic
+    // importance/recency fallback.
+    const memories = await ctx.runAction(internal.semantic.recallAgentMemory, {
       agentId: agent._id,
       companyId: company._id,
+      query: messages
+        .slice(-4)
+        .map((message) =>
+          typeof message.content === "string"
+            ? message.content
+            : message.content
+                .filter((part) => part.type === "text")
+                .map((part) => part.text)
+                .join(" "),
+        )
+        .join("\n"),
     });
     const memoryBlock =
       memories.length > 0

@@ -2,6 +2,10 @@ import { query, mutation, internalMutation } from "./_generated/server";
 import { v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
 import { requireCompany, tryCompany, requireAdmin, now } from "./lib/access";
+import {
+  removeSemanticEmbedding,
+  scheduleSemanticEmbedding,
+} from "./lib/semanticScheduling";
 
 /** The artifact kinds an agent/workflow can persist (mirrors the schema union). */
 export const artifactKind = v.union(
@@ -187,6 +191,7 @@ export const deleteArtifact = mutation({
       deletedAt: now(),
       storageId: undefined,
     });
+    await removeSemanticEmbedding(ctx, "artifact", String(args.artifactId));
     return { ok: true };
   },
 });
@@ -222,6 +227,12 @@ export const create = internalMutation({
       meta: args.meta,
       createdAt: now(),
     });
+    await scheduleSemanticEmbedding(
+      ctx,
+      args.companyId,
+      "artifact",
+      String(artifactId),
+    );
 
     // Push onto the task's outputArtifactIds if a taskId was provided
     if (args.taskId) {

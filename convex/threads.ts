@@ -16,6 +16,7 @@ import {
   resolveAttachments,
   previewText,
 } from "./lib/messages";
+import { scheduleSemanticEmbedding } from "./lib/semanticScheduling";
 
 /**
  * Message threads — Discord-style side conversations branching off a specific
@@ -309,6 +310,12 @@ export const sendThreadMessage = mutation({
       kind: "text",
       createdAt: ts,
     });
+    await scheduleSemanticEmbedding(
+      ctx,
+      thread.companyId,
+      "roomMessage",
+      String(messageId),
+    );
     await ctx.db.patch(args.threadId, {
       messageCount: thread.messageCount + 1,
       lastMessageAt: ts,

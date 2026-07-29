@@ -2,6 +2,10 @@ import { internalQuery, internalMutation } from "./_generated/server";
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import { now } from "./lib/access";
+import {
+  removeSemanticEmbedding,
+  scheduleSemanticEmbedding,
+} from "./lib/semanticScheduling";
 
 /**
  * Agent long-term memory (the agentMemory table).
@@ -72,6 +76,12 @@ export const recordTaskSummary = internalMutation({
       sourceTaskId: args.taskId,
       createdAt: now(),
     });
+    await scheduleSemanticEmbedding(
+      ctx,
+      args.companyId,
+      "agentMemory",
+      String(memoryId),
+    );
 
     // Prune: keep only the most recent MAX_PER_AGENT rows for this agent.
     const all = await ctx.db
@@ -81,6 +91,7 @@ export const recordTaskSummary = internalMutation({
       .collect();
     if (all.length > MAX_PER_AGENT) {
       for (const stale of all.slice(MAX_PER_AGENT)) {
+        await removeSemanticEmbedding(ctx, "agentMemory", String(stale._id));
         await ctx.db.delete(stale._id);
       }
     }

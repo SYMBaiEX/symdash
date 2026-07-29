@@ -31,6 +31,10 @@ import {
   previewText,
   type StoredAttachment,
 } from "./lib/messages";
+import {
+  removeSemanticEmbedding,
+  scheduleSemanticEmbedding,
+} from "./lib/semanticScheduling";
 
 /**
  * Chat rooms — the Discord-style comms layer.
@@ -1771,6 +1775,12 @@ export const send = mutation({
       kind: "text",
       createdAt: ts,
     });
+    await scheduleSemanticEmbedding(
+      ctx,
+      room.companyId,
+      "roomMessage",
+      String(messageId),
+    );
 
     await touchRoomImpl(
       ctx,
@@ -1988,6 +1998,12 @@ export const editRoomMessage = mutation({
       throw new Error("Message can't be empty.");
     }
     await ctx.db.patch(args.messageId, { content, editedAt: now() });
+    await scheduleSemanticEmbedding(
+      ctx,
+      found.room.companyId,
+      "roomMessage",
+      String(args.messageId),
+    );
     return { ok: true };
   },
 });
@@ -2019,6 +2035,7 @@ export const deleteRoomMessage = mutation({
       attachments: [],
       reactions: [],
     });
+    await removeSemanticEmbedding(ctx, "roomMessage", String(args.messageId));
     return { ok: true };
   },
 });
@@ -2052,6 +2069,7 @@ export const bulkDeleteRoomMessages = mutation({
         attachments: [],
         reactions: [],
       });
+      await removeSemanticEmbedding(ctx, "roomMessage", String(id));
       deleted += 1;
     }
     return { deleted };
@@ -2103,6 +2121,12 @@ export const forwardMessage = mutation({
       meta: { forwardedFrom: { roomName: srcRoom.name } },
       createdAt: ts,
     });
+    await scheduleSemanticEmbedding(
+      ctx,
+      target.companyId,
+      "roomMessage",
+      String(messageId),
+    );
     await touchRoomImpl(
       ctx,
       args.targetRoomId,
@@ -2217,7 +2241,7 @@ async function postSystemMessageImpl(
   const room = await ctx.db.get(roomId);
   if (!room) return;
   const ts = now();
-  await ctx.db.insert("roomMessages", {
+  const messageId = await ctx.db.insert("roomMessages", {
     roomId,
     companyId: room.companyId,
     authorType: "system",
@@ -2228,6 +2252,12 @@ async function postSystemMessageImpl(
     kind: "event",
     createdAt: ts,
   });
+  await scheduleSemanticEmbedding(
+    ctx,
+    room.companyId,
+    "roomMessage",
+    String(messageId),
+  );
   await touchRoomImpl(ctx, roomId, content, ts);
 }
 
@@ -2372,6 +2402,12 @@ export const postAgentMessage = internalMutation({
       kind: args.kind ?? "text",
       createdAt: ts,
     });
+    await scheduleSemanticEmbedding(
+      ctx,
+      room.companyId,
+      "roomMessage",
+      String(id),
+    );
     await touchRoomImpl(ctx, args.roomId, args.content, ts);
     return id;
   },
@@ -2619,6 +2655,12 @@ export const finalizeAgentMessage = internalMutation({
         },
       },
     });
+    await scheduleSemanticEmbedding(
+      ctx,
+      m.companyId,
+      "roomMessage",
+      String(args.messageId),
+    );
     await touchRoomImpl(ctx, m.roomId, preview, now());
   },
 });

@@ -17,6 +17,7 @@ import {
 import { buildJenniTools } from "./lib/jenniTools";
 import { pairKey } from "./friends";
 import { stableChatToolOrder } from "@/lib/ai-models";
+import { scheduleSemanticEmbedding } from "./lib/semanticScheduling";
 
 /**
  * Jenni — the global SYMDash system agent.
@@ -542,6 +543,12 @@ export const postJenniMessageScoped = internalMutation({
         kind: "text",
         createdAt: ts,
       });
+      await scheduleSemanticEmbedding(
+        ctx,
+        room.companyId,
+        "roomMessage",
+        String(messageId),
+      );
       await ctx.db.patch(roomId, {
         lastMessageAt: ts,
         lastMessagePreview: args.content.slice(0, 140),

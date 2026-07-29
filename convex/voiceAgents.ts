@@ -24,6 +24,7 @@ import {
   stableChatToolOrder,
   synthesisReadOnlyTools,
 } from "@/lib/ai-models";
+import { scheduleSemanticEmbedding } from "./lib/semanticScheduling";
 
 /**
  * Voice agents — "hey <agent>" summoning inside a call.
@@ -117,7 +118,7 @@ async function dispatchReply(
     if (!roomId) return;
     const room = await ctx.db.get(roomId);
     if (!room) return;
-    await ctx.db.insert("roomMessages", {
+    const messageId = await ctx.db.insert("roomMessages", {
       roomId,
       companyId: room.companyId,
       authorType: "user",
@@ -129,6 +130,12 @@ async function dispatchReply(
       kind: "text",
       createdAt: ts,
     });
+    await scheduleSemanticEmbedding(
+      ctx,
+      room.companyId,
+      "roomMessage",
+      String(messageId),
+    );
     await ctx.db.patch(roomId, {
       lastMessageAt: ts,
       lastMessagePreview: preview,
