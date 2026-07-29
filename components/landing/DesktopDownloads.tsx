@@ -18,13 +18,14 @@ import { cn } from "@/lib/utils";
 
 const RELEASES = [
   {
-    name: "Space Case for macOS",
+    name: "SYMDash for macOS",
     detail: "Universal build for Apple silicon and Intel Macs",
     icon: Apple,
     href: DESKTOP_RELEASE.mac.url,
     version: DESKTOP_RELEASE.mac.version,
     size: DESKTOP_RELEASE.mac.size,
     checksum: DESKTOP_RELEASE.mac.sha256,
+    storeUrl: null,
     status: "Apple notarized",
     notice:
       "Signed with a Developer ID and notarized by Apple for a standard, verified macOS installation.",
@@ -32,16 +33,17 @@ const RELEASES = [
     recommended: true,
   },
   {
-    name: "Space Case for Windows",
+    name: "SYMDash for Windows",
     detail: "One installer with x64 and ARM64 application builds",
     icon: MonitorDown,
     href: DESKTOP_RELEASE.windows.url,
     version: DESKTOP_RELEASE.windows.version,
     size: DESKTOP_RELEASE.windows.size,
     checksum: DESKTOP_RELEASE.windows.sha256,
-    status: "Unsigned early access",
+    storeUrl: DESKTOP_RELEASE.windows.storeUrl,
+    status: "Direct installer unsigned",
     notice:
-      "Authenticode signing is pending. Windows SmartScreen may ask you to confirm before installation.",
+      "The direct installer is unsigned, so Windows SmartScreen may ask you to confirm. Microsoft signs the Store package after certification.",
     verified: false,
     recommended: false,
   },
@@ -65,7 +67,7 @@ export function DesktopDownloads() {
           Your command center, closer.
         </h1>
         <p className="mx-auto mt-4 max-w-xl text-sm leading-relaxed text-muted-foreground sm:text-base">
-          Install Space Case once, then use the same account, servers, messages,
+          Install SYMDash once, then use the same account, servers, messages,
           voice rooms, workflows, and AI crew you already have on the web.
         </p>
       </motion.div>
@@ -125,6 +127,23 @@ export function DesktopDownloads() {
                   Download
                 </a>
               </Button>
+
+              {release.storeUrl && (
+                <Button
+                  asChild
+                  variant="outline"
+                  className="mt-2 w-full rounded-2xl"
+                >
+                  <a
+                    href={release.storeUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    <MonitorDown className="size-4" aria-hidden />
+                    View in Microsoft Store
+                  </a>
+                </Button>
+              )}
 
               <p
                 className={cn(
