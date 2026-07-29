@@ -20,7 +20,7 @@ Partner Center reference values:
 | Store protocol URL | `ms-windows-store://pdp/?productid=9NTLCD8WQM56` |
 | MSA app ID | `a808d91a-b298-4fbc-89d4-f21b391fa6d4` |
 
-Build the Store packages on Windows or macOS:
+Build the Store packages on Windows:
 
 ```bash
 pnpm desktop:dist:win:store
@@ -30,4 +30,5 @@ The resulting x64 and ARM64 `.appx` files are for Partner Center submission.
 Their generated `AppxManifest.xml` must match the identity table above.
 Microsoft signs accepted AppX packages after Store certification. Direct
 distribution of the AppX files outside the Store requires a trusted signing
-certificate.
+certificate. On macOS, electron-builder requires a configured Windows virtual
+machine to access Microsoft's AppX packaging tools.
