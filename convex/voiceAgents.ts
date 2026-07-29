@@ -8,13 +8,22 @@ import {
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
-import { generateText, isStepCount } from "ai";
+import { isStepCount, ToolLoopAgent } from "ai";
 import { internal } from "./_generated/api";
 import { getViewerId, tryCompany, now, isReservedAgentName } from "./lib/access";
-import { chatModel, companyChatModel } from "./lib/ai";
+import { chatModel, companyChatModel, resolveModelId } from "./lib/ai";
+import {
+  companyAiRuntimeOptions,
+  gatewayProviderOptions,
+  privateTelemetry,
+} from "./lib/aiRuntime";
 import { voiceReplyTools } from "./lib/voiceReplyTools";
 import { buildAgentTools, type Teammate } from "./agentTools";
 import { JENNI_SLUG, JENNI_CONFIG_DEFAULTS } from "./jenni";
+import {
+  stableChatToolOrder,
+  synthesisReadOnlyTools,
+} from "@/lib/ai-models";
 
 /**
  * Voice agents — "hey <agent>" summoning inside a call.
@@ -683,10 +692,11 @@ export const idleCleanup = internalMutation({
 });
 
 /**
- * LEAN voice reply for a summoned COMPANY agent: a single concise generateText
- * (weather tool only), posted to the channel chat as the agent, driving the
- * overlay + Worker TTS. Fast path — avoids the full 6-step task tool loop so
- * "hey <agent>" feels snappy. Real task work is still via @mention in chat.
+ * Voice reply for a summoned company agent: a concise, bounded ToolLoopAgent
+ * run, posted to channel chat as the agent and sent through the overlay +
+ * Worker TTS. The agent keeps its governed company tools for the first three
+ * steps, then switches to read-only/status tools while it synthesizes a short
+ * spoken answer.
  */
 export const runVoiceReply = internalAction({
   args: {
@@ -773,21 +783,55 @@ export const runVoiceReply = internalAction({
         : voiceReplyTools;
 
       try {
-        const voiceModel = company
-          ? (
-              await companyChatModel(ctx, company._id, {
-                provider: agent.aiProvider,
-                model: agent.model ?? undefined,
-              })
-            ).model
-          : chatModel(agent.model ?? undefined);
-        const result = await generateText({
-          model: voiceModel,
+        const resolvedModel = company
+          ? await companyChatModel(ctx, company._id, {
+              provider: agent.aiProvider,
+              model: agent.model ?? undefined,
+            })
+          : null;
+        const fallbackModelId = resolveModelId(agent.model ?? undefined);
+        const availableToolNames = Object.keys(tools);
+        const toolOrder = stableChatToolOrder(availableToolNames);
+        const synthesisTools = company
+          ? synthesisReadOnlyTools(availableToolNames)
+          : availableToolNames;
+        const runtimeScope = {
+          functionId: "company_voice_reply",
+          companyId: company?._id,
+          agentId: agent._id,
+        };
+        const runtime = resolvedModel
+          ? companyAiRuntimeOptions(ctx, resolvedModel, runtimeScope)
+          : {
+              providerOptions: gatewayProviderOptions(
+                fallbackModelId,
+                runtimeScope,
+              ),
+              telemetry: privateTelemetry(ctx, runtimeScope),
+            };
+        const voiceAgent = new ToolLoopAgent({
+          id: "symdash-company-voice",
+          model: resolvedModel?.model ?? chatModel(fallbackModelId),
           instructions: system,
-          messages,
           tools,
           stopWhen: isStepCount(5),
+          maxRetries: 2,
+          toolOrder,
+          ...runtime,
+          prepareStep: ({ stepNumber }) => {
+            if (stepNumber < 3) return undefined;
+            return {
+              activeTools: synthesisTools,
+              toolOrder,
+              instructions:
+                `${system}\n\nSPOKEN SYNTHESIS MODE: Do not take any new ` +
+                "mutating action. Use only the remaining read-only/status " +
+                "tools when essential; otherwise stop calling tools and give " +
+                "a concise, conversational 2–4 sentence answer aloud now.",
+            };
+          },
         });
+        const result = await voiceAgent.generate({ messages });
         answer = result.text?.trim() || answer;
       } catch {
         answer = "Sorry, I hit a snag reaching the comms array. Try me again in a sec.";

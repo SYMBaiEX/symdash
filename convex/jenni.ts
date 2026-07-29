@@ -6,12 +6,17 @@ import {
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
-import { generateText, isStepCount } from "ai";
+import { isStepCount, ToolLoopAgent } from "ai";
 import { internal } from "./_generated/api";
 import { now, isReservedAgentName } from "./lib/access";
-import { chatModel } from "./lib/ai";
+import { chatModel, resolveModelId } from "./lib/ai";
+import {
+  gatewayProviderOptions,
+  privateTelemetry,
+} from "./lib/aiRuntime";
 import { buildJenniTools } from "./lib/jenniTools";
 import { pairKey } from "./friends";
+import { stableChatToolOrder } from "@/lib/ai-models";
 
 /**
  * Jenni — the global SYMDash system agent.
@@ -695,13 +700,25 @@ export const runVoiceReply = internalAction({
 
     let answer = "I'm not sure how to help with that.";
     try {
-      const result = await generateText({
-        model: chatModel(config.model ?? undefined),
+      const modelId = resolveModelId(config.model ?? undefined);
+      const tools = buildJenniTools(ctx, args.userId);
+      const toolOrder = stableChatToolOrder(Object.keys(tools));
+      const runtimeScope = {
+        functionId: "jenni_voice_reply",
+        companyId: context?.companyId ?? undefined,
+      };
+      const voiceAgent = new ToolLoopAgent({
+        id: "symdash-jenni-voice",
+        model: chatModel(modelId),
         instructions: system,
-        messages,
-        tools: buildJenniTools(ctx, args.userId),
+        tools,
         stopWhen: isStepCount(6),
+        maxRetries: 2,
+        toolOrder,
+        providerOptions: gatewayProviderOptions(modelId, runtimeScope),
+        telemetry: privateTelemetry(ctx, runtimeScope),
       });
+      const result = await voiceAgent.generate({ messages });
       answer = result.text?.trim() || answer;
     } catch {
       answer = "Sorry, I hit a snag reaching my brain. Try me again in a sec.";
