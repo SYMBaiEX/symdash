@@ -37,7 +37,12 @@ export function InstallPrompt() {
   useEffect(() => {
     // The Electron build is already installed and exposes this frozen marker
     // from its sandboxed preload. Never offer to install a second PWA shell.
-    if (window.symdashDesktop?.isDesktop) return;
+    if (
+      window.symdashDesktop?.isDesktop ||
+      window.symdashIOS?.isIOS
+    ) {
+      return;
+    }
     if (isStandalone() || dismissedRecently()) return;
 
     if (isIOS()) {

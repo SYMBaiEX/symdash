@@ -1,0 +1,23 @@
+{
+  "applinks": {
+    "apps": [],
+    "details": [
+      {
+        "appIDs": [
+          "3VZKJ253J2.com.symxlabs.symdash"
+        ],
+        "components": [
+          {
+            "/": "/*",
+            "comment": "Open SYMDash routes in the installed iOS app."
+          }
+        ]
+      }
+    ]
+  },
+  "webcredentials": {
+    "apps": [
+      "3VZKJ253J2.com.symxlabs.symdash"
+    ]
+  }
+}

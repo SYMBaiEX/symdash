@@ -28,14 +28,21 @@ export function DesktopRuntimeBridge() {
 
   useEffect(() => {
     const desktop = window.symdashDesktop;
-    if (!desktop?.isDesktop) return;
+    const ios = window.symdashIOS;
+    const runtime = desktop?.isDesktop ? desktop : ios?.isIOS ? ios : null;
+    if (!runtime) return;
 
     const root = document.documentElement;
-    root.dataset.symdashDesktop = "true";
-    root.dataset.symdashPlatform = desktop.platform;
+    if (desktop?.isDesktop) {
+      root.dataset.symdashDesktop = "true";
+      root.dataset.symdashPlatform = desktop.platform;
+    } else {
+      root.dataset.symdashIOS = "true";
+      root.dataset.symdashPlatform = "ios";
+    }
 
     let handlingCallback = false;
-    const unsubscribe = desktop.onAuthCallback(async (payload) => {
+    const unsubscribe = runtime.onAuthCallback(async (payload) => {
       if (handlingCallback) return;
       if (payload.error || !payload.code || !payload.verifier) {
         toast.error(
@@ -69,6 +76,7 @@ export function DesktopRuntimeBridge() {
     return () => {
       unsubscribe();
       delete root.dataset.symdashDesktop;
+      delete root.dataset.symdashIOS;
       delete root.dataset.symdashPlatform;
     };
   }, [router, signIn]);

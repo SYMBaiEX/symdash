@@ -186,12 +186,14 @@ export function AuthForm({
     setPending(true);
     setError(null);
     try {
-      const isDesktop = window.symdashDesktop?.isDesktop === true;
-      const googleRedirect = isDesktop
+      const isNativeShell =
+        window.symdashDesktop?.isDesktop === true ||
+        window.symdashIOS?.isIOS === true;
+      const googleRedirect = isNativeShell
         ? "symdash://auth/callback"
         : redirectTo;
       const result = await signIn("google", { redirectTo: googleRedirect });
-      if (isDesktop) {
+      if (isNativeShell) {
         setPending(false);
         if (!result.redirect) {
           throw new Error("Google sign-in could not be started.");
