@@ -1,7 +1,6 @@
 "use client";
 
 import * as React from "react";
-import Link from "next/link";
 import { useQuery, useMutation } from "convex/react";
 import {
   LayoutGrid,
@@ -71,7 +70,6 @@ import { ChannelNotifSubmenu } from "@/components/shell/NotifPrefMenu";
 import { EventsDialog } from "@/components/company/EventsDialog";
 import { VoiceConnectedPanel } from "@/components/voice/VoiceConnectedPanel";
 import InviteDialog from "@/components/social/InviteDialog";
-import { ServerSettingsDialog } from "@/components/company/ServerSettingsDialog";
 import { AddAgentDialog } from "@/components/rooms/AddAgentDialog";
 import { ChannelRolesDialog } from "@/components/rooms/ChannelRolesDialog";
 import { TasksSidebarBody } from "@/components/shell/TasksSidebarBody";
@@ -182,32 +180,30 @@ export interface ChannelSidebarProps {
 }
 
 // ---------------------------------------------------------------------------
-// Demoted company tools — the footer utility row of small icon buttons. Each
-// flips the in-company shell view via onSelectView(key) (MainPane renders it in
-// the right pane); none of them navigate away to a global page. Settings is the
-// one account-level destination, kept here for quick reach.
+// Server-management tools — the owner/admin-only footer utility row. Each flips
+// the in-company shell view via onSelectView(key) (MainPane renders it in the
+// right pane). Events live in the channel list; Settings lives in the server
+// name menu, so neither needs a duplicate footer icon.
 // ---------------------------------------------------------------------------
 
 const FOOTER_TOOLS: {
   key: Exclude<ShellView, "command" | "room">;
   label: string;
   icon: LucideIcon;
-  href?: string;
 }[] = [
   { key: "tasks", label: "Tasks", icon: ListTodo },
   { key: "agents", label: "Agent Builder", icon: Bot },
   { key: "integrations", label: "Integrations", icon: Workflow },
   { key: "traces", label: "Traces", icon: Activity },
-  { key: "settings", label: "Settings", icon: Settings },
 ];
 
 // ---------------------------------------------------------------------------
 // ChannelSidebar — the second column of the chat-first shell.
 //
 // Discord-style: a company header (icon + server menu), a pinned Command Center
-// button, then CHANNELS (general/topic rooms), TASKS (task rooms) and VOICE
-// CHANNELS, and finally a footer row of small icon buttons for the demoted
-// company tools. DMs now live in the rail / DM home, not here. Self-contained +
+// button, an Events row, then CHANNELS (general/topic rooms), manager-only TASKS
+// (task rooms) and VOICE CHANNELS. Owners/admins also get a compact management
+// footer. DMs now live in the rail / DM home, not here. Self-contained and
 // independently scrollable so the orchestrator can render it full-width on
 // mobile when no room is open.
 // ---------------------------------------------------------------------------
@@ -254,7 +250,6 @@ export function ChannelSidebar({
   const voice = useVoice();
   const openCreateTask = useUIStore((s) => s.openCreateTask);
   const [inviteOpen, setInviteOpen] = React.useState(false);
-  const [settingsOpen, setSettingsOpen] = React.useState(false);
   const [eventsOpen, setEventsOpen] = React.useState(false);
 
   // The viewer can leave a server they were invited to (not their own).
@@ -555,10 +550,18 @@ export function ChannelSidebar({
             <UserPlus className="size-4" />
             Invite people
           </DropdownMenuItem>
-          <DropdownMenuItem onSelect={() => setSettingsOpen(true)}>
-            <Settings className="size-4" />
-            Server Settings
-          </DropdownMenuItem>
+          {canManageAgents && (
+            <DropdownMenuItem onSelect={() => onSelectView("agents")}>
+              <Bot className="size-4" />
+              Agent Builder
+            </DropdownMenuItem>
+          )}
+          {canManage && (
+            <DropdownMenuItem onSelect={() => onSelectView("settings")}>
+              <Settings className="size-4" />
+              Server Settings
+            </DropdownMenuItem>
+          )}
           {!isOwner && (
             <>
               <DropdownMenuSeparator />
@@ -581,14 +584,7 @@ export function ChannelSidebar({
         onOpenChange={setInviteOpen}
       />
 
-      {/* Server settings dialog (opened from the server menu, in-place). */}
-      <ServerSettingsDialog
-        companyId={companyId}
-        open={settingsOpen}
-        onOpenChange={setSettingsOpen}
-      />
-
-      {/* Scheduled events (opened from the footer calendar). */}
+      {/* Scheduled events (opened from the full-width sidebar row). */}
       <EventsDialog
         companyId={companyId}
         open={eventsOpen}
@@ -602,13 +598,13 @@ export function ChannelSidebar({
           // footer tool row + identity stay). Selecting an agent drives the
           // embedded AgentBuilder in the main pane via the UI store.
           <AgentRosterBody companyId={companyId} />
-        ) : activeView === "tasks" ? (
+        ) : activeView === "tasks" && canManage ? (
           <TasksSidebarBody companyId={companyId} />
-        ) : activeView === "integrations" ? (
+        ) : activeView === "integrations" && canManage ? (
           <IntegrationsSidebarBody companyId={companyId} />
-        ) : activeView === "traces" ? (
+        ) : activeView === "traces" && canManage ? (
           <TracesSidebarBody companyId={companyId} />
-        ) : activeView === "settings" ? (
+        ) : activeView === "settings" && canManage ? (
           <SettingsSidebarBody companyId={companyId} />
         ) : (
           <>
@@ -634,6 +630,20 @@ export function ChannelSidebar({
             )}
           />
           <span className="min-w-0 flex-1 truncate">Command Center</span>
+        </button>
+
+        {/* Events — a real sidebar destination, not an unlabeled footer icon. */}
+        <button
+          type="button"
+          onClick={() => setEventsOpen(true)}
+          className={cn(
+            "group mb-1.5 flex min-h-10 w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-sm font-medium text-muted-foreground transition-colors",
+            "hover:bg-muted/40 hover:text-foreground",
+            "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+          )}
+        >
+          <CalendarClock className="size-4 shrink-0 text-muted-foreground/70 group-hover:text-foreground" />
+          <span className="min-w-0 flex-1 truncate">Events</span>
         </button>
 
         {/* CHANNELS (drag to reorder within + across categories) ---------- */}
@@ -787,42 +797,44 @@ export function ChannelSidebar({
           ))}
         </DndContext>
 
-        {/* TASKS ----------------------------------------------------------- */}
-        <CollapsibleSection
-          companyId={companyId}
-          sectionKey="tasks"
-          label="Tasks"
-          className="mt-4"
-          actions={
-            <button
-              type="button"
-              onClick={() => openCreateTask()}
-              aria-label="Start a new task"
-              className="flex size-5 items-center justify-center rounded text-muted-foreground/70 transition-colors hover:bg-muted/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              <Plus className="size-3.5" />
-            </button>
-          }
-        >
-          {roomsLoading ? (
-            <RowSkeletons count={3} />
-          ) : taskRooms.length === 0 ? (
-            <EmptyHint icon={ClipboardList} text="No task rooms" />
-          ) : (
-            <ul className="space-y-0.5">
-              {taskRooms.map((room) => (
-                <ChannelRow
-                  key={room.id}
-                  icon={ClipboardList}
-                  name={room.name}
-                  unread={room.unread}
-                  active={activeView === "room" && room.id === activeRoomId}
-                  onClick={() => onSelectRoom(room.id)}
-                />
-              ))}
-            </ul>
-          )}
-        </CollapsibleSection>
+        {/* TASKS — operational rooms are visible to owners/admins only. */}
+        {canManage && (
+          <CollapsibleSection
+            companyId={companyId}
+            sectionKey="tasks"
+            label="Tasks"
+            className="mt-4"
+            actions={
+              <button
+                type="button"
+                onClick={() => openCreateTask()}
+                aria-label="Start a new task"
+                className="flex size-5 items-center justify-center rounded text-muted-foreground/70 transition-colors hover:bg-muted/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <Plus className="size-3.5" />
+              </button>
+            }
+          >
+            {roomsLoading ? (
+              <RowSkeletons count={3} />
+            ) : taskRooms.length === 0 ? (
+              <EmptyHint icon={ClipboardList} text="No task rooms" />
+            ) : (
+              <ul className="space-y-0.5">
+                {taskRooms.map((room) => (
+                  <ChannelRow
+                    key={room.id}
+                    icon={ClipboardList}
+                    name={room.name}
+                    unread={room.unread}
+                    active={activeView === "room" && room.id === activeRoomId}
+                    onClick={() => onSelectRoom(room.id)}
+                  />
+                ))}
+              </ul>
+            )}
+          </CollapsibleSection>
+        )}
 
         {/* VOICE CHANNELS -------------------------------------------------- */}
         <CollapsibleSection
@@ -1017,85 +1029,56 @@ export function ChannelSidebar({
           footer tool row (not down in the identity row). */}
       <VoiceConnectedPanel />
 
-      {/* Footer utility row — demoted company tools ----------------------- */}
-      <footer className="border-t border-border/60 px-2 py-2">
-        <div className="flex items-center justify-between gap-0.5">
-          {/* Home — back to the channel list (exits any tool view). */}
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <button
-                type="button"
-                onClick={onHome}
-                aria-label="Home — channels"
-                aria-current={
-                  activeView === "room" || activeView === "command"
-                    ? "page"
-                    : undefined
-                }
-                className={cn(
-                  "flex size-10 items-center justify-center rounded-lg transition-colors",
-                  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                  activeView === "room" || activeView === "command"
-                    ? "bg-primary/15 text-primary"
-                    : "text-muted-foreground/80 hover:bg-muted/40 hover:text-foreground",
-                )}
+      {/* Owner/admin management rail — members do not need this second nav. */}
+      {canManage && (
+        <footer className="border-t border-border/60 px-2 py-2">
+          <div className="flex items-center justify-between gap-0.5">
+            {/* Home — back to the channel list (exits any tool view). */}
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <button
+                  type="button"
+                  onClick={onHome}
+                  aria-label="Home — channels"
+                  aria-current={
+                    activeView === "room" || activeView === "command"
+                      ? "page"
+                      : undefined
+                  }
+                  className={cn(
+                    "flex size-10 items-center justify-center rounded-lg transition-colors",
+                    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    activeView === "room" || activeView === "command"
+                      ? "bg-primary/15 text-primary"
+                      : "text-muted-foreground/80 hover:bg-muted/40 hover:text-foreground",
+                  )}
+                >
+                  <Home className="size-4" />
+                </button>
+              </TooltipTrigger>
+              <TooltipContent
+                side="top"
+                className="glass-panel border-primary/20 text-xs text-foreground"
               >
-                <Home className="size-4" />
-              </button>
-            </TooltipTrigger>
-            <TooltipContent
-              side="top"
-              className="glass-panel border-primary/20 text-xs text-foreground"
-            >
-              Home
-            </TooltipContent>
-          </Tooltip>
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <button
-                type="button"
-                onClick={() => setEventsOpen(true)}
-                aria-label="Events"
-                className="flex size-10 items-center justify-center rounded-lg text-muted-foreground/80 transition-colors hover:bg-muted/40 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                <CalendarClock className="size-4" />
-              </button>
-            </TooltipTrigger>
-            <TooltipContent
-              side="top"
-              className="glass-panel border-primary/20 text-xs text-foreground"
-            >
-              Events
-            </TooltipContent>
-          </Tooltip>
-          {FOOTER_TOOLS.filter(
-            (tool) => tool.key !== "agents" || canManageAgents,
-          ).map((tool) => {
-            // Every footer tool flips the in-company shell view (Settings is
-            // now a routable full view, not a dialog).
-            const active = activeView === tool.key;
-            const Icon = tool.icon;
-            const buttonClass = cn(
-              "flex size-10 items-center justify-center rounded-lg transition-colors",
-              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-              active
-                ? "bg-primary/15 text-primary"
-                : "text-muted-foreground/80 hover:bg-muted/40 hover:text-foreground",
-            );
-            return (
-              <Tooltip key={tool.key}>
-                <TooltipTrigger asChild>
-                  {tool.href ? (
-                    <Link
-                      href={tool.href}
-                      onClick={() => onSelectView(tool.key)}
-                      aria-label={tool.label}
-                      aria-current={active ? "page" : undefined}
-                      className={buttonClass}
-                    >
-                      <Icon className="size-4" />
-                    </Link>
-                  ) : (
+                Home
+              </TooltipContent>
+            </Tooltip>
+            {FOOTER_TOOLS.filter(
+              (tool) => tool.key !== "agents" || canManageAgents,
+            ).map((tool) => {
+              // Every footer tool flips the in-company shell view.
+              const active = activeView === tool.key;
+              const Icon = tool.icon;
+              const buttonClass = cn(
+                "flex size-10 items-center justify-center rounded-lg transition-colors",
+                "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                active
+                  ? "bg-primary/15 text-primary"
+                  : "text-muted-foreground/80 hover:bg-muted/40 hover:text-foreground",
+              );
+              return (
+                <Tooltip key={tool.key}>
+                  <TooltipTrigger asChild>
                     <button
                       type="button"
                       onClick={() => onSelectView(tool.key)}
@@ -1105,19 +1088,19 @@ export function ChannelSidebar({
                     >
                       <Icon className="size-4" />
                     </button>
-                  )}
-                </TooltipTrigger>
-                <TooltipContent
-                  side="top"
-                  className="glass-panel border-primary/20 text-xs text-foreground"
-                >
-                  {tool.label}
-                </TooltipContent>
-              </Tooltip>
-            );
-          })}
-        </div>
-      </footer>
+                  </TooltipTrigger>
+                  <TooltipContent
+                    side="top"
+                    className="glass-panel border-primary/20 text-xs text-foreground"
+                  >
+                    {tool.label}
+                  </TooltipContent>
+                </Tooltip>
+              );
+            })}
+          </div>
+        </footer>
+      )}
 
       {/* User area — identity + voice controls + account ------------------- */}
       <UserArea />

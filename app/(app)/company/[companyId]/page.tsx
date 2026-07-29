@@ -26,6 +26,10 @@ import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { cn } from "@/lib/utils";
 import { useUIStore } from "@/lib/store";
+import {
+  canAccessCompanyView,
+  isServerAdminView,
+} from "@/lib/company-view-access";
 
 import { ChannelSidebar } from "@/components/shell/ChannelSidebar";
 import { RoomMainPane } from "@/components/chat/RoomMainPane";
@@ -150,6 +154,7 @@ function MainPane({
   roomId,
   activeRoom,
   onOpenMembers,
+  canManage,
   canManageAgents,
   voiceChatSignal = 0,
 }: {
@@ -158,11 +163,41 @@ function MainPane({
   roomId: Id<"chatRooms"> | null;
   activeRoom: { kind: string; name: string } | null;
   onOpenMembers: () => void;
+  canManage: boolean | undefined;
   canManageAgents: boolean | undefined;
   /** Bumped by the sidebar's voice text-chat button — forces the stage's
       chat panel open without joining the call. */
   voiceChatSignal?: number;
 }) {
+  if (isServerAdminView(view)) {
+    if (canManage === undefined) {
+      return (
+        <div
+          role="status"
+          className="flex h-full items-center justify-center text-sm text-muted-foreground"
+        >
+          Checking server management access…
+        </div>
+      );
+    }
+    if (!canManage) {
+      return (
+        <div className="flex h-full flex-col items-center justify-center gap-3 p-8 text-center">
+          <Lucide.ShieldAlert className="size-8 text-amber-400" />
+          <div>
+            <h2 className="font-heading text-base font-semibold">
+              Admin permission required
+            </h2>
+            <p className="mt-1 max-w-sm text-sm text-muted-foreground">
+              Only the server owner and administrators can open this management
+              area.
+            </p>
+          </div>
+        </div>
+      );
+    }
+  }
+
   switch (view) {
     case "room":
       // Voice channels render the voice stage; task rooms render the task
@@ -315,25 +350,30 @@ export default function CompanyPage() {
   const company = useQuery(api.companies.get, { companyId });
   const rooms = useQuery(api.rooms.listRooms, { companyId });
   const roleSummary = useQuery(api.roles.myRoleSummary, { companyId });
+  const canManage = roleSummary?.canManage;
   const canManageAgents = roleSummary?.canManageAgents;
   const ensureRooms = useMutation(api.rooms.ensureRooms);
 
   const urlView = searchParams.get("view") as ShellView | null;
   const urlRoom = searchParams.get("room") as Id<"chatRooms"> | null;
   const requestedView: ShellView = urlView ?? "room";
-  const view: ShellView =
-    requestedView === "agents" && canManageAgents === false
-      ? "room"
-      : requestedView;
+  const roleResolved = roleSummary !== undefined;
+  const requestedViewAllowed =
+    !roleResolved ||
+    canAccessCompanyView(requestedView, {
+      canManage: canManage ?? false,
+      canManageAgents: canManageAgents ?? false,
+    });
+  const view: ShellView = requestedViewAllowed ? requestedView : "room";
 
   React.useEffect(() => {
-    if (requestedView !== "agents" || canManageAgents !== false) return;
+    if (!roleResolved || requestedViewAllowed) return;
     const params = new URLSearchParams(searchParams.toString());
     params.set("view", "room");
     router.replace(`/company/${companyId}?${params.toString()}`);
   }, [
-    requestedView,
-    canManageAgents,
+    roleResolved,
+    requestedViewAllowed,
     searchParams,
     router,
     companyId,
@@ -429,11 +469,18 @@ export default function CompanyPage() {
 
   const onSelectView = React.useCallback(
     (v: string) => {
-      if (v === "agents" && canManageAgents !== true) return;
+      if (
+        !canAccessCompanyView(v, {
+          canManage: canManage ?? false,
+          canManageAgents: canManageAgents ?? false,
+        })
+      ) {
+        return;
+      }
       setParams({ view: v as ShellView });
       setMobileShowChannels(false);
     },
-    [setParams, canManageAgents],
+    [setParams, canManage, canManageAgents],
   );
 
   // Home — return to the channel list: reset to the room view AND reveal the
@@ -561,6 +608,7 @@ export default function CompanyPage() {
                     : null
                 }
                 onOpenMembers={toggleMembers}
+                canManage={canManage}
                 canManageAgents={canManageAgents}
                 voiceChatSignal={
                   voiceChatSignal &&

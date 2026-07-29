@@ -16,7 +16,8 @@
     "build:vercel": "node scripts/stamp-sw.mjs && convex deploy --cmd 'next build'",
     "start": "next start",
     "lint": "eslint",
-    "test:agent-permissions": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --experimental-strip-types --test tests/agent-management-permissions.test.mjs",
+    "test:permissions": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --experimental-strip-types --test tests/*.test.mjs",
+    "test:agent-permissions": "pnpm test:permissions",
     "typecheck": "tsc --noEmit",
     "seed": "convex run seed:run"
   },

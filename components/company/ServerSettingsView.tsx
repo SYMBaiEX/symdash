@@ -9,10 +9,10 @@
  * field and renders the matching section — a spacious, full-height settings PAGE
  * (not a modal) with Starlight glass styling and its own scroll.
  *
- * Sections all render the SAME shared section components the popup
- * <ServerSettingsDialog /> uses (components/company/SettingsSections), so logic
- * is never duplicated. Every mutating control is gated on
- * api.roles.myRoleSummary.canManage and degrades to read-only for non-admins.
+ * Sections render the shared components in
+ * components/company/SettingsSections. This is the only Server Settings
+ * surface; the server-name menu routes here instead of opening a reduced popup.
+ * Every mutating control is gated on api.roles.myRoleSummary.canManage.
  *
  * The sub-view string values it implements (must match SettingsSidebarBody):
  *   "overview" (default) · "members" · "roles" · "invites" · "danger"
