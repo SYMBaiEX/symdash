@@ -24,6 +24,10 @@ import { cn } from "@/lib/utils";
 import { useUIStore } from "@/lib/store";
 import { spriteForRole } from "@/lib/sprites";
 import { roleTemplateByKey } from "@/lib/catalog";
+import {
+  isAIProviderId,
+  providerById,
+} from "@/lib/ai-models";
 import { STATE_LABEL, type AgentState, type TaskStatus } from "@/lib/types";
 import { announce } from "@/lib/announce";
 import {
@@ -762,20 +766,31 @@ export function AgentProfilePanel({ agentId }: { agentId: Id<"agents"> }) {
                 </div>
               )}
 
-              {/* Model */}
-              {agent.model && (
+              {/* Provider + model */}
+              {canManageAgents && (agent.aiProvider || agent.model) && (
                 <div className="glass-inset flex items-center justify-between rounded-xl px-3 py-2.5">
                   <span className="flex items-center gap-2 text-muted-foreground">
                     <span className="rounded-md bg-white/[0.05] p-1 ring-1 ring-white/[0.08]">
                       <Lucide.Cpu aria-hidden className="size-3" />
                     </span>
-                    <HudMeta>Model</HudMeta>
+                    <HudMeta>AI</HudMeta>
                   </span>
-                  <span
-                    className="hud-stat max-w-[150px] truncate text-[11px] text-foreground/80"
-                    title={agent.model}
-                  >
-                    {agent.model.split("/").pop()}
+                  <span className="min-w-0 text-right">
+                    <span className="block text-[10px] text-muted-foreground">
+                      {agent.aiProvider === "inherit"
+                        ? "Server default"
+                        : isAIProviderId(agent.aiProvider)
+                          ? providerById(agent.aiProvider).shortLabel
+                          : "Gateway"}
+                    </span>
+                    {agent.model ? (
+                      <span
+                        className="hud-stat block max-w-[170px] truncate text-[11px] text-foreground/80"
+                        title={agent.model}
+                      >
+                        {agent.model.split("/").pop()}
+                      </span>
+                    ) : null}
                   </span>
                 </div>
               )}

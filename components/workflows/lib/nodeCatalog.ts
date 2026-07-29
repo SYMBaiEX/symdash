@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import type { AppNode, BaseNodeData, WorkflowNodeType } from "./types";
 import { executableIntegrations } from "@/lib/workflowActions";
+import { DEFAULT_AI_MODEL } from "@/lib/ai-models";
 
 /**
  * PURE DATA layer for the workflow builder — taxonomy, default node data, the
@@ -27,7 +28,7 @@ import { executableIntegrations } from "@/lib/workflowActions";
  */
 
 /** Default model for llm/agent nodes — matches lib/catalog.ts DEFAULT_MODEL. */
-export const DEFAULT_MODEL = "deepseek/deepseek-v4-flash";
+export const DEFAULT_MODEL = DEFAULT_AI_MODEL;
 
 /**
  * Common to every field. `required` is consumed by lib/validation.ts to flag a
@@ -60,6 +61,8 @@ export type ConfigField =
   | (ConfigFieldBase & { kind: "transform-preview" })
   | (ConfigFieldBase & { kind: "auth-status" })
   | (ConfigFieldBase & { kind: "credential-picker" })
+  | (ConfigFieldBase & { kind: "ai-provider" })
+  | (ConfigFieldBase & { kind: "ai-model" })
   // Action node: tool select driven by the chosen integration's EXECUTABLE
   // tools (lib/workflowActions.ts); picking a tool prefills the args editor.
   | (ConfigFieldBase & { kind: "tool-picker" });
@@ -370,6 +373,8 @@ export const NODE_SPECS: Record<WorkflowNodeType, NodeSpec> = {
     dynamicBranches: true,
     defaultData: {
       agentRoleKey: "ceo",
+      provider: "inherit",
+      model: DEFAULT_MODEL,
       prompt: "",
       branches: [
         { id: "branch-a", label: "Path A" },
@@ -378,6 +383,8 @@ export const NODE_SPECS: Record<WorkflowNodeType, NodeSpec> = {
     },
     fields: [
       { key: "agentRoleKey", label: "Agent role", kind: "text", placeholder: "e.g. ceo", required: true },
+      { key: "provider", label: "AI provider", kind: "ai-provider" },
+      { key: "model", label: "Model", kind: "ai-model" },
       {
         key: "prompt",
         label: "Routing prompt",
@@ -398,6 +405,7 @@ export const NODE_SPECS: Record<WorkflowNodeType, NodeSpec> = {
     hasTarget: true,
     hasSource: true,
     defaultData: {
+      provider: "inherit",
       model: DEFAULT_MODEL,
       system: "",
       prompt: "",
@@ -405,7 +413,8 @@ export const NODE_SPECS: Record<WorkflowNodeType, NodeSpec> = {
       outputMode: "text",
     },
     fields: [
-      { key: "model", label: "Model", kind: "text", placeholder: DEFAULT_MODEL },
+      { key: "provider", label: "AI provider", kind: "ai-provider" },
+      { key: "model", label: "Model", kind: "ai-model" },
       { key: "system", label: "System prompt", kind: "textarea", placeholder: "You are…" },
       { key: "prompt", label: "Prompt", kind: "textarea", placeholder: "Instruction…", required: true },
       { key: "temperature", label: "Temperature", kind: "slider", min: 0, max: 2, step: 0.1 },

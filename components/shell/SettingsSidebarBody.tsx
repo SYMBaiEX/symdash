@@ -29,6 +29,7 @@ import {
   BarChart3,
   ScrollText,
   TriangleAlert,
+  BrainCircuit,
   type LucideIcon,
 } from "lucide-react";
 import { api } from "@/convex/_generated/api";
@@ -38,6 +39,7 @@ import { useUIStore } from "@/lib/store";
 
 type SectionKey =
   | "overview"
+  | "ai"
   | "members"
   | "roles"
   | "emoji"
@@ -56,12 +58,21 @@ interface NavItem {
   icon: LucideIcon;
   /** Only shown to admins (gated on myRoleSummary.canManage). */
   adminOnly?: boolean;
+  /** Only shown to owners or roles with agent-management permission. */
+  agentManagementOnly?: boolean;
   /** Destructive styling + a divider above. */
   danger?: boolean;
 }
 
 const NAV: NavItem[] = [
   { key: "overview", label: "Overview", hint: "Name, icon & visibility", icon: Building2 },
+  {
+    key: "ai",
+    label: "AI Providers",
+    hint: "Keys, providers & models",
+    icon: BrainCircuit,
+    agentManagementOnly: true,
+  },
   { key: "members", label: "Members", hint: "People in this server", icon: Users },
   { key: "roles", label: "Roles", hint: "Permissions & color tags", icon: Shield },
   { key: "emoji", label: "Emoji", hint: "Custom server emoji", icon: Smile },
@@ -123,6 +134,7 @@ export function SettingsSidebarBody({
   const summary = useQuery(api.roles.myRoleSummary, { companyId });
   const loading = summary === undefined;
   const canManage = summary?.canManage ?? false;
+  const canManageAgents = summary?.canManageAgents ?? false;
 
   // Selecting a category closes the mobile nav drawer so the settings page is
   // revealed; on desktop the drawer isn't used, so this is a no-op.
@@ -136,7 +148,11 @@ export function SettingsSidebarBody({
 
   // Admin-only rows are hidden until we know the viewer's access; the rest of
   // the nav (read-only categories) render immediately.
-  const items = NAV.filter((item) => !item.adminOnly || canManage);
+  const items = NAV.filter(
+    (item) =>
+      (!item.adminOnly || canManage) &&
+      (!item.agentManagementOnly || canManageAgents),
+  );
 
   return (
     <div>

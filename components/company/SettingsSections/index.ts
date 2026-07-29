@@ -9,6 +9,7 @@
 export type MemberRole = "owner" | "admin" | "member" | "guest";
 
 export { OverviewSection } from "./OverviewSection";
+export { AIProvidersSection } from "./AIProvidersSection";
 export { MembersSection } from "./MembersSection";
 export { RolesSection } from "./RolesSection";
 export { EmojiSection } from "./EmojiSection";

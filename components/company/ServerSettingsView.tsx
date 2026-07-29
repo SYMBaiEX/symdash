@@ -15,7 +15,7 @@
  * Every mutating control is gated on api.roles.myRoleSummary.canManage.
  *
  * The sub-view string values it implements (must match SettingsSidebarBody):
- *   "overview" (default) · "members" · "roles" · "invites" · "danger"
+ *   "overview" (default) · "ai" · "members" · "roles" · "invites" · "danger"
  */
 
 import { useQuery } from "convex/react";
@@ -32,6 +32,7 @@ import {
   ShieldAlert,
   BarChart3,
   ScrollText,
+  BrainCircuit,
   type LucideIcon,
 } from "lucide-react";
 import { api } from "@/convex/_generated/api";
@@ -41,6 +42,7 @@ import { useUIStore } from "@/lib/store";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import {
   OverviewSection,
+  AIProvidersSection,
   MembersSection,
   RolesSection,
   EmojiSection,
@@ -60,6 +62,7 @@ import {
 
 export type SettingsSection =
   | "overview"
+  | "ai"
   | "members"
   | "roles"
   | "emoji"
@@ -79,6 +82,12 @@ const SECTIONS: Record<
     title: "Overview",
     description: "Your server's identity — name, icon, and discoverability.",
     icon: Building2,
+  },
+  ai: {
+    title: "AI Providers",
+    description:
+      "Bring your own provider key and choose the server's default AI model.",
+    icon: BrainCircuit,
   },
   members: {
     title: "Members",
@@ -155,6 +164,7 @@ export function ServerSettingsView({
   const company = useQuery(api.companies.get, { companyId });
   const summary = useQuery(api.roles.myRoleSummary, { companyId });
   const canManage = summary?.canManage ?? false;
+  const canManageAgents = summary?.canManageAgents ?? false;
 
   const Icon = meta.icon;
 
@@ -197,6 +207,12 @@ export function ServerSettingsView({
         <div className="mx-auto w-full max-w-3xl px-4 py-5 sm:px-6 sm:py-7">
           {section === "overview" && (
             <OverviewSection companyId={companyId} canManage={canManage} />
+          )}
+          {section === "ai" && (
+            <AIProvidersSection
+              companyId={companyId}
+              canManage={canManageAgents}
+            />
           )}
           {section === "members" && (
             <MembersSection

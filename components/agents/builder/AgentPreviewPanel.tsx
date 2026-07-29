@@ -22,6 +22,7 @@ import { spriteForRole } from "@/lib/sprites";
 import { cn } from "@/lib/utils";
 import { announce } from "@/lib/announce";
 import { listContainer, listItem, SPRING_SETTLE, TAP } from "@/lib/motion";
+import type { AgentAIProvider } from "@/lib/ai-models";
 
 import { Button } from "@/components/ui/button";
 import { HudMeta } from "@/components/ui/hud-panel";
@@ -44,6 +45,7 @@ export interface PreviewDraft {
   name: string;
   role: string;
   roleKey: string;
+  aiProvider: AgentAIProvider;
   model: string;
   systemPrompt: string;
   personality: string;
@@ -192,6 +194,7 @@ export function AgentPreviewPanel({ draft }: { draft: PreviewDraft }) {
           message: text,
           name: draft.name,
           role: draft.role || undefined,
+          aiProvider: draft.aiProvider,
           model: draft.model || undefined,
           systemPrompt: draft.systemPrompt,
           personality: draft.personality || undefined,

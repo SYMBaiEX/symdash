@@ -10,6 +10,10 @@
  * Owned by the Agent Builder. No server imports — pure data + catalog helpers.
  */
 import { roleTemplateByKey, type RiskLevel } from "@/lib/catalog";
+import {
+  DEFAULT_AI_MODEL,
+  type AgentAIProvider,
+} from "@/lib/ai-models";
 
 // ---------------------------------------------------------------------------
 // Enumerations mirrored from convex/agentBuilder.ts validators
@@ -50,20 +54,7 @@ export const ON_BLOCKED_OPTIONS: { value: OnBlocked; label: string; hint: string
     { value: "halt", label: "Halt", hint: "Stop silently and wait." },
   ];
 
-/** Curated AI-gateway models surfaced in the builder (free-form string field). */
-export const MODEL_OPTIONS: { value: string; label: string; provider: string }[] =
-  [
-    { value: "deepseek/deepseek-v4-flash", label: "DeepSeek v4 Flash", provider: "DeepSeek" },
-    { value: "deepseek/deepseek-v4", label: "DeepSeek v4", provider: "DeepSeek" },
-    { value: "anthropic/claude-opus-4", label: "Claude Opus 4", provider: "Anthropic" },
-    { value: "anthropic/claude-sonnet-4", label: "Claude Sonnet 4", provider: "Anthropic" },
-    { value: "openai/gpt-5", label: "GPT-5", provider: "OpenAI" },
-    { value: "openai/gpt-5-mini", label: "GPT-5 Mini", provider: "OpenAI" },
-    { value: "google/gemini-3-pro", label: "Gemini 3 Pro", provider: "Google" },
-    { value: "google/gemini-3-flash", label: "Gemini 3 Flash", provider: "Google" },
-  ];
-
-export const DEFAULT_MODEL = "deepseek/deepseek-v4-flash";
+export const DEFAULT_MODEL = DEFAULT_AI_MODEL;
 
 /** Accent swatches (oklch — Starlight-safe glow hues) for the avatar glow. */
 export const ACCENT_SWATCHES: { value: string; label: string }[] = [
@@ -93,6 +84,7 @@ export interface BuilderState {
   skills: string[];
   specialties: string[];
   seniority: Seniority;
+  aiProvider: AgentAIProvider;
   model: string;
   /** ElevenLabs voice id for voice call sessions. "" = inherit workspace default. */
   voiceId: string;
@@ -130,6 +122,7 @@ export function emptyBuilderState(roleKey: string): BuilderState {
     skills: [],
     specialties: [],
     seniority: "mid",
+    aiProvider: "inherit",
     model: tpl?.suggestedModel ?? DEFAULT_MODEL,
     voiceId: "",
     toolsAllowed: tpl?.defaultTools ? [...tpl.defaultTools] : [],
@@ -163,6 +156,7 @@ export interface AgentFullDoc {
   roleKey: string;
   personality?: string | null;
   systemPrompt: string;
+  aiProvider?: AgentAIProvider | null;
   model?: string | null;
   voiceId?: string | null;
   toolsAllowed: string[];
@@ -208,6 +202,7 @@ export function builderStateFromAgent(
     skills: agent.skillProfile?.skills ?? [],
     specialties: agent.skillProfile?.specialties ?? [],
     seniority: agent.skillProfile?.seniority ?? "mid",
+    aiProvider: agent.aiProvider ?? "gateway",
     model: agent.model ?? DEFAULT_MODEL,
     voiceId: agent.voiceId ?? "",
     toolsAllowed: [...agent.toolsAllowed],
@@ -258,6 +253,7 @@ export function toCreateArgs(s: BuilderState, companyId: string) {
     roleKey: s.roleKey,
     personality: s.personality.trim() || undefined,
     systemPrompt: s.systemPrompt.trim(),
+    aiProvider: s.aiProvider,
     model: s.model || undefined,
     voiceId: s.voiceId || undefined,
     toolsAllowed: s.toolsAllowed,
@@ -281,6 +277,7 @@ export function toUpdatePatch(s: BuilderState, agentId: string) {
     role: s.role.trim() || (roleTemplateByKey(s.roleKey)?.name ?? s.roleKey),
     personality: s.personality.trim() || undefined,
     systemPrompt: s.systemPrompt.trim(),
+    aiProvider: s.aiProvider,
     model: s.model || undefined,
     // Send "" (not undefined) so selecting "Default voice" reaches the server
     // and clears a previously-set voice. updateAgent normalizes "" → unset.
@@ -459,6 +456,7 @@ export function builderStateEqual(a: BuilderState, b: BuilderState): boolean {
     a.avatarUrl === b.avatarUrl &&
     a.accentColor === b.accentColor &&
     a.seniority === b.seniority &&
+    a.aiProvider === b.aiProvider &&
     a.model === b.model &&
     a.voiceId === b.voiceId &&
     a.spendLimitCents === b.spendLimitCents &&

@@ -48,6 +48,14 @@ import {
   INTEGRATIONS,
   type RoleTemplate,
 } from "@/lib/catalog";
+import {
+  AI_PROVIDERS,
+  defaultModelForProvider,
+  modelsForProvider,
+  providerById,
+  type AgentAIProvider,
+  type AIProviderId,
+} from "@/lib/ai-models";
 import { spriteForRole } from "@/lib/sprites";
 import { cn } from "@/lib/utils";
 import { announce } from "@/lib/announce";
@@ -112,7 +120,6 @@ import {
   isLikelyImageUrl,
   FIELD_LIMITS,
   TAG_CAP,
-  MODEL_OPTIONS,
   // VOICES imported separately from the shared catalog below.
   SENIORITY_OPTIONS,
   STATUS_BEHAVIOR_OPTIONS,
@@ -886,6 +893,7 @@ export function AgentBuilder({
   );
   const workflows = useQuery(api.workflows.listWorkflows, { companyId });
   const providers = useQuery(api.integrations.listProviders, { companyId });
+  const aiConfig = useQuery(api.aiSettings.getConfiguration, { companyId });
 
   // --- Mutations. ---
   const createAgent = useMutation(api.agentBuilder.createAgent);
@@ -1011,6 +1019,51 @@ export function AgentBuilder({
   const activeRole = useMemo(
     () => roleTemplateByKey(state.roleKey) ?? null,
     [state.roleKey],
+  );
+
+  const effectiveAIProvider: AIProviderId =
+    state.aiProvider === "inherit"
+      ? (aiConfig?.provider ?? "gateway")
+      : state.aiProvider;
+  const providerModelOptions = modelsForProvider(effectiveAIProvider);
+  const effectiveModel =
+    state.aiProvider === "inherit"
+      ? (aiConfig?.model ?? defaultModelForProvider(effectiveAIProvider))
+      : state.model;
+  const modelOptions =
+    effectiveAIProvider === "gateway" &&
+    effectiveModel &&
+    !providerModelOptions.some((option) => option.value === effectiveModel)
+      ? [
+          ...providerModelOptions,
+          {
+            value: effectiveModel,
+            label: effectiveModel.split("/").pop() ?? effectiveModel,
+            provider: "gateway" as const,
+            providerLabel: "Gateway",
+            hint: "Saved Gateway model",
+          },
+        ]
+      : providerModelOptions;
+  const selectedProviderStatus = aiConfig?.providers.find(
+    (provider) => provider.id === effectiveAIProvider,
+  );
+  const providerNeedsKey =
+    effectiveAIProvider !== "gateway" &&
+    selectedProviderStatus?.configured === false;
+
+  const handleAIProviderChange = useCallback(
+    (provider: AgentAIProvider) => {
+      if (provider === "inherit") {
+        patch({ aiProvider: provider });
+        return;
+      }
+      patch({
+        aiProvider: provider,
+        model: defaultModelForProvider(provider),
+      });
+    },
+    [patch],
   );
 
   const grouped = useMemo(
@@ -1625,10 +1678,65 @@ export function AgentBuilder({
               />
             </AccordionTrigger>
             <AccordionContent className="space-y-4 pb-4">
-              <Field label="Model" htmlFor="ab-model">
+              <Field
+                label="Provider"
+                htmlFor="ab-provider"
+                hint="Inherit follows the server default. Direct providers use this server's encrypted API key."
+              >
                 <Select
-                  value={state.model}
-                  onValueChange={(v) => patch({ model: v })}
+                  value={state.aiProvider}
+                  onValueChange={(value) =>
+                    handleAIProviderChange(value as AgentAIProvider)
+                  }
+                >
+                  <SelectTrigger
+                    id="ab-provider"
+                    className="glass-inset w-full rounded-xl border-white/[0.08]"
+                  >
+                    <SelectValue placeholder="Select a provider…" />
+                  </SelectTrigger>
+                  <SelectContent className="glass-panel rounded-2xl border-white/[0.1]">
+                    <SelectItem value="inherit" className="rounded-xl">
+                      <span className="flex items-center gap-2">
+                        <Lucide.GitMerge aria-hidden className="size-3.5 text-primary/70" />
+                        Inherit server default
+                        <span className="text-[10px] text-muted-foreground/60">
+                          {providerById(aiConfig?.provider ?? "gateway").shortLabel}
+                        </span>
+                      </span>
+                    </SelectItem>
+                    {AI_PROVIDERS.map((provider) => (
+                      <SelectItem
+                        key={provider.id}
+                        value={provider.id}
+                        className="rounded-xl"
+                      >
+                        <span className="flex items-center gap-2">
+                          <Lucide.CloudCog aria-hidden className="size-3.5 text-primary/70" />
+                          {provider.label}
+                          <span className="text-[10px] text-muted-foreground/60">
+                            {provider.managed ? "managed" : "BYOK"}
+                          </span>
+                        </span>
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </Field>
+
+              <Field
+                label="Model"
+                htmlFor="ab-model"
+                hint={
+                  state.aiProvider === "inherit"
+                    ? `Inherited from the server: ${providerById(effectiveAIProvider).label}.`
+                    : `Runs through ${providerById(effectiveAIProvider).label}.`
+                }
+              >
+                <Select
+                  value={effectiveModel}
+                  disabled={state.aiProvider === "inherit"}
+                  onValueChange={(model) => patch({ model })}
                 >
                   <SelectTrigger
                     id="ab-model"
@@ -1637,13 +1745,17 @@ export function AgentBuilder({
                     <SelectValue placeholder="Select a model…" />
                   </SelectTrigger>
                   <SelectContent className="glass-panel rounded-2xl border-white/[0.1]">
-                    {MODEL_OPTIONS.map((m) => (
-                      <SelectItem key={m.value} value={m.value} className="rounded-xl">
+                    {modelOptions.map((model) => (
+                      <SelectItem
+                        key={`${model.provider}-${model.value}`}
+                        value={model.value}
+                        className="rounded-xl"
+                      >
                         <span className="flex items-center gap-2">
                           <Lucide.Cpu aria-hidden className="size-3.5 text-primary/70" />
-                          {m.label}
+                          {model.label}
                           <span className="text-[10px] text-muted-foreground/60">
-                            {m.provider}
+                            {model.hint}
                           </span>
                         </span>
                       </SelectItem>
@@ -1651,6 +1763,20 @@ export function AgentBuilder({
                   </SelectContent>
                 </Select>
               </Field>
+
+              {providerNeedsKey ? (
+                <div
+                  role="alert"
+                  className="flex items-start gap-2 rounded-xl border border-amber-400/25 bg-amber-400/[0.07] px-3 py-2.5 text-[11px] leading-relaxed text-amber-100/80"
+                >
+                  <Lucide.KeyRound
+                    aria-hidden
+                    className="mt-0.5 size-3.5 shrink-0 text-amber-400"
+                  />
+                  Add a {providerById(effectiveAIProvider).shortLabel} key in
+                  Server Settings → AI Providers before this agent can run.
+                </div>
+              ) : null}
 
               <Field
                 label="Voice"
@@ -2356,6 +2482,7 @@ export function AgentBuilder({
                 name: state.name,
                 role: state.role,
                 roleKey: state.roleKey,
+                aiProvider: state.aiProvider,
                 model: state.model,
                 systemPrompt: state.systemPrompt,
                 personality: state.personality,

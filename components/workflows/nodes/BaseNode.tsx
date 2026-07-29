@@ -57,9 +57,13 @@ function summaryFor(type: WorkflowNodeType, data: BaseNodeData): string | null {
     case "transform":
       return str("language") || null;
     case "agent_decision":
-      return str("agentRoleKey") || null;
+      return [str("agentRoleKey"), str("provider") || "inherit"]
+        .filter(Boolean)
+        .join(" · ");
     case "llm_prompt":
-      return str("model") || null;
+      return [str("provider") || "inherit", str("model")]
+        .filter(Boolean)
+        .join(" · ");
     case "output":
       return str("artifactKind") || null;
     default:

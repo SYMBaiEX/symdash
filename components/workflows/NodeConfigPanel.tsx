@@ -40,6 +40,15 @@ import { slideInRight } from "@/lib/motion";
 
 import { NODE_SPECS, type ConfigField } from "./lib/nodeCatalog";
 import { executableActionsFor } from "@/lib/workflowActions";
+import {
+  AI_PROVIDERS,
+  defaultModelForProvider,
+  isAIProviderId,
+  modelsForProvider,
+  providerById,
+  type AgentAIProvider,
+  type AIProviderId,
+} from "@/lib/ai-models";
 import type { AppNode, BaseNodeData, NodeBranch } from "./lib/types";
 import { evalCondition, type Comparator } from "./lib/conditionEval";
 
@@ -461,6 +470,26 @@ function FieldRenderer({
         />
       );
 
+    case "ai-provider":
+      return (
+        <AIProviderField
+          value={value}
+          disabled={disabled}
+          onPatch={onPatch}
+        />
+      );
+
+    case "ai-model":
+      return (
+        <AIModelField
+          value={value}
+          data={data}
+          disabled={disabled}
+          companyId={companyId}
+          onChange={onChange}
+        />
+      );
+
     case "tool-picker":
       return (
         <ToolPicker
@@ -478,6 +507,133 @@ function FieldRenderer({
 }
 
 // ── Specialized editors ───────────────────────────────────────────────────────
+
+function AIProviderField({
+  value,
+  disabled,
+  onPatch,
+}: {
+  value: unknown;
+  disabled: boolean;
+  onPatch: (partial: Partial<BaseNodeData>) => void;
+}) {
+  const provider: AgentAIProvider =
+    value === "inherit" || isAIProviderId(value) ? value : "gateway";
+  return (
+    <Field
+      label="AI provider"
+      hint="Inherit follows the server default. Direct providers use the encrypted server key."
+    >
+      <Select
+        value={provider}
+        disabled={disabled}
+        onValueChange={(next) => {
+          const selected = next as AgentAIProvider;
+          onPatch(
+            selected === "inherit"
+              ? { provider: selected }
+              : {
+                  provider: selected,
+                  model: defaultModelForProvider(selected),
+                },
+          );
+        }}
+      >
+        <SelectTrigger className="w-full">
+          <SelectValue placeholder="Select a provider…" />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value="inherit">Inherit server default</SelectItem>
+          {AI_PROVIDERS.map((item) => (
+            <SelectItem key={item.id} value={item.id}>
+              {item.label} · {item.managed ? "managed" : "BYOK"}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </Field>
+  );
+}
+
+function AIModelField({
+  value,
+  data,
+  disabled,
+  companyId,
+  onChange,
+}: {
+  value: unknown;
+  data: Record<string, unknown>;
+  disabled: boolean;
+  companyId?: Id<"companies">;
+  onChange: (value: unknown) => void;
+}) {
+  const config = useQuery(
+    api.aiSettings.getConfiguration,
+    companyId ? { companyId } : "skip",
+  );
+  const storedProvider = data.provider;
+  const inherits = storedProvider === "inherit";
+  const provider: AIProviderId = inherits
+    ? (config?.provider ?? "gateway")
+    : isAIProviderId(storedProvider)
+      ? storedProvider
+      : "gateway";
+  const providerOptions = modelsForProvider(provider);
+  const storedModel = typeof value === "string" ? value : "";
+  const options =
+    provider === "gateway" &&
+    storedModel &&
+    !providerOptions.some((option) => option.value === storedModel)
+      ? [
+          ...providerOptions,
+          {
+            value: storedModel,
+            label: storedModel.split("/").pop() ?? storedModel,
+            provider: "gateway" as const,
+            providerLabel: "Gateway",
+            hint: "Saved Gateway model",
+          },
+        ]
+      : providerOptions;
+  const model =
+    inherits
+      ? (config?.model ?? defaultModelForProvider(provider))
+      : storedModel && options.some((option) => option.value === storedModel)
+        ? storedModel
+        : defaultModelForProvider(provider);
+
+  return (
+    <Field
+      label="Model"
+      hint={
+        inherits
+          ? `Inherited from ${providerById(provider).label}.`
+          : `Runs through ${providerById(provider).label}.`
+      }
+    >
+      <Select
+        value={model}
+        disabled={disabled || inherits}
+        onValueChange={onChange}
+      >
+        <SelectTrigger className="w-full">
+          <SelectValue placeholder="Select a model…" />
+        </SelectTrigger>
+        <SelectContent>
+          {options.map((option) => (
+            <SelectItem
+              key={`${provider}-${option.value}`}
+              value={option.value}
+            >
+              {option.label} · {option.hint}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </Field>
+  );
+}
 
 /**
  * Action-node tool select — options come from the chosen integration's
