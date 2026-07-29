@@ -18,6 +18,7 @@ import {
   stableChatToolOrder,
   synthesisReadOnlyTools,
 } from "../lib/ai-models.ts";
+import { INTEGRATIONS } from "../lib/catalog.ts";
 
 test("every supported provider has a valid default and a non-empty model catalog", () => {
   for (const provider of AI_PROVIDERS) {
@@ -112,6 +113,27 @@ test("chat tool ordering and synthesis mode intersect the tools actually availab
   ]);
   assert.equal(synthesisReadOnlyTools(available).includes("create_task"), false);
   assert.equal(synthesisReadOnlyTools(available).includes("cancel_task"), false);
+});
+
+test("agents can inspect but cannot decide the human approval queue", () => {
+  const taskManager = INTEGRATIONS.find(
+    (integration) => integration.key === "task_manager",
+  );
+  assert.ok(taskManager);
+  const toolNames = taskManager.toolDefinitions.map((tool) => tool.name);
+  assert.equal(toolNames.includes("list_approvals"), true);
+  assert.equal(toolNames.includes("decide_approval"), false);
+
+  const available = ["list_approvals", "decide_approval", "create_task"];
+  assert.deepEqual(stableChatToolOrder(available), [
+    "list_approvals",
+    "create_task",
+  ]);
+  assert.equal(synthesisReadOnlyTools(available).includes("list_approvals"), true);
+  assert.equal(
+    synthesisReadOnlyTools(available).includes("decide_approval"),
+    false,
+  );
 });
 
 test("operational error telemetry never returns provider messages or secrets", () => {

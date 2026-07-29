@@ -204,7 +204,6 @@ export const CHAT_TOOL_ORDER = [
   "start_task",
   "retry_task",
   "reassign_task",
-  "decide_approval",
   "create_artifact",
   "trigger_workflow",
   "handoff_to_teammate",

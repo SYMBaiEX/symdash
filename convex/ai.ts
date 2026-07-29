@@ -859,7 +859,9 @@ export const replyToChat = internalAction({
         "chat: when they ask you to actually DO real work, call create_task to " +
         "create and queue it (take it yourself or assign by roleKey). Use " +
         "list_tasks / get_task_status to check existing work, cancel_task to " +
-        "stop one, and the approval tools to clear gated work. Lead with one " +
+        "stop one, and list_approvals to inspect gated work. Only a human owner " +
+        "or admin can approve or reject it; tell the operator to use the approval " +
+        "UI, and never claim you can decide. Lead with one " +
         "short in-character line, then let the tools run; once done, give your " +
         "answer. If no tools are needed, just reply directly.";
 
@@ -1147,9 +1149,10 @@ export const replyInRoom = internalAction({
       "cancel a task, call cancel_task immediately — never say you lack the tool. " +
       "Use update_task to re-scope or re-prioritize, reassign_task to hand work to a " +
       "teammate by roleKey, start_task to kick off a draft, and retry_task to re-run a " +
-      "failed one. You also own the approval queue: use list_approvals to see gated " +
-      "work and decide_approval to approve (queues it) or reject (cancels it) when " +
-      "you're confident it's the right call. Always act on the operator's instruction " +
+      "failed one. Use list_approvals to inspect gated work, but only a human owner " +
+      "or admin can approve or reject it. Tell the operator to decide in the approval " +
+      "UI, and never claim you can decide or that work will continue automatically. " +
+      "Always act on the operator's instruction " +
       "rather than just describing what you would do. " +
       (args.allowDelegation
         ? "If it's clearly outside your specialty, use handoff_to_teammate. "

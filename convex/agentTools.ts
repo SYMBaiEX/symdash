@@ -83,7 +83,6 @@ const CORE_TASK_TOOL_NAMES = new Set([
   "retry_task",
   "reassign_task",
   "list_approvals",
-  "decide_approval",
 ]);
 
 /**
@@ -244,13 +243,73 @@ function costCentsOf(result: unknown): number {
 }
 
 /**
+ * Canonical JSON-like encoding for an approval-gated tool input. Tool inputs
+ * are normally plain JSON, but the explicit handling keeps the fingerprint
+ * deterministic if a provider supplies undefined or a non-finite number.
+ */
+function canonicalApprovalInput(value: unknown): string {
+  if (value === null) return "null";
+  if (typeof value === "string" || typeof value === "boolean") {
+    return JSON.stringify(value);
+  }
+  if (typeof value === "number") {
+    return Number.isFinite(value)
+      ? JSON.stringify(value)
+      : JSON.stringify(String(value));
+  }
+  if (typeof value === "undefined") return '"__undefined__"';
+  if (typeof value === "bigint") return JSON.stringify(`${value}n`);
+  if (Array.isArray(value)) {
+    return `[${value.map(canonicalApprovalInput).join(",")}]`;
+  }
+  if (typeof value === "object") {
+    const record = value as Record<string, unknown>;
+    return `{${Object.keys(record)
+      .sort()
+      .map(
+        (key) =>
+          `${JSON.stringify(key)}:${canonicalApprovalInput(record[key])}`,
+      )
+      .join(",")}}`;
+  }
+  return JSON.stringify(String(value));
+}
+
+/** SHA-256 scope for one exact tool + input approval grant. */
+async function approvalFingerprint(
+  toolName: string,
+  input: unknown,
+): Promise<string> {
+  const bytes = new TextEncoder().encode(
+    `symdash-tool-approval-v1:${toolName}:${canonicalApprovalInput(input)}`,
+  );
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(digest), (byte) =>
+    byte.toString(16).padStart(2, "0"),
+  ).join("");
+}
+
+/** AI SDK execute options include toolCallId; retain a safe fallback. */
+function consumedByCall(options: unknown, fingerprint: string): string {
+  if (
+    options &&
+    typeof options === "object" &&
+    "toolCallId" in options &&
+    typeof (options as { toolCallId?: unknown }).toolCallId === "string"
+  ) {
+    return (options as { toolCallId: string }).toolCallId;
+  }
+  return `tool-call:${fingerprint}`;
+}
+
+/**
  * Wrap a tool's `execute` to enforce per-call governance within ONE agent run:
  *
  *  - maxCallsPerRun — once the call budget is spent, further calls return a
  *    clear error result (the model sees it and stops hammering the tool).
- *  - requiresApproval — the call does NOT execute; instead an approval row is
- *    created via internal.approvals.create and a "queued for approval" result
- *    is returned so the operator can decide.
+ *  - requiresApproval — an exact, human-approved one-time grant is consumed
+ *    immediately before execution. Without one, a deduplicated pending
+ *    approval is queued and the model is told a human must decide, then retry.
  *  - spendCapCents — accumulated estimated spend per tool is tracked; once the
  *    cap is hit the call is blocked with an error result. External spend is
  *    counted exactly (the result's `costCents`); internal tools accrue a small
@@ -294,23 +353,46 @@ function governExecution<I>(
       }
     }
 
-    // 3. Approval gate — do NOT execute; queue a human decision instead.
+    // 3. Approval gate — consume an exact human-approved grant once. If none
+    // exists, queue/deduplicate a human decision and require a later retry.
     if (limits.requiresApproval) {
       try {
-        const { approvalId } = await ctx.runMutation(internal.approvals.create, {
-          companyId,
-          agentId,
-          type: "custom",
-          title: `Approve tool: ${toolName}`,
-          description: `The agent wants to run "${toolName}". It's gated for human approval before it can execute.`,
-          payload: { toolName, input },
-          riskLevel: "medium",
-        });
-        return {
-          queuedForApproval: true,
-          approvalId,
-          message: `"${toolName}" is gated — I've queued it for your approval and will run it once you say go.`,
-        };
+        const fingerprint = await approvalFingerprint(toolName, input);
+        const grant = await ctx.runMutation(
+          internal.approvals.consumeApprovedToolGrant,
+          {
+            companyId,
+            agentId,
+            toolName,
+            fingerprint,
+            consumedByCall: consumedByCall(options, fingerprint),
+          },
+        );
+        if (grant.consumed) {
+          // Continue to the exact gated execution below. Convex atomically
+          // marked this grant consumed, so no concurrent call can reuse it.
+        } else {
+          const { approvalId, deduplicated } = await ctx.runMutation(
+            internal.approvals.create,
+            {
+              companyId,
+              agentId,
+              type: "custom",
+              title: `Approve tool: ${toolName}`,
+              description: `The agent wants to run "${toolName}". It's gated for human approval before it can execute.`,
+              payload: { toolName, input, approvalFingerprint: fingerprint },
+              riskLevel: "medium",
+            },
+          );
+          return {
+            approvalRequired: true,
+            status: "waiting_for_human",
+            queuedForApproval: true,
+            deduplicated,
+            approvalId,
+            message: `"${toolName}" requires an owner or admin to approve it. After a human approves this exact action, retry the action; it will not continue automatically.`,
+          };
+        }
       } catch (err) {
         return {
           error: `Couldn't queue ${toolName} for approval: ${err instanceof Error ? err.message : String(err)}`,
@@ -579,7 +661,7 @@ export function buildAgentTools(
 
     list_approvals: tool({
       description:
-        "List the company's approval queue (pending by default) — work that's gated waiting for a human (or you) to approve before it runs. Returns each approval's id, title, risk and linked task.",
+        "List the company's approval queue (pending by default). You may inspect it, but only a human owner or admin can approve or reject gated work. Tell the operator to decide in the approval UI. Returns each approval's id, title, risk and linked task.",
       inputSchema: z.object({
         status: z
           .enum(["pending", "approved", "rejected", "expired"])
@@ -592,25 +674,6 @@ export function buildAgentTools(
           status: status ?? undefined,
         });
         return { approvals };
-      }),
-    }),
-
-    decide_approval: tool({
-      description:
-        "Approve or reject a pending approval. Approving queues and runs the gated task; rejecting cancels it. Use when you're confident it's the right call as the operator's orchestrator.",
-      inputSchema: z.object({
-        approvalId: z.string().describe("The approval id (from list_approvals)"),
-        decision: z.enum(["approved", "rejected"]),
-        note: z.string().nullish().describe("Optional short rationale"),
-      }),
-      execute: safe(async ({ approvalId, decision, note }) => {
-        return await ctx.runMutation(internal.tasks.agentDecideApproval, {
-          companyId,
-          decidedByAgentId: agentId,
-          approvalId: approvalId as Id<"approvals">,
-          decision,
-          note: note ?? undefined,
-        });
       }),
     }),
 

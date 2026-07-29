@@ -3,9 +3,9 @@ import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import {
-  requireViewer,
-  requireCompany,
-  tryCompany,
+  getViewerId,
+  hasCompanyRole,
+  requireCompanyRole,
   logEvent,
   now,
 } from "./lib/access";
@@ -21,9 +21,8 @@ import {
 export const listPending = query({
   args: { companyId: v.id("companies") },
   handler: async (ctx, args) => {
-    // Resilient: stale/inaccessible company id returns [] instead of throwing.
-    const access = await tryCompany(ctx, args.companyId);
-    if (!access) return [];
+    // Resilient admin-only read: stale/inaccessible/member-tier ids are empty.
+    if (!(await hasCompanyRole(ctx, args.companyId, "admin"))) return [];
 
     const rows = await ctx.db
       .query("approvals")
@@ -44,7 +43,8 @@ export const listPending = query({
 export const listForViewer = query({
   args: { limit: v.optional(v.number()) },
   handler: async (ctx, args) => {
-    const userId = await requireViewer(ctx);
+    const userId = await getViewerId(ctx);
+    if (!userId) return [];
     const cap = args.limit ?? 25;
 
     // Gather all workspace memberships for the viewer
@@ -94,6 +94,7 @@ export const listForViewer = query({
     }> = [];
 
     for (const [companyId, companyName] of companyMap) {
+      if (!(await hasCompanyRole(ctx, companyId, "admin"))) continue;
       const pending = await ctx.db
         .query("approvals")
         .withIndex("by_company_status", (q) =>
@@ -120,11 +121,10 @@ export const listForViewer = query({
 export const get = query({
   args: { approvalId: v.id("approvals") },
   handler: async (ctx, args) => {
-    // Resilient: stale/inaccessible approval id returns null instead of throwing.
+    // Resilient admin-only read: stale/inaccessible/member-tier ids are null.
     const approval = await ctx.db.get(args.approvalId);
     if (!approval) return null;
-    const access = await tryCompany(ctx, approval.companyId);
-    if (!access) return null;
+    if (!(await hasCompanyRole(ctx, approval.companyId, "admin"))) return null;
     return approval;
   },
 });
@@ -143,7 +143,11 @@ export const decide = mutation({
     const approval = await ctx.db.get(args.approvalId);
     if (!approval) throw new Error("Approval not found");
 
-    const { userId } = await requireCompany(ctx, approval.companyId);
+    const { userId } = await requireCompanyRole(
+      ctx,
+      approval.companyId,
+      "admin",
+    );
 
     if (approval.status !== "pending") {
       throw new Error(`Approval is already ${approval.status}`);
@@ -295,6 +299,53 @@ export const create = internalMutation({
   },
   handler: async (ctx, args) => {
     const ts = now();
+    const payload =
+      args.payload && typeof args.payload === "object"
+        ? (args.payload as {
+            approvalFingerprint?: unknown;
+            toolName?: unknown;
+          })
+        : null;
+
+    // A gated model loop can retry after seeing waiting_for_human. Reuse the
+    // same live pending request instead of flooding the operator's inbox.
+    if (
+      args.type === "custom" &&
+      args.agentId &&
+      typeof payload?.approvalFingerprint === "string" &&
+      typeof payload.toolName === "string"
+    ) {
+      const pending = await ctx.db
+        .query("approvals")
+        .withIndex("by_company_status", (q) =>
+          q.eq("companyId", args.companyId).eq("status", "pending"),
+        )
+        .order("desc")
+        .collect();
+      const duplicate = pending.find((approval) => {
+        if (
+          approval.type !== "custom" ||
+          approval.agentId !== args.agentId ||
+          (approval.expiresAt != null && approval.expiresAt <= ts)
+        ) {
+          return false;
+        }
+        const existing =
+          approval.payload && typeof approval.payload === "object"
+            ? (approval.payload as {
+                approvalFingerprint?: unknown;
+                toolName?: unknown;
+              })
+            : null;
+        return (
+          existing?.approvalFingerprint === payload.approvalFingerprint &&
+          existing?.toolName === payload.toolName
+        );
+      });
+      if (duplicate) {
+        return { approvalId: duplicate._id, deduplicated: true };
+      }
+    }
 
     const approvalId = await ctx.db.insert("approvals", {
       companyId: args.companyId,
@@ -322,6 +373,68 @@ export const create = internalMutation({
       createdAt: ts,
     });
 
-    return { approvalId };
+    return { approvalId, deduplicated: false };
+  },
+});
+
+// ---------------------------------------------------------------------------
+// consumeApprovedToolGrant (internal — exact one-time custom tool grant)
+// ---------------------------------------------------------------------------
+
+export const consumeApprovedToolGrant = internalMutation({
+  args: {
+    companyId: v.id("companies"),
+    agentId: v.id("agents"),
+    toolName: v.string(),
+    fingerprint: v.string(),
+    consumedByCall: v.string(),
+  },
+  handler: async (ctx, args) => {
+    const ts = now();
+    const approved = await ctx.db
+      .query("approvals")
+      .withIndex("by_company_status", (q) =>
+        q.eq("companyId", args.companyId).eq("status", "approved"),
+      )
+      .order("asc")
+      .collect();
+
+    for (const approval of approved) {
+      if (
+        approval.type !== "custom" ||
+        approval.agentId !== args.agentId ||
+        !approval.decidedByUserId ||
+        (approval.expiresAt != null && approval.expiresAt <= ts)
+      ) {
+        continue;
+      }
+      const payload =
+        approval.payload && typeof approval.payload === "object"
+          ? (approval.payload as {
+              approvalFingerprint?: unknown;
+              toolName?: unknown;
+              consumedAt?: unknown;
+            })
+          : null;
+      if (
+        !payload ||
+        payload.consumedAt != null ||
+        payload.toolName !== args.toolName ||
+        payload.approvalFingerprint !== args.fingerprint
+      ) {
+        continue;
+      }
+
+      await ctx.db.patch(approval._id, {
+        payload: {
+          ...(approval.payload as Record<string, unknown>),
+          consumedAt: ts,
+          consumedByCall: args.consumedByCall,
+        },
+      });
+      return { consumed: true, approvalId: approval._id };
+    }
+
+    return { consumed: false, approvalId: null };
   },
 });

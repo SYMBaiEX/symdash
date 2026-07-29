@@ -15,10 +15,6 @@ import {
   now,
 } from "./lib/access";
 import { stationForTaskType } from "@/lib/catalog";
-import {
-  applyIntegrationApprovalDecision,
-  type IntegrationApprovalPayload,
-} from "./integrations";
 
 // ---------------------------------------------------------------------------
 // Shared task-routing helpers
@@ -1160,102 +1156,6 @@ export const agentListApprovals = internalQuery({
       taskId: a.taskId ? String(a.taskId) : null,
       requestedBy: a.requestedBy,
     }));
-  },
-});
-
-/** Approve or reject a pending approval (agent acts as orchestrator). */
-export const agentDecideApproval = internalMutation({
-  args: {
-    companyId: v.id("companies"),
-    decidedByAgentId: v.id("agents"),
-    approvalId: v.id("approvals"),
-    decision: v.union(v.literal("approved"), v.literal("rejected")),
-    note: v.optional(v.string()),
-  },
-  handler: async (ctx, args) => {
-    const approval = await ctx.db.get(args.approvalId);
-    if (!approval || approval.companyId !== args.companyId) {
-      return { error: "Approval not found." };
-    }
-    if (approval.status !== "pending") {
-      return { error: `Approval is already ${approval.status}.` };
-    }
-    const decider = await ctx.db.get(args.decidedByAgentId);
-    const actor = decider?.name ?? "Agent";
-    const ts = now();
-    const note = args.note ? `${args.note} — decided by ${actor}` : `Decided by ${actor}`;
-
-    await ctx.db.patch(args.approvalId, {
-      status: args.decision,
-      decisionNote: note,
-      decidedAt: ts,
-    });
-
-    // Integration approvals: approving flips the companyIntegrations row to
-    // connected/prod (same effect as internal.integrations.markConnectedProd);
-    // rejecting records lastErrorMessage. Mirrors approvals.decide — this path
-    // previously only handled taskId effects, so an agent approving a
-    // production integration did nothing.
-    if (approval.type === "integration") {
-      const payload = (approval.payload ?? {}) as IntegrationApprovalPayload;
-      if (payload.integrationKey) {
-        await applyIntegrationApprovalDecision(ctx, {
-          companyId: approval.companyId,
-          integrationKey: payload.integrationKey,
-          decision: args.decision,
-          note,
-        });
-      }
-    }
-
-    if (approval.taskId) {
-      const task = await ctx.db.get(approval.taskId);
-      if (task) {
-        if (args.decision === "approved") {
-          if (task.assignedAgentId) {
-            await routeAgentToTask(
-              ctx,
-              approval.companyId,
-              task.assignedAgentId,
-              approval.taskId,
-              task.stationType,
-              ts,
-            );
-          }
-          await ctx.db.patch(approval.taskId, { status: "queued", updatedAt: ts });
-          await ctx.scheduler.runAfter(
-            0,
-            internal.taskWorkflow.startTaskWorkflow,
-            { taskId: approval.taskId },
-          );
-        } else {
-          await ctx.db.patch(approval.taskId, {
-            status: "cancelled",
-            updatedAt: ts,
-          });
-        }
-      }
-    }
-
-    await ctx.db.insert("notifications", {
-      companyId: approval.companyId,
-      type: `approval_${args.decision}`,
-      title:
-        args.decision === "approved"
-          ? `Approved: ${approval.title}`
-          : `Rejected: ${approval.title}`,
-      body: note,
-      level: args.decision === "approved" ? "success" : "warning",
-      read: false,
-      data: { approvalId: args.approvalId, decision: args.decision, by: actor },
-      createdAt: ts,
-    });
-
-    return {
-      approvalId: String(args.approvalId),
-      decision: args.decision,
-      title: approval.title,
-    };
   },
 });
 
