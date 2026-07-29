@@ -920,10 +920,9 @@ export const registerCustomProvider = mutation({
 });
 
 // ---------------------------------------------------------------------------
-// Shared approval-decision plumbing (used by approvals.decide and
-// tasks.agentDecideApproval so deciding a type-"integration" approval actually
-// flips the connection — previously both decision paths only handled taskId
-// effects and approving a production integration did nothing).
+// Shared approval-decision plumbing used by approvals.decide. Deciding a
+// type-"integration" approval must flip the connection in addition to recording
+// the human decision on the approval row.
 // ---------------------------------------------------------------------------
 
 /** Payload shape stored on type-"integration" approvals rows. */

@@ -46,6 +46,15 @@ const JENNI_DEFAULT_PROMPT =
   '("hey Jenni") in any channel to ask questions or get quick help. Be warm, ' +
   "concise, and genuinely useful. When you don't know something specific to " +
   "their workspace, say so plainly rather than guessing.";
+const JENNI_READ_ONLY_TOOL_NAMES = [
+  "get_weather",
+  "web_search",
+  "get_current_time",
+  "calculator",
+  "list_my_servers",
+  "list_my_tasks",
+  "my_calendar",
+] as const;
 
 /** One-time intro Jenni sends when her DM thread is first created. */
 const JENNI_WELCOME =
@@ -702,7 +711,12 @@ export const runVoiceReply = internalAction({
     try {
       const modelId = resolveModelId(config.model ?? undefined);
       const tools = buildJenniTools(ctx, args.userId);
-      const toolOrder = stableChatToolOrder(Object.keys(tools));
+      const availableToolNames = Object.keys(tools);
+      const availableToolSet = new Set(availableToolNames);
+      const synthesisTools = JENNI_READ_ONLY_TOOL_NAMES.filter((toolName) =>
+        availableToolSet.has(toolName),
+      );
+      const toolOrder = stableChatToolOrder(availableToolNames);
       const runtimeScope = {
         functionId: "jenni_voice_reply",
         companyId: context?.companyId ?? undefined,
@@ -717,6 +731,18 @@ export const runVoiceReply = internalAction({
         toolOrder,
         providerOptions: gatewayProviderOptions(modelId, runtimeScope),
         telemetry: privateTelemetry(ctx, runtimeScope),
+        prepareStep: ({ stepNumber }) => {
+          if (stepNumber < 3) return undefined;
+          return {
+            activeTools: synthesisTools,
+            toolOrder,
+            instructions:
+              `${system}\n\nSPOKEN SYNTHESIS MODE: Only keep using tools if ` +
+              "you truly need one more read-only lookup. Otherwise stop " +
+              "calling tools and give a concise, conversational 2–4 sentence " +
+              "answer aloud now.",
+          };
+        },
       });
       const result = await voiceAgent.generate({ messages });
       answer = result.text?.trim() || answer;

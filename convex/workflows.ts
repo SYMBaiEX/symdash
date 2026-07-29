@@ -9,12 +9,16 @@ import {
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
-import { generateText } from "ai";
+import { generateText, NoObjectGeneratedError, Output } from "ai";
 import { companyChatModel, DEFAULT_MODEL } from "./lib/ai";
-import type { AgentAIProvider } from "@/lib/ai-models";
+import {
+  operationalErrorData,
+  type AgentAIProvider,
+} from "@/lib/ai-models";
 import { buildSystemPrompt, estimateCostCents } from "./lib/agentContext";
 import { resolveApiKey } from "./lib/integrationAuth";
 import { timingSafeEqual } from "./lib/crypto";
+import { companyAiRuntimeOptions } from "./lib/aiRuntime";
 import {
   requireCompanyRole,
   hasCompanyRole,
@@ -1945,13 +1949,12 @@ const RESUMABLE_REUSE_TYPES = new Set<WorkflowNode["type"]>([
  *   • trigger              → seed the running payload from `input`.
  *   • llm_prompt           → company-scoped generateText on node.data.prompt,
  *                            honoring provider/model, system, temperature, and
- *                            outputMode config (json mode instructs + parses,
- *                            falling back to text with a log line).
- *   • agent_decision       → REAL routing: the model must answer with exactly
- *                            one of the node's configured branch ids
- *                            (data.branches); the run follows the outgoing
- *                            edge whose sourceHandle matches (retry once on
- *                            garbage, then default to the first branch).
+ *                            outputMode config (json mode uses Output.json,
+ *                            with one text compatibility fallback).
+ *   • agent_decision       → REAL routing through Output.choice over the
+ *                            configured branch ids (data.branches); the run
+ *                            follows the matching sourceHandle, with one
+ *                            free-text fallback before default-first routing.
  *   • transform            → REAL JSONata evaluation against the payload; the
  *                            result REPLACES the payload. JavaScript mode is
  *                            UNSUPPORTED and fails the step loudly.
@@ -2363,48 +2366,131 @@ export const runWorkflow = internalAction({
                     : undefined,
               },
             );
-            const { text, usage } = await withTransientRetry(
-              () =>
-                generateText({
-                  model: resolvedModel.model,
-                  instructions: system,
-                  temperature,
-                  messages: [{ role: "user", content: userContent }],
-                }),
-              {
-                onRetry: (attempt, err, delayMs) =>
-                  log(
-                    "warn",
-                    `LLM call hit a transient error (attempt ${attempt}) — retrying in ${delayMs}ms.`,
-                    { error: err instanceof Error ? err.message : String(err) },
-                  ),
-              },
-            );
-            stepCost = estimateCostCents(usage, resolvedModel.modelId);
-            stepTokensIn = usage?.inputTokens;
-            stepTokensOut = usage?.outputTokens;
-
-            const raw = text?.trim() ?? "";
+            const runtime = companyAiRuntimeOptions(ctx, resolvedModel, {
+              functionId: "workflow_llm_prompt",
+              companyId: workflow.companyId,
+            });
             if (outputMode === "json") {
-              const parsed = tryParseJsonLoose(raw);
-              if (parsed.ok) {
-                stepOutput = { json: parsed.value, text: raw, input: payload };
+              try {
+                const { output, text, usage } = await withTransientRetry(
+                  () =>
+                    generateText({
+                      model: resolvedModel.model,
+                      instructions: system,
+                      temperature,
+                      output: Output.json(),
+                      messages: [{ role: "user", content: userContent }],
+                      ...runtime,
+                    }),
+                  {
+                    onRetry: (attempt, err, delayMs) =>
+                      log(
+                        "warn",
+                        `Structured LLM call hit a transient error (attempt ${attempt}) — retrying in ${delayMs}ms.`,
+                        operationalErrorData(err),
+                      ),
+                  },
+                );
+                stepCost += estimateCostCents(usage, resolvedModel.modelId);
+                stepTokensIn =
+                  (stepTokensIn ?? 0) + (usage?.inputTokens ?? 0);
+                stepTokensOut =
+                  (stepTokensOut ?? 0) + (usage?.outputTokens ?? 0);
+                const raw = text?.trim() || JSON.stringify(output);
+                stepOutput = { json: output, text: raw, input: payload };
                 log("info", "LLM step completed (json output parsed).", {
                   costCents: stepCost,
                   tokensIn: stepTokensIn,
                   tokensOut: stepTokensOut,
                 });
-              } else {
-                // Contract: json parse failure falls back to TEXT output with
-                // a visible log line — it does not fail the step.
-                stepOutput = { text: raw, input: payload };
+              } catch (structuredError) {
+                // Some providers/models reject response-format constraints.
+                // Account for any completed structured response, then make one
+                // compatibility call through the previous text+loose-parser
+                // path. Raw provider errors are never persisted.
+                if (
+                  NoObjectGeneratedError.isInstance(structuredError) &&
+                  structuredError.usage
+                ) {
+                  const usage = structuredError.usage;
+                  stepCost += estimateCostCents(usage, resolvedModel.modelId);
+                  stepTokensIn =
+                    (stepTokensIn ?? 0) + (usage.inputTokens ?? 0);
+                  stepTokensOut =
+                    (stepTokensOut ?? 0) + (usage.outputTokens ?? 0);
+                }
                 log(
                   "warn",
-                  "outputMode is json but the response did not parse — falling back to text.",
-                  { error: parsed.error },
+                  "Structured JSON output failed — using one text compatibility fallback.",
+                  operationalErrorData(structuredError),
                 );
+                const { text, usage } = await withTransientRetry(
+                  () =>
+                    generateText({
+                      model: resolvedModel.model,
+                      instructions: system,
+                      temperature,
+                      messages: [{ role: "user", content: userContent }],
+                      ...runtime,
+                    }),
+                  {
+                    maxAttempts: 1,
+                  },
+                );
+                stepCost += estimateCostCents(usage, resolvedModel.modelId);
+                stepTokensIn =
+                  (stepTokensIn ?? 0) + (usage?.inputTokens ?? 0);
+                stepTokensOut =
+                  (stepTokensOut ?? 0) + (usage?.outputTokens ?? 0);
+                const raw = text?.trim() ?? "";
+                const parsed = tryParseJsonLoose(raw);
+                if (parsed.ok) {
+                  stepOutput = {
+                    json: parsed.value,
+                    text: raw,
+                    input: payload,
+                  };
+                  log(
+                    "info",
+                    "LLM step completed (json compatibility output parsed).",
+                    {
+                      costCents: stepCost,
+                      tokensIn: stepTokensIn,
+                      tokensOut: stepTokensOut,
+                    },
+                  );
+                } else {
+                  stepOutput = { text: raw, input: payload };
+                  log(
+                    "warn",
+                    "JSON compatibility response did not parse — preserving text output.",
+                    { reason: "invalid_json" },
+                  );
+                }
               }
             } else {
+              const { text, usage } = await withTransientRetry(
+                () =>
+                  generateText({
+                    model: resolvedModel.model,
+                    instructions: system,
+                    temperature,
+                    messages: [{ role: "user", content: userContent }],
+                    ...runtime,
+                  }),
+                {
+                  onRetry: (attempt, err, delayMs) =>
+                    log(
+                      "warn",
+                      `LLM call hit a transient error (attempt ${attempt}) — retrying in ${delayMs}ms.`,
+                      operationalErrorData(err),
+                    ),
+                },
+              );
+              stepCost = estimateCostCents(usage, resolvedModel.modelId);
+              stepTokensIn = usage?.inputTokens;
+              stepTokensOut = usage?.outputTokens;
+              const raw = text?.trim() ?? "";
               stepOutput = { text: raw, input: payload };
               log("info", "LLM step completed", {
                 costCents: stepCost,
@@ -2478,7 +2564,6 @@ export const runWorkflow = internalAction({
             const menu = branches
               .map((b) => `  • ${b.id} — ${b.label}`)
               .join("\n");
-            const idList = branches.map((b) => b.id).join(", ");
             const routingRule =
               "You are a routing step inside an automation workflow. Read the " +
               "instruction and the input context, then choose ONE branch. " +
@@ -2506,58 +2591,85 @@ export const runWorkflow = internalAction({
               },
             );
             const model = resolvedModel.model;
+            const runtime = companyAiRuntimeOptions(ctx, resolvedModel, {
+              functionId: "workflow_agent_decision",
+              companyId: workflow.companyId,
+            });
 
             let chosen: string | undefined;
             let rawText = "";
-            for (let attempt = 0; attempt < 2 && !chosen; attempt++) {
-              const { text, usage } = await withTransientRetry(
+            try {
+              const { output, usage } = await withTransientRetry(
                 () =>
                   generateText({
                     model,
                     instructions: system,
-                    messages:
-                      attempt === 0
-                        ? [{ role: "user", content: userContent }]
-                        : [
-                            { role: "user", content: userContent },
-                            { role: "assistant", content: rawText },
-                            {
-                              role: "user",
-                              content:
-                                "That was not a valid branch id. Reply with " +
-                                `exactly one of: ${idList}`,
-                            },
-                          ],
+                    output: Output.choice({
+                      options: branches.map((b) => b.id),
+                      name: "workflow_branch_choice",
+                      description:
+                        "Select exactly one workflow branch id from the configured options.",
+                    }),
+                    messages: [{ role: "user", content: userContent }],
+                    ...runtime,
                   }),
                 {
                   onRetry: (a, err, delayMs) =>
                     log(
                       "warn",
                       `Decision call hit a transient error (attempt ${a}) — retrying in ${delayMs}ms.`,
-                      {
-                        error:
-                          err instanceof Error ? err.message : String(err),
-                      },
+                      operationalErrorData(err),
                     ),
                 },
               );
+              chosen = output;
+              rawText = output;
               stepCost += estimateCostCents(usage, resolvedModel.modelId);
               stepTokensIn = (stepTokensIn ?? 0) + (usage?.inputTokens ?? 0);
               stepTokensOut = (stepTokensOut ?? 0) + (usage?.outputTokens ?? 0);
+            } catch (structuredError) {
+              log(
+                "warn",
+                "Structured decision output failed — falling back to free-text branch parsing once.",
+                operationalErrorData(structuredError),
+              );
+              if (
+                NoObjectGeneratedError.isInstance(structuredError) &&
+                structuredError.usage
+              ) {
+                const usage = structuredError.usage;
+                stepCost += estimateCostCents(usage, resolvedModel.modelId);
+                stepTokensIn =
+                  (stepTokensIn ?? 0) + (usage.inputTokens ?? 0);
+                stepTokensOut =
+                  (stepTokensOut ?? 0) + (usage.outputTokens ?? 0);
+              }
+              const { text, usage } = await withTransientRetry(
+                () =>
+                  generateText({
+                    model,
+                    instructions: system,
+                    messages: [{ role: "user", content: userContent }],
+                    ...runtime,
+                  }),
+                { maxAttempts: 1 },
+              );
+              stepCost += estimateCostCents(usage, resolvedModel.modelId);
+              stepTokensIn = (stepTokensIn ?? 0) + (usage?.inputTokens ?? 0);
+              stepTokensOut =
+                (stepTokensOut ?? 0) + (usage?.outputTokens ?? 0);
               rawText = (text ?? "").trim();
               chosen = parseBranchChoice(rawText, branches);
-              if (!chosen && attempt === 0) {
-                log("warn", "Decision response was not a valid branch id — retrying once.", {
-                  response: rawText.slice(0, 200),
-                });
-              }
             }
             if (!chosen) {
               chosen = branches[0].id;
               log(
                 "warn",
                 "Model never returned a valid branch id — defaulting to the first branch.",
-                { response: rawText.slice(0, 200), defaultBranch: chosen },
+                {
+                  responseLength: rawText.length,
+                  defaultBranch: chosen,
+                },
               );
             }
 
