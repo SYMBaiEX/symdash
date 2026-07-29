@@ -1,10 +1,10 @@
 export const DESKTOP_RELEASE = {
   mac: {
     version: "0.1.3",
-    url: "https://xneloputehxgj10y.public.blob.vercel-storage.com/downloads/v0.1.3/spacecase-0.1.3-mac-universal.dmg",
+    url: "https://xneloputehxgj10y.public.blob.vercel-storage.com/downloads/v0.1.3/spacecase-0.1.3-mac-universal-installer.dmg",
     size: "189 MB",
     sha256:
-      "8e9f7bc808f110e093d119a374a94c1787498a88e14e49b50a3515e6e9a13bb0",
+      "2aab579596f6a917c8dd7b86a14e03971f6cbe8b2f3a497a2441dc051a711605",
   },
   windows: {
     version: "0.1.3",
