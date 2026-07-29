@@ -14,6 +14,7 @@ import type * as agentMemory from "../agentMemory.js";
 import type * as agentTools from "../agentTools.js";
 import type * as agents from "../agents.js";
 import type * as ai from "../ai.js";
+import type * as aiSettings from "../aiSettings.js";
 import type * as analytics from "../analytics.js";
 import type * as approvals from "../approvals.js";
 import type * as artifacts from "../artifacts.js";
@@ -102,6 +103,7 @@ declare const fullApi: ApiFromModules<{
   agentTools: typeof agentTools;
   agents: typeof agents;
   ai: typeof ai;
+  aiSettings: typeof aiSettings;
   analytics: typeof analytics;
   approvals: typeof approvals;
   artifacts: typeof artifacts;

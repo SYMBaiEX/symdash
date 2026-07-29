@@ -13,9 +13,12 @@ import {
   requireCompanyRole,
   requireViewer,
   hasCompanyRole,
+  hasCompanyAgentManagement,
+  requireCompanyAgentManagement,
   now,
 } from "./lib/access";
 import { encryptSecret } from "./lib/crypto";
+import { AI_CREDENTIAL_KEYS } from "@/lib/ai-models";
 import {
   resolveProviderMeta,
   hasApprovedIntegrationGrant,
@@ -41,6 +44,10 @@ import {
 
 const credMeta = (cred: { meta?: unknown }) =>
   (cred.meta ?? {}) as { label?: string; last4?: string };
+
+function isAIProviderCredential(integrationKey: string): boolean {
+  return AI_CREDENTIAL_KEYS.has(integrationKey);
+}
 
 /**
  * Link a credential to the (company, integrationKey) connection row, honoring
@@ -158,6 +165,7 @@ export const saveCredential = action({
   ): Promise<{ credentialId: Id<"integrationCredentials"> }> => {
     const ok = await ctx.runQuery(internal.credentials.checkAccess, {
       companyId: args.companyId,
+      integrationKey: args.integrationKey,
     });
     if (!ok) throw new Error("No access to this company.");
 
@@ -181,10 +189,17 @@ export const saveCredential = action({
 
 /** Access gate for the action (actions have no ctx.db). */
 export const checkAccess = internalQuery({
-  args: { companyId: v.id("companies") },
+  args: {
+    companyId: v.id("companies"),
+    integrationKey: v.string(),
+  },
   handler: async (ctx, args) => {
     try {
-      await requireCompanyRole(ctx, args.companyId, "admin");
+      if (isAIProviderCredential(args.integrationKey)) {
+        await requireCompanyAgentManagement(ctx, args.companyId);
+      } else {
+        await requireCompanyRole(ctx, args.companyId, "admin");
+      }
       return true;
     } catch {
       return false;
@@ -235,7 +250,10 @@ export const storeCredential = internalMutation({
 export const listCredentials = query({
   args: { companyId: v.id("companies"), integrationKey: v.string() },
   handler: async (ctx, args) => {
-    if (!(await hasCompanyRole(ctx, args.companyId, "admin"))) return [];
+    const canManage = isAIProviderCredential(args.integrationKey)
+      ? await hasCompanyAgentManagement(ctx, args.companyId)
+      : await hasCompanyRole(ctx, args.companyId, "admin");
+    if (!canManage) return [];
     const conn = await ctx.db
       .query("companyIntegrations")
       .withIndex("by_company_key", (q) =>
@@ -282,9 +300,17 @@ export const setActiveCredential = mutation({
     credentialId: v.id("integrationCredentials"),
   },
   handler: async (ctx, args) => {
-    await requireCompanyRole(ctx, args.companyId, "admin");
+    if (isAIProviderCredential(args.integrationKey)) {
+      await requireCompanyAgentManagement(ctx, args.companyId);
+    } else {
+      await requireCompanyRole(ctx, args.companyId, "admin");
+    }
     const cred = await ctx.db.get(args.credentialId);
-    if (!cred || cred.companyId !== args.companyId) {
+    if (
+      !cred ||
+      cred.companyId !== args.companyId ||
+      cred.integrationKey !== args.integrationKey
+    ) {
       throw new Error("Credential not found.");
     }
     // Same approval ceremony as storeCredential / integrations.connect —
@@ -304,7 +330,11 @@ export const deleteCredential = mutation({
     await requireViewer(ctx);
     const cred = await ctx.db.get(args.credentialId);
     if (!cred) return { ok: true };
-    await requireCompanyRole(ctx, cred.companyId, "admin");
+    if (isAIProviderCredential(cred.integrationKey)) {
+      await requireCompanyAgentManagement(ctx, cred.companyId);
+    } else {
+      await requireCompanyRole(ctx, cred.companyId, "admin");
+    }
 
     const conn = await ctx.db
       .query("companyIntegrations")

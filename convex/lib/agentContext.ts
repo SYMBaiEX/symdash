@@ -88,9 +88,9 @@ export function buildSystemPrompt(input: {
 /**
  * Per-model inference rates in USD per 1M tokens (input / output).
  *
- * Keyed by the gateway model id (`provider/model`). Covers the gateway default
- * (deepseek/deepseek-v4-flash) plus every model the Agent Builder lets an
- * operator pick (see components/agents/builder/types.ts MODEL_OPTIONS). Rates
+ * Keyed by canonical model id (`provider/model`). Covers the managed default
+ * plus every direct-provider or Gateway model the Agent Builder lets an
+ * operator pick (see lib/ai-models.ts). Rates
  * are list prices rounded to a sensible figure; they only need to be close
  * enough to keep spend caps and the finance ledger honest, since the token
  * counts themselves come from real `response.usage`.
@@ -107,12 +107,16 @@ const MODEL_RATES: Record<string, ModelRate> = {
   // Anthropic Claude.
   "anthropic/claude-opus-4": { input: 15, output: 75 },
   "anthropic/claude-sonnet-4": { input: 3, output: 15 },
+  "anthropic/claude-opus-4-20250514": { input: 15, output: 75 },
+  "anthropic/claude-sonnet-4-20250514": { input: 3, output: 15 },
   // OpenAI GPT-5.
   "openai/gpt-5": { input: 1.25, output: 10 },
   "openai/gpt-5-mini": { input: 0.25, output: 2 },
   // Google Gemini 3.
   "google/gemini-3-pro": { input: 1.25, output: 10 },
   "google/gemini-3-flash": { input: 0.3, output: 2.5 },
+  "google/gemini-2.5-pro": { input: 1.25, output: 10 },
+  "google/gemini-2.5-flash": { input: 0.3, output: 2.5 },
 };
 
 /**
@@ -122,7 +126,7 @@ const MODEL_RATES: Record<string, ModelRate> = {
  */
 const FALLBACK_RATE: ModelRate = { input: 0.5, output: 2 };
 
-/** Resolve the per-1M token rate for a gateway model id (with fallback). */
+/** Resolve the per-1M token rate for a canonical model id (with fallback). */
 function rateForModel(model?: string): ModelRate {
   if (model && model in MODEL_RATES) return MODEL_RATES[model];
   return FALLBACK_RATE;
@@ -132,7 +136,7 @@ function rateForModel(model?: string): ModelRate {
  * Estimate the model-inference cost in whole cents from real token usage.
  *
  * Token counts come from `response.usage` (real); only the per-1M rates are a
- * model-specific estimate (see MODEL_RATES). Pass the gateway model id so the
+ * model-specific estimate (see MODEL_RATES). Pass the canonical model id so the
  * right rate is applied — omit it to use the conservative fallback rate.
  * Returns an integer number of cents, with a floor of 1 cent whenever any
  * tokens were used. Defensive against undefined / partial usage objects.

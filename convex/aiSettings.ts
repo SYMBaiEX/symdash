@@ -33,6 +33,19 @@ const providerValidator = v.union(
 
 type CredentialMeta = { label?: string; last4?: string };
 
+function safeProviderError(error: unknown): string {
+  const raw =
+    error instanceof Error ? error.message : "Provider connectivity test failed.";
+  return raw
+    .replace(/\bsk-(?:proj-|ant-)?[A-Za-z0-9_-]+\b/gi, "[redacted]")
+    .replace(/\bAIza[A-Za-z0-9_-]+\b/g, "[redacted]")
+    .replace(
+      /(api[-_ ]?key["']?\s*[:=]\s*)["']?[^\s"',}]+/gi,
+      "$1[redacted]",
+    )
+    .slice(0, 220);
+}
+
 async function providerCredentialSummary(
   ctx: Parameters<typeof hasCompanyAgentManagement>[0],
   companyId: Parameters<typeof hasCompanyAgentManagement>[1],
@@ -202,9 +215,11 @@ export const testProvider = action({
       });
       return { ok: true, latencyMs: Date.now() - startedAt };
     } catch (error) {
-      const raw = error instanceof Error ? error.message : "Provider test failed.";
-      const safe = raw.replace(/sk-[A-Za-z0-9_-]+/g, "[redacted]").slice(0, 220);
-      return { ok: false, latencyMs: Date.now() - startedAt, error: safe };
+      return {
+        ok: false,
+        latencyMs: Date.now() - startedAt,
+        error: safeProviderError(error),
+      };
     }
   },
 });

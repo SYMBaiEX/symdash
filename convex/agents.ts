@@ -162,6 +162,7 @@ export const createFromRole = mutation({
       xp: 0,
       level: 1,
       internalCurrency: 0,
+      aiProvider: "inherit",
       model: template.suggestedModel,
       toolsAllowed: template.defaultTools,
       spendLimitCents: 500,
@@ -249,6 +250,7 @@ export const hire = mutation({
       xp: 0,
       level: 1,
       internalCurrency: 0,
+      aiProvider: "inherit",
       model: template.suggestedModel,
       toolsAllowed: args.proposal.requiredTools.length
         ? args.proposal.requiredTools

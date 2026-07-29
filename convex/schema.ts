@@ -289,6 +289,17 @@ export default defineSchema({
     defaultNotifLevel: v.optional(
       v.union(v.literal("all"), v.literal("mentions")),
     ),
+    /** Server-wide inference default. Provider keys stay in the credential vault. */
+    aiProvider: v.optional(
+      v.union(
+        v.literal("gateway"),
+        v.literal("openai"),
+        v.literal("anthropic"),
+        v.literal("google"),
+      ),
+    ),
+    /** Canonical provider/model id selected for server-default inference. */
+    aiModel: v.optional(v.string()),
     /** Rules screening text — shown to members who haven't accepted yet. */
     rules: v.optional(v.string()),
     /** Discoverable in the public server directory — anyone can browse + join. */
@@ -322,6 +333,19 @@ export default defineSchema({
     xp: v.number(),
     level: v.number(),
     internalCurrency: v.number(),
+    /**
+     * Provider routing for this agent. "inherit" follows the server default;
+     * undefined preserves legacy Gateway routing for existing agents.
+     */
+    aiProvider: v.optional(
+      v.union(
+        v.literal("inherit"),
+        v.literal("gateway"),
+        v.literal("openai"),
+        v.literal("anthropic"),
+        v.literal("google"),
+      ),
+    ),
     model: v.optional(v.string()),
     toolsAllowed: v.array(v.string()),
     spendLimitCents: v.number(),

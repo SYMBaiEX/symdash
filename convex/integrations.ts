@@ -1430,6 +1430,7 @@ export const revokeAndDisconnect = action({
   handler: async (ctx, args): Promise<{ ok: true }> => {
     const ok = await ctx.runQuery(internal.credentials.checkAccess, {
       companyId: args.companyId,
+      integrationKey: args.integrationKey,
     });
     if (!ok) throw new Error("No access to this company.");
 
