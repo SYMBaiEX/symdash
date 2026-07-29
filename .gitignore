@@ -22,6 +22,11 @@
 # production
 /build
 /release
+/ios/build
+/ios/DerivedData
+*.xcarchive
+*.ipa
+**/xcuserdata/
 
 # misc
 .DS_Store

@@ -1,0 +1,446 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		1BB002459AA1E9E5FC6FF33E /* SYMDashWebView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00AC887C911C4617EA25DD6E /* SYMDashWebView.swift */; };
+		1BF285BA856036343387FBC3 /* URLPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE9319DD0EC428FCD8A83742 /* URLPolicy.swift */; };
+		437F403256E7BC145935C8E4 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = A984395A43A660E4DDC91B32 /* PrivacyInfo.xcprivacy */; };
+		52BFB0FEAB5A21B81AE23B14 /* URLPolicyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E6A0139F171B2A699D9FD3DB /* URLPolicyTests.swift */; };
+		5417FE08CBD3F9042729608F /* SYMDashApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A269BC9EDAF6CD996153370 /* SYMDashApp.swift */; };
+		5EE40396D3F452F728A29803 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 3712D304028357FFB0A4F722 /* Assets.xcassets */; };
+		B4EC24A6F5A6C8170EFFAE08 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 81FBE18D74B8994C486C8F0D /* ContentView.swift */; };
+		F3EE138D319220011A6E9BF3 /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8D797AE3339BE38479252458 /* AppModel.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		5BAEC06BC6DB6188BE007813 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 5DE412DE6FDCA1D93558A52B /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = F83245B5FEEEF867E21A8B98;
+			remoteInfo = SYMDash;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXFileReference section */
+		00AC887C911C4617EA25DD6E /* SYMDashWebView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SYMDashWebView.swift; sourceTree = "<group>"; };
+		1A269BC9EDAF6CD996153370 /* SYMDashApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SYMDashApp.swift; sourceTree = "<group>"; };
+		3712D304028357FFB0A4F722 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		81FBE18D74B8994C486C8F0D /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
+		8D797AE3339BE38479252458 /* AppModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModel.swift; sourceTree = "<group>"; };
+		A984395A43A660E4DDC91B32 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		AE9319DD0EC428FCD8A83742 /* URLPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = URLPolicy.swift; sourceTree = "<group>"; };
+		E6A0139F171B2A699D9FD3DB /* URLPolicyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = URLPolicyTests.swift; sourceTree = "<group>"; };
+		F235321D626DB6C67729A9FE /* SYMDash.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = SYMDash.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		FE5578F5DA10F642DA85D552 /* SYMDashTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = SYMDashTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+
+/* Begin PBXGroup section */
+		15F1D48EE229FD974C449565 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				F235321D626DB6C67729A9FE /* SYMDash.app */,
+				FE5578F5DA10F642DA85D552 /* SYMDashTests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		453CA23A65B2723AC7BC3008 = {
+			isa = PBXGroup;
+			children = (
+				B14F8DF541A70725802C76D8 /* SYMDash */,
+				60B6F61B2465C8BEDF114617 /* SYMDashTests */,
+				15F1D48EE229FD974C449565 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		60B6F61B2465C8BEDF114617 /* SYMDashTests */ = {
+			isa = PBXGroup;
+			children = (
+				E6A0139F171B2A699D9FD3DB /* URLPolicyTests.swift */,
+			);
+			path = SYMDashTests;
+			sourceTree = "<group>";
+		};
+		B14F8DF541A70725802C76D8 /* SYMDash */ = {
+			isa = PBXGroup;
+			children = (
+				8D797AE3339BE38479252458 /* AppModel.swift */,
+				3712D304028357FFB0A4F722 /* Assets.xcassets */,
+				81FBE18D74B8994C486C8F0D /* ContentView.swift */,
+				A984395A43A660E4DDC91B32 /* PrivacyInfo.xcprivacy */,
+				1A269BC9EDAF6CD996153370 /* SYMDashApp.swift */,
+				00AC887C911C4617EA25DD6E /* SYMDashWebView.swift */,
+				AE9319DD0EC428FCD8A83742 /* URLPolicy.swift */,
+			);
+			path = SYMDash;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		91AD0C26973FD3888EFF4ECE /* SYMDashTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 5477A018536EA8B20F7BC8B1 /* Build configuration list for PBXNativeTarget "SYMDashTests" */;
+			buildPhases = (
+				8EA6D7C69D3A731A90BDEAFB /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				F941EA88A4556EB8F8FCC77A /* PBXTargetDependency */,
+			);
+			name = SYMDashTests;
+			packageProductDependencies = (
+			);
+			productName = SYMDashTests;
+			productReference = FE5578F5DA10F642DA85D552 /* SYMDashTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+		F83245B5FEEEF867E21A8B98 /* SYMDash */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 51D5F03C92CC994361A010CA /* Build configuration list for PBXNativeTarget "SYMDash" */;
+			buildPhases = (
+				7ACE3C5F930756C84E4ED0C1 /* Sources */,
+				335ACE1BD5C9B133A25BBCAC /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = SYMDash;
+			packageProductDependencies = (
+			);
+			productName = SYMDash;
+			productReference = F235321D626DB6C67729A9FE /* SYMDash.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		5DE412DE6FDCA1D93558A52B /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1430;
+				TargetAttributes = {
+					91AD0C26973FD3888EFF4ECE = {
+						DevelopmentTeam = 3VZKJ253J2;
+						ProvisioningStyle = Automatic;
+					};
+					F83245B5FEEEF867E21A8B98 = {
+						DevelopmentTeam = 3VZKJ253J2;
+						ProvisioningStyle = Automatic;
+					};
+				};
+			};
+			buildConfigurationList = 613C1A1B2E2BC52C347E3CCE /* Build configuration list for PBXProject "SYMDash" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = 453CA23A65B2723AC7BC3008;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 15F1D48EE229FD974C449565 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				F83245B5FEEEF867E21A8B98 /* SYMDash */,
+				91AD0C26973FD3888EFF4ECE /* SYMDashTests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		335ACE1BD5C9B133A25BBCAC /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				5EE40396D3F452F728A29803 /* Assets.xcassets in Resources */,
+				437F403256E7BC145935C8E4 /* PrivacyInfo.xcprivacy in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		7ACE3C5F930756C84E4ED0C1 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				F3EE138D319220011A6E9BF3 /* AppModel.swift in Sources */,
+				B4EC24A6F5A6C8170EFFAE08 /* ContentView.swift in Sources */,
+				5417FE08CBD3F9042729608F /* SYMDashApp.swift in Sources */,
+				1BB002459AA1E9E5FC6FF33E /* SYMDashWebView.swift in Sources */,
+				1BF285BA856036343387FBC3 /* URLPolicy.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		8EA6D7C69D3A731A90BDEAFB /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				52BFB0FEAB5A21B81AE23B14 /* URLPolicyTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		F941EA88A4556EB8F8FCC77A /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = F83245B5FEEEF867E21A8B98 /* SYMDash */;
+			targetProxy = 5BAEC06BC6DB6188BE007813 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		4100316709B7FF0EDC352590 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = SYMDash/SYMDash.entitlements;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = SYMDash/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.symxlabs.symdash;
+				PRODUCT_NAME = SYMDash;
+				SDKROOT = iphoneos;
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		5290E70BCBADF85FF5F5BDCE /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.symxlabs.symdash.tests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/SYMDash.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/SYMDash";
+			};
+			name = Release;
+		};
+		BE40C64E6A502241A498CD8C /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = SYMDash/SYMDash.entitlements;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = SYMDash/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.symxlabs.symdash;
+				PRODUCT_NAME = SYMDash;
+				SDKROOT = iphoneos;
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		D240D555CFEBE0D57D634382 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				DEVELOPMENT_TEAM = 3VZKJ253J2;
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		EE310447A49356864C14B55F /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.symxlabs.symdash.tests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/SYMDash.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/SYMDash";
+			};
+			name = Debug;
+		};
+		F3C50156ED907E236C37CE0D /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				DEVELOPMENT_TEAM = 3VZKJ253J2;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		51D5F03C92CC994361A010CA /* Build configuration list for PBXNativeTarget "SYMDash" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				4100316709B7FF0EDC352590 /* Debug */,
+				BE40C64E6A502241A498CD8C /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		5477A018536EA8B20F7BC8B1 /* Build configuration list for PBXNativeTarget "SYMDashTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				EE310447A49356864C14B55F /* Debug */,
+				5290E70BCBADF85FF5F5BDCE /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		613C1A1B2E2BC52C347E3CCE /* Build configuration list for PBXProject "SYMDash" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				F3C50156ED907E236C37CE0D /* Debug */,
+				D240D555CFEBE0D57D634382 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 5DE412DE6FDCA1D93558A52B /* Project object */;
+}
