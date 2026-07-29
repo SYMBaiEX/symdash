@@ -26,7 +26,7 @@ import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
 import { generateText } from "ai";
-import { chatModel, resolveModelId } from "./lib/ai";
+import { companyChatModel } from "./lib/ai";
 import { estimateCostCents } from "./lib/agentContext";
 import {
   getViewerId,
@@ -39,6 +39,10 @@ import {
   isReservedAgentName,
 } from "./lib/access";
 import { roleTemplateByKey } from "@/lib/catalog";
+import {
+  isModelForProvider,
+  type AgentAIProvider,
+} from "@/lib/ai-models";
 
 // ---------------------------------------------------------------------------
 // Shared validators (mirror the deployed agents-table optional shapes)
@@ -65,6 +69,14 @@ const statusBehaviorValidator = v.union(
   v.literal("away"),
 );
 
+const agentAIProviderValidator = v.union(
+  v.literal("inherit"),
+  v.literal("gateway"),
+  v.literal("openai"),
+  v.literal("anthropic"),
+  v.literal("google"),
+);
+
 const escalationBehaviorValidator = v.object({
   onBlocked: v.optional(
     v.union(
@@ -88,6 +100,18 @@ const ZERO_STATS = {
   revenueAttributedCents: 0,
   avgLatencyMs: 0,
 } as const;
+
+function assertProviderModelPair(
+  provider: AgentAIProvider | undefined,
+  model: string | undefined,
+) {
+  // Undefined is the legacy Gateway shape; "inherit" ignores the stored model
+  // and follows the server default at runtime.
+  if (!provider || provider === "inherit") return;
+  if (!model || !isModelForProvider(provider, model)) {
+    throw new Error("Select a model offered by the chosen AI provider.");
+  }
+}
 
 // ---------------------------------------------------------------------------
 // Internal helpers
@@ -237,6 +261,7 @@ export const listAgents = query({
         isCeo: a.isCeo,
         status: a.status,
         currentState: a.currentState,
+        aiProvider: canManageAgents ? (a.aiProvider ?? null) : null,
         model: canManageAgents ? (a.model ?? null) : null,
         avatarUrl: a.avatarUrl ?? null,
         accentColor: a.accentColor ?? null,
@@ -374,6 +399,7 @@ export const createAgent = mutation({
     roleKey: v.string(),
     personality: v.optional(v.string()),
     systemPrompt: v.string(),
+    aiProvider: v.optional(agentAIProviderValidator),
     model: v.optional(v.string()),
     toolsAllowed: v.optional(v.array(v.string())),
     avatarUrl: v.optional(v.string()),
@@ -402,6 +428,10 @@ export const createAgent = mutation({
 
     const template = roleTemplateByKey(args.roleKey);
     if (!template) throw new Error(`Unknown role key: ${args.roleKey}`);
+    assertProviderModelPair(
+      args.aiProvider,
+      args.model ?? template.suggestedModel,
+    );
 
     // Resolve a desk station matching the role's station type (first available).
     const matchingStation = await ctx.db
@@ -431,6 +461,7 @@ export const createAgent = mutation({
       xp: 0,
       level: 1,
       internalCurrency: 0,
+      aiProvider: args.aiProvider ?? "inherit",
       model: args.model ?? template.suggestedModel,
       toolsAllowed: args.toolsAllowed ?? template.defaultTools,
       spendLimitCents: args.spendLimitCents ?? 500,
@@ -488,6 +519,7 @@ export const updateAgent = mutation({
     role: v.optional(v.string()),
     personality: v.optional(v.string()),
     systemPrompt: v.optional(v.string()),
+    aiProvider: v.optional(agentAIProviderValidator),
     model: v.optional(v.string()),
     toolsAllowed: v.optional(v.array(v.string())),
     avatarUrl: v.optional(v.string()),
@@ -515,6 +547,10 @@ export const updateAgent = mutation({
     // CEO) is server management — admin-gated so members/guests can't repurpose,
     // pause, archive, or escalate an agent.
     await requireCompanyAgentManagement(ctx, agent.companyId);
+    assertProviderModelPair(
+      args.aiProvider ?? agent.aiProvider,
+      args.model ?? agent.model,
+    );
 
     const patch: Partial<Doc<"agents">> = { updatedAt: now() };
     if (args.name !== undefined) {
@@ -528,6 +564,7 @@ export const updateAgent = mutation({
     if (args.role !== undefined) patch.role = args.role;
     if (args.personality !== undefined) patch.personality = args.personality;
     if (args.systemPrompt !== undefined) patch.systemPrompt = args.systemPrompt;
+    if (args.aiProvider !== undefined) patch.aiProvider = args.aiProvider;
     if (args.model !== undefined) patch.model = args.model;
     if (args.toolsAllowed !== undefined) patch.toolsAllowed = args.toolsAllowed;
     if (args.avatarUrl !== undefined) {
@@ -758,9 +795,10 @@ export const removeAgentToolPermission = mutation({
 // ---------------------------------------------------------------------------
 // Live preview — sandboxed single-turn chat against a DRAFT config.
 //
-// Powers the builder's "Test" panel. Runs `generateText` through the gateway
-// with the draft's model + system prompt so the operator can sanity-check an
-// agent's voice BEFORE saving — no tools, no DB writes, no cost ledgering.
+// Powers the builder's "Test" panel. Runs `generateText` through the selected
+// server provider with the draft's model + system prompt so the operator can
+// sanity-check an agent's voice BEFORE saving — no tools, no DB writes, no
+// cost ledgering.
 // Authorized by the same company-scoped guard the other builder fns use, via
 // an internal query (actions have no ctx.db).
 // ---------------------------------------------------------------------------
@@ -782,7 +820,7 @@ export const assertCompanyAccess = internalQuery({
  * its model + system prompt + personality + name, with the same "you are
  * chatting, not executing" safety framing as replyToChat. Returns the reply
  * text plus a best-effort cost/token estimate. Never mutates anything; on a
- * gateway/model failure it returns a graceful in-character fallback so the
+ * provider/model failure it returns a graceful in-character fallback so the
  * panel always renders a result.
  */
 export const previewAgent = action({
@@ -791,6 +829,7 @@ export const previewAgent = action({
     message: v.string(),
     name: v.string(),
     role: v.optional(v.string()),
+    aiProvider: v.optional(agentAIProviderValidator),
     model: v.optional(v.string()),
     systemPrompt: v.string(),
     personality: v.optional(v.string()),
@@ -829,24 +868,27 @@ export const previewAgent = action({
       "task in the live workspace. Reply concisely and in character.";
 
     try {
-      const previewModelId = resolveModelId(args.model || undefined);
+      const resolved = await companyChatModel(ctx, args.companyId, {
+        provider: args.aiProvider,
+        model: args.model || undefined,
+      });
       const { text, usage } = await generateText({
-        model: chatModel(previewModelId),
-        system,
+        model: resolved.model,
+        instructions: system,
         messages: [{ role: "user" as const, content: args.message }],
       });
       return {
         text:
           text?.trim() ||
           "I'm here — ask me something and I'll show you how I'd respond.",
-        costCents: estimateCostCents(usage, previewModelId),
+        costCents: estimateCostCents(usage, resolved.modelId),
         tokensIn: usage?.inputTokens ?? 0,
         tokensOut: usage?.outputTokens ?? 0,
       };
     } catch {
       return {
         text:
-          "I couldn't reach the model just now — check the gateway and try the preview again in a moment.",
+          "I couldn't reach the model just now — check the provider key and model, then try the preview again.",
         costCents: 0,
         tokensIn: 0,
         tokensOut: 0,

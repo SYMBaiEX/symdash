@@ -8,10 +8,10 @@ import {
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
-import { generateText, stepCountIs } from "ai";
+import { generateText, isStepCount } from "ai";
 import { internal } from "./_generated/api";
 import { getViewerId, tryCompany, now, isReservedAgentName } from "./lib/access";
-import { chatModel } from "./lib/ai";
+import { chatModel, companyChatModel } from "./lib/ai";
 import { voiceReplyTools } from "./lib/voiceReplyTools";
 import { buildAgentTools, type Teammate } from "./agentTools";
 import { JENNI_SLUG, JENNI_CONFIG_DEFAULTS } from "./jenni";
@@ -773,12 +773,20 @@ export const runVoiceReply = internalAction({
         : voiceReplyTools;
 
       try {
+        const voiceModel = company
+          ? (
+              await companyChatModel(ctx, company._id, {
+                provider: agent.aiProvider,
+                model: agent.model ?? undefined,
+              })
+            ).model
+          : chatModel(agent.model ?? undefined);
         const result = await generateText({
-          model: chatModel(agent.model ?? undefined),
-          system,
+          model: voiceModel,
+          instructions: system,
           messages,
           tools,
-          stopWhen: stepCountIs(5),
+          stopWhen: isStepCount(5),
         });
         answer = result.text?.trim() || answer;
       } catch {

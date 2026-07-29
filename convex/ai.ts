@@ -3,9 +3,9 @@ import type { ActionCtx } from "./_generated/server";
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
-import { generateObject, generateText, stepCountIs } from "ai";
+import { generateText, isStepCount, Output } from "ai";
 import { z } from "zod";
-import { chatModel, resolveModelId } from "./lib/ai";
+import { chatModel, companyChatModel } from "./lib/ai";
 import { buildAgentTools, type Teammate } from "./agentTools";
 import { buildFallbackPlan, ALL_ROLE_KEYS } from "./lib/planFallback";
 import { computeRewardScore, rewardToEconomy } from "./lib/scoring";
@@ -14,10 +14,10 @@ import { buildSystemPrompt, estimateCostCents } from "./lib/agentContext";
 /**
  * AI runtime entry points.
  *
- * Runs in the DEFAULT Convex runtime (no "use node"). All inference goes
- * through the Vercel AI Gateway via `chatModel()`. Every entry point is wrapped
- * so a model/gateway failure degrades gracefully instead of wedging task or
- * agent state.
+ * Runs in the DEFAULT Convex runtime (no "use node"). Company workloads resolve
+ * the server's managed-Gateway or BYOK provider configuration; global setup
+ * workloads use the managed Gateway. Every entry point is wrapped so provider
+ * failures degrade gracefully instead of wedging task or agent state.
  */
 
 // ---------------------------------------------------------------------------
@@ -109,13 +109,14 @@ export const generateCompanyPlan = action({
         `Risk tolerance: ${args.riskTolerance}\n\n` +
         "Draft the founding plan.";
 
-      const { object } = await generateObject({
+      const result = await generateText({
         model: chatModel(),
-        schema: companyPlanSchema,
-        system,
+        output: Output.object({ schema: companyPlanSchema }),
+        instructions: system,
         prompt,
         maxRetries: 2,
       });
+      const object = result.output;
 
       // Validate / repair: only keep roles with known role keys.
       const roleSet = new Set(ALL_ROLE_KEYS);
@@ -444,7 +445,7 @@ export const runTask = internalAction({
       // Abort the in-flight inference the moment the task is cancelled. A
       // self-rescheduling poll (setTimeout is available in Convex actions)
       // re-reads task status while the model runs and aborts on cancel — AI SDK
-      // v6 honours abortSignal on generateObject.
+      // AI SDK 7 honors abortSignal on structured generateText calls.
       const controller = new AbortController();
       let watching = true;
       const watch = () => {
@@ -466,16 +467,20 @@ export const runTask = internalAction({
 
       let object: z.infer<typeof taskOutputSchema>;
       let usage: { inputTokens?: number; outputTokens?: number } | undefined;
+      const resolvedModel = await companyChatModel(ctx, company._id, {
+        provider: agent.aiProvider,
+        model: agent.model ?? undefined,
+      });
       try {
-        const gen = await generateObject({
-          model: chatModel(agent.model ?? undefined),
-          schema: taskOutputSchema,
-          system,
+        const gen = await generateText({
+          model: resolvedModel.model,
+          output: Output.object({ schema: taskOutputSchema }),
+          instructions: system,
           prompt,
           maxRetries: 2,
           abortSignal: controller.signal,
         });
-        object = gen.object;
+        object = gen.output;
         usage = gen.usage;
       } finally {
         watching = false;
@@ -496,7 +501,7 @@ export const runTask = internalAction({
       }
 
       // 4. Record model cost + output step.
-      const costCents = estimateCostCents(usage, resolveModelId(agent.model ?? undefined));
+      const costCents = estimateCostCents(usage, resolvedModel.modelId);
 
       await ctx.runMutation(internal.ledger.recordModelCost, {
         companyId: company._id,
@@ -837,14 +842,13 @@ export const replyToChat = internalAction({
         "answer. If no tools are needed, just reply directly.";
 
       // Build conversation from recent DM history (chronological).
-      const messages = bundle.recentChat.map((m) => ({
-        role:
-          m.role === "agent"
-            ? ("assistant" as const)
-            : m.role === "system"
-              ? ("system" as const)
-              : ("user" as const),
-        content: m.content,
+      const messages: Array<{
+        role: "assistant" | "user";
+        content: string;
+      }> = bundle.recentChat.map((m) => ({
+        role: m.role === "agent" ? "assistant" : "user",
+        content:
+          m.role === "system" ? `[System event] ${m.content}` : m.content,
       }));
       if (messages.length === 0) {
         messages.push({ role: "user", content: "Hello" });
@@ -888,14 +892,18 @@ export const replyToChat = internalAction({
         error?: string;
       }> = [];
 
+      const resolvedModel = await companyChatModel(ctx, company._id, {
+        provider: agent.aiProvider,
+        model: agent.model ?? undefined,
+      });
       const result = await generateText({
-        model: chatModel(agent.model ?? undefined),
-        system,
+        model: resolvedModel.model,
+        instructions: system,
         messages,
         tools,
-        stopWhen: stepCountIs(12),
+        stopWhen: isStepCount(12),
         maxRetries: 2,
-        onStepFinish: async ({ toolCalls, toolResults }) => {
+        onStepEnd: async ({ toolCalls, toolResults }) => {
           for (const call of toolCalls ?? []) {
             const res = (toolResults ?? []).find(
               (r) => r.toolCallId === call.toolCallId,
@@ -927,9 +935,10 @@ export const replyToChat = internalAction({
         },
       });
 
+      // AI SDK 7 aggregates every step in usage for complete ledger cost.
       const costCents = estimateCostCents(
         result.usage,
-        resolveModelId(agent.model ?? undefined),
+        resolvedModel.modelId,
       );
       if (costCents > 0) {
         await ctx.runMutation(internal.ledger.recordModelCost, {
@@ -1135,18 +1144,22 @@ export const replyInRoom = internalAction({
     });
 
     try {
+      const resolvedModel = await companyChatModel(ctx, company._id, {
+        provider: agent.aiProvider,
+        model: agent.model ?? undefined,
+      });
       const result = await generateText({
-        model: chatModel(agent.model ?? undefined),
-        system,
+        model: resolvedModel.model,
+        instructions: system,
         messages,
         tools,
         // 12 steps gives the advertised tool menu room to chain (search →
         // create_task → check status → answer) without runaway loops. If the
         // budget runs out mid-loop, result.text is still finalized below so the
         // operator always gets a closing line.
-        stopWhen: stepCountIs(12),
+        stopWhen: isStepCount(12),
         maxRetries: 2,
-        onStepFinish: async ({ text, toolCalls, toolResults }) => {
+        onStepEnd: async ({ text, toolCalls, toolResults }) => {
           // Stream the agent's words as soon as a step produces them. A step
           // that both speaks AND calls tools (e.g. the opening "on it" line, or
           // per-step status) overwrites the single live text line so the
@@ -1201,9 +1214,10 @@ export const replyInRoom = internalAction({
         },
       });
 
+      // AI SDK 7 aggregates every step in usage for complete ledger cost.
       const costCents = estimateCostCents(
         result.usage,
-        resolveModelId(agent.model ?? undefined),
+        resolvedModel.modelId,
       );
       if (costCents > 0) {
         await ctx.runMutation(internal.ledger.recordModelCost, {

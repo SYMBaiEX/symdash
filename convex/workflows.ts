@@ -10,7 +10,8 @@ import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
 import { generateText } from "ai";
-import { chatModel, DEFAULT_MODEL, resolveModelId } from "./lib/ai";
+import { companyChatModel, DEFAULT_MODEL } from "./lib/ai";
+import type { AgentAIProvider } from "@/lib/ai-models";
 import { buildSystemPrompt, estimateCostCents } from "./lib/agentContext";
 import { resolveApiKey } from "./lib/integrationAuth";
 import { timingSafeEqual } from "./lib/crypto";
@@ -1942,8 +1943,8 @@ const RESUMABLE_REUSE_TYPES = new Set<WorkflowNode["type"]>([
  * is inserted as "running" BEFORE its handler executes and patched to
  * succeeded/failed/skipped (with output/logs/latency) afterwards. Handlers:
  *   • trigger              → seed the running payload from `input`.
- *   • llm_prompt           → chatModel() generateText on node.data.prompt,
- *                            honoring the node's system / temperature /
+ *   • llm_prompt           → company-scoped generateText on node.data.prompt,
+ *                            honoring provider/model, system, temperature, and
  *                            outputMode config (json mode instructs + parses,
  *                            falling back to text with a log line).
  *   • agent_decision       → REAL routing: the model must answer with exactly
@@ -2316,8 +2317,8 @@ export const runWorkflow = internalAction({
           }
 
           case "llm_prompt": {
-            // REAL inference via the AI gateway, honoring the node's full
-            // config (#12): system prompt, temperature, and outputMode.
+            // REAL company-scoped inference, honoring provider, model, system
+            // prompt, temperature, and outputMode.
             const prompt = asPromptString(node.data);
             if (!prompt) {
               log("warn", "No prompt configured on node — skipping LLM call.");
@@ -2348,16 +2349,25 @@ export const runWorkflow = internalAction({
                 : "") +
               `Input context (JSON):\n${JSON.stringify(payload).slice(0, 4000)}`;
 
-            const llmModelId = resolveModelId(
-              typeof nodeData?.model === "string"
-                ? (nodeData.model as string)
-                : undefined,
+            const resolvedModel = await companyChatModel(
+              ctx,
+              workflow.companyId,
+              {
+                provider:
+                  typeof nodeData?.provider === "string"
+                    ? (nodeData.provider as AgentAIProvider)
+                    : undefined,
+                model:
+                  typeof nodeData?.model === "string"
+                    ? (nodeData.model as string)
+                    : undefined,
+              },
             );
             const { text, usage } = await withTransientRetry(
               () =>
                 generateText({
-                  model: chatModel(llmModelId),
-                  system,
+                  model: resolvedModel.model,
+                  instructions: system,
                   temperature,
                   messages: [{ role: "user", content: userContent }],
                 }),
@@ -2370,7 +2380,7 @@ export const runWorkflow = internalAction({
                   ),
               },
             );
-            stepCost = estimateCostCents(usage, llmModelId);
+            stepCost = estimateCostCents(usage, resolvedModel.modelId);
             stepTokensIn = usage?.inputTokens;
             stepTokensOut = usage?.outputTokens;
 
@@ -2481,12 +2491,21 @@ export const runWorkflow = internalAction({
               `Instruction:\n${prompt}\n\n` +
               `Branches (respond with exactly one id):\n${menu}\n\n` +
               `Input context (JSON):\n${JSON.stringify(payload).slice(0, 4000)}`;
-            const decisionModelId = resolveModelId(
-              typeof nodeData?.model === "string"
-                ? (nodeData.model as string)
-                : undefined,
+            const resolvedModel = await companyChatModel(
+              ctx,
+              workflow.companyId,
+              {
+                provider:
+                  typeof nodeData?.provider === "string"
+                    ? (nodeData.provider as AgentAIProvider)
+                    : undefined,
+                model:
+                  typeof nodeData?.model === "string"
+                    ? (nodeData.model as string)
+                    : undefined,
+              },
             );
-            const model = chatModel(decisionModelId);
+            const model = resolvedModel.model;
 
             let chosen: string | undefined;
             let rawText = "";
@@ -2495,7 +2514,7 @@ export const runWorkflow = internalAction({
                 () =>
                   generateText({
                     model,
-                    system,
+                    instructions: system,
                     messages:
                       attempt === 0
                         ? [{ role: "user", content: userContent }]
@@ -2522,7 +2541,7 @@ export const runWorkflow = internalAction({
                     ),
                 },
               );
-              stepCost += estimateCostCents(usage, decisionModelId);
+              stepCost += estimateCostCents(usage, resolvedModel.modelId);
               stepTokensIn = (stepTokensIn ?? 0) + (usage?.inputTokens ?? 0);
               stepTokensOut = (stepTokensOut ?? 0) + (usage?.outputTokens ?? 0);
               rawText = (text ?? "").trim();

@@ -6,7 +6,7 @@ import {
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
-import { generateText, stepCountIs } from "ai";
+import { generateText, isStepCount } from "ai";
 import { internal } from "./_generated/api";
 import { now, isReservedAgentName } from "./lib/access";
 import { chatModel } from "./lib/ai";
@@ -697,10 +697,10 @@ export const runVoiceReply = internalAction({
     try {
       const result = await generateText({
         model: chatModel(config.model ?? undefined),
-        system,
+        instructions: system,
         messages,
         tools: buildJenniTools(ctx, args.userId),
-        stopWhen: stepCountIs(6),
+        stopWhen: isStepCount(6),
       });
       answer = result.text?.trim() || answer;
     } catch {

@@ -1,7 +1,7 @@
 import { createGateway } from "@ai-sdk/gateway";
 import { createOpenAI } from "@ai-sdk/openai";
 import { createAnthropic } from "@ai-sdk/anthropic";
-import { createGoogleGenerativeAI } from "@ai-sdk/google";
+import { createGoogle } from "@ai-sdk/google";
 import type { LanguageModelV4 } from "@ai-sdk/provider";
 import type { ActionCtx } from "../_generated/server";
 import type { Id } from "../_generated/dataModel";
@@ -129,6 +129,6 @@ export async function companyChatModel(
   return {
     provider,
     modelId,
-    model: createGoogleGenerativeAI({ apiKey })(nativeId),
+    model: createGoogle({ apiKey })(nativeId),
   };
 }

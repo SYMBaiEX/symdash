@@ -18,7 +18,7 @@ import { INTEGRATIONS, ROLE_TEMPLATES } from "@/lib/catalog";
  *
  * `buildAgentTools(ctx, opts)` returns an AI SDK `ToolSet`. The runtime
  * (convex/ai.ts replyInRoom) runs them in a multi-step loop
- * (`stopWhen: stepCountIs(n)`) and streams each tool call into the chat message
+ * (`stopWhen: isStepCount(n)`) and streams each tool call into the chat message
  * as it happens. Every `execute` is wrapped so a tool failure returns an error
  * object to the model instead of wedging the whole turn.
  */
