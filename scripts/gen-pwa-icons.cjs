@@ -16,6 +16,7 @@ const { spawnSync } = require("node:child_process");
 const h = React.createElement;
 const PUBLIC = join(__dirname, "..", "public");
 const DESKTOP_RESOURCES = join(__dirname, "..", "desktop", "resources");
+const APPX_RESOURCES = join(DESKTOP_RESOURCES, "appx");
 
 const BG = "#0B0C0E"; // charcoal-black (dark theme background)
 const GLOW = "#8ED7F5"; // luminous starlight blue (--glow)
@@ -39,6 +40,36 @@ function Glyph(size, padding) {
     h(
       "svg",
       { width: inner, height: inner, viewBox: "0 0 100 100" },
+      h("ellipse", {
+        cx: 50, cy: 50, rx: 38, ry: 16,
+        fill: "none", stroke: PRIMARY, strokeWidth: 3,
+        opacity: 0.6, transform: "rotate(-28 50 50)",
+      }),
+      h("path", {
+        d: "M50 18 L56 44 L82 50 L56 56 L50 82 L44 56 L18 50 L44 44 Z",
+        fill: GLOW,
+      }),
+      h("circle", { cx: 50, cy: 50, r: 7, fill: "#F4F6F8" }),
+    ),
+  );
+}
+
+function WideGlyph(width, height) {
+  return h(
+    "div",
+    {
+      style: {
+        width,
+        height,
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        background: `radial-gradient(circle at 50% 38%, #11233a 0%, ${BG} 70%)`,
+      },
+    },
+    h(
+      "svg",
+      { width: height, height, viewBox: "0 0 100 100" },
       h("ellipse", {
         cx: 50, cy: 50, rx: 38, ry: 16,
         fill: "none", stroke: PRIMARY, strokeWidth: 3,
@@ -81,8 +112,8 @@ function Badge(size) {
   );
 }
 
-async function render(node, size) {
-  const res = new ImageResponse(node, { width: size, height: size });
+async function render(node, width, height = width) {
+  const res = new ImageResponse(node, { width, height });
   return Buffer.from(await res.arrayBuffer());
 }
 
@@ -113,6 +144,7 @@ function makeIco(images) {
 
 async function writeDesktopIcons() {
   mkdirSync(DESKTOP_RESOURCES, { recursive: true });
+  mkdirSync(APPX_RESOURCES, { recursive: true });
 
   const appIcon = await render(Glyph(1024, 0), 1024);
   writeFileSync(join(DESKTOP_RESOURCES, "icon.png"), appIcon);
@@ -131,13 +163,27 @@ async function writeDesktopIcons() {
   writeFileSync(join(DESKTOP_RESOURCES, "icon.ico"), ico);
   console.log(`wrote desktop/resources/icon.ico (${ico.length} bytes)`);
 
+  const appxAssets = [
+    ["StoreLogo.png", 50, 50],
+    ["Square44x44Logo.png", 44, 44],
+    ["Square150x150Logo.png", 150, 150],
+    ["Wide310x150Logo.png", 310, 150],
+  ];
+  for (const [name, width, height] of appxAssets) {
+    const node =
+      width === height ? Glyph(width, 0) : WideGlyph(width, height);
+    const image = await render(node, width, height);
+    writeFileSync(join(APPX_RESOURCES, name), image);
+    console.log(`wrote desktop/resources/appx/${name}`);
+  }
+
   if (process.platform !== "darwin") {
     console.log("skipped icon.icns (iconutil is only available on macOS)");
     return;
   }
 
-  const tempRoot = mkdtempSync(join(tmpdir(), "spacecase-icons-"));
-  const iconset = join(tempRoot, "SpaceCase.iconset");
+  const tempRoot = mkdtempSync(join(tmpdir(), "symdash-icons-"));
+  const iconset = join(tempRoot, "SYMDash.iconset");
   mkdirSync(iconset);
   const iconsetTargets = [
     ["icon_16x16.png", 16],

@@ -50,7 +50,7 @@ jobs:
       - run: pnpm --dir desktop install --frozen-lockfile
       - run: pnpm desktop:dist:mac
         env:
-          SPACECASE_REQUIRE_NOTARIZATION: "true"
+          SYMDASH_REQUIRE_NOTARIZATION: "true"
           CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
           CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
           APPLE_ID: ${{ secrets.APPLE_ID }}
@@ -64,7 +64,7 @@ jobs:
         run: |
           set -euo pipefail
           shopt -s nullglob
-          dmgs=(release/spacecase-*-mac-*.dmg)
+          dmgs=(release/symdash-*-mac-*.dmg)
           if (( ${#dmgs[@]} == 0 )); then
             echo "::error::No macOS DMG was produced."
             exit 1
@@ -81,7 +81,7 @@ jobs:
         run: |
           set -euo pipefail
           shopt -s nullglob
-          dmgs=(release/spacecase-*-mac-*.dmg)
+          dmgs=(release/symdash-*-mac-*.dmg)
           if (( ${#dmgs[@]} == 0 )); then
             echo "::error::No macOS DMG was produced."
             exit 1
@@ -92,10 +92,10 @@ jobs:
           done
       - uses: actions/upload-artifact@v4
         with:
-          name: spacecase-macos
+          name: symdash-macos
           path: |
-            release/spacecase-*-mac-*.dmg
-            release/spacecase-*-mac-*.zip
+            release/symdash-*-mac-*.dmg
+            release/symdash-*-mac-*.zip
           if-no-files-found: error
 
   build-windows:
@@ -111,28 +111,77 @@ jobs:
           cache: pnpm
           cache-dependency-path: desktop/pnpm-lock.yaml
       - run: pnpm --dir desktop install --frozen-lockfile
-      - run: pnpm desktop:dist:win
+      - name: Build Windows direct installer
+        run: pnpm desktop:dist:win
         env:
-          SPACECASE_REQUIRE_WINDOWS_SIGNING: "true"
           CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
           CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
+      - name: Build Microsoft Store packages
+        run: pnpm desktop:dist:win:store
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
       - name: Verify Windows Authenticode signatures
         shell: pwsh
+        env:
+          WINDOWS_SIGNING_CONFIGURED: ${{ secrets.WIN_CSC_LINK != '' }}
         run: |
-          $installers = Get-ChildItem release -Filter "spacecase-*-win*.exe"
+          $installers = Get-ChildItem release -Filter "symdash-*-win*.exe"
           if (-not $installers) {
             throw "No Windows installer was produced."
           }
-          foreach ($installer in $installers) {
-            $signature = Get-AuthenticodeSignature $installer.FullName
-            if ($signature.Status -ne "Valid") {
-              throw "$($installer.Name) has Authenticode status $($signature.Status)."
+          if ($env:WINDOWS_SIGNING_CONFIGURED -eq "true") {
+            foreach ($installer in $installers) {
+              $signature = Get-AuthenticodeSignature $installer.FullName
+              if ($signature.Status -ne "Valid") {
+                throw "$($installer.Name) has Authenticode status $($signature.Status)."
+              }
+            }
+          } else {
+            Write-Warning "WIN_CSC_LINK is not configured; direct installers are unsigned."
+          }
+      - name: Verify Microsoft Store package identities
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $packages = Get-ChildItem release -Filter "symdash-*.appx"
+          if (-not $packages) {
+            throw "No Microsoft Store AppX package was produced."
+          }
+          foreach ($package in $packages) {
+            $archive = [System.IO.Compression.ZipFile]::OpenRead($package.FullName)
+            try {
+              $entry = $archive.GetEntry("AppxManifest.xml")
+              if (-not $entry) {
+                throw "$($package.Name) does not contain AppxManifest.xml."
+              }
+              $reader = [System.IO.StreamReader]::new($entry.Open())
+              try {
+                [xml]$manifest = $reader.ReadToEnd()
+              } finally {
+                $reader.Dispose()
+              }
+              if ($manifest.Package.Identity.Name -ne "SYMXLabs.SYMDash") {
+                throw "$($package.Name) has the wrong package identity."
+              }
+              if ($manifest.Package.Identity.Publisher -ne "CN=835B3A7A-A37B-40F9-A8C0-9AE9C48B77AF") {
+                throw "$($package.Name) has the wrong publisher."
+              }
+              if ($manifest.Package.Properties.PublisherDisplayName -ne "SYMX Labs") {
+                throw "$($package.Name) has the wrong publisher display name."
+              }
+              if ($manifest.Package.Applications.Application.Id -ne "SYMDash") {
+                throw "$($package.Name) has the wrong application id."
+              }
+            } finally {
+              $archive.Dispose()
             }
           }
       - uses: actions/upload-artifact@v4
         with:
-          name: spacecase-windows
-          path: release/spacecase-*-win*.exe
+          name: symdash-windows
+          path: |
+            release/symdash-*-win*.exe
+            release/symdash-*.appx
           if-no-files-found: error
 
   github-release:
@@ -142,7 +191,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          pattern: spacecase-*
+          pattern: symdash-*
           path: artifacts
           merge-multiple: true
       - name: Publish release assets
@@ -156,6 +205,6 @@ jobs:
             gh release upload "$RELEASE_TAG" "${assets[@]}" --clobber
           else
             gh release create "$RELEASE_TAG" "${assets[@]}" \
-              --title "Space Case $RELEASE_TAG" \
+              --title "SYMDash $RELEASE_TAG" \
               --generate-notes
           fi
