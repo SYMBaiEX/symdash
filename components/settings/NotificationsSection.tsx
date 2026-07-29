@@ -193,7 +193,9 @@ function PushCard() {
             ? `Active on ${deviceCount} device${deviceCount === 1 ? "" : "s"}.`
             : "Active on this device."
           : currentPermission === "denied"
-            ? "Blocked — re-enable notifications for this site in your browser."
+            ? nativeIOS
+              ? "Blocked — re-enable SYMDash notifications in device Settings."
+              : "Blocked — re-enable notifications for this site in your browser."
           : "Get approval, mention & task alerts even when SYMDash is closed."
       }
       trailing={
