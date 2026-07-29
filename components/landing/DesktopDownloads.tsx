@@ -28,7 +28,7 @@ const RELEASES = [
     storeUrl: null,
     status: "Apple notarized",
     notice:
-      "Signed with a Developer ID and notarized by Apple for a standard, verified macOS installation.",
+      "Signed with a Developer ID, notarized by Apple, and ready to prompt for future automatic updates.",
     verified: true,
     recommended: true,
   },
@@ -69,6 +69,7 @@ export function DesktopDownloads() {
         <p className="mx-auto mt-4 max-w-xl text-sm leading-relaxed text-muted-foreground sm:text-base">
           Install SYMDash once, then use the same account, servers, messages,
           voice rooms, workflows, and AI crew you already have on the web.
+          Direct installs check for updates when the app opens.
         </p>
       </motion.div>
 
@@ -198,7 +199,7 @@ export function DesktopDownloads() {
               {[
                 "Install the desktop app",
                 "Sign in or create an account",
-                "Everything syncs automatically",
+                "Sync and updates run automatically",
               ].map((item) => (
                 <li key={item} className="flex items-center gap-2">
                   <span className="flex size-4 shrink-0 items-center justify-center rounded-full bg-primary/12 text-primary ring-1 ring-primary/25">
