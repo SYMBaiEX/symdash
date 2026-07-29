@@ -54,6 +54,7 @@ import type * as lib_messages from "../lib/messages.js";
 import type * as lib_permissions from "../lib/permissions.js";
 import type * as lib_planFallback from "../lib/planFallback.js";
 import type * as lib_rateLimit from "../lib/rateLimit.js";
+import type * as lib_richMessage from "../lib/richMessage.js";
 import type * as lib_scoring from "../lib/scoring.js";
 import type * as lib_ssrfGuard from "../lib/ssrfGuard.js";
 import type * as lib_utilityTools from "../lib/utilityTools.js";
@@ -144,6 +145,7 @@ declare const fullApi: ApiFromModules<{
   "lib/permissions": typeof lib_permissions;
   "lib/planFallback": typeof lib_planFallback;
   "lib/rateLimit": typeof lib_rateLimit;
+  "lib/richMessage": typeof lib_richMessage;
   "lib/scoring": typeof lib_scoring;
   "lib/ssrfGuard": typeof lib_ssrfGuard;
   "lib/utilityTools": typeof lib_utilityTools;

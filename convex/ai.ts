@@ -28,6 +28,11 @@ import {
   stableChatToolOrder,
   synthesisReadOnlyTools,
 } from "@/lib/ai-models";
+import {
+  safeRichValue,
+  safeSourceUrl,
+  sourcePartsFromToolResult,
+} from "./lib/richMessage";
 
 /**
  * AI runtime entry points.
@@ -1040,6 +1045,31 @@ export const replyToChat = internalAction({
 
 const ROOM_AGENT_REPLY_TIMEOUT_MS = 120_000;
 const ROOM_AGENT_REPLY_WATCHDOG_MS = 150_000;
+const GENERATED_FILE_MAX_BYTES = 10 * 1024 * 1024;
+
+function generatedFileExtension(mediaType: string): string {
+  const known: Record<string, string> = {
+    "application/json": "json",
+    "application/pdf": "pdf",
+    "image/gif": "gif",
+    "image/jpeg": "jpg",
+    "image/png": "png",
+    "image/svg+xml": "svg",
+    "image/webp": "webp",
+    "text/csv": "csv",
+    "text/html": "html",
+    "text/markdown": "md",
+    "text/plain": "txt",
+  };
+  return known[mediaType.toLowerCase()] ?? "bin";
+}
+
+class RoomReplyCancelled extends Error {
+  constructor() {
+    super("Room agent reply cancelled");
+    this.name = "RoomReplyCancelled";
+  }
+}
 
 export const replyInRoom = internalAction({
   args: {
@@ -1055,6 +1085,7 @@ export const replyInRoom = internalAction({
     const bundle = await ctx.runQuery(internal.rooms.loadRoomBundle, {
       roomId: args.roomId,
       agentId: args.agentId,
+      triggerMessageId: args.triggerMessageId,
     });
     const { room, agent, company, companyAgents, recent, task } = bundle;
     if (!room || !agent || !company) return;
@@ -1231,6 +1262,7 @@ export const replyInRoom = internalAction({
       roomId: args.roomId,
       authorAgentId: agent._id,
       taskId: task?._id,
+      triggerMessageId: args.triggerMessageId,
     });
     // This durable watchdog settles the placeholder even if the action runtime
     // is interrupted or a provider stream fails to deliver a terminal event.
@@ -1274,6 +1306,14 @@ export const replyInRoom = internalAction({
         agentId: agent._id,
         taskId: task?._id,
       });
+      await ctx.runMutation(internal.rooms.setAgentMessageRun, {
+        messageId,
+        run: {
+          status: "streaming",
+          provider: resolvedModel.provider,
+          modelId: resolvedModel.modelId,
+        },
+      });
       const loopAgent = new ToolLoopAgent({
         id: "symdash-company-room",
         model: resolvedModel.model,
@@ -1311,25 +1351,6 @@ export const replyInRoom = internalAction({
               : undefined;
             const isError =
               !!raw && typeof raw === "object" && "error" in raw;
-            const taskId =
-              raw && typeof raw === "object" && "taskId" in raw
-                ? String((raw as { taskId: unknown }).taskId)
-                : undefined;
-
-            await ctx.runMutation(internal.rooms.appendMessagePart, {
-              messageId,
-              part: {
-                type: "tool",
-                toolName: call.toolName,
-                state: isError ? "output-error" : "output-available",
-                input: call.input,
-                output: isError ? undefined : raw,
-                errorText: isError
-                  ? String((raw as { error: unknown }).error)
-                  : undefined,
-                taskId,
-              },
-            });
             await ctx.runMutation(internal.tasks.recordToolCall, {
               companyId: company._id,
               agentId: agent._id,
@@ -1341,8 +1362,10 @@ export const replyInRoom = internalAction({
           }
         },
       });
+      const abortController = new AbortController();
       const result = await loopAgent.stream({
         messages,
+        abortSignal: abortController.signal,
         timeout: {
           totalMs: ROOM_AGENT_REPLY_TIMEOUT_MS,
           firstChunkMs: 30_000,
@@ -1350,41 +1373,308 @@ export const replyInRoom = internalAction({
         },
       });
 
-      // Persist just a bounded number of evolving text snapshots. Stream parts
-      // are model output only; reasoning deltas and raw provider errors are
-      // deliberately never stored in Convex.
+      // Persist bounded, user-safe snapshots. Provider errors and raw stream
+      // payloads are never stored; reasoning, tools, sources, and generated
+      // files are adapted into the shared Convex message contract.
       let currentStepText = "";
       let lastFlushedText = "";
       let lastFlushAt = Date.now();
+      let currentReasoning = "";
+      let reasoningId = "";
+      let lastFlushedReasoning = "";
+      let lastReasoningFlushAt = Date.now();
+      let stepCount = 0;
+      let lastCancellationCheck = 0;
+      let generatedFileCount = 0;
+      const toolDrafts = new Map<
+        string,
+        { toolName: string; title?: string; input: string }
+      >();
+
+      const ensureStillActive = async (force = false) => {
+        const ts = Date.now();
+        if (!force && ts - lastCancellationCheck < 350) return;
+        lastCancellationCheck = ts;
+        const active = await ctx.runQuery(
+          internal.rooms.isAgentMessagePending,
+          { messageId },
+        );
+        if (!active) {
+          abortController.abort("user");
+          throw new RoomReplyCancelled();
+        }
+      };
+
+      const upsertPart = async (part: Record<string, unknown>) => {
+        const state = await ctx.runMutation(internal.rooms.upsertMessagePart, {
+          messageId,
+          part,
+        });
+        if (!state.active) {
+          abortController.abort("user");
+          throw new RoomReplyCancelled();
+        }
+      };
+
+      const attachGeneratedFile = async (
+        file: { mediaType: string; uint8Array: Uint8Array },
+        kind: "output" | "reasoning",
+      ) => {
+        generatedFileCount += 1;
+        const fileKey = `generated-file:${generatedFileCount}`;
+        if (file.uint8Array.byteLength > GENERATED_FILE_MAX_BYTES) {
+          await upsertPart({
+            type: "tool",
+            toolCallId: fileKey,
+            toolName: "generated_file",
+            title: "Generated file",
+            state: "output-error",
+            errorText: "The generated file exceeded the 10 MB chat limit.",
+          });
+          return;
+        }
+        await ensureStillActive(true);
+        const mediaType =
+          file.mediaType.trim().slice(0, 120) || "application/octet-stream";
+        const bytes = new Uint8Array(file.uint8Array.byteLength);
+        bytes.set(file.uint8Array);
+        const storageId = await ctx.storage.store(
+          new Blob([bytes.buffer], { type: mediaType }),
+        );
+        const state = await ctx.runMutation(
+          internal.rooms.attachAgentGeneratedFile,
+          {
+            messageId,
+            storageId,
+            name: `${kind === "reasoning" ? "reasoning" : "generated"}-${generatedFileCount}.${generatedFileExtension(mediaType)}`,
+            mime: mediaType,
+            size: file.uint8Array.byteLength,
+          },
+        );
+        if (!state.active) {
+          abortController.abort("user");
+          throw new RoomReplyCancelled();
+        }
+      };
+
       const flushStepText = async (force = false) => {
         const text = currentStepText.trim();
         if (!text || text === lastFlushedText) return;
         const now = Date.now();
         const enoughNewText = text.length - lastFlushedText.length >= 80;
         if (!force && !enoughNewText && now - lastFlushAt < 120) return;
-        await ctx.runMutation(internal.rooms.streamAgentText, {
+        const state = await ctx.runMutation(internal.rooms.streamAgentText, {
           messageId,
           text,
         });
+        if (!state.active) {
+          abortController.abort("user");
+          throw new RoomReplyCancelled();
+        }
         lastFlushedText = text;
         lastFlushAt = now;
       };
+
+      const flushReasoning = async (force = false) => {
+        const text = currentReasoning.trim();
+        if (!text || text === lastFlushedReasoning || !reasoningId) return;
+        const ts = Date.now();
+        const enoughNewText =
+          text.length - lastFlushedReasoning.length >= 160;
+        if (!force && !enoughNewText && ts - lastReasoningFlushAt < 180) {
+          return;
+        }
+        await upsertPart({
+          type: "reasoning",
+          id: reasoningId,
+          text: text.slice(0, 12_000),
+          state: force ? "done" : "streaming",
+        });
+        lastFlushedReasoning = text;
+        lastReasoningFlushAt = ts;
+      };
+
       for await (const part of result.stream) {
+        await ensureStillActive();
         if (part.type === "start-step") {
+          stepCount += 1;
           currentStepText = "";
           lastFlushedText = "";
           lastFlushAt = Date.now();
+          await ctx.runMutation(internal.rooms.setAgentMessageRun, {
+            messageId,
+            run: { status: "streaming", stepCount },
+          });
         } else if (part.type === "text-delta") {
           currentStepText += part.text;
           await flushStepText();
         } else if (part.type === "text-end" || part.type === "finish-step") {
           await flushStepText(true);
+          if (part.type === "finish-step") {
+            await flushReasoning(true);
+          }
+        } else if (part.type === "reasoning-start") {
+          reasoningId = part.id;
+          currentReasoning = "";
+          lastFlushedReasoning = "";
+          lastReasoningFlushAt = Date.now();
+        } else if (part.type === "reasoning-delta") {
+          reasoningId = part.id;
+          currentReasoning += part.text;
+          await flushReasoning();
+        } else if (part.type === "reasoning-end") {
+          reasoningId = part.id;
+          await flushReasoning(true);
+        } else if (part.type === "tool-input-start") {
+          toolDrafts.set(part.id, {
+            toolName: part.toolName,
+            title: part.title,
+            input: "",
+          });
+          await upsertPart({
+            type: "tool",
+            toolCallId: part.id,
+            toolName: part.toolName,
+            title: part.title,
+            state: "input-streaming",
+          });
+        } else if (part.type === "tool-input-delta") {
+          const draft = toolDrafts.get(part.id);
+          if (draft) {
+            draft.input = `${draft.input}${part.delta}`.slice(0, 4_000);
+            await upsertPart({
+              type: "tool",
+              toolCallId: part.id,
+              toolName: draft.toolName,
+              title: draft.title,
+              state: "input-streaming",
+              input: {
+                streaming: true,
+                charactersReceived: draft.input.length,
+              },
+            });
+          }
+        } else if (part.type === "tool-input-end") {
+          const draft = toolDrafts.get(part.id);
+          if (draft) {
+            await upsertPart({
+              type: "tool",
+              toolCallId: part.id,
+              toolName: draft.toolName,
+              title: draft.title,
+              state: "input-available",
+              input: {
+                streaming: false,
+                charactersReceived: draft.input.length,
+              },
+            });
+          }
+        } else if (part.type === "tool-call") {
+          toolDrafts.delete(part.toolCallId);
+          await upsertPart({
+            type: "tool",
+            toolCallId: part.toolCallId,
+            toolName: part.toolName,
+            state: "input-available",
+            input: safeRichValue(part.input),
+          });
+        } else if (part.type === "tool-approval-request") {
+          await upsertPart({
+            type: "tool",
+            toolCallId: part.toolCall.toolCallId,
+            approvalId: part.approvalId,
+            toolName: part.toolCall.toolName,
+            state: "approval-requested",
+            input: safeRichValue(part.toolCall.input),
+            output: {
+              approvalId: part.approvalId,
+              automatic: part.isAutomatic === true,
+            },
+          });
+        } else if (part.type === "tool-approval-response") {
+          await upsertPart({
+            type: "tool",
+            toolCallId: part.toolCall.toolCallId,
+            approvalId: part.approvalId,
+            toolName: part.toolCall.toolName,
+            state: part.approved ? "input-available" : "output-denied",
+            input: safeRichValue(part.toolCall.input),
+            ...(!part.approved
+              ? { errorText: part.reason || "This tool call was denied." }
+              : {}),
+          });
+        } else if (part.type === "tool-result") {
+          const output = safeRichValue(part.output);
+          const resultRecord =
+            output && typeof output === "object"
+              ? (output as Record<string, unknown>)
+              : null;
+          const approvalRequested =
+            resultRecord?.approvalRequired === true ||
+            resultRecord?.status === "waiting_for_human";
+          const taskId =
+            resultRecord?.taskId != null
+              ? String(resultRecord.taskId)
+              : undefined;
+          await upsertPart({
+            type: "tool",
+            toolCallId: part.toolCallId,
+            toolName: part.toolName,
+            state: approvalRequested
+              ? "approval-requested"
+              : "output-available",
+            input: safeRichValue(part.input),
+            output,
+            taskId,
+          });
+          for (const source of sourcePartsFromToolResult(
+            part.toolCallId,
+            part.toolName,
+            part.output,
+          )) {
+            await upsertPart({ ...source });
+          }
+        } else if (part.type === "tool-error") {
+          await upsertPart({
+            type: "tool",
+            toolCallId: part.toolCallId,
+            toolName: part.toolName,
+            state: "output-error",
+            input: safeRichValue(part.input),
+            errorText: "This tool could not complete.",
+          });
+        } else if (part.type === "tool-output-denied") {
+          await upsertPart({
+            type: "tool",
+            toolCallId: part.toolCallId,
+            toolName: part.toolName,
+            state: "output-denied",
+            errorText: "This tool call was denied.",
+          });
+        } else if (part.type === "source") {
+          if (part.sourceType === "url") {
+            const source = safeSourceUrl(part.id, part.url, part.title);
+            if (source) await upsertPart({ ...source });
+          } else {
+            await upsertPart({
+              type: "source-document",
+              sourceId: part.id,
+              mediaType: part.mediaType,
+              title: part.title,
+              filename: part.filename,
+            });
+          }
+        } else if (part.type === "file") {
+          await attachGeneratedFile(part.file, "output");
+        } else if (part.type === "reasoning-file") {
+          await attachGeneratedFile(part.file, "reasoning");
         } else if (part.type === "error" || part.type === "abort") {
           // The SDK carries provider detail here; do not store it or allow a
           // partial tool-loop acknowledgement to be presented as success.
           throw new Error("AI room stream did not complete");
         }
       }
+      await ensureStillActive(true);
       const [resultText, usage, finishReason] = await Promise.all([
         result.text,
         result.usage,
@@ -1417,6 +1707,19 @@ export const replyInRoom = internalAction({
       await ctx.runMutation(internal.rooms.finalizeAgentMessage, {
         messageId,
         content: finalText,
+        run: {
+          status: "completed",
+          provider: resolvedModel.provider,
+          modelId: resolvedModel.modelId,
+          finishReason,
+          stepCount,
+          inputTokens: usage.inputTokens,
+          outputTokens: usage.outputTokens,
+          totalTokens: usage.totalTokens,
+          reasoningTokens: usage.outputTokenDetails.reasoningTokens,
+          cacheReadTokens: usage.inputTokenDetails.cacheReadTokens,
+          completedAt: Date.now(),
+        },
       });
       if (args.voiceSessionId) {
         await ctx.runMutation(internal.voiceAgents.completeSession, {
@@ -1430,12 +1733,19 @@ export const replyInRoom = internalAction({
         });
       }
     } catch (error) {
+      if (error instanceof RoomReplyCancelled) return;
       console.error("[ai:replyInRoom] failed", operationalErrorData(error));
       const failText =
         "Sorry, I hit a snag reaching the comms array. Try me again in a sec.";
       await ctx.runMutation(internal.rooms.finalizeAgentMessage, {
         messageId,
         content: failText,
+        run: {
+          status: "failed",
+          finishReason: "error",
+          errorCode: "generation_failed",
+          completedAt: Date.now(),
+        },
       });
       if (args.voiceSessionId) {
         await ctx.runMutation(internal.voiceAgents.completeSession, {

@@ -57,7 +57,7 @@ function tokenize(s: string): string {
  * Matches the first whitespace-delimited token after each `@` against each
  * agent's first name, full name (despaced), and role key.
  */
-function parseMentions(
+export function parseMentions(
   content: string,
   agents: Doc<"agents">[],
 ): Id<"agents">[] {
@@ -261,7 +261,7 @@ export async function resolveChannelPermission(
  * roleAssignments. Used to keep @mention routing honest (a gated channel never
  * routes to an agent that couldn't be a member). Never throws.
  */
-async function agentCanAccessChannel(
+export async function agentCanAccessChannel(
   ctx: DbCtx,
   room: Doc<"chatRooms">,
   agentId: Id<"agents">,
@@ -838,6 +838,10 @@ export const listMessages = query({
             : (((m.meta as { parts?: unknown[] } | undefined)?.parts as
                 | unknown[]
                 | undefined) ?? null),
+          run: deleted
+            ? null
+            : ((m.meta as { run?: Record<string, unknown> } | undefined)?.run ??
+              null),
           attachments: deleted ? [] : await resolveAttachments(ctx, m.attachments),
           reactions: deleted ? [] : reactionView(m.reactions, viewerId),
           embeds: deleted
@@ -1848,6 +1852,100 @@ async function roomMessageIfAccess(
   return { msg, room, userId: access.userId };
 }
 
+/** Stop a live AI SDK stream. The action cooperatively observes `pending=false`
+ * and aborts its provider request, while this mutation settles the UI instantly. */
+export const stopAgentReply = mutation({
+  args: { messageId: v.id("roomMessages") },
+  handler: async (ctx, args) => {
+    const found = await roomMessageIfAccess(ctx, args.messageId);
+    if (!found) throw new Error("No access to this message.");
+    if (found.msg.authorType !== "agent" || !found.msg.pending) {
+      return { stopped: false };
+    }
+    const meta = (found.msg.meta ?? {}) as {
+      parts?: Array<Record<string, unknown>>;
+      run?: Record<string, unknown>;
+    };
+    const content = found.msg.content.trim() || "Stopped.";
+    const parts = (meta.parts ?? []).map((part) => {
+      if (part.type === "reasoning" && part.state === "streaming") {
+        return { ...part, state: "done" };
+      }
+      if (
+        part.type === "tool" &&
+        (part.state === "input-streaming" ||
+          part.state === "input-available")
+      ) {
+        return {
+          ...part,
+          state: "output-denied",
+          errorText: "Stopped before this tool completed.",
+        };
+      }
+      return part;
+    });
+    if (!parts.some((part) => part.type === "text")) {
+      parts.unshift({ type: "text", text: content, state: "done" });
+    }
+    await ctx.db.patch(args.messageId, {
+      content,
+      pending: false,
+      meta: {
+        ...meta,
+        parts,
+        run: {
+          ...(meta.run ?? {}),
+          status: "aborted",
+          finishReason: "abort",
+          completedAt: now(),
+        },
+      },
+    });
+    await touchRoomImpl(ctx, found.msg.roomId, content, now());
+    return { stopped: true };
+  },
+});
+
+/** Regenerate a completed/failed assistant turn from its original user
+ * message. The original response stays in history for transparency. */
+export const retryAgentReply = mutation({
+  args: { messageId: v.id("roomMessages") },
+  handler: async (ctx, args) => {
+    const found = await roomMessageIfAccess(ctx, args.messageId);
+    if (!found) throw new Error("No access to this message.");
+    if (found.msg.authorType !== "agent" || found.msg.pending) {
+      throw new Error("This reply can't be regenerated yet.");
+    }
+    const meta = (found.msg.meta ?? {}) as { triggerMessageId?: unknown };
+    if (typeof meta.triggerMessageId !== "string") {
+      throw new Error("The original prompt is no longer available.");
+    }
+    const triggerMessageId = meta.triggerMessageId as Id<"roomMessages">;
+    const trigger = await ctx.db.get(triggerMessageId);
+    if (
+      !trigger ||
+      String(trigger.roomId) !== String(found.msg.roomId) ||
+      trigger.deletedAt != null
+    ) {
+      throw new Error("The original prompt is no longer available.");
+    }
+    if (!found.msg.authorAgentId) {
+      throw new Error("The responding agent is no longer available.");
+    }
+    const agent = await ctx.db.get(found.msg.authorAgentId);
+    if (!agent || agent.status !== "active") {
+      throw new Error("The responding agent is unavailable.");
+    }
+    await ctx.scheduler.runAfter(0, internal.ai.replyInRoom, {
+      roomId: found.msg.roomId,
+      agentId: found.msg.authorAgentId,
+      triggerMessageId,
+      allowDelegation: false,
+    });
+    return { queued: true };
+  },
+});
+
 /** Toggle an emoji reaction. Anyone with channel access may react. */
 export const reactToRoomMessage = mutation({
   args: { messageId: v.id("roomMessages"), emoji: v.string() },
@@ -2272,9 +2370,9 @@ export const postAgentMessage = internalMutation({
 
 // ---------------------------------------------------------------------------
 // Streaming agent turn — a PENDING assistant message whose `meta.parts` grow as
-// the in-chat tool loop runs. Convex reactivity streams each appended part to
-// the client, so the operator watches reasoning + tool calls happen live.
-// `parts` items are { type:"tool"|"text"|"reasoning", ... } (AI-Elements shaped).
+// the in-chat tool loop runs. Convex reactivity streams the AI SDK 7-shaped
+// reasoning, tool, source, file, and text parts plus lifecycle metadata to every
+// shared chat surface.
 // ---------------------------------------------------------------------------
 
 const FAILED_AGENT_REPLY =
@@ -2286,13 +2384,23 @@ export const beginAgentMessage = internalMutation({
     roomId: v.id("chatRooms"),
     authorAgentId: v.id("agents"),
     taskId: v.optional(v.id("tasks")),
+    triggerMessageId: v.optional(v.id("roomMessages")),
   },
   handler: async (ctx, args): Promise<Id<"roomMessages">> => {
     const room = await ctx.db.get(args.roomId);
     if (!room) throw new Error("Room not found");
-    return await ctx.db.insert("roomMessages", {
+    const startedAt = now();
+    const trigger = args.triggerMessageId
+      ? await ctx.db.get(args.triggerMessageId)
+      : null;
+    const threadId =
+      trigger && String(trigger.roomId) === String(args.roomId)
+        ? trigger.threadId
+        : undefined;
+    const messageId = await ctx.db.insert("roomMessages", {
       roomId: args.roomId,
       companyId: room.companyId,
+      ...(threadId ? { threadId } : {}),
       authorType: "agent",
       authorAgentId: args.authorAgentId,
       content: "",
@@ -2301,50 +2409,176 @@ export const beginAgentMessage = internalMutation({
       taskId: args.taskId ?? room.taskId,
       kind: "text",
       pending: true,
-      meta: { parts: [] },
-      createdAt: now(),
+      meta: {
+        parts: [],
+        triggerMessageId: args.triggerMessageId,
+        run: { status: "submitted", startedAt },
+      },
+      createdAt: startedAt,
     });
-  },
-});
-
-/** Append a part (reasoning / tool / text) to a streaming agent message. */
-export const appendMessagePart = internalMutation({
-  args: { messageId: v.id("roomMessages"), part: v.any() },
-  handler: async (ctx, args) => {
-    const m = await ctx.db.get(args.messageId);
-    if (!m?.pending) return;
-    const meta = (m.meta ?? {}) as { parts?: unknown[] };
-    const parts = Array.isArray(meta.parts) ? meta.parts : [];
-    parts.push(args.part);
-    await ctx.db.patch(args.messageId, { meta: { ...meta, parts } });
+    if (threadId) {
+      const thread = await ctx.db.get(threadId);
+      if (thread) {
+        await ctx.db.patch(threadId, {
+          messageCount: thread.messageCount + 1,
+          lastMessageAt: startedAt,
+        });
+      }
+    }
+    return messageId;
   },
 });
 
 /**
- * Update only the live preview of a streaming agent message. Durable tool
- * parts are exclusively appended by appendMessagePart, so token snapshots
- * cannot contend with tool-step persistence.
+ * Append or replace one AI SDK 7-shaped part. Parts with an id/toolCallId/
+ * sourceId are updated in place as their stream state advances.
+ */
+export const upsertMessagePart = internalMutation({
+  args: { messageId: v.id("roomMessages"), part: v.any() },
+  handler: async (ctx, args) => {
+    const m = await ctx.db.get(args.messageId);
+    if (!m?.pending) return { active: false };
+    const meta = (m.meta ?? {}) as { parts?: unknown[] };
+    const parts = Array.isArray(meta.parts) ? [...meta.parts] : [];
+    const incoming = args.part as {
+      id?: unknown;
+      toolCallId?: unknown;
+      sourceId?: unknown;
+    };
+    const key =
+      incoming.id != null
+        ? `id:${String(incoming.id)}`
+        : incoming.toolCallId != null
+          ? `tool:${String(incoming.toolCallId)}`
+          : incoming.sourceId != null
+            ? `source:${String(incoming.sourceId)}`
+            : null;
+    const index =
+      key == null
+        ? -1
+        : parts.findIndex((part) => {
+            const candidate = part as {
+              id?: unknown;
+              toolCallId?: unknown;
+              sourceId?: unknown;
+            };
+            const candidateKey =
+              candidate.id != null
+                ? `id:${String(candidate.id)}`
+                : candidate.toolCallId != null
+                  ? `tool:${String(candidate.toolCallId)}`
+                  : candidate.sourceId != null
+                    ? `source:${String(candidate.sourceId)}`
+                    : null;
+            return candidateKey === key;
+          });
+    if (index >= 0) parts[index] = args.part;
+    else parts.push(args.part);
+    await ctx.db.patch(args.messageId, { meta: { ...meta, parts } });
+    return { active: true };
+  },
+});
+
+/** Backward-compatible append alias for non-streaming call sites. */
+export const appendMessagePart = internalMutation({
+  args: { messageId: v.id("roomMessages"), part: v.any() },
+  handler: async (ctx, args) => {
+    const m = await ctx.db.get(args.messageId);
+    if (!m?.pending) return { active: false };
+    const meta = (m.meta ?? {}) as { parts?: unknown[] };
+    const parts = Array.isArray(meta.parts) ? [...meta.parts] : [];
+    parts.push(args.part);
+    await ctx.db.patch(args.messageId, { meta: { ...meta, parts } });
+    return { active: true };
+  },
+});
+
+/** Merge operational AI run metadata without touching content or rich parts. */
+export const setAgentMessageRun = internalMutation({
+  args: { messageId: v.id("roomMessages"), run: v.any() },
+  handler: async (ctx, args) => {
+    const m = await ctx.db.get(args.messageId);
+    if (!m?.pending) return { active: false };
+    const meta = (m.meta ?? {}) as {
+      run?: Record<string, unknown>;
+    };
+    await ctx.db.patch(args.messageId, {
+      meta: {
+        ...meta,
+        run: {
+          ...(meta.run ?? {}),
+          ...(args.run as Record<string, unknown>),
+        },
+      },
+    });
+    return { active: true };
+  },
+});
+
+/** Attach an AI SDK generated file to its pending room reply. The action stores
+ * the bytes first; if the user stopped the turn during that upload, remove the
+ * orphan immediately instead of leaking storage. */
+export const attachAgentGeneratedFile = internalMutation({
+  args: {
+    messageId: v.id("roomMessages"),
+    storageId: v.id("_storage"),
+    name: v.string(),
+    mime: v.string(),
+    size: v.number(),
+  },
+  handler: async (ctx, args) => {
+    const message = await ctx.db.get(args.messageId);
+    if (!message?.pending) {
+      await ctx.storage.delete(args.storageId).catch(() => {});
+      return { active: false };
+    }
+    const attachments: StoredAttachment[] = [
+      ...(message.attachments ?? []),
+      {
+        storageId: args.storageId,
+        name: args.name.slice(0, 160),
+        mime: args.mime.slice(0, 120),
+        size: args.size,
+      },
+    ];
+    await ctx.db.patch(args.messageId, { attachments });
+    return { active: true };
+  },
+});
+
+/**
+ * Update only the live preview of a streaming agent message. Durable rich
+ * parts are managed separately by upsertMessagePart, so token snapshots cannot
+ * contend with tool/source/reasoning state persistence.
  */
 export const streamAgentText = internalMutation({
   args: { messageId: v.id("roomMessages"), text: v.string() },
   handler: async (ctx, args) => {
     const m = await ctx.db.get(args.messageId);
-    if (!m?.pending) return;
+    if (!m?.pending) return { active: false };
     const text = args.text.trim();
-    if (!text) return;
+    if (!text) return { active: true };
     await ctx.db.patch(args.messageId, {
       content: text,
     });
+    return { active: true };
   },
 });
 
 /** Finalize a streaming agent message: set the final text + clear pending. */
 export const finalizeAgentMessage = internalMutation({
-  args: { messageId: v.id("roomMessages"), content: v.string() },
+  args: {
+    messageId: v.id("roomMessages"),
+    content: v.string(),
+    run: v.optional(v.any()),
+  },
   handler: async (ctx, args) => {
     const m = await ctx.db.get(args.messageId);
     if (!m?.pending) return;
-    const meta = (m.meta ?? {}) as { parts?: unknown[] };
+    const meta = (m.meta ?? {}) as {
+      parts?: unknown[];
+      run?: Record<string, unknown>;
+    };
     const existing = Array.isArray(meta.parts) ? [...meta.parts] : [];
     const content = args.content.trim();
     // The closing answer REPLACES the live status line (it doesn't stack under
@@ -2365,9 +2599,27 @@ export const finalizeAgentMessage = internalMutation({
     await ctx.db.patch(args.messageId, {
       content: preview,
       pending: false,
-      meta: { ...meta, parts },
+      meta: {
+        ...meta,
+        parts,
+        run: {
+          ...(meta.run ?? {}),
+          status: "completed",
+          completedAt: now(),
+          ...(args.run as Record<string, unknown> | undefined),
+        },
+      },
     });
     await touchRoomImpl(ctx, m.roomId, preview, now());
+  },
+});
+
+/** Cheap cooperative-cancellation probe for the streaming Convex action. */
+export const isAgentMessagePending = internalQuery({
+  args: { messageId: v.id("roomMessages") },
+  handler: async (ctx, args): Promise<boolean> => {
+    const message = await ctx.db.get(args.messageId);
+    return message?.pending === true;
   },
 });
 
@@ -2376,12 +2628,21 @@ async function expirePendingAgentMessageImpl(
   message: Doc<"roomMessages">,
 ): Promise<boolean> {
   if (!message.pending) return false;
+  const meta = (message.meta ?? {}) as {
+    run?: Record<string, unknown>;
+  };
   await ctx.db.patch(message._id, {
     content: FAILED_AGENT_REPLY,
     pending: false,
     meta: {
-      ...((message.meta ?? {}) as Record<string, unknown>),
+      ...meta,
       parts: [{ type: "text", text: FAILED_AGENT_REPLY }],
+      run: {
+        ...(meta.run ?? {}),
+        status: "failed",
+        completedAt: now(),
+        errorCode: "reply_timeout",
+      },
     },
   });
   await touchRoomImpl(ctx, message.roomId, FAILED_AGENT_REPLY, now());
@@ -2449,7 +2710,11 @@ export const recordDelegation = internalMutation({
 
 /** Bundle the room + agent + company + recent transcript for the AI responder. */
 export const loadRoomBundle = internalQuery({
-  args: { roomId: v.id("chatRooms"), agentId: v.id("agents") },
+  args: {
+    roomId: v.id("chatRooms"),
+    agentId: v.id("agents"),
+    triggerMessageId: v.optional(v.id("roomMessages")),
+  },
   handler: async (ctx, args) => {
     const room = await ctx.db.get(args.roomId);
     const agent = await ctx.db.get(args.agentId);
@@ -2462,13 +2727,30 @@ export const loadRoomBundle = internalQuery({
           .collect()
       : [];
 
-    const recentDesc = room
-      ? await ctx.db
-          .query("roomMessages")
-          .withIndex("by_room", (q) => q.eq("roomId", args.roomId))
-          .order("desc")
-          .take(24)
-      : [];
+    const trigger = args.triggerMessageId
+      ? await ctx.db.get(args.triggerMessageId)
+      : null;
+    const triggerThreadId =
+      trigger && String(trigger.roomId) === String(args.roomId)
+        ? trigger.threadId
+        : undefined;
+    const recentDesc = !room
+      ? []
+      : triggerThreadId
+        ? await ctx.db
+            .query("roomMessages")
+            .withIndex("by_thread", (q) => q.eq("threadId", triggerThreadId))
+            .order("desc")
+            .take(24)
+        : (
+            await ctx.db
+              .query("roomMessages")
+              .withIndex("by_room", (q) => q.eq("roomId", args.roomId))
+              .order("desc")
+              .take(48)
+          )
+            .filter((message) => message.threadId == null)
+            .slice(0, 24);
     // Select attachment metadata before fetching any temporary storage URL.
     // Human turns get the first three newest eligible files; teammate turns are
     // considered only after them, while system and responding-agent turns are

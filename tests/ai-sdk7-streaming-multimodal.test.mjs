@@ -9,7 +9,9 @@ test("room replies consume the supported SDK 7 stream with bounded snapshots", a
   const source = await read("convex/ai.ts");
   const roomReply = source.slice(source.indexOf("export const replyInRoom"));
 
-  assert.match(roomReply, /loopAgent\.stream\(\{\s*messages,\s*timeout:/);
+  assert.match(roomReply, /loopAgent\.stream\(\{\s*messages,\s*abortSignal:/);
+  assert.match(roomReply, /abortSignal: abortController\.signal/);
+  assert.match(roomReply, /timeout: \{/);
   assert.match(roomReply, /totalMs: ROOM_AGENT_REPLY_TIMEOUT_MS/);
   assert.match(roomReply, /firstChunkMs: 30_000/);
   assert.match(roomReply, /chunkMs: 45_000/);
