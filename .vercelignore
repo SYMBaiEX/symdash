@@ -1,0 +1,24 @@
+# Local dependencies and framework output
+node_modules
+**/node_modules
+.next
+out
+build
+.open-next
+
+# Desktop/mobile source and distributable archives are released separately.
+desktop
+ios
+release
+realtime-voice-agent
+*.xcarchive
+*.ipa
+
+# Local tooling, caches, and credentials
+.git
+.playwright-cli
+.wrangler
+.dev.vars*
+.env*
+*.tsbuildinfo
+.DS_Store
