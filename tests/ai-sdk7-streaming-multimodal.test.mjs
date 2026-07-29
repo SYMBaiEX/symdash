@@ -42,9 +42,27 @@ test("room replies use safe bounded FileParts for resolved multimodal context", 
   assert.match(roomReply, /\{ type: "text", text \}, \.\.\.files/);
 });
 
-test("room bundle resolves stored attachment URLs before the action builds prompts", async () => {
+test("room bundle filters and caps attachments before resolving storage URLs", async () => {
   const source = await read("convex/rooms.ts");
   const bundle = source.slice(source.indexOf("export const loadRoomBundle"));
+  const streamText = source.slice(
+    source.indexOf("export const streamAgentText"),
+    source.indexOf("/** Finalize a streaming agent message"),
+  );
 
-  assert.match(bundle, /attachments: await resolveAttachments\(ctx, message\.attachments\)/);
+  assert.match(bundle, /let remainingAttachments = 3/);
+  assert.match(bundle, /message\.authorType === "user"/);
+  assert.match(bundle, /message\.authorType !== "system"/);
+  assert.match(bundle, /message\.authorAgentId === args\.agentId/);
+  assert.match(bundle, /attachment\.size > 10 \* 1024 \* 1024/);
+  assert.match(bundle, /attachment\.mime\.startsWith\("image\/"\)/);
+  assert.match(bundle, /attachment\.mime === "application\/pdf"/);
+  assert.ok(
+    bundle.indexOf("const selectedAttachments") < bundle.indexOf("resolveAttachments("),
+    "attachment metadata must be selected before storage URLs are resolved",
+  );
+  assert.match(bundle, /selectedAttachments\.get\(String\(message\._id\)\)/);
+  assert.match(streamText, /ctx\.db\.patch\(args\.messageId, \{\n      content: text,/);
+  assert.doesNotMatch(streamText, /meta:/);
+  assert.doesNotMatch(streamText, /parts:/);
 });

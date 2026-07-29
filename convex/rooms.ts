@@ -28,6 +28,7 @@ import {
   toggleReaction,
   resolveAttachments,
   previewText,
+  type StoredAttachment,
 } from "./lib/messages";
 
 /**
@@ -2316,10 +2317,9 @@ export const appendMessagePart = internalMutation({
 });
 
 /**
- * Replace the single live text part of a streaming agent message. The agent's
- * words are ONE evolving line (an opening ack, then per-step status) — each
- * update overwrites the last so they don't stack into a wall of narration.
- * Tool parts are left untouched; the text is kept at the front.
+ * Update only the live preview of a streaming agent message. Durable tool
+ * parts are exclusively appended by appendMessagePart, so token snapshots
+ * cannot contend with tool-step persistence.
  */
 export const streamAgentText = internalMutation({
   args: { messageId: v.id("roomMessages"), text: v.string() },
@@ -2328,12 +2328,8 @@ export const streamAgentText = internalMutation({
     if (!m) return;
     const text = args.text.trim();
     if (!text) return;
-    const meta = (m.meta ?? {}) as { parts?: unknown[] };
-    const tools = (Array.isArray(meta.parts) ? meta.parts : []).filter(
-      (p) => (p as { type?: string })?.type !== "text",
-    );
     await ctx.db.patch(args.messageId, {
-      meta: { ...meta, parts: [{ type: "text", text }, ...tools] },
+      content: text,
     });
   },
 });
@@ -2417,10 +2413,46 @@ export const loadRoomBundle = internalQuery({
           .order("desc")
           .take(24)
       : [];
+    // Select attachment metadata before fetching any temporary storage URL.
+    // Human turns get the first three newest eligible files; teammate turns are
+    // considered only after them, while system and responding-agent turns are
+    // never sent back to the model.
+    const selectedAttachments = new Map<string, StoredAttachment[]>();
+    let remainingAttachments = 3;
+    const attachmentCandidates = [
+      ...recentDesc.filter((message) => message.authorType === "user"),
+      ...recentDesc.filter(
+        (message) =>
+          message.authorType !== "user" &&
+          message.authorType !== "system" &&
+          !(message.authorType === "agent" && message.authorAgentId === args.agentId),
+      ),
+    ];
+    for (const message of attachmentCandidates) {
+      if (remainingAttachments === 0) break;
+      const attachments: StoredAttachment[] = [];
+      for (const attachment of message.attachments ?? []) {
+        if (remainingAttachments === 0) break;
+        if (
+          attachment.size > 10 * 1024 * 1024 ||
+          !(attachment.mime.startsWith("image/") || attachment.mime === "application/pdf")
+        ) {
+          continue;
+        }
+        attachments.push(attachment);
+        remainingAttachments -= 1;
+      }
+      if (attachments.length > 0) {
+        selectedAttachments.set(String(message._id), attachments);
+      }
+    }
     const recent = await Promise.all(
       recentDesc.reverse().map(async (message) => ({
         ...message,
-        attachments: await resolveAttachments(ctx, message.attachments),
+        attachments: await resolveAttachments(
+          ctx,
+          selectedAttachments.get(String(message._id)),
+        ),
       })),
     );
 
