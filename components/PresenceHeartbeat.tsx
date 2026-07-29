@@ -14,8 +14,9 @@ export function PresenceHeartbeat() {
 
   React.useEffect(() => {
     let stopped = false;
+    let osPaused = false;
     const ping = () => {
-      if (!stopped && document.visibilityState !== "hidden") {
+      if (!stopped && !osPaused && document.visibilityState !== "hidden") {
         void heartbeat({}).catch(() => {});
       }
     };
@@ -24,11 +25,18 @@ export function PresenceHeartbeat() {
     const onVis = () => {
       if (document.visibilityState === "visible") ping();
     };
+    const unsubscribePowerState = window.symdashDesktop?.onPowerState((state) => {
+      // Do not issue a status mutation here: heartbeat only updates activity, so
+      // an OS wake cannot overwrite a user-selected DND or invisible presence.
+      osPaused = state === "idle" || state === "locked" || state === "suspended";
+      if (!osPaused) ping();
+    });
     document.addEventListener("visibilitychange", onVis);
     return () => {
       stopped = true;
       clearInterval(id);
       document.removeEventListener("visibilitychange", onVis);
+      unsubscribePowerState?.();
     };
   }, [heartbeat]);
 

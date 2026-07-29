@@ -128,6 +128,7 @@ export function useVoice(): VoiceContextValue {
 
 const HEARTBEAT_MS = 20_000;
 const AUDIO_SINK_ID = "voice-audio-sink";
+const DESKTOP_MUTE_SHORTCUT = "CommandOrControl+Shift+Space";
 
 type RTKClient = RealtimeKitClient;
 
@@ -1104,6 +1105,33 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
       meetingRef.current?.self.disableAudio().catch(() => {});
     };
   }, [pushToTalk, connected, sync]);
+
+  // Electron globalShortcut has no key-up event, so this deliberately exposes
+  // a toggle accelerator rather than pretending it is native push-to-talk.
+  // It is registered only while this renderer is in a call and torn down on
+  // disconnect/unmount, leaving other applications free to use the shortcut.
+  React.useEffect(() => {
+    const desktop = window.symdashDesktop;
+    if (!desktop?.isDesktop || !connected) {
+      void desktop?.clearVoiceShortcut();
+      return;
+    }
+
+    let disposed = false;
+    const unsubscribe = desktop.onVoiceShortcut(() => {
+      if (meetingRef.current) void toggleMute();
+    });
+    void desktop.configureVoiceShortcut(DESKTOP_MUTE_SHORTCUT).then((result) => {
+      if (!disposed && !result.active) {
+        setError("Global mute shortcut is unavailable. Use the in-call mute control.");
+      }
+    });
+    return () => {
+      disposed = true;
+      unsubscribe();
+      void desktop.clearVoiceShortcut();
+    };
+  }, [connected, toggleMute]);
 
   const toggleCamera = React.useCallback(async () => {
     const m = meetingRef.current;

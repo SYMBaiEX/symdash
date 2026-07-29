@@ -19,6 +19,7 @@ import { AgentChat } from "@/components/agents/AgentChat";
 import { CreateCompanyDialog } from "@/components/shell/CreateCompanyDialog";
 import { GlobalCreateTaskDialog } from "@/components/tasks/GlobalCreateTaskDialog";
 import { PresenceHeartbeat } from "@/components/PresenceHeartbeat";
+import { DesktopNotificationBridge } from "@/components/desktop/DesktopRuntimeBridge";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -177,6 +178,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
           <VoiceProvider>
             {/* Presence heartbeat — keeps the viewer marked online (renders null). */}
             <PresenceHeartbeat />
+            <DesktopNotificationBridge />
             <ShellRouteAnnouncer />
             <MobileViewportBridge />
             {/*

@@ -11,9 +11,13 @@ const {
   ipcMain,
   Menu,
   nativeTheme,
+  Notification,
+  powerMonitor,
   screen,
   session,
   shell,
+  Tray,
+  globalShortcut,
 } = require("electron");
 const { autoUpdater } = require("electron-updater");
 
@@ -29,6 +33,11 @@ const {
   parseAuthCallback,
 } = require("./url-policy.cjs");
 const { readWindowState, writeWindowState } = require("./window-state.cjs");
+const {
+  clampBadgeCount,
+  notificationPayload,
+  voiceShortcut,
+} = require("./native-integrations.cjs");
 
 const APP_NAME = "SYMDash";
 const APP_PROTOCOL = "symdash";
@@ -52,6 +61,9 @@ let pendingAuthVerifier = null;
 let showingOfflinePage = false;
 let desktopUpdater = null;
 let appUrl;
+let tray = null;
+let powerStateTimer = null;
+const activeNotifications = new Set();
 
 try {
   appUrl = resolveAppUrl({ isPackaged: app.isPackaged });
@@ -82,6 +94,107 @@ function focusMainWindow() {
   if (mainWindow.isMinimized()) mainWindow.restore();
   mainWindow.show();
   mainWindow.focus();
+}
+
+function sendToRenderer(channel, payload) {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  mainWindow.webContents.send(channel, payload);
+}
+
+function setUnreadBadge(value) {
+  const count = clampBadgeCount(value);
+  // `setBadgeCount` is intentionally used instead of renderer-owned favicon
+  // tricks: it maps to the Dock/taskbar on platforms that support badges.
+  app.setBadgeCount(count);
+  return count;
+}
+
+function showDesktopNotification(value) {
+  const payload = notificationPayload(value);
+  if (!payload || !Notification.isSupported()) return false;
+  const notification = new Notification({
+    title: payload.title,
+    body: payload.body,
+    silent: false,
+  });
+  activeNotifications.add(notification);
+  notification.once("close", () => {
+    activeNotifications.delete(notification);
+  });
+  notification.on("click", () => {
+    const destination = new URL(payload.route, appUrl).toString();
+    showingOfflinePage = false;
+    if (!mainWindow || mainWindow.isDestroyed()) createMainWindow();
+    void mainWindow?.loadURL(destination);
+    focusMainWindow();
+  });
+  notification.show();
+  return true;
+}
+
+function configureVoiceShortcut(value) {
+  const accelerator = voiceShortcut(value);
+  globalShortcut.unregisterAll();
+  if (!accelerator) {
+    return { active: false, accelerator: null, reason: "invalid" };
+  }
+  try {
+    const registered = globalShortcut.register(accelerator, () => {
+      sendToRenderer("symdash:voice-shortcut", { accelerator });
+    });
+    if (!registered) {
+      return { active: false, accelerator, reason: "unavailable" };
+    }
+    return { active: true, accelerator, reason: null };
+  } catch {
+    return { active: false, accelerator, reason: "unavailable" };
+  }
+}
+
+function buildTray() {
+  if (tray) return tray;
+  tray = new Tray(path.join(__dirname, "resources", "icon.png"));
+  tray.setToolTip(APP_NAME);
+  tray.setContextMenu(
+    Menu.buildFromTemplate([
+      { label: "Show SYMDash", click: focusMainWindow },
+      {
+        label: "Hide SYMDash",
+        click: () => mainWindow?.hide(),
+      },
+      { type: "separator" },
+      {
+        label: "Check for Updates…",
+        click: () => void desktopUpdater?.checkNow({ manual: true }),
+      },
+      { type: "separator" },
+      { label: "Quit", click: () => app.quit() },
+    ]),
+  );
+  tray.on("click", focusMainWindow);
+  return tray;
+}
+
+function forwardPowerState(state) {
+  sendToRenderer("symdash:power-state", state);
+}
+
+function installPowerMonitoring() {
+  const sampleIdleState = () => {
+    const state = powerMonitor.getSystemIdleState(60);
+    if (state === "active" || state === "idle" || state === "locked") {
+      forwardPowerState(state);
+    }
+  };
+  powerMonitor.on("user-did-resign-active", () => forwardPowerState("idle"));
+  powerMonitor.on("user-did-become-active", () => forwardPowerState("active"));
+  powerMonitor.on("lock-screen", () => forwardPowerState("locked"));
+  powerMonitor.on("unlock-screen", () => forwardPowerState("active"));
+  powerMonitor.on("suspend", () => forwardPowerState("suspended"));
+  powerMonitor.on("resume", () => forwardPowerState("active"));
+  powerStateTimer = setInterval(sampleIdleState, 30_000);
+  powerStateTimer.unref?.();
+  sampleIdleState();
 }
 
 function openDeepLink(value) {
@@ -470,6 +583,8 @@ app.whenReady().then(() => {
 
   buildApplicationMenu();
   createMainWindow();
+  buildTray();
+  installPowerMonitoring();
   desktopUpdater = createDesktopUpdater({
     app,
     autoUpdater,
@@ -492,6 +607,12 @@ app.on("window-all-closed", () => {
 
 app.on("will-quit", () => {
   desktopUpdater?.stop();
+  globalShortcut.unregisterAll();
+  if (powerStateTimer) clearInterval(powerStateTimer);
+  powerStateTimer = null;
+  activeNotifications.clear();
+  tray?.destroy();
+  tray = null;
 });
 
 ipcMain.on("symdash:retry", () => {
@@ -501,4 +622,16 @@ ipcMain.on("symdash:retry", () => {
 
 ipcMain.on("symdash:open-in-browser", () => {
   openExternal(appUrl);
+});
+
+ipcMain.handle("symdash:set-unread-badge", (_event, value) => setUnreadBadge(value));
+ipcMain.handle("symdash:show-notification", (_event, value) =>
+  showDesktopNotification(value),
+);
+ipcMain.handle("symdash:configure-voice-shortcut", (_event, value) =>
+  configureVoiceShortcut(value),
+);
+ipcMain.handle("symdash:clear-voice-shortcut", () => {
+  globalShortcut.unregisterAll();
+  return true;
 });

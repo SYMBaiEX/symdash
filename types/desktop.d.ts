@@ -5,6 +5,22 @@ interface SymDashDesktopBridge {
   readonly electronVersion: string;
   retry(): void;
   openInBrowser(): void;
+  setUnreadBadge(count: number): Promise<number>;
+  showNotification(payload: {
+    readonly title: string;
+    readonly body?: string;
+    readonly route?: string;
+  }): Promise<boolean>;
+  configureVoiceShortcut(accelerator?: string): Promise<{
+    readonly active: boolean;
+    readonly accelerator: string | null;
+    readonly reason: "invalid" | "unavailable" | null;
+  }>;
+  clearVoiceShortcut(): Promise<boolean>;
+  onVoiceShortcut(listener: (payload: { readonly accelerator: string }) => void): () => void;
+  onPowerState(
+    listener: (state: "idle" | "active" | "locked" | "suspended") => void,
+  ): () => void;
   onAuthCallback(
     listener: (payload: {
       readonly code: string | null;

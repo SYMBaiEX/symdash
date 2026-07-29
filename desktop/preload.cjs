@@ -16,6 +16,15 @@ function markDesktopDocument() {
   root.dataset.symdashPlatform = process.platform;
 }
 
+function onDesktopEvent(channel, listener, validate) {
+  if (typeof listener !== "function") return () => {};
+  const handler = (_event, payload) => {
+    if (validate(payload)) listener(payload);
+  };
+  ipcRenderer.on(channel, handler);
+  return () => ipcRenderer.removeListener(channel, handler);
+}
+
 markDesktopDocument();
 window.addEventListener("DOMContentLoaded", markDesktopDocument, { once: true });
 window.addEventListener(
@@ -36,6 +45,39 @@ contextBridge.exposeInMainWorld(
     electronVersion: process.versions.electron,
     retry: () => ipcRenderer.send("symdash:retry"),
     openInBrowser: () => ipcRenderer.send("symdash:open-in-browser"),
+    setUnreadBadge: (count) =>
+      Number.isFinite(count)
+        ? ipcRenderer.invoke("symdash:set-unread-badge", count)
+        : Promise.resolve(0),
+    showNotification: (payload) => {
+      if (!payload || typeof payload !== "object") return Promise.resolve(false);
+      return ipcRenderer.invoke("symdash:show-notification", {
+        title: typeof payload.title === "string" ? payload.title : "",
+        body: typeof payload.body === "string" ? payload.body : "",
+        route: typeof payload.route === "string" ? payload.route : "",
+      });
+    },
+    configureVoiceShortcut: (accelerator) =>
+      typeof accelerator === "string" || accelerator === undefined
+        ? ipcRenderer.invoke("symdash:configure-voice-shortcut", accelerator)
+        : Promise.resolve({ active: false, accelerator: null, reason: "invalid" }),
+    clearVoiceShortcut: () => ipcRenderer.invoke("symdash:clear-voice-shortcut"),
+    onVoiceShortcut: (listener) =>
+      onDesktopEvent(
+        "symdash:voice-shortcut",
+        listener,
+        (payload) => payload && typeof payload.accelerator === "string",
+      ),
+    onPowerState: (listener) =>
+      onDesktopEvent(
+        "symdash:power-state",
+        listener,
+        (payload) =>
+          payload === "idle" ||
+          payload === "active" ||
+          payload === "locked" ||
+          payload === "suspended",
+      ),
     onAuthCallback: (listener) => {
       if (typeof listener !== "function") return () => {};
       const handler = (_event, payload) => {

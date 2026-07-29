@@ -1,9 +1,11 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { useAuthActions } from "@convex-dev/auth/react";
+import { useQuery } from "convex/react";
 import { toast } from "sonner";
+import { api } from "@/convex/_generated/api";
 
 function restoreConvexAuthVerifier(verifier: string) {
   const deploymentUrl = process.env.NEXT_PUBLIC_CONVEX_URL;
@@ -80,6 +82,49 @@ export function DesktopRuntimeBridge() {
       delete root.dataset.symdashPlatform;
     };
   }, [router, signIn]);
+
+  return null;
+}
+
+/**
+ * Mirrors authenticated in-app notification state to native desktop affordances.
+ * The first subscription result establishes a baseline so opening the desktop
+ * app never replays old unread items as system notifications.
+ */
+export function DesktopNotificationBridge() {
+  const desktop =
+    typeof window === "undefined" ? undefined : window.symdashDesktop;
+  const unreadCount = useQuery(api.notifications.unreadCount);
+  const notifications = useQuery(api.notifications.listForViewer, { limit: 40 });
+  const seenIds = useRef<Set<string> | null>(null);
+
+  useEffect(() => {
+    if (!desktop?.isDesktop || unreadCount === undefined) return;
+    void desktop.setUnreadBadge(unreadCount);
+  }, [desktop, unreadCount]);
+
+  useEffect(() => {
+    if (!desktop?.isDesktop || !notifications) return;
+    if (!seenIds.current) {
+      seenIds.current = new Set(notifications.map((notification) => String(notification._id)));
+      return;
+    }
+
+    for (const notification of notifications) {
+      const id = String(notification._id);
+      if (seenIds.current.has(id) || notification.read) continue;
+      void desktop.showNotification({
+        title: notification.title,
+        body: notification.body ?? "",
+        route: notification.link ?? "/notifications",
+      });
+    }
+    // Retain IDs for this renderer lifetime. A notification can fall out of the
+    // bounded query and return later; it must not be announced twice.
+    for (const notification of notifications) {
+      seenIds.current.add(String(notification._id));
+    }
+  }, [desktop, notifications]);
 
   return null;
 }
