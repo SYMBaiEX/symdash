@@ -10,14 +10,14 @@
 
 import * as React from "react";
 import { useQuery, useMutation } from "convex/react";
-import { MessagesSquare, SendHorizonal, Hash } from "lucide-react";
+import { ChevronDown, MessagesSquare, SendHorizonal, Hash } from "lucide-react";
+import { useReducedMotion } from "motion/react";
 import { toast } from "sonner";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import type { MessageLite } from "./types";
 import { RoomMessage } from "./RoomMessage";
 import { useRoomChat } from "./useRoomChat";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import {
   Sheet,
   SheetContent,
@@ -25,6 +25,7 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { useChatDraft } from "@/hooks/use-chat-draft";
+import { useStickyScroll } from "@/hooks/use-sticky-scroll";
 
 export function ThreadPane({
   threadId,
@@ -35,6 +36,7 @@ export function ThreadPane({
   canManageMessages: boolean;
   onClose: () => void;
 }) {
+  const reduceMotion = useReducedMotion();
   const open = threadId !== null;
   const thread = useQuery(
     api.threads.getThread,
@@ -52,12 +54,13 @@ export function ThreadPane({
     threadId ? String(threadId) : null,
   );
   const [sending, setSending] = React.useState(false);
-  const endRef = React.useRef<HTMLDivElement | null>(null);
-
-  // Auto-scroll to newest as replies arrive.
-  React.useEffect(() => {
-    endRef.current?.scrollIntoView({ block: "end" });
-  }, [messages]);
+  const count = messages?.length ?? 0;
+  const {
+    setScrollRef,
+    setContentRef,
+    isAtBottom,
+    scrollToBottom,
+  } = useStickyScroll(count, threadId);
 
   const submit = async () => {
     const content = draft.trim();
@@ -95,8 +98,9 @@ export function ThreadPane({
           )}
         </SheetHeader>
 
-        <ScrollArea className="min-h-0 flex-1">
-          <div className="flex flex-col px-3 py-3">
+        <div className="relative min-h-0 flex-1">
+          <div ref={setScrollRef} className="h-full overflow-y-auto">
+          <div ref={setContentRef} className="flex min-h-full flex-col px-3 py-3">
             {/* Parent message the thread branches from. */}
             {thread?.parent && (
               <div className="mb-3 rounded-xl border border-border/50 bg-muted/15 p-3">
@@ -146,9 +150,22 @@ export function ThreadPane({
                 />
               ))
             )}
-            <div ref={endRef} />
           </div>
-        </ScrollArea>
+          </div>
+          {!isAtBottom && count > 0 && (
+            <button
+              type="button"
+              onClick={() =>
+                scrollToBottom(reduceMotion ? "auto" : "smooth")
+              }
+              aria-label="Jump to latest replies"
+              className="absolute bottom-3 left-1/2 z-10 inline-flex h-9 -translate-x-1/2 items-center gap-1.5 rounded-full border border-primary/25 bg-background/95 px-3 text-xs font-semibold text-primary shadow-lg shadow-black/20 backdrop-blur transition-colors hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <ChevronDown className="size-3.5" aria-hidden />
+              Latest replies
+            </button>
+          )}
+        </div>
 
         {/* Composer */}
         <div className="shrink-0 border-t border-border/60 p-3">

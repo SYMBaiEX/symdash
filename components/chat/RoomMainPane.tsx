@@ -5,7 +5,7 @@ import { useRouter, useSearchParams, usePathname } from "next/navigation";
 import { motion, useReducedMotion } from "motion/react";
 import { toast } from "sonner";
 import { useQuery, useMutation } from "convex/react";
-import { Hash, Users, MessagesSquare, Loader2, Sparkles, ChevronUp, Search, Pin, Megaphone, Clock, CheckSquare, Trash2, X } from "lucide-react";
+import { Hash, Users, MessagesSquare, Loader2, Sparkles, ChevronUp, ChevronDown, Search, Pin, Megaphone, Clock, CheckSquare, Trash2, X } from "lucide-react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { cn } from "@/lib/utils";
@@ -153,7 +153,13 @@ export function RoomMainPane({
   const count = messages?.length ?? 0;
   const lastMsgId =
     messages && messages.length ? messages[messages.length - 1].id : null;
-  const { scrollRef, contentRef } = useStickyScroll(count, roomId);
+  const {
+    scrollRef,
+    setScrollRef,
+    setContentRef,
+    isAtBottom,
+    scrollToBottom,
+  } = useStickyScroll(count, roomId);
 
   // Stable scroll position when older messages prepend: record scroll offset
   // before expanding, then restore it after React commits the new DOM.
@@ -182,9 +188,10 @@ export function RoomMainPane({
   }, [messages, scrollRef]);
 
   React.useEffect(() => {
-    if (roomId) void markRead({ roomId }).catch(() => {});
-    // lastMsgId in deps so we re-mark as new messages arrive.
-  }, [roomId, lastMsgId, markRead]);
+    if (roomId && isAtBottom) void markRead({ roomId }).catch(() => {});
+    // New messages remain unread while the viewer is reading history; reaching
+    // the bottom marks the newest visible message read.
+  }, [roomId, lastMsgId, isAtBottom, markRead]);
 
   // Jump-to-message: when a `?msg=` param targets a message in the loaded
   // window, scroll it into view + flash it, then strip the param so a refresh
@@ -356,14 +363,15 @@ export function RoomMainPane({
       )}
 
       {/* ---- Transcript ---------------------------------------------------- */}
-      <div
-        ref={scrollRef}
-        className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-4 py-4 sm:px-5"
-        role="log"
-        aria-live="polite"
-        aria-label="Message transcript"
-      >
-        <div ref={contentRef} className="flex min-h-full flex-col">
+      <div className="relative min-h-0 flex-1">
+        <div
+          ref={setScrollRef}
+          className="h-full overflow-x-hidden overflow-y-auto px-4 py-4 sm:px-5"
+          role="log"
+          aria-live="polite"
+          aria-label="Message transcript"
+        >
+        <div ref={setContentRef} className="flex min-h-full flex-col">
         {/* Load Earlier — shown when we've loaded the max and might have more */}
         {!loadingMessages && messages && messages.length >= limit && (
           <div className="flex justify-center py-2">
@@ -450,6 +458,23 @@ export function RoomMainPane({
           })
         )}
         </div>
+      </div>
+        {!isAtBottom && count > 0 && (
+          <motion.button
+            type="button"
+            initial={reduceMotion ? false : { opacity: 0 }}
+            animate={{ opacity: 1 }}
+            transition={{ duration: reduceMotion ? 0 : 0.16 }}
+            onClick={() =>
+              scrollToBottom(reduceMotion ? "auto" : "smooth")
+            }
+            aria-label="Jump to latest messages"
+            className="absolute bottom-3 left-1/2 z-10 inline-flex h-9 -translate-x-1/2 items-center gap-1.5 rounded-full border border-primary/25 bg-background/95 px-3 text-xs font-semibold text-primary shadow-lg shadow-black/20 backdrop-blur transition-colors hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <ChevronDown className="size-3.5" aria-hidden />
+            Latest messages
+          </motion.button>
+        )}
       </div>
 
       {/* ---- Bulk-delete action bar (select mode) ------------------------- */}

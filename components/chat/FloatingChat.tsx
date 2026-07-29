@@ -3,13 +3,14 @@
 import * as React from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useQuery, useMutation } from "convex/react";
-import { MessagesSquare, Minimize2, X } from "lucide-react";
+import { ChevronDown, MessagesSquare, Minimize2, X } from "lucide-react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { RoomMessage } from "./RoomMessage";
 import { RoomsRail } from "./RoomsRail";
 import { ChatComposer } from "./ChatComposer";
 import type { AgentMentionLite, MessageLite, RoomLite } from "./types";
+import { useStickyScroll } from "@/hooks/use-sticky-scroll";
 
 /** Ticking clock for the ambient fade (1 Hz; paused under reduced motion). */
 function useNow(intervalMs: number, enabled: boolean): number {
@@ -263,14 +264,14 @@ function TranscriptPanel({
   onMinimize: () => void;
   onClose: () => void;
 }) {
-  const scrollRef = React.useRef<HTMLDivElement | null>(null);
+  const reduceMotion = useReducedMotion();
   const count = messages?.length ?? 0;
-
-  // Auto-scroll to newest on new messages.
-  React.useEffect(() => {
-    const el = scrollRef.current;
-    if (el) el.scrollTop = el.scrollHeight;
-  }, [count]);
+  const {
+    setScrollRef,
+    setContentRef,
+    isAtBottom,
+    scrollToBottom,
+  } = useStickyScroll(count, room?.id ?? null);
 
   return (
     <motion.section
@@ -278,7 +279,7 @@ function TranscriptPanel({
       animate={{ opacity: 1, y: 0, scale: 1 }}
       exit={{ opacity: 0, y: 16, scale: 0.98 }}
       transition={{ duration: 0.2, ease: "easeOut" }}
-      className="glass-panel pointer-events-auto flex max-h-[min(62vh,560px)] flex-col overflow-hidden rounded-2xl shadow-2xl shadow-black/40"
+      className="glass-panel pointer-events-auto relative flex max-h-[min(62vh,560px)] flex-col overflow-hidden rounded-2xl shadow-2xl shadow-black/40"
       aria-label={`Room: ${room?.name ?? "chat"}`}
     >
       <header className="flex items-center gap-2 border-b border-border/60 px-4 py-2.5">
@@ -306,7 +307,8 @@ function TranscriptPanel({
         </button>
       </header>
 
-      <div ref={scrollRef} className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-3">
+      <div ref={setScrollRef} className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
+        <div ref={setContentRef} className="space-y-3">
         {count === 0 ? (
           <div className="flex h-32 flex-col items-center justify-center gap-2 text-center text-sm text-muted-foreground">
             <MessagesSquare className="size-6 text-muted-foreground/60" />
@@ -315,7 +317,18 @@ function TranscriptPanel({
         ) : (
           messages!.map((m) => <RoomMessage key={m.id} message={m} />)
         )}
+        </div>
       </div>
+      {!isAtBottom && count > 0 && (
+        <button
+          type="button"
+          onClick={() => scrollToBottom(reduceMotion ? "auto" : "smooth")}
+          aria-label="Jump to latest messages"
+          className="absolute bottom-3 left-1/2 z-10 flex size-9 -translate-x-1/2 items-center justify-center rounded-full border border-primary/25 bg-background/95 text-primary shadow-lg shadow-black/20 backdrop-blur transition-colors hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <ChevronDown className="size-4" aria-hidden />
+        </button>
+      )}
     </motion.section>
   );
 }
