@@ -56,8 +56,8 @@ test("caption language is validated and defaults to multilingual detection", () 
 });
 
 test("consent-sensitive RealtimeKit modules stay disabled", () => {
-  for (const module of ["recording", "livestream", "stage", "plugin"]) {
-    assert.match(providerSource, new RegExp(`${module}: false`));
+  for (const moduleName of ["recording", "livestream", "stage", "plugin"]) {
+    assert.match(providerSource, new RegExp(`${moduleName}: false`));
   }
 });
 

@@ -14,7 +14,15 @@ const read = (path) => readFile(new URL(path, root), "utf8");
 test("the application is pinned to the AI SDK 7 package family", async () => {
   const pkg = JSON.parse(await read("package.json"));
   assert.match(pkg.dependencies.ai, /^\^7\./);
-  assert.match(pkg.dependencies["@ai-sdk/react"], /^\^4\./);
+  for (const provider of [
+    "@ai-sdk/anthropic",
+    "@ai-sdk/gateway",
+    "@ai-sdk/google",
+    "@ai-sdk/openai",
+    "@ai-sdk/provider",
+  ]) {
+    assert.match(pkg.dependencies[provider], /^\^4\./);
+  }
   assert.equal(pkg.type, "module");
   assert.match(pkg.engines.node, />=22/);
 });
