@@ -6,6 +6,7 @@ import {
   type MutationCtx,
 } from "./_generated/server";
 import { v } from "convex/values";
+import { paginationOptsValidator } from "convex/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
 import {
@@ -663,26 +664,33 @@ export const listAddableAgents = query({
   },
 });
 
-/** Messages in a room, oldest → newest, with resolved author labels. */
+/** Messages in a room, newest → oldest by page, with resolved author labels. */
 export const listMessages = query({
-  args: { roomId: v.id("chatRooms"), limit: v.optional(v.number()) },
+  args: {
+    roomId: v.id("chatRooms"),
+    paginationOpts: paginationOptsValidator,
+  },
   handler: async (ctx, args) => {
     const room = await ctx.db.get(args.roomId);
-    if (!room) return [];
+    if (!room) return { page: [], continueCursor: "", isDone: true };
     const access = await tryCompany(ctx, room.companyId);
-    if (!access) return [];
+    if (!access) return { page: [], continueCursor: "", isDone: true };
     // Role-gated channel: no transcript for viewers without an allowed role.
-    if (!(await viewerCanAccessChannel(ctx, room))) return [];
+    if (!(await viewerCanAccessChannel(ctx, room))) {
+      return { page: [], continueCursor: "", isDone: true };
+    }
 
-    const limit = Math.min(args.limit ?? 100, 200);
-    const raw = await ctx.db
+    // `threadId` is the authoritative main-vs-thread discriminator. Querying
+    // its missing value through the compound index excludes thread replies
+    // before pagination, so a page can never be shortened by post-read filters.
+    const rawPage = await ctx.db
       .query("roomMessages")
-      .withIndex("by_room", (q) => q.eq("roomId", args.roomId))
+      .withIndex("by_room_thread", (q) =>
+        q.eq("roomId", args.roomId).eq("threadId", undefined),
+      )
       .order("desc")
-      .take(limit);
-    raw.reverse();
-    // Side-thread replies (threadId set) never appear in the main transcript.
-    const rows = raw.filter((m) => !m.threadId);
+      .paginate(args.paginationOpts);
+    const rows = rawPage.page;
 
     // Side-thread summaries, keyed by the parent message they branch from.
     const threads = await ctx.db
@@ -767,7 +775,7 @@ export const listMessages = query({
     };
     const rowById = new Map(rows.map((r) => [String(r._id), r]));
 
-    return await Promise.all(
+    const page = await Promise.all(
       rows.map(async (m) => {
         const agent = m.authorAgentId ? await getAgent(m.authorAgentId) : null;
         const isViewer =
@@ -872,6 +880,7 @@ export const listMessages = query({
         };
       }),
     );
+    return { ...rawPage, page };
   },
 });
 

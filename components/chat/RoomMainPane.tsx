@@ -4,7 +4,7 @@ import * as React from "react";
 import { useRouter, useSearchParams, usePathname } from "next/navigation";
 import { motion, useReducedMotion } from "motion/react";
 import { toast } from "sonner";
-import { useQuery, useMutation } from "convex/react";
+import { useQuery, useMutation, usePaginatedQuery } from "convex/react";
 import { Hash, Users, MessagesSquare, Loader2, Sparkles, ChevronUp, ChevronDown, Search, Pin, Megaphone, Clock, CheckSquare, Trash2, X } from "lucide-react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
@@ -20,6 +20,8 @@ import { useRoomChat } from "./useRoomChat";
 import { useArtifactViewer } from "@/components/artifacts/ArtifactViewerContext";
 import { useStickyScroll } from "@/hooks/use-sticky-scroll";
 import { dayLabel, isGroupedWith, DayDivider } from "./transcript";
+
+const MESSAGE_PAGE_SIZE = 80;
 
 /**
  * RoomMainPane — the primary chat surface (Discord main-channel view).
@@ -58,18 +60,19 @@ export function RoomMainPane({
   const artifacts = useArtifactViewer();
 
   const room = useQuery(api.rooms.getRoom, roomId ? { roomId } : "skip");
-  const [limit, setLimit] = React.useState(80);
-  // Reset limit when room changes so we don't carry a large limit to a new room.
-  // Render-time adjustment (https://react.dev/reference/react/useState#storing-information-from-previous-renders).
-  const [prevRoomId, setPrevRoomId] = React.useState(roomId);
-  if (roomId !== prevRoomId) {
-    setPrevRoomId(roomId);
-    setLimit(80);
-  }
-  const messages = useQuery(
+  const {
+    results: newestFirstMessages,
+    status: messagePageStatus,
+    loadMore,
+  } = usePaginatedQuery(
     api.rooms.listMessages,
-    roomId ? { roomId, limit } : "skip",
-  ) as MessageLite[] | undefined;
+    roomId ? { roomId } : "skip",
+    { initialNumItems: MESSAGE_PAGE_SIZE },
+  );
+  const messages = React.useMemo(
+    () => newestFirstMessages.slice().reverse() as MessageLite[],
+    [newestFirstMessages],
+  );
   const crew = useQuery(api.world.agentViews, { companyId });
   const markRead = useMutation(api.rooms.markRead);
   const perms = useQuery(api.roles.myPermissions, { companyId });
@@ -166,13 +169,14 @@ export function RoomMainPane({
   const prevScrollHeight = React.useRef<number | null>(null);
 
   const loadEarlier = React.useCallback(() => {
+    if (messagePageStatus !== "CanLoadMore") return;
     // Snapshot scroll height before the state change so we can restore position
     // after Convex returns extra messages and React re-renders.
     if (scrollRef.current) {
       prevScrollHeight.current = scrollRef.current.scrollHeight;
     }
-    setLimit((l) => l + 80);
-  }, [scrollRef]);
+    loadMore(MESSAGE_PAGE_SIZE);
+  }, [loadMore, messagePageStatus, scrollRef]);
 
   // After messages prepend, push the viewport down by the height delta so the
   // previously-visible content stays on screen.
@@ -185,7 +189,7 @@ export function RoomMainPane({
       el.scrollTop += delta;
     }
     prevScrollHeight.current = null;
-  }, [messages, scrollRef]);
+  }, [count, scrollRef]);
 
   React.useEffect(() => {
     if (roomId && isAtBottom) void markRead({ roomId }).catch(() => {});
@@ -239,7 +243,7 @@ export function RoomMainPane({
   }
 
   const loadingRoom = room === undefined;
-  const loadingMessages = messages === undefined;
+  const loadingMessages = messagePageStatus === "LoadingFirstPage";
 
   return (
     <section
@@ -372,16 +376,21 @@ export function RoomMainPane({
           aria-label="Message transcript"
         >
         <div ref={setContentRef} className="flex min-h-full flex-col">
-        {/* Load Earlier — shown when we've loaded the max and might have more */}
-        {!loadingMessages && messages && messages.length >= limit && (
+        {/* Load Earlier — backed by the server continuation cursor. */}
+        {!loadingMessages && messagePageStatus !== "Exhausted" && (
           <div className="flex justify-center py-2">
             <button
               type="button"
               onClick={loadEarlier}
+              disabled={messagePageStatus === "LoadingMore"}
               className="inline-flex items-center gap-1.5 rounded-xl border border-primary/25 bg-primary/8 px-3 py-1.5 text-xs font-medium text-primary/80 transition-colors hover:bg-primary/15 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
-              <ChevronUp className="size-3.5" aria-hidden />
-              Load earlier
+              {messagePageStatus === "LoadingMore" ? (
+                <Loader2 className="size-3.5 animate-spin" aria-hidden />
+              ) : (
+                <ChevronUp className="size-3.5" aria-hidden />
+              )}
+              {messagePageStatus === "LoadingMore" ? "Loading…" : "Load earlier"}
             </button>
           </div>
         )}
@@ -396,8 +405,8 @@ export function RoomMainPane({
             </p>
           </div>
         ) : (
-          messages!.map((m, i) => {
-            const prev = messages![i - 1];
+          messages.map((m, i) => {
+            const prev = messages[i - 1];
             const crossesDay =
               !prev || dayLabel(prev.createdAt) !== dayLabel(m.createdAt);
             const grouped = isGroupedWith(prev, m, crossesDay);

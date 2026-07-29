@@ -1063,6 +1063,7 @@ export default defineSchema({
     createdAt: v.number(),
   })
     .index("by_room", ["roomId"])
+    .index("by_room_thread", ["roomId", "threadId"])
     .index("by_company", ["companyId"])
     .index("by_thread", ["threadId"])
     .index("by_pending_created_at", ["pending", "createdAt"])

@@ -3,15 +3,15 @@
 /**
  * /notifications — full notification history page.
  *
- * Reuses the same data layer as NotificationsButton (api.notifications.listForViewer)
- * with an extended limit, mark-read, mark-all-read, and an unread-only filter.
+ * Uses cursor pagination for full history, plus mark-read, mark-all-read, and
+ * an unread-only filter.
  * Rows with a `link` field navigate on click. Loading/empty/error states use
  * the shared primitives from components/common/states.tsx.
  */
 
 import { useCallback, useState } from "react";
 import { useRouter } from "next/navigation";
-import { useQuery, useMutation } from "convex/react";
+import { useQuery, useMutation, usePaginatedQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { motion, AnimatePresence } from "motion/react";
@@ -34,6 +34,8 @@ import { EmptyState, SkeletonRow } from "@/components/common/states";
 import { RelativeTime } from "@/components/common/RelativeTime";
 import { cn } from "@/lib/utils";
 import { TWEEN_EXIT, SPRING_SETTLE, listContainer } from "@/lib/motion";
+
+const NOTIFICATION_PAGE_SIZE = 40;
 
 // ---------------------------------------------------------------------------
 // Level metadata (mirrors NotificationsButton)
@@ -151,8 +153,15 @@ export default function NotificationsPage() {
   const router = useRouter();
   const [unreadOnly, setUnreadOnly] = useState(false);
 
-  // Fetch up to 200 notifications — the full history view.
-  const notifications = useQuery(api.notifications.listForViewer, { limit: 200 });
+  const {
+    results: notifications,
+    status: notificationPageStatus,
+    loadMore,
+  } = usePaginatedQuery(
+    api.notifications.listHistory,
+    {},
+    { initialNumItems: NOTIFICATION_PAGE_SIZE },
+  );
   const unreadCount = useQuery(api.notifications.unreadCount);
 
   const markRead = useMutation(api.notifications.markRead);
@@ -194,7 +203,7 @@ export default function NotificationsPage() {
     ? (notifications ?? []).filter((n) => !n.read)
     : (notifications ?? []);
 
-  const isLoading = notifications === undefined;
+  const isLoading = notificationPageStatus === "LoadingFirstPage";
   const isEmpty = !isLoading && displayed.length === 0;
 
   return (
@@ -333,7 +342,19 @@ export default function NotificationsPage() {
           <span className="text-[10px] text-muted-foreground/50 uppercase tracking-widest">
             {displayed.length} {unreadOnly ? "unread" : "total"}
           </span>
-          {unreadOnly && count > 0 && (
+          {notificationPageStatus !== "Exhausted" ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => loadMore(NOTIFICATION_PAGE_SIZE)}
+              disabled={notificationPageStatus === "LoadingMore"}
+              className="h-7 px-2 text-[10px] uppercase tracking-widest text-muted-foreground/60 hover:text-primary hover:bg-transparent"
+            >
+              {notificationPageStatus === "LoadingMore"
+                ? "Loading…"
+                : "Load older"}
+            </Button>
+          ) : unreadOnly && count > 0 ? (
             <Button
               variant="ghost"
               size="sm"
@@ -342,7 +363,7 @@ export default function NotificationsPage() {
             >
               Show all
             </Button>
-          )}
+          ) : null}
         </div>
       )}
     </section>

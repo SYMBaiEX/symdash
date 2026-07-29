@@ -9,8 +9,8 @@
  */
 
 import * as React from "react";
-import { useQuery, useMutation } from "convex/react";
-import { ChevronDown, MessagesSquare, Hash } from "lucide-react";
+import { useQuery, useMutation, usePaginatedQuery } from "convex/react";
+import { ChevronDown, ChevronUp, MessagesSquare, Hash } from "lucide-react";
 import { useReducedMotion } from "motion/react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
@@ -25,6 +25,8 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { useStickyScroll } from "@/hooks/use-sticky-scroll";
+
+const MESSAGE_PAGE_SIZE = 50;
 
 export function ThreadPane({
   threadId,
@@ -41,10 +43,19 @@ export function ThreadPane({
     api.threads.getThread,
     threadId ? { threadId } : "skip",
   );
-  const messages = useQuery(
+  const {
+    results: newestFirstMessages,
+    status: messagePageStatus,
+    loadMore,
+  } = usePaginatedQuery(
     api.threads.listThreadMessages,
     threadId ? { threadId } : "skip",
-  ) as MessageLite[] | undefined;
+    { initialNumItems: MESSAGE_PAGE_SIZE },
+  );
+  const messages = React.useMemo(
+    () => newestFirstMessages.slice().reverse() as MessageLite[],
+    [newestFirstMessages],
+  );
   const send = useMutation(api.threads.sendThreadMessage);
   const chat = useRoomChat(canManageMessages);
   const crew = useQuery(
@@ -63,11 +74,30 @@ export function ThreadPane({
   );
   const count = messages?.length ?? 0;
   const {
+    scrollRef,
     setScrollRef,
     setContentRef,
     isAtBottom,
     scrollToBottom,
   } = useStickyScroll(count, threadId);
+  const prevScrollHeight = React.useRef<number | null>(null);
+
+  const loadEarlier = React.useCallback(() => {
+    if (messagePageStatus !== "CanLoadMore") return;
+    if (scrollRef.current) {
+      prevScrollHeight.current = scrollRef.current.scrollHeight;
+    }
+    loadMore(MESSAGE_PAGE_SIZE);
+  }, [loadMore, messagePageStatus, scrollRef]);
+
+  React.useEffect(() => {
+    if (prevScrollHeight.current == null) return;
+    const el = scrollRef.current;
+    if (!el) return;
+    const delta = el.scrollHeight - prevScrollHeight.current;
+    if (delta > 0) el.scrollTop += delta;
+    prevScrollHeight.current = null;
+  }, [count, scrollRef]);
 
   const sendThreadMessage = React.useCallback(
     async ({
@@ -128,7 +158,24 @@ export function ThreadPane({
               </div>
             )}
 
-            {messages === undefined ? (
+            {messagePageStatus !== "LoadingFirstPage" &&
+              messagePageStatus !== "Exhausted" && (
+                <div className="flex justify-center py-2">
+                  <button
+                    type="button"
+                    onClick={loadEarlier}
+                    disabled={messagePageStatus === "LoadingMore"}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-primary/25 bg-primary/8 px-3 py-1.5 text-xs font-medium text-primary/80 transition-colors hover:bg-primary/15 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <ChevronUp className="size-3.5" aria-hidden />
+                    {messagePageStatus === "LoadingMore"
+                      ? "Loading…"
+                      : "Load earlier"}
+                  </button>
+                </div>
+              )}
+
+            {messagePageStatus === "LoadingFirstPage" ? (
               <div className="space-y-3 py-2">
                 {Array.from({ length: 3 }).map((_, i) => (
                   <div

@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { useQuery, useMutation } from "convex/react";
+import { useQuery, useMutation, usePaginatedQuery } from "convex/react";
 import * as Lucide from "lucide-react";
 import { toast } from "sonner";
 
@@ -92,6 +92,8 @@ function timeLabel(ts: number): string {
   return new Date(ts).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
 }
 
+const MESSAGE_PAGE_SIZE = 80;
+
 export function GroupDmTranscript({
   groupId,
   fallbackTitle,
@@ -102,15 +104,16 @@ export function GroupDmTranscript({
   onBack: () => void;
 }) {
   const now = useNowTick();
-  const [limit, setLimit] = React.useState(150);
-  // Reset limit when group changes so we don't carry a large limit to a new conversation.
-  // Render-time adjustment (https://react.dev/reference/react/useState#storing-information-from-previous-renders).
-  const [prevGroupId, setPrevGroupId] = React.useState(groupId);
-  if (groupId !== prevGroupId) {
-    setPrevGroupId(groupId);
-    setLimit(150);
-  }
-  const data = useQuery(api.dmGroups.listGroupMessages, { groupId, limit });
+  const data = useQuery(api.dmGroups.getGroupConversation, { groupId });
+  const {
+    results: newestFirstMessages,
+    status: messagePageStatus,
+    loadMore,
+  } = usePaginatedQuery(
+    api.dmGroups.listGroupMessages,
+    { groupId },
+    { initialNumItems: MESSAGE_PAGE_SIZE },
+  );
   const send = useMutation(api.dmGroups.sendGroupMessage);
   const react = useMutation(api.dmGroups.reactToGroupMessage);
   const editMessage = useMutation(api.dmGroups.editGroupMessage);
@@ -132,15 +135,15 @@ export function GroupDmTranscript({
 
   const messages: GroupMessage[] = React.useMemo(
     () =>
-      (data?.messages ?? []).map((m) => ({
+      newestFirstMessages.slice().reverse().map((m) => ({
         ...(m as GroupMessage),
         attachments: (m as GroupMessage).attachments ?? [],
         reactions: (m as GroupMessage).reactions ?? [],
         replyTo: (m as GroupMessage).replyTo ?? null,
       })),
-    [data],
+    [newestFirstMessages],
   );
-  const group = data?.group ?? null;
+  const group = data ?? null;
   const count = messages.length;
   const lastId = count ? messages[count - 1].id : null;
 
@@ -153,11 +156,12 @@ export function GroupDmTranscript({
   const prevScrollHeight = React.useRef<number | null>(null);
 
   const loadEarlier = React.useCallback(() => {
+    if (messagePageStatus !== "CanLoadMore") return;
     if (scrollRef.current) {
       prevScrollHeight.current = scrollRef.current.scrollHeight;
     }
-    setLimit((l) => l + 80);
-  }, [scrollRef]);
+    loadMore(MESSAGE_PAGE_SIZE);
+  }, [loadMore, messagePageStatus, scrollRef]);
 
   React.useEffect(() => {
     if (prevScrollHeight.current == null) return;
@@ -166,7 +170,7 @@ export function GroupDmTranscript({
     const delta = el.scrollHeight - prevScrollHeight.current;
     if (delta > 0) el.scrollTop += delta;
     prevScrollHeight.current = null;
-  }, [messages, scrollRef]);
+  }, [count, scrollRef]);
 
   React.useEffect(() => {
     void markRead({ groupId });
@@ -175,7 +179,8 @@ export function GroupDmTranscript({
   const title = group?.title ?? fallbackTitle ?? "Group";
   const memberCount = group?.members.length ?? 0;
   const hue = agentHue(String(groupId));
-  const loading = data === undefined;
+  const loading =
+    data === undefined || messagePageStatus === "LoadingFirstPage";
 
   const focusComposer = React.useCallback(() => {
     requestAnimationFrame(() => taRef.current?.focus());
@@ -381,16 +386,17 @@ export function GroupDmTranscript({
       {/* Messages */}
       <div ref={setScrollRef} className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-4 py-4">
         <div ref={setContentRef} className="flex min-h-full flex-col gap-1">
-        {/* Load Earlier — shown when the returned count fills the current limit */}
-        {!loading && count >= limit && (
+        {/* Load Earlier — backed by the server continuation cursor. */}
+        {!loading && messagePageStatus !== "Exhausted" && (
           <div className="flex justify-center py-2">
             <button
               type="button"
               onClick={loadEarlier}
+              disabled={messagePageStatus === "LoadingMore"}
               className="inline-flex items-center gap-1.5 rounded-xl border border-primary/25 bg-primary/8 px-3 py-1.5 text-xs font-medium text-primary/80 transition-colors hover:bg-primary/15 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <Lucide.ChevronUp className="size-3.5" aria-hidden />
-              Load earlier
+              {messagePageStatus === "LoadingMore" ? "Loading…" : "Load earlier"}
             </button>
           </div>
         )}

@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { useQuery, useMutation } from "convex/react";
+import { useQuery, useMutation, usePaginatedQuery } from "convex/react";
 import { AtSign, Crown, MessageSquare, Hash, ChevronLeft, ChevronUp } from "lucide-react";
 
 import { api } from "@/convex/_generated/api";
@@ -21,6 +21,8 @@ interface CrewView {
   roleKey: string;
   isCeo: boolean;
 }
+
+const MESSAGE_PAGE_SIZE = 120;
 
 /**
  * AgentDmTranscript — a 1:1 human↔agent DM transcript + composer, backed by the
@@ -56,17 +58,19 @@ export function AgentDmTranscript({
   showBackOnDesktop?: boolean;
   backLabel?: string;
 }) {
-  const [limit, setLimit] = React.useState(120);
-  // Reset limit when conversation changes so we don't carry a large limit to a new DM.
-  // Render-time adjustment (https://react.dev/reference/react/useState#storing-information-from-previous-renders).
-  const [prevRoomId, setPrevRoomId] = React.useState(roomId);
-  if (roomId !== prevRoomId) {
-    setPrevRoomId(roomId);
-    setLimit(120);
-  }
-  const messages = useQuery(api.rooms.listMessages, { roomId, limit }) as
-    | MessageLite[]
-    | undefined;
+  const {
+    results: newestFirstMessages,
+    status: messagePageStatus,
+    loadMore,
+  } = usePaginatedQuery(
+    api.rooms.listMessages,
+    { roomId },
+    { initialNumItems: MESSAGE_PAGE_SIZE },
+  );
+  const messages = React.useMemo(
+    () => newestFirstMessages.slice().reverse() as MessageLite[],
+    [newestFirstMessages],
+  );
   const crew = useQuery(api.world.agentViews, { companyId }) as CrewView[] | undefined;
   const markRead = useMutation(api.rooms.markRead);
   const chat = useRoomChat();
@@ -93,11 +97,12 @@ export function AgentDmTranscript({
   const prevScrollHeight = React.useRef<number | null>(null);
 
   const loadEarlier = React.useCallback(() => {
+    if (messagePageStatus !== "CanLoadMore") return;
     if (scrollRef.current) {
       prevScrollHeight.current = scrollRef.current.scrollHeight;
     }
-    setLimit((l) => l + 80);
-  }, [scrollRef]);
+    loadMore(MESSAGE_PAGE_SIZE);
+  }, [loadMore, messagePageStatus, scrollRef]);
 
   React.useEffect(() => {
     if (prevScrollHeight.current == null) return;
@@ -106,14 +111,14 @@ export function AgentDmTranscript({
     const delta = el.scrollHeight - prevScrollHeight.current;
     if (delta > 0) el.scrollTop += delta;
     prevScrollHeight.current = null;
-  }, [messages, scrollRef]);
+  }, [count, scrollRef]);
 
   React.useEffect(() => {
     void markRead({ roomId });
   }, [roomId, lastId, markRead]);
 
   const hue = accentColor ?? agentHue(String(agentId ?? roomId));
-  const loading = messages === undefined;
+  const loading = messagePageStatus === "LoadingFirstPage";
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
@@ -180,16 +185,17 @@ export function AgentDmTranscript({
 
       <div ref={setScrollRef} className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-4 py-4">
         <div ref={setContentRef} className="flex min-h-full flex-col">
-        {/* Load Earlier — shown when the returned count fills the current limit */}
-        {!loading && messages && messages.length >= limit && (
+        {/* Load Earlier — backed by the server continuation cursor. */}
+        {!loading && messagePageStatus !== "Exhausted" && (
           <div className="flex justify-center py-2">
             <button
               type="button"
               onClick={loadEarlier}
+              disabled={messagePageStatus === "LoadingMore"}
               className="inline-flex items-center gap-1.5 rounded-xl border border-primary/25 bg-primary/8 px-3 py-1.5 text-xs font-medium text-primary/80 transition-colors hover:bg-primary/15 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <ChevronUp className="size-3.5" aria-hidden />
-              Load earlier
+              {messagePageStatus === "LoadingMore" ? "Loading…" : "Load earlier"}
             </button>
           </div>
         )}
@@ -228,8 +234,8 @@ export function AgentDmTranscript({
             </p>
           </div>
         ) : (
-          messages!.map((m, i) => {
-            const prev = messages![i - 1];
+          messages.map((m, i) => {
+            const prev = messages[i - 1];
             const crossesDay =
               !prev || dayLabel(prev.createdAt) !== dayLabel(m.createdAt);
             const grouped = isGroupedWith(prev, m, crossesDay);

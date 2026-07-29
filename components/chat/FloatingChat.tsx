@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { useQuery, useMutation } from "convex/react";
+import { useQuery, useMutation, usePaginatedQuery } from "convex/react";
 import { ChevronDown, MessagesSquare, Minimize2, X } from "lucide-react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
@@ -69,10 +69,18 @@ export function FloatingChat({ companyId }: { companyId: Id<"companies"> }) {
     pickedRoomId ?? generalRoom?.id ?? rooms?.[0]?.id ?? null;
   const activeRoom = rooms?.find((r) => r.id === activeRoomId) ?? null;
 
-  const messages = useQuery(
+  const messagePage = usePaginatedQuery(
     api.rooms.listMessages,
-    activeRoomId ? { roomId: activeRoomId, limit: 80 } : "skip",
-  ) as MessageLite[] | undefined;
+    activeRoomId ? { roomId: activeRoomId } : "skip",
+    { initialNumItems: 80 },
+  );
+  const messages = React.useMemo(
+    () =>
+      messagePage.status === "LoadingFirstPage"
+        ? undefined
+        : (messagePage.results.slice().reverse() as MessageLite[]),
+    [messagePage.results, messagePage.status],
+  );
 
   const mentionAgents: AgentMentionLite[] = React.useMemo(
     () =>

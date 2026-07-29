@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { useQuery, useMutation } from "convex/react";
+import { useQuery, useMutation, usePaginatedQuery } from "convex/react";
 import * as Lucide from "lucide-react";
 import { toast } from "sonner";
 
@@ -54,6 +54,8 @@ type UserMessage = {
   pinned: boolean;
   createdAt: number;
 };
+
+const MESSAGE_PAGE_SIZE = 80;
 
 type ReplyTarget = { id: Id<"directMessages">; authorName: string; preview: string };
 
@@ -146,15 +148,16 @@ export function UserDmTranscript({
   onBack: () => void;
 }) {
   const now = useNowTick();
-  const [limit, setLimit] = React.useState(150);
-  // Reset limit when thread changes so we don't carry a large limit to a new DM.
-  // Render-time adjustment (https://react.dev/reference/react/useState#storing-information-from-previous-renders).
-  const [prevThreadId, setPrevThreadId] = React.useState(threadId);
-  if (threadId !== prevThreadId) {
-    setPrevThreadId(threadId);
-    setLimit(150);
-  }
-  const data = useQuery(api.directMessages.listDirectMessages, { threadId, limit });
+  const data = useQuery(api.directMessages.getDirectConversation, { threadId });
+  const {
+    results: newestFirstMessages,
+    status: messagePageStatus,
+    loadMore,
+  } = usePaginatedQuery(
+    api.directMessages.listDirectMessages,
+    { threadId },
+    { initialNumItems: MESSAGE_PAGE_SIZE },
+  );
   const send = useMutation(api.directMessages.sendDirectMessage);
   const react = useMutation(api.directMessages.reactToDirectMessage);
   const editMessage = useMutation(api.directMessages.editDirectMessage);
@@ -173,15 +176,15 @@ export function UserDmTranscript({
 
   const messages: UserMessage[] = React.useMemo(
     () =>
-      (data?.messages ?? []).map((m) => ({
+      newestFirstMessages.slice().reverse().map((m) => ({
         ...(m as UserMessage),
         attachments: (m as UserMessage).attachments ?? [],
         reactions: (m as UserMessage).reactions ?? [],
         replyTo: (m as UserMessage).replyTo ?? null,
       })),
-    [data],
+    [newestFirstMessages],
   );
-  const thread = data?.thread ?? null;
+  const thread = data ?? null;
   const count = messages.length;
   const lastId = count ? messages[count - 1].id : null;
 
@@ -195,11 +198,12 @@ export function UserDmTranscript({
   const prevScrollHeight = React.useRef<number | null>(null);
 
   const loadEarlier = React.useCallback(() => {
+    if (messagePageStatus !== "CanLoadMore") return;
     if (scrollRef.current) {
       prevScrollHeight.current = scrollRef.current.scrollHeight;
     }
-    setLimit((l) => l + 80);
-  }, [scrollRef]);
+    loadMore(MESSAGE_PAGE_SIZE);
+  }, [loadMore, messagePageStatus, scrollRef]);
 
   React.useEffect(() => {
     if (prevScrollHeight.current == null) return;
@@ -208,7 +212,7 @@ export function UserDmTranscript({
     const delta = el.scrollHeight - prevScrollHeight.current;
     if (delta > 0) el.scrollTop += delta;
     prevScrollHeight.current = null;
-  }, [messages, scrollRef]);
+  }, [count, scrollRef]);
 
   // Mark read on open + on each new message.
   React.useEffect(() => {
@@ -219,7 +223,8 @@ export function UserDmTranscript({
   const dmMuted = (thread as { muted?: boolean } | null | undefined)?.muted ?? false;
   const hue = agentHue(String(thread?.otherUserId ?? threadId));
   const online = isOnline(thread?.lastActiveAt ?? null, now);
-  const loading = data === undefined;
+  const loading =
+    data === undefined || messagePageStatus === "LoadingFirstPage";
 
   const focusComposer = React.useCallback(() => {
     requestAnimationFrame(() => taRef.current?.focus());
@@ -396,16 +401,17 @@ export function UserDmTranscript({
       {/* Messages */}
       <div ref={setScrollRef} className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-4 py-4">
         <div ref={setContentRef} className="flex min-h-full flex-col gap-1">
-        {/* Load Earlier — shown when the returned count fills the current limit */}
-        {!loading && count >= limit && (
+        {/* Load Earlier — backed by the server continuation cursor. */}
+        {!loading && messagePageStatus !== "Exhausted" && (
           <div className="flex justify-center py-2">
             <button
               type="button"
               onClick={loadEarlier}
+              disabled={messagePageStatus === "LoadingMore"}
               className="inline-flex items-center gap-1.5 rounded-xl border border-primary/25 bg-primary/8 px-3 py-1.5 text-xs font-medium text-primary/80 transition-colors hover:bg-primary/15 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <Lucide.ChevronUp className="size-3.5" aria-hidden />
-              Load earlier
+              {messagePageStatus === "LoadingMore" ? "Loading…" : "Load earlier"}
             </button>
           </div>
         )}

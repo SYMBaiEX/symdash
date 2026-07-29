@@ -1,5 +1,6 @@
 import { query, mutation } from "./_generated/server";
 import { v } from "convex/values";
+import { paginationOptsValidator } from "convex/server";
 import type { Id } from "./_generated/dataModel";
 import type { QueryCtx, MutationCtx } from "./_generated/server";
 import { internal } from "./_generated/api";
@@ -460,9 +461,9 @@ export const listGroups = query({
   },
 });
 
-/** Transcript + roster for a group. Member-gated; returns null if no access. */
-export const listGroupMessages = query({
-  args: { groupId: v.id("dmGroups"), limit: v.optional(v.number()) },
+/** Group roster metadata. Member-gated; returns null if no access. */
+export const getGroupConversation = query({
+  args: { groupId: v.id("dmGroups") },
   handler: async (ctx, args) => {
     const viewerId = await getViewerId(ctx);
     if (!viewerId) return null;
@@ -482,20 +483,56 @@ export const listGroupMessages = query({
       allCards.push({ ...card, role: m.role });
       if (m.userId !== viewerId) otherCards.push(card);
     }
+    return {
+      groupId: group._id,
+      title: titleFor(group, otherCards),
+      isOwner: mem.role === "owner",
+      ownerUserId: group.ownerUserId,
+      members: allCards,
+    };
+  },
+});
 
-    const limit = Math.min(Math.max(args.limit ?? 120, 1), 200);
-    const rows = await ctx.db
+/**
+ * Newest-first cursor pages for a group transcript. Unauthorized/stale groups
+ * produce an exhausted empty page; getGroupConversation preserves the existing
+ * null conversation state used by the client.
+ */
+export const listGroupMessages = query({
+  args: {
+    groupId: v.id("dmGroups"),
+    paginationOpts: paginationOptsValidator,
+  },
+  handler: async (ctx, args) => {
+    const viewerId = await getViewerId(ctx);
+    if (!viewerId) return { page: [], continueCursor: "", isDone: true };
+    const mem = await membership(ctx, args.groupId, viewerId);
+    if (!mem) return { page: [], continueCursor: "", isDone: true };
+    const group = await ctx.db.get(args.groupId);
+    if (!group) return { page: [], continueCursor: "", isDone: true };
+
+    const members = await ctx.db
+      .query("dmGroupMembers")
+      .withIndex("by_group", (q) => q.eq("groupId", args.groupId))
+      .collect();
+    const allCards = [];
+    for (const member of members) {
+      const card = await memberCard(ctx, member.userId);
+      allCards.push({ ...card, role: member.role });
+    }
+
+    const rawPage = await ctx.db
       .query("dmGroupMessages")
       .withIndex("by_group", (q) => q.eq("groupId", args.groupId))
       .order("desc")
-      .take(limit);
-    rows.reverse();
+      .paginate(args.paginationOpts);
+    const rows = rawPage.page;
 
     const nameById = new Map(allCards.map((c) => [String(c.userId), c]));
     const rowById = new Map(rows.map((r) => [String(r._id), r]));
     const nameOf = (uid: Id<"users">) => nameById.get(String(uid))?.name ?? "User";
 
-    const messages = await Promise.all(
+    const page = await Promise.all(
       rows.map(async (m) => {
         const card = nameById.get(String(m.authorUserId));
         const deleted = m.deletedAt != null;
@@ -540,16 +577,6 @@ export const listGroupMessages = query({
         };
       }),
     );
-
-    return {
-      group: {
-        groupId: group._id,
-        title: titleFor(group, otherCards),
-        isOwner: mem.role === "owner",
-        ownerUserId: group.ownerUserId,
-        members: allCards,
-      },
-      messages,
-    };
+    return { ...rawPage, page };
   },
 });

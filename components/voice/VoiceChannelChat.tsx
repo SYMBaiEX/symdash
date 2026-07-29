@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { useQuery, useMutation } from "convex/react";
+import { useQuery, useMutation, usePaginatedQuery } from "convex/react";
 import { MessageSquare } from "lucide-react";
 
 import { api } from "@/convex/_generated/api";
@@ -42,9 +42,18 @@ export function VoiceChannelChat({
   companyId: Id<"companies">;
   className?: string;
 }) {
-  const messages = useQuery(api.rooms.listMessages, { roomId, limit: 120 }) as
-    | MessageLite[]
-    | undefined;
+  const messagePage = usePaginatedQuery(
+    api.rooms.listMessages,
+    { roomId },
+    { initialNumItems: 120 },
+  );
+  const messages = React.useMemo(
+    () =>
+      messagePage.status === "LoadingFirstPage"
+        ? undefined
+        : (messagePage.results.slice().reverse() as MessageLite[]),
+    [messagePage.results, messagePage.status],
+  );
   const crew = useQuery(api.world.agentViews, { companyId }) as
     | CrewView[]
     | undefined;

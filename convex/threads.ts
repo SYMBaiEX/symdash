@@ -1,6 +1,7 @@
 import { query, mutation } from "./_generated/server";
 import type { QueryCtx } from "./_generated/server";
 import { v } from "convex/values";
+import { paginationOptsValidator } from "convex/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
 import { tryCompany, now } from "./lib/access";
@@ -161,24 +162,30 @@ export const getThread = query({
 // ---------------------------------------------------------------------------
 
 export const listThreadMessages = query({
-  args: { threadId: v.id("roomThreads") },
+  args: {
+    threadId: v.id("roomThreads"),
+    paginationOpts: paginationOptsValidator,
+  },
   handler: async (ctx, args) => {
     const thread = await ctx.db.get(args.threadId);
-    if (!thread) return [];
+    if (!thread) return { page: [], continueCursor: "", isDone: true };
     const access = await tryCompany(ctx, thread.companyId);
-    if (!access) return [];
+    if (!access) return { page: [], continueCursor: "", isDone: true };
     const room = await ctx.db.get(thread.roomId);
-    if (!room || !(await viewerCanAccessChannel(ctx, room))) return [];
+    if (!room || !(await viewerCanAccessChannel(ctx, room))) {
+      return { page: [], continueCursor: "", isDone: true };
+    }
     const viewerId = access.userId;
 
-    const rows = await ctx.db
+    const rawPage = await ctx.db
       .query("roomMessages")
       .withIndex("by_thread", (q) => q.eq("threadId", args.threadId))
-      .order("asc")
-      .take(200);
+      .order("desc")
+      .paginate(args.paginationOpts);
+    const rows = rawPage.page;
     const rowById = new Map(rows.map((row) => [String(row._id), row]));
 
-    return await Promise.all(
+    const page = await Promise.all(
       rows.map(async (m) => {
         const card = await authorCard(ctx, m, viewerId);
         const isViewer =
@@ -237,6 +244,7 @@ export const listThreadMessages = query({
         };
       }),
     );
+    return { ...rawPage, page };
   },
 });
 

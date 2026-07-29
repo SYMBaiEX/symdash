@@ -1,5 +1,6 @@
 import { query, mutation } from "./_generated/server";
 import { v } from "convex/values";
+import { paginationOptsValidator } from "convex/server";
 import type { Id } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
 import { requireViewer, getViewerId, now } from "./lib/access";
@@ -183,11 +184,11 @@ async function threadIfMember(
 }
 
 // ---------------------------------------------------------------------------
-// listDirectMessages — the thread transcript (participant-gated). Resilient.
+// getDirectConversation — participant-gated transcript metadata. Resilient.
 // ---------------------------------------------------------------------------
 
-export const listDirectMessages = query({
-  args: { threadId: v.id("directThreads"), limit: v.optional(v.number()) },
+export const getDirectConversation = query({
+  args: { threadId: v.id("directThreads") },
   handler: async (ctx, args) => {
     const viewer = await getViewerId(ctx);
     if (!viewer) return null;
@@ -197,21 +198,59 @@ export const listDirectMessages = query({
     const other =
       String(thread.userAId) === String(viewer) ? thread.userBId : thread.userAId;
     const otherCard = await userCard(ctx, other);
+    return {
+      threadId: thread._id,
+      otherUserId: other,
+      name: otherCard.name,
+      username: otherCard.username,
+      avatarUrl: otherCard.avatarUrl,
+      lastActiveAt: otherCard.lastActiveAt,
+      muted: Boolean(
+        await ctx.db
+          .query("dmMutes")
+          .withIndex("by_user_thread", (q) =>
+            q.eq("userId", viewer).eq("threadId", thread._id),
+          )
+          .unique(),
+      ),
+    };
+  },
+});
+
+// ---------------------------------------------------------------------------
+// listDirectMessages — newest-first cursor pages for a participant.
+// Unauthorized/stale threads produce an exhausted empty page; the companion
+// metadata query above preserves the existing null conversation state.
+// ---------------------------------------------------------------------------
+
+export const listDirectMessages = query({
+  args: {
+    threadId: v.id("directThreads"),
+    paginationOpts: paginationOptsValidator,
+  },
+  handler: async (ctx, args) => {
+    const viewer = await getViewerId(ctx);
+    if (!viewer) return { page: [], continueCursor: "", isDone: true };
+    const thread = await threadIfMember(ctx, args.threadId, viewer);
+    if (!thread) return { page: [], continueCursor: "", isDone: true };
+
+    const other =
+      String(thread.userAId) === String(viewer) ? thread.userBId : thread.userAId;
+    const otherCard = await userCard(ctx, other);
     const me = await userCard(ctx, viewer);
 
-    const limit = Math.min(args.limit ?? 120, 200);
-    const rows = await ctx.db
+    const rawPage = await ctx.db
       .query("directMessages")
       .withIndex("by_thread", (q) => q.eq("threadId", args.threadId))
       .order("desc")
-      .take(limit);
-    rows.reverse();
+      .paginate(args.paginationOpts);
+    const rows = rawPage.page;
 
     const nameFor = (uid: Id<"users">) =>
       String(uid) === String(viewer) ? me.name : otherCard.name;
     const byId = new Map(rows.map((r) => [String(r._id), r]));
 
-    const messages = await Promise.all(
+    const page = await Promise.all(
       rows.map(async (m) => {
         const deleted = m.deletedAt != null;
         // Resolve the quoted message (reply target) for a small inline preview.
@@ -259,26 +298,7 @@ export const listDirectMessages = query({
         };
       }),
     );
-
-    return {
-      thread: {
-        threadId: thread._id,
-        otherUserId: other,
-        name: otherCard.name,
-        username: otherCard.username,
-        avatarUrl: otherCard.avatarUrl,
-        lastActiveAt: otherCard.lastActiveAt,
-        muted: Boolean(
-          await ctx.db
-            .query("dmMutes")
-            .withIndex("by_user_thread", (q) =>
-              q.eq("userId", viewer).eq("threadId", thread._id),
-            )
-            .unique(),
-        ),
-      },
-      messages,
-    };
+    return { ...rawPage, page };
   },
 });
 
