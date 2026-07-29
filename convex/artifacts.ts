@@ -16,6 +16,7 @@ export const artifactKind = v.union(
   v.literal("file"),
   v.literal("html"),
   v.literal("code"),
+  v.literal("component"),
 );
 
 // ---------------------------------------------------------------------------

@@ -33,6 +33,12 @@ import {
   safeSourceUrl,
   sourcePartsFromToolResult,
 } from "./lib/richMessage";
+import {
+  GENERATIVE_UI_AGENT_GUIDE,
+  GENERATIVE_UI_TASK_GUIDE,
+  GENERATIVE_UI_VERSION,
+  generativeUiDocumentSchema,
+} from "@/lib/generative-ui";
 
 /**
  * AI runtime entry points.
@@ -186,6 +192,7 @@ export const generateCompanyPlan = action({
 // ---------------------------------------------------------------------------
 
 const ARTIFACT_KINDS = [
+  "component",
   "report",
   "listing",
   "design",
@@ -235,6 +242,7 @@ const taskOutputSchema = z.object({
   artifactTitle: z.string(),
   artifactKind: z.enum(ARTIFACT_KINDS),
   artifactContent: z.string(),
+  artifactUi: generativeUiDocumentSchema.nullable(),
   citations: z.array(z.string()),
   qualitySelfScore: z.number(),
   needsApproval: z.boolean(),
@@ -439,7 +447,9 @@ export const runTask = internalAction({
         agentId: agent._id,
         companyId: company._id,
       });
-      const system = buildSystemPrompt({ agent, company, memories });
+      const system =
+        `${buildSystemPrompt({ agent, company, memories })}\n\n` +
+        GENERATIVE_UI_TASK_GUIDE;
 
       const prompt =
         `Task: ${task.title}\n` +
@@ -452,7 +462,10 @@ export const runTask = internalAction({
         `\nCompany: ${company.name} — ${company.goal}\n\n` +
         "Do the actual work now. Produce the real, complete deliverable in " +
         "`artifactContent` as well-structured markdown (not a description of " +
-        "what you would do). Cite any sources in `citations`. Give an honest " +
+        "what you would do). When the deliverable benefits from visual structure, " +
+        "set `artifactKind` to `component` and provide the complete declarative " +
+        "`artifactUi`; otherwise set `artifactUi` to null. Cite any sources in " +
+        "`citations`. Give an honest " +
         "`qualitySelfScore` between 0 and 1. If shipping this deliverable " +
         "would require spending real money, publishing, emailing, posting, or " +
         "using an external integration, set `needsApproval` true with the " +
@@ -551,6 +564,18 @@ export const runTask = internalAction({
         Math.min(1, object.qualitySelfScore ?? 0.6),
       );
       const citations = object.citations ?? [];
+      const componentUi =
+        object.artifactKind === "component"
+          ? generativeUiDocumentSchema.safeParse(object.artifactUi)
+          : null;
+      const artifactKind =
+        object.artifactKind === "component" && !componentUi?.success
+          ? "report"
+          : object.artifactKind;
+      const artifactContent =
+        artifactKind === "component" && componentUi?.success
+          ? JSON.stringify(componentUi.data)
+          : object.artifactContent;
 
       await ctx.runMutation(internal.tasks.addStep, {
         taskId: args.taskId,
@@ -584,8 +609,8 @@ export const runTask = internalAction({
             "This deliverable needs human approval before it can ship.",
           payload: {
             summary: object.summary,
-            artifactKind: object.artifactKind,
-            artifactContent: object.artifactContent,
+            artifactKind,
+            artifactContent,
             citations,
           },
           riskLevel: task.riskLevel,
@@ -629,10 +654,20 @@ export const runTask = internalAction({
         companyId: company._id,
         taskId: args.taskId,
         agentId: agent._id,
-        kind: object.artifactKind,
+        kind: artifactKind,
         title: object.artifactTitle || task.title,
-        content: object.artifactContent,
-        meta: { citations },
+        content: artifactContent,
+        mimeType:
+          artifactKind === "component"
+            ? "application/vnd.symdash.component+json"
+            : undefined,
+        meta: {
+          citations,
+          uiVersion:
+            artifactKind === "component" ? GENERATIVE_UI_VERSION : undefined,
+          renderMode:
+            artifactKind === "component" ? "declarative" : undefined,
+        },
       });
 
       // 7. Compute reward.
@@ -877,7 +912,8 @@ export const replyToChat = internalAction({
         "or admin can approve or reject it; tell the operator to use the approval " +
         "UI, and never claim you can decide. Lead with one " +
         "short in-character line, then let the tools run; once done, give your " +
-        "answer. If no tools are needed, just reply directly.";
+        "answer. If no tools are needed, just reply directly.\n\n" +
+        GENERATIVE_UI_AGENT_GUIDE;
 
       // Build conversation from recent DM history (chronological).
       const messages: Array<{
@@ -1254,7 +1290,8 @@ export const replyInRoom = internalAction({
       "sentence acknowledging it (e.g. \"On it — pulling that together now.\") in the " +
       "SAME turn as your first tool call, so the operator hears from you while the " +
       "tools run; don't narrate every individual call. Once the work is done, write " +
-      "your answer or findings. If no tools are needed, just reply directly.";
+      "your answer or findings. If no tools are needed, just reply directly.\n\n" +
+      GENERATIVE_UI_AGENT_GUIDE;
 
     // Open a streaming assistant message; its parts grow as the loop runs so the
     // operator watches the tool calls happen live (Convex reactivity).

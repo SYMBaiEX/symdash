@@ -8,6 +8,12 @@ import type { ActionCtx } from "./_generated/server";
 import type { Id } from "./_generated/dataModel";
 import { resolveApiKey } from "./lib/integrationAuth";
 import { INTEGRATIONS, ROLE_TEMPLATES } from "@/lib/catalog";
+import {
+  GENERATIVE_UI_AGENT_GUIDE,
+  GENERATIVE_UI_VERSION,
+  generativeUiDocumentSchema,
+  isSafeArtifactHref,
+} from "@/lib/generative-ui";
 
 /**
  * Agent chat tools — the real, in-chat capabilities an agent can call while
@@ -67,13 +73,12 @@ type ToolLimits = {
 const NOMINAL_TOOL_CALL_CENTS = 1;
 
 /**
- * Built-in task tools the catalog marks "Built in; always on" (the
- * task_manager core integration). These survive the toolsAllowed allow-list —
- * the Agent Builder seeds toolsAllowed from role defaultTools that never
- * include the full task set, yet every agent's system prompt promises full
- * task management. Only an explicit "deny" permission row removes them.
+ * Built-in tools that survive the toolsAllowed allow-list. The Agent Builder
+ * seeds toolsAllowed from role defaults that may not include the full task set
+ * on older agents, yet every agent's system prompt promises task management
+ * and safe artifact creation. Only an explicit "deny" row removes them.
  */
-const CORE_TASK_TOOL_NAMES = new Set([
+const CORE_BUILTIN_TOOL_NAMES = new Set([
   "create_task",
   "list_tasks",
   "get_task_status",
@@ -83,15 +88,18 @@ const CORE_TASK_TOOL_NAMES = new Set([
   "retry_task",
   "reassign_task",
   "list_approvals",
+  // Every agent can create safe, durable deliverables. An explicit deny row
+  // still removes it in the governance pass below.
+  "create_artifact",
 ]);
 
 /**
  * Tool names the Agent Builder can put into agents.toolsAllowed: role template
  * defaultTools ∪ all catalog toolDefinitions names (mirrors the builder's
  * toolOptions). The allow-list filter ONLY operates on these names — tools the
- * builder doesn't manage (create_artifact appears in defaultTools but
- * get_weather / handoff_to_teammate are internal plumbing) stay available so
- * an unrelated toolsAllowed selection never strips runtime-only capabilities.
+ * builder doesn't manage (get_weather / handoff_to_teammate are internal
+ * plumbing) stay available so an unrelated toolsAllowed selection never strips
+ * runtime-only capabilities.
  */
 const BUILDER_MANAGED_TOOL_NAMES: Set<string> = (() => {
   const names = new Set<string>();
@@ -117,12 +125,12 @@ function toolNamesForIntegrationKey(key: string): string[] {
  * 1. Allow-list — when agents.toolsAllowed is non-empty, builder-managed tool
  *    names not in the list are removed. Entries may be tool names
  *    ("web_search") or integration keys ("tinyfish" — expanded to its tools).
- *    An empty/undefined list means "default everything". Core task tools
- *    always survive this pass (see CORE_TASK_TOOL_NAMES).
+ *    An empty/undefined list means "default everything". Core built-in tools
+ *    always survive this pass (see CORE_BUILTIN_TOOL_NAMES).
  * 2. Deny rows — agentToolPermissions rows with effect "deny" remove the named
  *    tool (toolKey may be a tool name or an integration key; integration keys
  *    expand to their tool names). Explicit deny wins over everything,
- *    including core task tools.
+ *    including core built-in tools.
  *
  * Per-call limits (requiresApproval, maxCallsPerRun, spendCapCents) are NOT
  * applied here — they're enforced at execution time by governExecution (call
@@ -145,7 +153,7 @@ function applyToolGovernance(
     }
     for (const name of Object.keys(tools)) {
       if (!BUILDER_MANAGED_TOOL_NAMES.has(name)) continue; // not governable
-      if (CORE_TASK_TOOL_NAMES.has(name)) continue; // built-in, always on
+      if (CORE_BUILTIN_TOOL_NAMES.has(name)) continue; // built-in, always on
       if (!allowSet.has(name)) delete tools[name];
     }
   }
@@ -715,19 +723,36 @@ export function buildAgentTools(
 
     create_artifact: tool({
       description:
-        "Build a durable ARTIFACT that opens in the side viewer — use whenever the operator asks you to produce, build, render, draft, or display something more than a chat reply: a report or document (markdown), an interactive page / chart / dashboard / visualization (html), source code (code), structured data (json), or a link to show in the built-in browser (url). Returns an artifactId; the operator can view, download, and export it.",
+        "Build a durable artifact that renders inside the conversation and opens " +
+        "in the side viewer. " +
+        GENERATIVE_UI_AGENT_GUIDE +
+        " Returns an artifactId that the operator can view, download, and export.",
       inputSchema: z.object({
         title: z.string().describe("Short human title, e.g. 'Q2 Launch Report'"),
         kind: z
-          .enum(["report", "markdown", "html", "code", "json", "text", "url"])
+          .enum([
+            "component",
+            "report",
+            "markdown",
+            "html",
+            "code",
+            "json",
+            "text",
+            "url",
+          ])
           .describe(
-            "report/markdown = formatted document; html = a self-contained HTML page/visualization (full document or fragment); code = source code; json = structured data; text = plain text; url = a web link to display",
+            "component = safe inline generative UI; report/markdown = formatted document; html = standalone programmable page; code = source code; json = structured data; text = plain text; url = web link",
+          ),
+        ui: generativeUiDocumentSchema
+          .nullish()
+          .describe(
+            "Required for kind component. A symdash.ui.v1 document made only from the allowlisted block schemas.",
           ),
         content: z
           .string()
           .nullish()
           .describe(
-            "The artifact body: markdown for report/markdown, a full/partial HTML document for html, source for code, JSON for json, plain text for text. Required unless kind is 'url'.",
+            "The artifact body for non-component kinds. Required unless kind is component or url.",
           ),
         url: z
           .string()
@@ -742,7 +767,48 @@ export function buildAgentTools(
           .nullish()
           .describe("One-line description shown on the chat card."),
       }),
-      execute: safe(async ({ title, kind, content, url, language, summary }) => {
+      execute: safe(async ({ title, kind, ui, content, url, language, summary }) => {
+        if (kind === "component") {
+          const parsed = generativeUiDocumentSchema.safeParse(ui);
+          if (!parsed.success) {
+            return {
+              error:
+                "A valid symdash.ui.v1 `ui` document is required for a component artifact.",
+              issue: parsed.error.issues[0]?.message,
+            };
+          }
+          const unsafeAction = parsed.data.blocks
+            .filter((block) => block.type === "actions")
+            .flatMap((block) => block.items)
+            .find((action) => !isSafeArtifactHref(action.href));
+          if (unsafeAction) {
+            return {
+              error:
+                "Component actions may only use http(s), mailto, or app-relative links.",
+            };
+          }
+          const artifactId = await ctx.runMutation(internal.artifacts.create, {
+            companyId,
+            agentId,
+            kind: "component",
+            title,
+            content: JSON.stringify(parsed.data),
+            mimeType: "application/vnd.symdash.component+json",
+            meta: {
+              summary: summary ?? undefined,
+              createdInRoomId: roomId,
+              uiVersion: GENERATIVE_UI_VERSION,
+              renderMode: "declarative",
+            },
+          });
+          return {
+            artifactId,
+            title,
+            kind,
+            summary: summary ?? parsed.data.subtitle ?? undefined,
+            uiVersion: GENERATIVE_UI_VERSION,
+          };
+        }
         if (kind === "url") {
           const u = (url ?? "").trim();
           if (!/^https?:\/\//i.test(u)) {

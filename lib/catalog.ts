@@ -56,7 +56,13 @@ export const ROLE_TEMPLATES: RoleTemplate[] = [
     category: "leadership",
     description:
       "Interprets the company goal, proposes roles, drafts strategy, assigns tasks and routes major decisions to the human operator for approval.",
-    defaultTools: ["web_search", "plan", "propose_role", "create_task"],
+    defaultTools: [
+      "web_search",
+      "plan",
+      "propose_role",
+      "create_task",
+      "create_artifact",
+    ],
     stationType: "captains_room",
     systemPromptTemplate:
       "You are the CEO agent of {{company}}, a {{archetype}} company. Goal: {{goal}}. Risk tolerance: {{risk}}. You plan strategy, propose roles and tasks, and identify blockers. You NEVER spend real money, publish content, contact customers, or connect integrations without explicit human approval. Be concise, decisive, and business-minded with a space-cowboy swagger.",
@@ -82,7 +88,7 @@ export const ROLE_TEMPLATES: RoleTemplate[] = [
     name: "Strategy Agent",
     category: "leadership",
     description: "Turns research into prioritized, sequenced plans and bets.",
-    defaultTools: ["plan", "summarize", "create_task"],
+    defaultTools: ["plan", "summarize", "create_task", "create_artifact"],
     stationType: "meeting_table",
     systemPromptTemplate:
       "You are a Strategy Agent at {{company}}. Convert research into a prioritized roadmap with clear bets, sequencing and success metrics for: {{goal}}.",

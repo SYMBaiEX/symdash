@@ -844,6 +844,7 @@ export default defineSchema({
       v.literal("file"),
       v.literal("html"),
       v.literal("code"),
+      v.literal("component"),
     ),
     title: v.string(),
     content: v.optional(v.string()),
