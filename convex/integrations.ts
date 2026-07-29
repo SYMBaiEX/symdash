@@ -9,7 +9,12 @@ import type { QueryCtx, MutationCtx } from "./_generated/server";
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Id, Doc } from "./_generated/dataModel";
-import { requireCompany, requireViewer, tryCompany, now } from "./lib/access";
+import {
+  requireCompanyRole,
+  requireViewer,
+  hasCompanyRole,
+  now,
+} from "./lib/access";
 import { INTEGRATIONS, integrationByKey } from "@/lib/catalog";
 import type { IntegrationDef } from "@/lib/catalog";
 import {
@@ -188,8 +193,7 @@ export const listForCompany = query({
   args: { companyId: v.id("companies") },
   handler: async (ctx, args) => {
     // Resilient: stale/inaccessible company id returns [] instead of throwing.
-    const access = await tryCompany(ctx, args.companyId);
-    if (!access) return [];
+    if (!(await hasCompanyRole(ctx, args.companyId, "admin"))) return [];
 
     const rows = await ctx.db
       .query("companyIntegrations")
@@ -219,8 +223,9 @@ export const get = query({
   handler: async (ctx, args) => {
     // Resilient: stale/inaccessible company id returns a null-shaped result
     // instead of throwing.
-    const access = await tryCompany(ctx, args.companyId);
-    if (!access) return { def: null, instance: null };
+    if (!(await hasCompanyRole(ctx, args.companyId, "admin"))) {
+      return { def: null, instance: null };
+    }
 
     const def = integrationByKey(args.key);
 
@@ -247,30 +252,24 @@ export const get = query({
  * company's connection state derived from companyIntegrations:
  *   connected | sandbox | not_connected.
  *
- * Resilient read: a stale / inaccessible company id returns the code-only
- * catalog with every provider marked not_connected, never throws.
+ * Resilient read: a stale, inaccessible, or non-admin company id returns [].
  */
 export const listProviders = query({
   args: { companyId: v.id("companies") },
   handler: async (ctx, args): Promise<ProviderEntry[]> => {
-    const access = await tryCompany(ctx, args.companyId);
+    const access = await hasCompanyRole(ctx, args.companyId, "admin");
+    if (!access) return [];
 
-    // Resolve catalog (code ∪ DB). If inaccessible, fall back to code-only with
-    // no connection rows so the UI can still browse providers.
-    const catalog = access
-      ? await resolveCatalog(ctx, args.companyId)
-      : new Map(INTEGRATIONS.map((d) => [d.key, entryFromCodeDef(d)] as const));
+    const catalog = await resolveCatalog(ctx, args.companyId);
 
-    // Per-company connection rows (only when accessible).
+    // Per-company connection rows.
     const rowByKey: Record<string, Doc<"companyIntegrations">> = {};
-    if (access) {
-      const rows = await ctx.db
-        .query("companyIntegrations")
-        .withIndex("by_company", (q) => q.eq("companyId", args.companyId))
-        .collect();
-      for (const row of rows) {
-        rowByKey[row.integrationKey] = row;
-      }
+    const rows = await ctx.db
+      .query("companyIntegrations")
+      .withIndex("by_company", (q) => q.eq("companyId", args.companyId))
+      .collect();
+    for (const row of rows) {
+      rowByKey[row.integrationKey] = row;
     }
 
     const result: ProviderEntry[] = [];
@@ -294,7 +293,8 @@ export const listProviders = query({
 export const getProvider = query({
   args: { companyId: v.id("companies"), providerKey: v.string() },
   handler: async (ctx, args): Promise<ProviderEntry | null> => {
-    const access = await tryCompany(ctx, args.companyId);
+    const access = await hasCompanyRole(ctx, args.companyId, "admin");
+    if (!access) return null;
 
     // Prefer a DB row (company-private, then global), else the code def.
     let base:
@@ -356,8 +356,7 @@ export const getProvider = query({
 export const listConnections = query({
   args: { companyId: v.id("companies") },
   handler: async (ctx, args) => {
-    const access = await tryCompany(ctx, args.companyId);
-    if (!access) return [];
+    if (!(await hasCompanyRole(ctx, args.companyId, "admin"))) return [];
 
     const catalog = await resolveCatalog(ctx, args.companyId);
 
@@ -400,7 +399,7 @@ export const connect = mutation({
     config: v.optional(v.any()),
   },
   handler: async (ctx, args) => {
-    const { userId } = await requireCompany(ctx, args.companyId);
+    const { userId } = await requireCompanyRole(ctx, args.companyId, "admin");
 
     const def = integrationByKey(args.key);
     if (!def) throw new Error(`Unknown integration key: ${args.key}`);
@@ -484,7 +483,7 @@ export const connect = mutation({
 export const disconnect = mutation({
   args: { companyId: v.id("companies"), key: v.string() },
   handler: async (ctx, args) => {
-    await requireCompany(ctx, args.companyId);
+    await requireCompanyRole(ctx, args.companyId, "admin");
 
     const existing = await ctx.db
       .query("companyIntegrations")
@@ -512,7 +511,7 @@ export const setMode = mutation({
     mode: v.union(v.literal("sandbox"), v.literal("prod")),
   },
   handler: async (ctx, args) => {
-    await requireCompany(ctx, args.companyId);
+    await requireCompanyRole(ctx, args.companyId, "admin");
 
     const def = integrationByKey(args.key);
     if (!def) throw new Error(`Unknown integration key: ${args.key}`);
@@ -657,7 +656,7 @@ export const connectIntegration = mutation({
     config: v.optional(v.any()),
   },
   handler: async (ctx, args) => {
-    const { userId } = await requireCompany(ctx, args.companyId);
+    const { userId } = await requireCompanyRole(ctx, args.companyId, "admin");
 
     const meta = await resolveProviderMeta(
       ctx,
@@ -752,7 +751,7 @@ export const connectIntegration = mutation({
 export const disconnectIntegration = mutation({
   args: { companyId: v.id("companies"), integrationKey: v.string() },
   handler: async (ctx, args) => {
-    await requireCompany(ctx, args.companyId);
+    await requireCompanyRole(ctx, args.companyId, "admin");
 
     const existing = await ctx.db
       .query("companyIntegrations")
@@ -858,7 +857,7 @@ export const registerCustomProvider = mutation({
     createdByAgentId: v.optional(v.id("agents")),
   },
   handler: async (ctx, args) => {
-    const { userId } = await requireCompany(ctx, args.companyId);
+    const { userId } = await requireCompanyRole(ctx, args.companyId, "admin");
 
     // Reject any attempt to shadow a built-in provider. Custom providers must
     // use unique keys — overriding a built-in via a DB row would let any company
@@ -1262,7 +1261,7 @@ export const consumeOAuthState = internalMutation({
 export const oauthGate = internalMutation({
   args: { companyId: v.id("companies"), integrationKey: v.string() },
   handler: async (ctx, args) => {
-    await requireCompany(ctx, args.companyId);
+    await requireCompanyRole(ctx, args.companyId, "admin");
     const cfg = await resolveOAuthConfig(ctx, args.integrationKey);
     return cfg
       ? {

@@ -1,6 +1,10 @@
 import { query, mutation, internalMutation } from "./_generated/server";
 import { v } from "convex/values";
-import { requireCompany, tryCompany, now } from "./lib/access";
+import {
+  requireCompanyRole,
+  hasCompanyRole,
+  now,
+} from "./lib/access";
 import { computeRewardScore } from "./lib/scoring";
 
 // ---------------------------------------------------------------------------
@@ -22,7 +26,7 @@ export const recordFeedback = mutation({
     note: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    const { userId } = await requireCompany(ctx, args.companyId);
+    const { userId } = await requireCompanyRole(ctx, args.companyId, "admin");
 
     // Cross-company IDOR guard: verify taskId and agentId belong to this company.
     if (args.taskId !== undefined) {
@@ -108,8 +112,7 @@ export const listExamples = query({
   },
   handler: async (ctx, args) => {
     // Resilient: stale/inaccessible company id returns [] instead of throwing.
-    const access = await tryCompany(ctx, args.companyId);
-    if (!access) return [];
+    if (!(await hasCompanyRole(ctx, args.companyId, "admin"))) return [];
     const limit = args.limit ?? 50;
 
     const examples = await ctx.db
@@ -133,8 +136,7 @@ export const datasetSummary = query({
   handler: async (ctx, args) => {
     // Resilient: stale/inaccessible company id returns a zeroed summary instead
     // of throwing.
-    const access = await tryCompany(ctx, args.companyId);
-    if (!access) {
+    if (!(await hasCompanyRole(ctx, args.companyId, "admin"))) {
       return {
         byTaskType: [] as Array<{
           taskType: string;

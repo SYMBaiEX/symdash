@@ -187,6 +187,14 @@ export async function viewerCanAccessChannel(
   ctx: AnyCtx,
   room: Doc<"chatRooms">,
 ): Promise<boolean> {
+  // Task rooms expose the server's operational queue and execution details.
+  // They follow the same owner/admin boundary as the Tasks management view.
+  if (
+    room.kind === "task" &&
+    !(await hasCompanyRole(ctx, room.companyId, "admin"))
+  ) {
+    return false;
+  }
   if (!isGated(room)) return true;
 
   // Admins (owner/admin tier) always see every channel.
@@ -322,6 +330,7 @@ export const listRooms = query({
     const myRoleIds = new Set(myAssignments.map((a) => String(a.roleId)));
     const canSee = (r: Doc<"chatRooms">): boolean => {
       if (r.kind === "general") return true; // company-wide, never gated away
+      if (r.kind === "task") return isAdmin;
       if (!isGated(r)) return true;
       if (isAdmin) return true;
       return (r.allowedRoleIds ?? []).some((id) => myRoleIds.has(String(id)));

@@ -693,6 +693,61 @@ export const myRoleSummary = query({
   },
 });
 
+/**
+ * Every accessible server where the viewer is owner/admin. This is the
+ * authoritative source for global management pickers: member-only servers must
+ * never appear as workflow/integration management targets.
+ */
+export const listManagedCompanies = query({
+  args: {},
+  handler: async (ctx) => {
+    const userId = await getViewerId(ctx);
+    if (!userId) return [];
+
+    const companyIds = new Set<Id<"companies">>();
+    const workspaceMemberships = await ctx.db
+      .query("workspaceMembers")
+      .withIndex("by_user", (q) => q.eq("userId", userId))
+      .collect();
+    for (const membership of workspaceMemberships) {
+      const companies = await ctx.db
+        .query("companies")
+        .withIndex("by_workspace", (q) =>
+          q.eq("workspaceId", membership.workspaceId),
+        )
+        .collect();
+      for (const company of companies) companyIds.add(company._id);
+    }
+
+    const directMemberships = await ctx.db
+      .query("companyMembers")
+      .withIndex("by_user", (q) => q.eq("userId", userId))
+      .collect();
+    for (const membership of directMemberships) {
+      companyIds.add(membership.companyId);
+    }
+
+    const managed: Array<{
+      _id: Id<"companies">;
+      name: string;
+      goal: string;
+      status: Doc<"companies">["status"];
+    }> = [];
+    for (const companyId of companyIds) {
+      if (!(await hasCompanyRole(ctx, companyId, "admin"))) continue;
+      const company = await ctx.db.get(companyId);
+      if (!company || company.status === "archived") continue;
+      managed.push({
+        _id: company._id,
+        name: company.name,
+        goal: company.goal,
+        status: company.status,
+      });
+    }
+    return managed.sort((a, b) => a.name.localeCompare(b.name));
+  },
+});
+
 // ---------------------------------------------------------------------------
 // myPermissions — the viewer's EFFECTIVE permission keys on a company, for
 // client-side gating of granular actions (delete others' messages, ban, etc.).

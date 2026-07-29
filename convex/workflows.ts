@@ -15,8 +15,8 @@ import { buildSystemPrompt, estimateCostCents } from "./lib/agentContext";
 import { resolveApiKey } from "./lib/integrationAuth";
 import { timingSafeEqual } from "./lib/crypto";
 import {
-  requireCompany,
-  tryCompany,
+  requireCompanyRole,
+  hasCompanyRole,
   tryAgentWorkflowAccess,
   now,
   type AnyCtx,
@@ -41,9 +41,9 @@ import { getActionExecutor, executorToolNames } from "./lib/wfActions";
  * history). `workflowRuns` + `workflowRunSteps` capture execution telemetry.
  *
  * Everything is COMPANY-SCOPED (same tenancy boundary as agents/rooms/tasks):
- *   • READ queries authorize through `tryCompany` / `tryWorkflow` and return
+ *   • READ queries authorize through admin-tier company/workflow guards and return
  *     null/[]/zeroed shapes on stale/inaccessible ids — they NEVER throw.
- *   • MUTATIONS authorize through `requireCompany` / `requireWorkflow` and may
+ *   • MUTATIONS authorize through `requireCompanyRole` / `requireWorkflow` and may
  *     throw on auth failure.
  *
  * The run interpreter (`runWorkflow`) is a REAL but clearly SCAFFOLDED
@@ -123,7 +123,11 @@ async function requireWorkflow(
 ): Promise<{ userId: Id<"users">; workflow: Doc<"workflows"> }> {
   const workflow = await ctx.db.get(workflowId);
   if (!workflow) throw new Error("Workflow not found");
-  const { userId } = await requireCompany(ctx, workflow.companyId);
+  const { userId } = await requireCompanyRole(
+    ctx,
+    workflow.companyId,
+    "admin",
+  );
   return { userId, workflow };
 }
 
@@ -134,9 +138,13 @@ async function tryWorkflow(
 ): Promise<{ userId: Id<"users">; workflow: Doc<"workflows"> } | null> {
   const workflow = await ctx.db.get(workflowId);
   if (!workflow) return null;
-  const access = await tryCompany(ctx, workflow.companyId);
-  if (!access) return null;
-  return { userId: access.userId, workflow };
+  if (!(await hasCompanyRole(ctx, workflow.companyId, "admin"))) return null;
+  const { userId } = await requireCompanyRole(
+    ctx,
+    workflow.companyId,
+    "admin",
+  );
+  return { userId, workflow };
 }
 
 // ---------------------------------------------------------------------------
@@ -193,8 +201,7 @@ function randomSlug(): string {
 export const listWorkflows = query({
   args: { companyId: v.id("companies") },
   handler: async (ctx, args) => {
-    const access = await tryCompany(ctx, args.companyId);
-    if (!access) return [];
+    if (!(await hasCompanyRole(ctx, args.companyId, "admin"))) return [];
 
     const workflows = await ctx.db
       .query("workflows")
@@ -294,8 +301,7 @@ export const listRuns = query({
     }
 
     if (args.companyId) {
-      const access = await tryCompany(ctx, args.companyId);
-      if (!access) return [];
+      if (!(await hasCompanyRole(ctx, args.companyId, "admin"))) return [];
       const runs = await ctx.db
         .query("workflowRuns")
         .withIndex("by_company", (q) =>
@@ -320,8 +326,7 @@ export const getRun = query({
     const run = await ctx.db.get(args.runId);
     if (!run) return null;
     // Authorize via the run's company.
-    const access = await tryCompany(ctx, run.companyId);
-    if (!access) return null;
+    if (!(await hasCompanyRole(ctx, run.companyId, "admin"))) return null;
 
     const steps = await ctx.db
       .query("workflowRunSteps")
@@ -384,7 +389,7 @@ export const createWorkflow = mutation({
     ),
   },
   handler: async (ctx, args) => {
-    const { userId } = await requireCompany(ctx, args.companyId);
+    const { userId } = await requireCompanyRole(ctx, args.companyId, "admin");
     const ts = now();
     const triggerType = args.triggerType ?? "manual";
 

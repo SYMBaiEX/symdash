@@ -1,7 +1,7 @@
 import { query, internalMutation } from "./_generated/server";
 import { v } from "convex/values";
 import {
-  tryCompany,
+  hasCompanyRole,
   hasCompanyPermission,
   getProfile,
   getUserEmail,
@@ -56,8 +56,7 @@ export const recent = query({
   },
   handler: async (ctx, args) => {
     // Resilient: stale/inaccessible company id returns [] instead of throwing.
-    const access = await tryCompany(ctx, args.companyId);
-    if (!access) return [];
+    if (!(await hasCompanyRole(ctx, args.companyId, "admin"))) return [];
     const limit = args.limit ?? 50;
 
     const events = await ctx.db
@@ -157,8 +156,7 @@ export const forTask = query({
     if (!task) return [];
 
     // Authorize via the task's company
-    const access = await tryCompany(ctx, task.companyId);
-    if (!access) return [];
+    if (!(await hasCompanyRole(ctx, task.companyId, "admin"))) return [];
 
     const events = await ctx.db
       .query("telemetryEvents")
@@ -182,8 +180,7 @@ export const stats = query({
   handler: async (ctx, args) => {
     // Resilient: stale/inaccessible company id returns a zeroed stats shape
     // instead of throwing.
-    const access = await tryCompany(ctx, args.companyId);
-    if (!access) {
+    if (!(await hasCompanyRole(ctx, args.companyId, "admin"))) {
       return {
         total: 0,
         bySeverity: { debug: 0, info: 0, warn: 0, error: 0 } as Record<

@@ -9,8 +9,8 @@ import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import {
-  requireCompany,
-  tryCompany,
+  requireCompanyRole,
+  hasCompanyRole,
   logEvent,
   now,
 } from "./lib/access";
@@ -106,7 +106,7 @@ export const create = mutation({
     autostart: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
-    const { userId } = await requireCompany(ctx, args.companyId);
+    const { userId } = await requireCompanyRole(ctx, args.companyId, "admin");
 
     // Guard: the supplied agent must belong to this company. Both the plain
     // insert path (~line 128) and the autostart patch path (~line 182) write
@@ -235,7 +235,7 @@ export const start = mutation({
     const task = await ctx.db.get(args.taskId);
     if (!task) throw new Error("Task not found");
 
-    await requireCompany(ctx, task.companyId);
+    await requireCompanyRole(ctx, task.companyId, "admin");
 
     if (task.status === "waiting_approval") {
       throw new Error("Task is waiting for approval — approve it first");
@@ -311,7 +311,11 @@ export const moveColumn = mutation({
   handler: async (ctx, args) => {
     const task = await ctx.db.get(args.taskId);
     if (!task) throw new Error("Task not found");
-    const { userId } = await requireCompany(ctx, task.companyId);
+    const { userId } = await requireCompanyRole(
+      ctx,
+      task.companyId,
+      "admin",
+    );
 
     const fromStatus = task.status;
     const toStatus = args.toStatus;
@@ -400,8 +404,7 @@ export const listByCompany = query({
   },
   handler: async (ctx, args) => {
     // Resilient: stale/inaccessible company id returns [] instead of throwing.
-    const access = await tryCompany(ctx, args.companyId);
-    if (!access) return [];
+    if (!(await hasCompanyRole(ctx, args.companyId, "admin"))) return [];
 
     let tasks: Doc<"tasks">[];
 
@@ -436,8 +439,7 @@ export const get = query({
     // Resilient: stale/inaccessible task id returns null instead of throwing.
     const task = await ctx.db.get(args.taskId);
     if (!task) return null;
-    const access = await tryCompany(ctx, task.companyId);
-    if (!access) return null;
+    if (!(await hasCompanyRole(ctx, task.companyId, "admin"))) return null;
     return task;
   },
 });
@@ -454,8 +456,7 @@ export const getWithSteps = query({
     // Resilient: stale/inaccessible task id returns null instead of throwing.
     const task = await ctx.db.get(args.taskId);
     if (!task) return null;
-    const access = await tryCompany(ctx, task.companyId);
-    if (!access) return null;
+    if (!(await hasCompanyRole(ctx, task.companyId, "admin"))) return null;
 
     const steps = await ctx.db
       .query("taskSteps")
@@ -519,8 +520,7 @@ export const board = query({
 
     // Resilient: stale/inaccessible company id returns an empty board (all
     // columns present, no tasks) instead of throwing.
-    const access = await tryCompany(ctx, args.companyId);
-    if (!access) return grouped;
+    if (!(await hasCompanyRole(ctx, args.companyId, "admin"))) return grouped;
 
     const tasks = await ctx.db
       .query("tasks")
@@ -1337,7 +1337,11 @@ export const rate = mutation({
   handler: async (ctx, args) => {
     const task = await ctx.db.get(args.taskId);
     if (!task) throw new Error("Task not found");
-    const { userId } = await requireCompany(ctx, task.companyId);
+    const { userId } = await requireCompanyRole(
+      ctx,
+      task.companyId,
+      "admin",
+    );
 
     await ctx.db.patch(args.taskId, {
       userRating: args.rating,
@@ -1366,7 +1370,11 @@ export const cancel = mutation({
   handler: async (ctx, args) => {
     const task = await ctx.db.get(args.taskId);
     if (!task) throw new Error("Task not found");
-    const { userId } = await requireCompany(ctx, task.companyId);
+    const { userId } = await requireCompanyRole(
+      ctx,
+      task.companyId,
+      "admin",
+    );
 
     // Only cancellable while still in flight. A terminal task (completed /
     // failed / already-cancelled) has nothing to stop — guard so the UI can't
@@ -1426,7 +1434,7 @@ export const retry = mutation({
   handler: async (ctx, args) => {
     const task = await ctx.db.get(args.taskId);
     if (!task) throw new Error("Task not found");
-    await requireCompany(ctx, task.companyId);
+    await requireCompanyRole(ctx, task.companyId, "admin");
 
     const ts = now();
 
@@ -1474,7 +1482,7 @@ export const update = mutation({
   handler: async (ctx, args) => {
     const task = await ctx.db.get(args.taskId);
     if (!task) throw new Error("Task not found");
-    await requireCompany(ctx, task.companyId);
+    await requireCompanyRole(ctx, task.companyId, "admin");
 
     const patch: Record<string, unknown> = { updatedAt: now() };
     if (args.title !== undefined) patch.title = args.title;
@@ -1499,7 +1507,7 @@ export const reassign = mutation({
   handler: async (ctx, args) => {
     const task = await ctx.db.get(args.taskId);
     if (!task) throw new Error("Task not found");
-    await requireCompany(ctx, task.companyId);
+    await requireCompanyRole(ctx, task.companyId, "admin");
 
     const agent = await ctx.db.get(args.assignedAgentId);
     if (!agent || agent.companyId !== task.companyId) {

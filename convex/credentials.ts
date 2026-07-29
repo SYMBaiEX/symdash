@@ -9,7 +9,12 @@ import type { MutationCtx } from "./_generated/server";
 import { v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
-import { requireCompanyRole, requireViewer, tryCompany, now } from "./lib/access";
+import {
+  requireCompanyRole,
+  requireViewer,
+  hasCompanyRole,
+  now,
+} from "./lib/access";
 import { encryptSecret } from "./lib/crypto";
 import {
   resolveProviderMeta,
@@ -230,8 +235,7 @@ export const storeCredential = internalMutation({
 export const listCredentials = query({
   args: { companyId: v.id("companies"), integrationKey: v.string() },
   handler: async (ctx, args) => {
-    const access = await tryCompany(ctx, args.companyId);
-    if (!access) return [];
+    if (!(await hasCompanyRole(ctx, args.companyId, "admin"))) return [];
     const conn = await ctx.db
       .query("companyIntegrations")
       .withIndex("by_company_key", (q) =>
