@@ -1008,6 +1008,13 @@ export const agentCancelTask = internalMutation({
       blockedReason: args.reason ?? undefined,
       updatedAt: ts,
     });
+    if (t.taskWorkflowId) {
+      await ctx.scheduler.runAfter(
+        0,
+        internal.taskWorkflow.cancelTaskWorkflow,
+        { taskId: args.taskId },
+      );
+    }
     if (t.assignedAgentId) {
       await releaseAgentIfHolding(ctx, t.assignedAgentId, args.taskId, ts);
     }
@@ -1296,6 +1303,13 @@ export const cancel = mutation({
       status: "cancelled",
       updatedAt: ts,
     });
+    if (task.taskWorkflowId) {
+      await ctx.scheduler.runAfter(
+        0,
+        internal.taskWorkflow.cancelTaskWorkflow,
+        { taskId: args.taskId },
+      );
+    }
 
     await logEvent(ctx, {
       companyId: task.companyId,

@@ -6,6 +6,7 @@ import ConditionNode from "./ConditionNode";
 import TransformNode from "./TransformNode";
 import ApiRequestNode from "./ApiRequestNode";
 import AuthNode from "./AuthNode";
+import ApprovalNode from "./ApprovalNode";
 import AgentDecisionNode from "./AgentDecisionNode";
 import LlmPromptNode from "./LlmPromptNode";
 import WebhookNode from "./WebhookNode";
@@ -26,6 +27,7 @@ export const nodeTypes: NodeTypes = {
   transform: TransformNode,
   api_request: ApiRequestNode,
   auth: AuthNode,
+  approval: ApprovalNode,
   agent_decision: AgentDecisionNode,
   llm_prompt: LlmPromptNode,
   webhook: WebhookNode,

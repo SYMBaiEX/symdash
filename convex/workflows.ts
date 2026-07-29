@@ -74,6 +74,7 @@ const nodeArg = v.object({
     v.literal("transform"),
     v.literal("api_request"),
     v.literal("auth"),
+    v.literal("approval"),
     v.literal("agent_decision"),
     v.literal("llm_prompt"),
     v.literal("webhook"),
@@ -938,6 +939,9 @@ export const loadRunCheckpoint = internalQuery({
         index: s.index,
         status: s.status,
         output: s.output,
+        costCents: s.costCents,
+        tokensIn: s.tokensIn,
+        tokensOut: s.tokensOut,
       })),
     };
   },
@@ -1000,6 +1004,7 @@ export const insertStep = internalMutation({
       v.literal("transform"),
       v.literal("api_request"),
       v.literal("auth"),
+      v.literal("approval"),
       v.literal("agent_decision"),
       v.literal("llm_prompt"),
       v.literal("webhook"),
@@ -1116,6 +1121,172 @@ export const updateStep = internalMutation({
   },
 });
 
+/**
+ * Atomically park a visual workflow at a human approval node. The approval
+ * payload is a validated, closed linkage back to this exact pinned run/version
+ * and step; approvals.decide verifies every relation again before resuming.
+ */
+export const pauseForApproval = internalMutation({
+  args: {
+    runId: v.id("workflowRuns"),
+    workflowId: v.id("workflows"),
+    versionId: v.id("workflowVersions"),
+    stepId: v.id("workflowRunSteps"),
+    nodeId: v.string(),
+    title: v.string(),
+    description: v.string(),
+    riskLevel: v.union(
+      v.literal("low"),
+      v.literal("medium"),
+      v.literal("high"),
+    ),
+    logs: v.array(
+      v.object({
+        ts: v.number(),
+        level: v.union(
+          v.literal("debug"),
+          v.literal("info"),
+          v.literal("warn"),
+          v.literal("error"),
+        ),
+        message: v.string(),
+        data: v.optional(v.any()),
+      }),
+    ),
+    startedAt: v.number(),
+  },
+  handler: async (ctx, args) => {
+    const [run, version, step] = await Promise.all([
+      ctx.db.get(args.runId),
+      ctx.db.get(args.versionId),
+      ctx.db.get(args.stepId),
+    ]);
+    if (
+      !run ||
+      run.workflowId !== args.workflowId ||
+      run.versionId !== args.versionId ||
+      run.status !== "running"
+    ) {
+      throw new Error("Workflow approval run linkage is invalid.");
+    }
+    if (
+      !version ||
+      version.workflowId !== args.workflowId ||
+      version.companyId !== run.companyId
+    ) {
+      throw new Error("Workflow approval version linkage is invalid.");
+    }
+    if (
+      !step ||
+      step.runId !== args.runId ||
+      step.workflowId !== args.workflowId ||
+      step.nodeId !== args.nodeId ||
+      step.nodeType !== "approval"
+    ) {
+      throw new Error("Workflow approval step linkage is invalid.");
+    }
+
+    // A retried action may reach this mutation after the request was already
+    // persisted. Reuse the live request instead of creating a second inbox row.
+    if (step.approvalId) {
+      const existing = await ctx.db.get(step.approvalId);
+      if (existing?.status === "pending") {
+        await ctx.db.patch(args.runId, { status: "waiting_approval" });
+        return { approvalId: existing._id, deduplicated: true };
+      }
+    }
+
+    const ts = now();
+    const approvalId = await ctx.db.insert("approvals", {
+      companyId: run.companyId,
+      type: "custom",
+      title: args.title,
+      description: args.description,
+      payload: {
+        kind: "workflow_node",
+        workflowId: args.workflowId,
+        versionId: args.versionId,
+        runId: args.runId,
+        stepId: args.stepId,
+        nodeId: args.nodeId,
+      },
+      riskLevel: args.riskLevel,
+      status: "pending",
+      requestedBy: "system",
+      requestedAt: ts,
+    });
+
+    await ctx.db.patch(args.stepId, {
+      status: "waiting_approval",
+      approvalId,
+      logs: args.logs,
+      latencyMs: ts - args.startedAt,
+    });
+    await ctx.db.patch(args.runId, { status: "waiting_approval" });
+    await ctx.db.insert("notifications", {
+      companyId: run.companyId,
+      type: "approval_requested",
+      title: `Approval needed: ${args.title}`,
+      body: args.description,
+      level: "approval",
+      read: false,
+      data: {
+        approvalId,
+        workflowId: args.workflowId,
+        runId: args.runId,
+        nodeId: args.nodeId,
+      },
+      createdAt: ts,
+    });
+    return { approvalId, deduplicated: false };
+  },
+});
+
+/**
+ * Claim a queued approval resume exactly once. approvals.decide moves the run
+ * from waiting_approval to queued in the same transaction as the decision;
+ * only one scheduled action can win this queued -> running transition.
+ */
+export const claimApprovalResume = internalMutation({
+  args: {
+    runId: v.id("workflowRuns"),
+    approvalId: v.id("approvals"),
+  },
+  handler: async (ctx, args): Promise<boolean> => {
+    const [run, approval] = await Promise.all([
+      ctx.db.get(args.runId),
+      ctx.db.get(args.approvalId),
+    ]);
+    if (
+      !run ||
+      run.status !== "queued" ||
+      !approval ||
+      (approval.status !== "approved" && approval.status !== "rejected")
+    ) {
+      return false;
+    }
+    const payload =
+      approval.payload && typeof approval.payload === "object"
+        ? (approval.payload as Record<string, unknown>)
+        : null;
+    if (
+      payload?.kind !== "workflow_node" ||
+      payload.runId !== args.runId ||
+      payload.workflowId !== run.workflowId ||
+      payload.versionId !== run.versionId
+    ) {
+      return false;
+    }
+    await ctx.db.patch(args.runId, {
+      status: "running",
+      startedAt: now(),
+      finishedAt: undefined,
+      error: undefined,
+    });
+    return true;
+  },
+});
+
 /** Finalize a run + roll the stats up onto the workflow definition. */
 export const finalizeRun = internalMutation({
   args: {
@@ -1136,6 +1307,16 @@ export const finalizeRun = internalMutation({
     stepCount: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
+    const existing = await ctx.db.get(args.runId);
+    if (
+      existing &&
+      (existing.status === "succeeded" ||
+        existing.status === "failed" ||
+        existing.status === "cancelled" ||
+        existing.status === "timed_out")
+    ) {
+      return;
+    }
     const ts = now();
     await ctx.db.patch(args.runId, {
       status: args.status,
@@ -1971,6 +2152,10 @@ const RESUMABLE_REUSE_TYPES = new Set<WorkflowNode["type"]>([
  *   • auth                 → validate the credential for its integrationKey
  *                            (configured vs missing), log it, then passthrough;
  *                            it is a credential PROVIDER for api_request.authRef.
+ *   • approval             → create a human approval linked to this exact
+ *                            run/version/step, park telemetry in
+ *                            waiting_approval, then resume through the approved
+ *                            or rejected handle after an admin decision.
  *   • output               → collect the running payload into run.output.
  *   • retry                → see the retry handler: a downstream failure re-runs
  *                            that node up to maxAttempts with fixed/exponential
@@ -1985,7 +2170,7 @@ const RESUMABLE_REUSE_TYPES = new Set<WorkflowNode["type"]>([
  *   • Single linear path — at a fork we follow ONE outgoing edge (the matched
  *     branch for conditions/agent decisions, else the first edge). No parallel
  *     fan-out / joins.
- *   • No approval-pausing/resume, no sub-workflows.
+ *   • No sub-workflows.
  *   • A hard node cap (MAX_STEPS) guards against cycles; hitting it FAILS the
  *     run (the graph did not finish).
  *   • A paused/archived workflow refuses to start (#9 pause toggle).
@@ -2003,6 +2188,8 @@ export const runWorkflow = internalAction({
      * reapStaleRuns when re-dispatching an orphaned run. Requires `runId`.
      */
     resume: v.optional(v.boolean()),
+    /** Present only for the exactly-once resume scheduled by approvals.decide. */
+    approvalId: v.optional(v.id("approvals")),
     triggeredBy: v.union(
       v.literal("user"),
       v.literal("agent"),
@@ -2024,7 +2211,7 @@ export const runWorkflow = internalAction({
   ): Promise<{
     ok: boolean;
     runId?: Id<"workflowRuns">;
-    status?: "succeeded" | "failed";
+    status?: "waiting_approval" | "succeeded" | "failed";
     error?: string;
   }> => {
     const MAX_STEPS = 64;
@@ -2094,6 +2281,20 @@ export const runWorkflow = internalAction({
       return { ok: false, runId: args.runId, error };
     }
 
+    // An approval decision parks the run in queued before scheduling this
+    // action. Claim it once here so duplicate deliveries cannot replay any
+    // downstream side effects. Reaper resumes do not carry approvalId and keep
+    // using the existing checkpoint path.
+    if (args.resume && args.runId && args.approvalId) {
+      const claimed = await ctx.runMutation(
+        internal.workflows.claimApprovalResume,
+        { runId: args.runId, approvalId: args.approvalId },
+      );
+      if (!claimed) {
+        return { ok: true, runId: args.runId };
+      }
+    }
+
     const nodes = version.nodes as unknown as WorkflowNode[];
     const edges = version.edges as unknown as WorkflowEdge[];
     const nodeById = new Map(nodes.map((n) => [n.id, n]));
@@ -2143,6 +2344,9 @@ export const runWorkflow = internalAction({
     // checkpoint is spent. Failed checkpoints are NOT reused (we want a fresh
     // attempt on resume), so we only carry succeeded/skipped outputs forward.
     const reusable = new Map<string, unknown>();
+    let checkpointCost = 0;
+    let checkpointTokensIn = 0;
+    let checkpointTokensOut = 0;
     if (args.resume && args.runId) {
       const checkpoint = await ctx.runQuery(
         internal.workflows.loadRunCheckpoint,
@@ -2152,6 +2356,9 @@ export const runWorkflow = internalAction({
         for (const s of checkpoint.steps) {
           if (s.status === "succeeded" || s.status === "skipped") {
             reusable.set(s.nodeId, s.output);
+            checkpointCost += s.costCents ?? 0;
+            checkpointTokensIn += s.tokensIn ?? 0;
+            checkpointTokensOut += s.tokensOut ?? 0;
           }
         }
       }
@@ -2160,9 +2367,9 @@ export const runWorkflow = internalAction({
     // --- Sequential walk. ---
     let payload: unknown = args.input ?? {};
     let runOutput: unknown = undefined;
-    let totalCost = 0;
-    let totalTokensIn = 0;
-    let totalTokensOut = 0;
+    let totalCost = checkpointCost;
+    let totalTokensIn = checkpointTokensIn;
+    let totalTokensOut = checkpointTokensOut;
     let stepIndex = 0;
     let runStatus: "succeeded" | "failed" = "succeeded";
     let runError: string | undefined;
@@ -2287,6 +2494,36 @@ export const runWorkflow = internalAction({
             [])[0];
           cursor = next ? nodeById.get(next.target) : undefined;
           continue;
+        }
+
+        // A decided approval is a deterministic branch checkpoint. Its linked
+        // step was already patched from waiting_approval -> succeeded by the
+        // admin decision transaction, so consume that output and route without
+        // inserting a duplicate step or creating another approval request.
+        if (node.type === "approval" && reusable.has(node.id)) {
+          const checkpoint = reusable.get(node.id) as
+            | { decision?: unknown; payload?: unknown }
+            | undefined;
+          if (
+            checkpoint?.decision === "approved" ||
+            checkpoint?.decision === "rejected"
+          ) {
+            reusable.delete(node.id);
+            stepsOutputs[node.id] = checkpoint;
+            payload = checkpoint.payload;
+            stepIndex += 1;
+            const branchEdges = outgoing.get(node.id) ?? [];
+            const next = branchEdges.find(
+              (edge) => edge.sourceHandle === checkpoint.decision,
+            );
+            cursor = next ? nodeById.get(next.target) : undefined;
+            if (!next) {
+              throw new Error(
+                `Approval node "${node.id}" has no ${checkpoint.decision} branch.`,
+              );
+            }
+            continue;
+          }
         }
 
         // #2: live step telemetry — the row exists in "running" state BEFORE
@@ -3117,6 +3354,45 @@ export const runWorkflow = internalAction({
               stepOutput = payload;
             }
             break;
+          }
+
+          case "approval": {
+            const title =
+              typeof nodeData?.title === "string" && nodeData.title.trim()
+                ? nodeData.title.trim()
+                : "Workflow approval";
+            const description =
+              typeof nodeData?.description === "string" &&
+              nodeData.description.trim()
+                ? nodeData.description.trim()
+                : "Review this workflow step before it continues.";
+            const riskLevel =
+              nodeData?.riskLevel === "low" || nodeData?.riskLevel === "high"
+                ? nodeData.riskLevel
+                : "medium";
+            log("info", "Workflow paused for human approval.", {
+              runId,
+              nodeId: node.id,
+              versionId: version._id,
+            });
+            await ctx.runMutation(internal.workflows.pauseForApproval, {
+              runId,
+              workflowId: args.workflowId,
+              versionId: version._id,
+              stepId,
+              nodeId: node.id,
+              title,
+              description,
+              riskLevel,
+              logs,
+              startedAt: stepStart,
+            });
+            openStepId = null;
+            return {
+              ok: true,
+              runId,
+              status: "waiting_approval" as const,
+            };
           }
 
           case "retry": {

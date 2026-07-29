@@ -95,11 +95,17 @@ export function validateGraph(
     (e) => nodeIds.has(e.source) && nodeIds.has(e.target),
   );
   const outgoing = new Map<string, string[]>();
+  const outgoingHandles = new Map<string, Set<string>>();
   const inbound = new Map<string, string[]>();
   for (const e of validEdges) {
     const out = outgoing.get(e.source) ?? [];
     out.push(e.target);
     outgoing.set(e.source, out);
+    if (e.sourceHandle) {
+      const handles = outgoingHandles.get(e.source) ?? new Set<string>();
+      handles.add(e.sourceHandle);
+      outgoingHandles.set(e.source, handles);
+    }
     const inb = inbound.get(e.target) ?? [];
     inb.push(e.source);
     inbound.set(e.target, inb);
@@ -155,6 +161,19 @@ export function validateGraph(
     // Missing required config.
     for (const key of missingRequired(node)) {
       push(node.id, "error", `Missing required field: ${keyLabel(node, key)}.`);
+    }
+
+    // An approval is only safe to publish when both possible human decisions
+    // have an explicit route. Falling through to an arbitrary first edge would
+    // make a rejection indistinguishable from an approval.
+    if (node.data.nodeType === "approval") {
+      const handles = outgoingHandles.get(node.id) ?? new Set<string>();
+      if (!handles.has("approved")) {
+        push(node.id, "error", "Connect the Approved branch.");
+      }
+      if (!handles.has("rejected")) {
+        push(node.id, "error", "Connect the Rejected branch.");
+      }
     }
   }
 

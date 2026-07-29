@@ -52,6 +52,8 @@ function summaryFor(type: WorkflowNodeType, data: BaseNodeData): string | null {
       return `${str("method") || "GET"} ${str("url")}`.trim() || null;
     case "auth":
       return [str("integrationKey"), str("mode")].filter(Boolean).join(" · ") || null;
+    case "approval":
+      return str("riskLevel") || null;
     case "condition":
       return str("expression") || null;
     case "transform":

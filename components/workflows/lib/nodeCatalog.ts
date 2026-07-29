@@ -6,6 +6,7 @@ import {
   Shuffle,
   Globe,
   KeyRound,
+  ShieldCheck,
   Brain,
   Sparkles,
   Webhook,
@@ -284,6 +285,51 @@ export const NODE_SPECS: Record<WorkflowNodeType, NodeSpec> = {
       { key: "_authStatus", label: "Credential status", kind: "auth-status" },
     ],
   },
+  approval: {
+    type: "approval",
+    label: "Human approval",
+    blurb: "Pause for an operator decision",
+    icon: ShieldCheck,
+    accentVar: "--primary",
+    group: "logic",
+    hasTarget: true,
+    hasSource: false,
+    sourceHandles: [
+      { id: "approved", label: "Approved" },
+      { id: "rejected", label: "Rejected" },
+    ],
+    defaultData: {
+      title: "Workflow approval",
+      description: "Review this workflow step before it continues.",
+      riskLevel: "medium",
+    },
+    fields: [
+      {
+        key: "title",
+        label: "Request title",
+        kind: "text",
+        placeholder: "Approve this action",
+        required: true,
+      },
+      {
+        key: "description",
+        label: "Decision context",
+        kind: "textarea",
+        placeholder: "Explain what the operator is approving…",
+        required: true,
+      },
+      {
+        key: "riskLevel",
+        label: "Risk",
+        kind: "select",
+        options: [
+          { value: "low", label: "Low" },
+          { value: "medium", label: "Medium" },
+          { value: "high", label: "High" },
+        ],
+      },
+    ],
+  },
   condition: {
     type: "condition",
     label: "Condition",
@@ -492,7 +538,11 @@ export const PALETTE_GROUPS: Array<{
   types: WorkflowNodeType[];
 }> = [
   { key: "triggers", label: "Triggers", types: ["trigger", "schedule", "webhook"] },
-  { key: "logic", label: "Logic", types: ["condition", "transform", "retry"] },
+  {
+    key: "logic",
+    label: "Logic",
+    types: ["condition", "approval", "transform", "retry"],
+  },
   { key: "ai", label: "Intelligence", types: ["agent_decision", "llm_prompt"] },
   { key: "actions", label: "Actions", types: ["action", "api_request", "auth"] },
   { key: "io", label: "Output", types: ["output"] },

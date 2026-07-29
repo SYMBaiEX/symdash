@@ -115,18 +115,18 @@ export const TEMPLATES: WorkflowTemplate[] = [
   {
     key: "approval-gate",
     name: "Approval gate",
-    blurb: "Branch on a condition: approved path vs. rejected path.",
+    blurb: "Pause for a human decision, then follow the approved or rejected path.",
     icon: ShieldCheck,
     build: () => {
       const trigger = node("trigger", 0, 1, {
-        label: "Approval requested",
-        triggerKind: "approval",
+        label: "Manual trigger",
+        triggerKind: "manual",
       });
-      const condition = node("condition", 1, 1, {
-        label: "Approved?",
-        expression: "input.approved",
-        comparator: "truthy",
-        value: "",
+      const approval = node("approval", 1, 1, {
+        label: "Operator review",
+        title: "Approve workflow action",
+        description: "Review the current payload before this workflow continues.",
+        riskLevel: "medium",
       });
       const approved = node("action", 2, 0, {
         label: "Run action",
@@ -144,11 +144,11 @@ export const TEMPLATES: WorkflowTemplate[] = [
         title: "Result",
       });
       return {
-        nodes: [trigger, condition, approved, rejected, done],
+        nodes: [trigger, approval, approved, rejected, done],
         edges: [
-          edge(trigger, condition),
-          edge(condition, approved, "true"),
-          edge(condition, rejected, "false"),
+          edge(trigger, approval),
+          edge(approval, approved, "approved"),
+          edge(approval, rejected, "rejected"),
           edge(approved, done),
         ],
       };

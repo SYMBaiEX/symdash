@@ -1,7 +1,19 @@
-import { WorkflowManager } from "@convex-dev/workflow";
+import {
+  WorkflowManager,
+  vResultValidator,
+  vWorkflowId,
+  type WorkflowId,
+} from "@convex-dev/workflow";
 import { v } from "convex/values";
 import { components, internal } from "./_generated/api";
-import { internalMutation } from "./_generated/server";
+import {
+  internalMutation,
+  mutation,
+  query,
+  type MutationCtx,
+} from "./_generated/server";
+import type { Id } from "./_generated/dataModel";
+import { hasCompanyRole, now, requireCompanyRole } from "./lib/access";
 
 /**
  * Durable task execution via the official @convex-dev/workflow component
@@ -86,6 +98,67 @@ export const taskExecutionWorkflow = workflow.define({
   },
 });
 
+/** Free the task's assigned agent when this execution reaches a stop state. */
+async function releaseTaskAgent(
+  ctx: MutationCtx,
+  taskId: Id<"tasks">,
+  agentId: Id<"agents"> | undefined,
+  ts: number,
+) {
+  if (!agentId) return;
+  const agent = await ctx.db.get(agentId);
+  if (agent?.currentTaskId === taskId) {
+    await ctx.db.patch(agentId, {
+      currentState: "idle",
+      currentTaskId: undefined,
+      targetStationId: undefined,
+      updatedAt: ts,
+    });
+  }
+}
+
+/**
+ * Exactly-once component callback. runTask owns successful task transitions;
+ * this callback only reconciles component-level failure/cancellation so a task
+ * and its agent cannot remain stranded in running state.
+ */
+export const onTaskWorkflowComplete = internalMutation({
+  args: {
+    workflowId: vWorkflowId,
+    context: v.object({ taskId: v.id("tasks") }),
+    result: vResultValidator,
+  },
+  handler: async (ctx, args) => {
+    const task = await ctx.db.get(args.context.taskId);
+    // A later execution may replace the opaque id (for example, continuing an
+    // approval-gated task). Never let an old callback rewrite the new run.
+    if (!task || task.taskWorkflowId !== args.workflowId) return;
+
+    if (args.result.kind === "success") return;
+    const ts = now();
+    if (args.result.kind === "canceled") {
+      if (task.status !== "completed" && task.status !== "failed") {
+        await ctx.db.patch(task._id, {
+          status: "cancelled",
+          updatedAt: ts,
+        });
+      }
+    } else if (
+      task.status !== "completed" &&
+      task.status !== "cancelled" &&
+      task.status !== "waiting_approval"
+    ) {
+      await ctx.db.patch(task._id, {
+        status: "failed",
+        error: args.result.error,
+        completedAt: ts,
+        updatedAt: ts,
+      });
+    }
+    await releaseTaskAgent(ctx, task._id, task.assignedAgentId, ts);
+  },
+});
+
 /**
  * Kick off the durable task-execution workflow.
  *
@@ -101,11 +174,109 @@ export const taskExecutionWorkflow = workflow.define({
 export const startTaskWorkflow = internalMutation({
   args: { taskId: v.id("tasks") },
   handler: async (ctx, args): Promise<string> => {
+    const task = await ctx.db.get(args.taskId);
+    if (!task) throw new Error("Task not found");
+
+    // Duplicate dispatches share the active component execution. Terminal
+    // executions may be replaced only when the task has explicitly returned to
+    // a startable state (notably after an approval decision).
+    if (task.taskWorkflowId) {
+      const current = await workflow.status(
+        ctx,
+        task.taskWorkflowId as WorkflowId,
+      );
+      if (current.type === "inProgress") return task.taskWorkflowId;
+      if (task.status !== "queued" && task.status !== "draft") {
+        return task.taskWorkflowId;
+      }
+    }
+
     const workflowId = await workflow.start(
       ctx,
       internal.taskWorkflow.taskExecutionWorkflow,
       { taskId: args.taskId },
+      {
+        onComplete: internal.taskWorkflow.onTaskWorkflowComplete,
+        context: { taskId: args.taskId },
+        // Persist the opaque id on the task before any component work begins.
+        startAsync: true,
+      },
     );
+    await ctx.db.patch(args.taskId, {
+      taskWorkflowId: workflowId,
+      updatedAt: now(),
+    });
     return workflowId;
+  },
+});
+
+/** Admin-authorized, task-scoped lifecycle status with no component internals. */
+export const getTaskWorkflowStatus = query({
+  args: { taskId: v.id("tasks") },
+  handler: async (ctx, args) => {
+    const task = await ctx.db.get(args.taskId);
+    if (!task || !(await hasCompanyRole(ctx, task.companyId, "admin"))) {
+      return null;
+    }
+    if (!task.taskWorkflowId) {
+      return { state: "not_started" as const };
+    }
+    const status = await workflow.status(
+      ctx,
+      task.taskWorkflowId as WorkflowId,
+    );
+    switch (status.type) {
+      case "inProgress":
+        return { state: "running" as const };
+      case "completed":
+        return { state: "completed" as const };
+      case "canceled":
+        return { state: "cancelled" as const };
+      case "failed":
+        return { state: "failed" as const, error: status.error };
+    }
+  },
+});
+
+/** Cancel the current component execution and reconcile task/agent state. */
+async function cancelExecution(
+  ctx: MutationCtx,
+  taskId: Id<"tasks">,
+): Promise<boolean> {
+  const task = await ctx.db.get(taskId);
+  if (!task?.taskWorkflowId) return false;
+  const status = await workflow.status(
+    ctx,
+    task.taskWorkflowId as WorkflowId,
+  );
+  if (status.type === "inProgress") {
+    await workflow.cancel(ctx, task.taskWorkflowId as WorkflowId);
+  }
+  const ts = now();
+  if (
+    task.status !== "completed" &&
+    task.status !== "failed" &&
+    task.status !== "cancelled"
+  ) {
+    await ctx.db.patch(taskId, { status: "cancelled", updatedAt: ts });
+  }
+  await releaseTaskAgent(ctx, taskId, task.assignedAgentId, ts);
+  return status.type === "inProgress";
+}
+
+export const cancelTaskWorkflow = internalMutation({
+  args: { taskId: v.id("tasks") },
+  handler: async (ctx, args) => {
+    return { cancelled: await cancelExecution(ctx, args.taskId) };
+  },
+});
+
+export const cancelTaskExecution = mutation({
+  args: { taskId: v.id("tasks") },
+  handler: async (ctx, args) => {
+    const task = await ctx.db.get(args.taskId);
+    if (!task) throw new Error("Task not found");
+    await requireCompanyRole(ctx, task.companyId, "admin");
+    return { cancelled: await cancelExecution(ctx, args.taskId) };
   },
 });

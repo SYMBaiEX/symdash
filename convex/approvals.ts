@@ -1,7 +1,7 @@
 import { query, mutation, internalMutation } from "./_generated/server";
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
-import type { Id } from "./_generated/dataModel";
+import type { Doc, Id } from "./_generated/dataModel";
 import {
   getViewerId,
   hasCompanyRole,
@@ -13,6 +13,34 @@ import {
   applyIntegrationApprovalDecision,
   type IntegrationApprovalPayload,
 } from "./integrations";
+
+type WorkflowApprovalPayload = {
+  kind: "workflow_node";
+  workflowId: Id<"workflows">;
+  versionId: Id<"workflowVersions">;
+  runId: Id<"workflowRuns">;
+  stepId: Id<"workflowRunSteps">;
+  nodeId: string;
+};
+
+/** Narrow the free-form approvals payload to the closed visual-workflow link. */
+function asWorkflowApprovalPayload(
+  value: unknown,
+): WorkflowApprovalPayload | null {
+  if (!value || typeof value !== "object") return null;
+  const payload = value as Record<string, unknown>;
+  if (
+    payload.kind !== "workflow_node" ||
+    typeof payload.workflowId !== "string" ||
+    typeof payload.versionId !== "string" ||
+    typeof payload.runId !== "string" ||
+    typeof payload.stepId !== "string" ||
+    typeof payload.nodeId !== "string"
+  ) {
+    return null;
+  }
+  return payload as WorkflowApprovalPayload;
+}
 
 // ---------------------------------------------------------------------------
 // listPending
@@ -142,6 +170,7 @@ export const decide = mutation({
   handler: async (ctx, args) => {
     const approval = await ctx.db.get(args.approvalId);
     if (!approval) throw new Error("Approval not found");
+    const workflowPayload = asWorkflowApprovalPayload(approval.payload);
 
     const { userId } = await requireCompanyRole(
       ctx,
@@ -150,10 +179,65 @@ export const decide = mutation({
     );
 
     if (approval.status !== "pending") {
+      // Retried clicks/network deliveries are harmless for workflow approvals:
+      // the first transaction already resolved the linked step and scheduled
+      // the exact resume. A conflicting second decision still fails loudly.
+      if (
+        workflowPayload &&
+        approval.status === args.decision
+      ) {
+        return {
+          approvalId: args.approvalId,
+          decision: args.decision,
+          deduplicated: true,
+        };
+      }
       throw new Error(`Approval is already ${approval.status}`);
     }
 
     const ts = now();
+    let workflowRun: Doc<"workflowRuns"> | null = null;
+    let workflowStep: Doc<"workflowRunSteps"> | null = null;
+
+    // Validate every payload relation before changing the approval. This keeps
+    // the decision + linked-step resolution + queued resume atomic and prevents
+    // a malformed custom approval from selecting an arbitrary run or version.
+    if (workflowPayload) {
+      const [run, version, step] = await Promise.all([
+        ctx.db.get(workflowPayload.runId),
+        ctx.db.get(workflowPayload.versionId),
+        ctx.db.get(workflowPayload.stepId),
+      ]);
+      if (
+        !run ||
+        run.companyId !== approval.companyId ||
+        run.workflowId !== workflowPayload.workflowId ||
+        run.versionId !== workflowPayload.versionId ||
+        run.status !== "waiting_approval"
+      ) {
+        throw new Error("Workflow approval run linkage is invalid.");
+      }
+      if (
+        !version ||
+        version.workflowId !== workflowPayload.workflowId ||
+        version.companyId !== approval.companyId
+      ) {
+        throw new Error("Workflow approval version linkage is invalid.");
+      }
+      if (
+        !step ||
+        step.runId !== workflowPayload.runId ||
+        step.workflowId !== workflowPayload.workflowId ||
+        step.nodeId !== workflowPayload.nodeId ||
+        step.nodeType !== "approval" ||
+        step.status !== "waiting_approval" ||
+        step.approvalId !== args.approvalId
+      ) {
+        throw new Error("Workflow approval step linkage is invalid.");
+      }
+      workflowRun = run;
+      workflowStep = step;
+    }
 
     // Patch the approval record
     await ctx.db.patch(args.approvalId, {
@@ -162,6 +246,50 @@ export const decide = mutation({
       decisionNote: args.note,
       decidedAt: ts,
     });
+
+    if (workflowPayload && workflowRun && workflowStep) {
+      await ctx.db.patch(workflowStep._id, {
+        status: "succeeded",
+        output: {
+          decision: args.decision,
+          payload: workflowStep.input,
+          decidedAt: ts,
+          decidedByUserId: userId,
+        },
+        logs: [
+          ...(workflowStep.logs ?? []),
+          {
+            ts,
+            level: "info",
+            message:
+              args.decision === "approved"
+                ? "Workflow approved by operator."
+                : "Workflow rejected by operator.",
+          },
+        ],
+        finishedAt: ts,
+      });
+      // queued is the exactly-once resume handoff. runWorkflow atomically
+      // claims queued -> running before replaying the pinned graph.
+      await ctx.db.patch(workflowRun._id, {
+        status: "queued",
+        error: undefined,
+        finishedAt: undefined,
+      });
+      await ctx.scheduler.runAfter(0, internal.workflows.runWorkflow, {
+        workflowId: workflowRun.workflowId,
+        versionId: workflowRun.versionId,
+        runId: workflowRun._id,
+        resume: true,
+        approvalId: args.approvalId,
+        triggeredBy: workflowRun.triggeredBy,
+        triggeredByUserId: workflowRun.triggeredByUserId,
+        triggeredByAgentId: workflowRun.triggeredByAgentId,
+        roomId: workflowRun.roomId,
+        taskId: workflowRun.taskId,
+        input: workflowRun.input,
+      });
+    }
 
     // Handle downstream integration effects: approving a production
     // integration request flips its companyIntegrations row to connected/prod

@@ -1,7 +1,7 @@
 import type { Node, Edge } from "@xyflow/react";
 
 /**
- * The twelve workflow node kinds. The string is BOTH the React Flow `node.type`
+ * The workflow node kinds. The string is BOTH the React Flow `node.type`
  * (so `nodeTypes` keys map 1:1) AND the discriminant stored on `data.nodeType`,
  * which keeps `serialize.ts` lossless and lets one switch render any config.
  *
@@ -14,6 +14,7 @@ export type WorkflowNodeType =
   | "transform"
   | "api_request"
   | "auth"
+  | "approval"
   | "agent_decision"
   | "llm_prompt"
   | "webhook"

@@ -90,6 +90,7 @@ export const workflowNodeType = v.union(
   v.literal("transform"),
   v.literal("api_request"),
   v.literal("auth"),
+  v.literal("approval"),
   v.literal("agent_decision"),
   v.literal("llm_prompt"),
   v.literal("webhook"),
@@ -464,6 +465,8 @@ export default defineSchema({
     actualCostCents: v.optional(v.number()),
     revenueAttributedCents: v.optional(v.number()),
     outputArtifactIds: v.array(v.id("artifacts")),
+    /** Opaque @convex-dev/workflow execution id; never exposed directly. */
+    taskWorkflowId: v.optional(v.string()),
     qualityScore: v.optional(v.number()),
     rewardScore: v.optional(v.number()),
     userRating: v.optional(v.number()),
