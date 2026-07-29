@@ -144,7 +144,10 @@ export function GroupDmTranscript({
   const count = messages.length;
   const lastId = count ? messages[count - 1].id : null;
 
-  const { scrollRef, contentRef } = useStickyScroll(count, groupId);
+  const { scrollRef, setScrollRef, setContentRef } = useStickyScroll(
+    count,
+    groupId,
+  );
 
   // Preserve scroll position when older messages prepend.
   const prevScrollHeight = React.useRef<number | null>(null);
@@ -376,8 +379,8 @@ export function GroupDmTranscript({
       <DmCallPanel target={{ scope: "group", id: groupId }} title={title} />
 
       {/* Messages */}
-      <div ref={scrollRef} className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-4 py-4">
-        <div ref={contentRef} className="flex min-h-full flex-col gap-1">
+      <div ref={setScrollRef} className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-4 py-4">
+        <div ref={setContentRef} className="flex min-h-full flex-col gap-1">
         {/* Load Earlier — shown when the returned count fills the current limit */}
         {!loading && count >= limit && (
           <div className="flex justify-center py-2">

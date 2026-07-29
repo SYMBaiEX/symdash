@@ -80,7 +80,10 @@ export function AgentDmTranscript({
 
   const count = messages?.length ?? 0;
   const lastId = count ? messages![count - 1].id : null;
-  const { scrollRef, contentRef } = useStickyScroll(count, roomId);
+  const { scrollRef, setScrollRef, setContentRef } = useStickyScroll(
+    count,
+    roomId,
+  );
 
   // Preserve scroll position when older messages prepend.
   const prevScrollHeight = React.useRef<number | null>(null);
@@ -168,8 +171,8 @@ export function AgentDmTranscript({
       {/* Live call (hidden until someone starts/joins) */}
       <DmCallPanel target={{ scope: "room", id: roomId }} title={agentName} />
 
-      <div ref={scrollRef} className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-4 py-4">
-        <div ref={contentRef} className="flex min-h-full flex-col">
+      <div ref={setScrollRef} className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-4 py-4">
+        <div ref={setContentRef} className="flex min-h-full flex-col">
         {/* Load Earlier — shown when the returned count fills the current limit */}
         {!loading && messages && messages.length >= limit && (
           <div className="flex justify-center py-2">

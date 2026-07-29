@@ -64,7 +64,7 @@ export function VoiceChannelChat({
 
   const count = messages?.length ?? 0;
   const lastId = count ? messages![count - 1].id : null;
-  const { scrollRef, contentRef } = useStickyScroll(count, roomId);
+  const { setScrollRef, setContentRef } = useStickyScroll(count, roomId);
 
   React.useEffect(() => {
     void markRead({ roomId });
@@ -74,8 +74,8 @@ export function VoiceChannelChat({
 
   return (
     <div className={cn("flex min-h-0 flex-1 flex-col", className)}>
-      <div ref={scrollRef} className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-3 py-3">
-        <div ref={contentRef} className="flex min-h-full flex-col">
+      <div ref={setScrollRef} className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-3 py-3">
+        <div ref={setContentRef} className="flex min-h-full flex-col">
         {loading ? (
           <div className="space-y-3">
             {Array.from({ length: 4 }).map((_, i) => (

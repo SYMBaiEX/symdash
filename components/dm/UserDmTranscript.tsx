@@ -186,7 +186,10 @@ export function UserDmTranscript({
   const lastId = count ? messages[count - 1].id : null;
 
   // Auto-scroll to newest (sticky: only while the reader is near the bottom).
-  const { scrollRef, contentRef } = useStickyScroll(count, threadId);
+  const { scrollRef, setScrollRef, setContentRef } = useStickyScroll(
+    count,
+    threadId,
+  );
 
   // Preserve scroll position when older messages prepend.
   const prevScrollHeight = React.useRef<number | null>(null);
@@ -391,8 +394,8 @@ export function UserDmTranscript({
       <DmCallPanel target={{ scope: "dm", id: threadId }} title={name} />
 
       {/* Messages */}
-      <div ref={scrollRef} className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-4 py-4">
-        <div ref={contentRef} className="flex min-h-full flex-col gap-1">
+      <div ref={setScrollRef} className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-4 py-4">
+        <div ref={setContentRef} className="flex min-h-full flex-col gap-1">
         {/* Load Earlier — shown when the returned count fills the current limit */}
         {!loading && count >= limit && (
           <div className="flex justify-center py-2">
