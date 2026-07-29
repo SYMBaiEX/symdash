@@ -96,6 +96,8 @@ jobs:
           path: |
             release/symdash-*-mac-*.dmg
             release/symdash-*-mac-*.zip
+            release/symdash-*-mac-*.zip.blockmap
+            release/latest-mac.yml
           if-no-files-found: error
 
   build-windows:
@@ -181,7 +183,37 @@ jobs:
           name: symdash-windows
           path: |
             release/symdash-*-win*.exe
+            release/symdash-*-win*.exe.blockmap
             release/symdash-*.appx
+            release/latest.yml
+          if-no-files-found: error
+
+  publish-public-downloads:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [build-macos, build-windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: symdash-*
+          path: release
+          merge-multiple: true
+      - name: Publish public installers and update feeds
+        env:
+          BLOB_READ_WRITE_TOKEN: ${{ secrets.BLOB_READ_WRITE_TOKEN }}
+        run: pnpm desktop:publish release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: symdash-public-release-manifest
+          path: release/public-desktop-release.json
           if-no-files-found: error
 
   github-release:
@@ -202,10 +234,13 @@ jobs:
         run: |
           shopt -s nullglob
           assets=(artifacts/*)
-          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
-            gh release upload "$RELEASE_TAG" "${assets[@]}" --clobber
+          if gh release view "$RELEASE_TAG" --repo "$GH_REPO" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" "${assets[@]}" \
+              --repo "$GH_REPO" \
+              --clobber
           else
             gh release create "$RELEASE_TAG" "${assets[@]}" \
+              --repo "$GH_REPO" \
               --title "SYMDash $RELEASE_TAG" \
               --generate-notes
           fi

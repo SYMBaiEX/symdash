@@ -15,8 +15,10 @@ const {
   session,
   shell,
 } = require("electron");
+const { autoUpdater } = require("electron-updater");
 
 const { resolveAppUrl } = require("./config.cjs");
+const { createDesktopUpdater } = require("./updater.cjs");
 const {
   authVerifierFromNavigation,
   deepLinkToAppUrl,
@@ -48,6 +50,7 @@ let pendingDeepLink = null;
 let pendingAuthCallback = null;
 let pendingAuthVerifier = null;
 let showingOfflinePage = false;
+let desktopUpdater = null;
 let appUrl;
 
 try {
@@ -268,6 +271,12 @@ function buildApplicationMenu() {
             label: APP_NAME,
             submenu: [
               { role: "about" },
+              {
+                label: "Check for Updates…",
+                click: () => {
+                  void desktopUpdater?.checkNow({ manual: true });
+                },
+              },
               { type: "separator" },
               { role: "services" },
               { type: "separator" },
@@ -329,6 +338,17 @@ function buildApplicationMenu() {
     {
       role: "help",
       submenu: [
+        ...(process.platform === "darwin"
+          ? []
+          : [
+              {
+                label: "Check for Updates…",
+                click: () => {
+                  void desktopUpdater?.checkNow({ manual: true });
+                },
+              },
+              { type: "separator" },
+            ]),
         {
           label: "Open SYMDash in Browser",
           click: () => openExternal(appUrl),
@@ -450,6 +470,13 @@ app.whenReady().then(() => {
 
   buildApplicationMenu();
   createMainWindow();
+  desktopUpdater = createDesktopUpdater({
+    app,
+    autoUpdater,
+    dialog,
+    getMainWindow: () => mainWindow,
+  });
+  desktopUpdater.start();
 
   const initialDeepLink = findDeepLink(process.argv);
   if (initialDeepLink) openDeepLink(initialDeepLink);
@@ -461,6 +488,10 @@ app.whenReady().then(() => {
 
 app.on("window-all-closed", () => {
   if (process.platform !== "darwin") app.quit();
+});
+
+app.on("will-quit", () => {
+  desktopUpdater?.stop();
 });
 
 ipcMain.on("symdash:retry", () => {

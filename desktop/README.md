@@ -4,7 +4,7 @@ The desktop client is a secure Electron shell around the deployed SYMDash
 application. It intentionally does not bundle a second Next.js server. That
 keeps Convex Auth sessions, realtime data, voice calls, workflows, and web
 deployments on one product/backend while Electron supplies native windows,
-menus, media permissions, deep links, and installers.
+menus, media permissions, deep links, installers, and signed automatic updates.
 
 The packaged client currently targets the verified live origin:
 `https://symdash.com`. Change `PRODUCTION_APP_URL` in
@@ -69,3 +69,18 @@ remain private; copy the signed installer files to the public download channel
 you choose before broadly distributing them.
 
 The desktop package version and the release tag must match.
+
+## Automatic updates
+
+Direct macOS DMG and Windows NSIS installs check the public SYMDash release
+feed shortly after launch and every four hours while running. When a new stable
+version exists, the app asks before downloading it, shows native
+taskbar/Dock progress, installs the verified package, and relaunches SYMDash.
+Users can also choose **Check for Updates…** from the application/help menu.
+
+Microsoft Store installs use Store-managed updates instead of the direct
+updater. Development and unpackaged builds never contact the release feed.
+
+The tag release workflow publishes `latest-mac.yml`, `latest.yml`, ZIP/NSIS
+packages, and blockmaps to the public Vercel Blob update channel. Publish the
+versioned artifacts before deploying download-page metadata for that version.

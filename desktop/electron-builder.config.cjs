@@ -33,14 +33,20 @@ module.exports = {
   compression: "maximum",
   npmRebuild: false,
   afterPack: "scripts/after-pack.cjs",
+  publish: [
+    {
+      provider: "generic",
+      url: "https://xneloputehxgj10y.public.blob.vercel-storage.com/downloads/updates",
+    },
+  ],
   directories: {
     output: "../release",
     buildResources: "resources",
   },
   files: [
-    "!node_modules/**/*",
     "main.cjs",
     "preload.cjs",
+    "updater.cjs",
     "config.cjs",
     "url-policy.cjs",
     "window-state.cjs",
