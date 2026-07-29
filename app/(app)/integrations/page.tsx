@@ -53,12 +53,7 @@ function IntegrationsPageInner() {
   const requestedTab = parseTab(searchParams.get("tab"));
   const requestedCompanyId = searchParams.get("companyId") as Id<"companies"> | null;
 
-  const viewer = useQuery(api.users.viewer);
-  const workspaceId = viewer?.activeWorkspaceId ?? null;
-  const companies = useQuery(
-    api.companies.list,
-    workspaceId ? { workspaceId } : "skip",
-  );
+  const companies = useQuery(api.roles.listManagedCompanies);
 
   const activeCompanyId: Id<"companies"> | null = useMemo(() => {
     if (!companies || companies.length === 0) return null;
@@ -72,8 +67,7 @@ function IntegrationsPageInner() {
   }, [companies, requestedCompanyId]);
 
   const hasMultiple = (companies?.length ?? 0) > 1;
-  const loadingCompany =
-    viewer === undefined || (workspaceId !== null && companies === undefined);
+  const loadingCompany = companies === undefined;
 
   const updateUrl = React.useCallback(
     (next: { tab?: IntegrationsTab; companyId?: Id<"companies"> | null }) => {
@@ -170,8 +164,8 @@ function IntegrationsPageInner() {
           <div className="flex h-full items-center justify-center p-6">
             <EmptyState
               icon={Building2}
-              title="No server yet"
-              description="Create or join a server — server integrations are scoped to a server."
+              title="No managed server"
+              description="Only server owners and administrators can manage server integrations."
             />
           </div>
         ) : (

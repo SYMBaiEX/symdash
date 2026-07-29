@@ -48,6 +48,8 @@ export type GlobalNavItem = {
   adminOnly?: boolean;
   /** Only surface when the viewer can manage agents on at least one server. */
   agentManagementOnly?: boolean;
+  /** Only surface when the viewer owns/administers at least one server. */
+  serverManagementOnly?: boolean;
 };
 
 /**
@@ -121,6 +123,7 @@ export const GLOBAL_NAV_ITEMS: GlobalNavItem[] = [
     keywords: "workflows automation runs pipeline builder",
     icon: GitBranch,
     tint: "text-cyan-400",
+    serverManagementOnly: true,
   },
   {
     key: "integrations",
@@ -175,6 +178,7 @@ export type CompanyViewItem = {
   icon: LucideIcon;
   tint: string;
   agentManagementOnly?: boolean;
+  serverAdminOnly?: boolean;
 };
 
 /**
@@ -204,6 +208,7 @@ export const COMPANY_VIEW_ITEMS: CompanyViewItem[] = [
     keywords: "tasks board work queue",
     icon: ListTodo,
     tint: "text-primary",
+    serverAdminOnly: true,
   },
   {
     view: "agents",
@@ -219,6 +224,7 @@ export const COMPANY_VIEW_ITEMS: CompanyViewItem[] = [
     keywords: "integrations automations workflows runs",
     icon: Workflow,
     tint: "text-cyan-400",
+    serverAdminOnly: true,
   },
   {
     view: "traces",
@@ -226,6 +232,7 @@ export const COMPANY_VIEW_ITEMS: CompanyViewItem[] = [
     keywords: "traces telemetry debug observability logs",
     icon: Activity,
     tint: "text-emerald-400",
+    serverAdminOnly: true,
   },
   {
     view: "settings",
@@ -233,6 +240,7 @@ export const COMPANY_VIEW_ITEMS: CompanyViewItem[] = [
     keywords: "server settings roles members permissions",
     icon: Settings,
     tint: "text-muted-foreground",
+    serverAdminOnly: true,
   },
 ];
 

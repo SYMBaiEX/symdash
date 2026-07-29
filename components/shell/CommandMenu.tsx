@@ -81,7 +81,9 @@ export function CommandMenu() {
   const manageableCompanies = useQuery(
     api.agentBuilder.listManageableCompanies,
   );
+  const managedCompanies = useQuery(api.roles.listManagedCompanies);
   const canManageAnyAgents = (manageableCompanies?.length ?? 0) > 0;
+  const canManageAnyServer = (managedCompanies?.length ?? 0) > 0;
 
   // Per-user server rail layout (folders + top-level servers) — the canonical
   // source for "which servers can I switch to".
@@ -105,6 +107,7 @@ export function CommandMenu() {
   );
   const canManageActiveCompanyAgents =
     activeCompanyRole?.canManageAgents ?? false;
+  const canManageActiveCompany = activeCompanyRole?.canManage ?? false;
 
   // Live in-company data — only fetched while a company is active AND the
   // palette is open (skip otherwise so we don't hold needless subscriptions).
@@ -115,7 +118,10 @@ export function CommandMenu() {
     api.agentBuilder.listAgents,
     canManageActiveCompanyAgents ? queryArgs : "skip",
   );
-  const tasks = useQuery(api.tasks.listByCompany, queryArgs);
+  const tasks = useQuery(
+    api.tasks.listByCompany,
+    canManageActiveCompany ? queryArgs : "skip",
+  );
 
   const channels = useMemo(
     () =>
@@ -133,11 +139,13 @@ export function CommandMenu() {
   const shortcutDestinations = GLOBAL_NAV_ITEMS.filter(
     (destination) =>
       (!destination.adminOnly || isAdmin) &&
-      (!destination.agentManagementOnly || canManageAnyAgents),
+      (!destination.agentManagementOnly || canManageAnyAgents) &&
+      (!destination.serverManagementOnly || canManageAnyServer),
   );
   const companyViewItems = COMPANY_VIEW_ITEMS.filter(
     (item) =>
-      !item.agentManagementOnly || canManageActiveCompanyAgents,
+      (!item.agentManagementOnly || canManageActiveCompanyAgents) &&
+      (!item.serverAdminOnly || canManageActiveCompany),
   );
 
   // Global keyboard shortcuts — ⌘K for the palette, ⌘1..⌘9 for nav.
@@ -412,7 +420,7 @@ export function CommandMenu() {
           </CommandItem>
           {/* The global create-task dialog targets the company in the route, so
               it only does anything in-company — gate it to avoid a silent no-op. */}
-          {activeCompanyId && (
+          {activeCompanyId && canManageActiveCompany && (
             <CommandItem
               value="action create new task"
               onSelect={() => run(() => openCreateTask())}
@@ -438,19 +446,20 @@ export function CommandMenu() {
               New agent
             </CommandItem>
           )}
-          <CommandItem
-            value="action create new workflow automation"
-            onSelect={() =>
-              run(() => {
-                setIntegrationsTab("workflows");
-                if (activeCompanyId) goView("integrations");
-                else router.push("/integrations");
-              })
-            }
-          >
-            <Workflow className="text-cyan-400" />
-            New workflow
-          </CommandItem>
+          {activeCompanyId && canManageActiveCompany && (
+            <CommandItem
+              value="action create new workflow automation"
+              onSelect={() =>
+                run(() => {
+                  setIntegrationsTab("workflows");
+                  goView("integrations");
+                })
+              }
+            >
+              <Workflow className="text-cyan-400" />
+              New workflow
+            </CommandItem>
+          )}
           <CommandItem
             value="action open approvals inbox review"
             onSelect={() => run(() => setApprovalsOpen(true))}

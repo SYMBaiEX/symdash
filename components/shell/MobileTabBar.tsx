@@ -13,10 +13,12 @@ import { cn } from "@/lib/utils";
 import { useUIStore } from "@/lib/store";
 import type { Id } from "@/convex/_generated/dataModel";
 import { SPRING_SMOOTH } from "@/lib/motion";
+import { canAccessCompanyView } from "@/lib/company-view-access";
 import {
   GLOBAL_DESTINATIONS,
   isAgentManagementDestination,
   isDestinationActive,
+  isServerManagementDestination,
   navIcon,
 } from "@/components/shell/PrimaryNav";
 
@@ -176,11 +178,14 @@ export function MobileTabBar() {
   const manageableCompanies = useQuery(
     api.agentBuilder.listManageableCompanies,
   );
+  const managedCompanies = useQuery(api.roles.listManagedCompanies);
   const companyRole = useQuery(
     api.roles.myRoleSummary,
     companyId ? { companyId } : "skip",
   );
   const canManageAnyAgents = (manageableCompanies?.length ?? 0) > 0;
+  const canManageAnyServer = (managedCompanies?.length ?? 0) > 0;
+  const canManageCompany = companyRole?.canManage ?? false;
   const canManageCompanyAgents = companyRole?.canManageAgents ?? false;
 
   const [moreOpen, setMoreOpen] = useState(false);
@@ -191,10 +196,23 @@ export function MobileTabBar() {
     (destination) =>
       (!destination.adminOnly || isAdmin) &&
       (!isAgentManagementDestination(destination.key) ||
-        canManageAnyAgents),
+        canManageAnyAgents) &&
+      (!isServerManagementDestination(destination.key) ||
+        canManageAnyServer),
   );
   const companyPrimaryViews = PRIMARY_VIEWS.filter(
-    (item) => item.view !== "agents" || canManageCompanyAgents,
+    (item) =>
+      canAccessCompanyView(item.view, {
+        canManage: canManageCompany,
+        canManageAgents: canManageCompanyAgents,
+      }),
+  );
+  const companyOverflowViews = OVERFLOW_VIEWS.filter(
+    (item) =>
+      canAccessCompanyView(item.view, {
+        canManage: canManageCompany,
+        canManageAgents: canManageCompanyAgents,
+      }),
   );
   const globalOverflowActive = globalOverflow.some((d) =>
     isDestinationActive(d.href, pathname),
@@ -202,11 +220,21 @@ export function MobileTabBar() {
 
   function goToView(view: CompanyView) {
     if (!companyId) return;
+    if (
+      !canAccessCompanyView(view, {
+        canManage: canManageCompany,
+        canManageAgents: canManageCompanyAgents,
+      })
+    ) {
+      return;
+    }
     router.push(`/company/${companyId}?view=${view}`);
   }
 
   // An overflow view is currently active → light up "More".
-  const overflowActive = OVERFLOW_VIEWS.some((v) => v.view === currentView);
+  const overflowActive = companyOverflowViews.some(
+    (v) => v.view === currentView,
+  );
 
   return (
     <>
@@ -308,7 +336,7 @@ export function MobileTabBar() {
             </SheetDescription>
           </SheetHeader>
           <div className="grid grid-cols-3 gap-2 px-4 pb-6">
-            {OVERFLOW_VIEWS.map((v) => {
+            {companyOverflowViews.map((v) => {
               const Icon =
                 (Lucide[v.icon] as React.ComponentType<{ className?: string }>) ??
                 Lucide.Circle;

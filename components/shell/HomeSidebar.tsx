@@ -13,6 +13,7 @@ import {
   GLOBAL_DESTINATIONS,
   isAgentManagementDestination,
   isDestinationActive,
+  isServerManagementDestination,
   navIcon,
 } from "@/components/shell/PrimaryNav";
 import { UserArea } from "@/components/shell/UserArea";
@@ -58,7 +59,9 @@ export function HomeSidebar({ className }: { className?: string }) {
   const manageableCompanies = useQuery(
     api.agentBuilder.listManageableCompanies,
   );
+  const managedCompanies = useQuery(api.roles.listManagedCompanies);
   const canManageAnyAgents = (manageableCompanies?.length ?? 0) > 0;
+  const canManageAnyServer = (managedCompanies?.length ?? 0) > 0;
 
   const byKey = React.useMemo(
     () => new Map(GLOBAL_DESTINATIONS.map((d) => [d.key, d])),
@@ -103,6 +106,11 @@ export function HomeSidebar({ className }: { className?: string }) {
               (d) =>
                 !isAgentManagementDestination(d.key) ||
                 canManageAnyAgents,
+            )
+            .filter(
+              (d) =>
+                !isServerManagementDestination(d.key) ||
+                canManageAnyServer,
             );
           if (items.length === 0) return null;
           return (

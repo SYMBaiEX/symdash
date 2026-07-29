@@ -74,8 +74,15 @@ export const AGENT_MANAGEMENT_DESTINATION_KEYS = new Set([
   "agent-builder",
 ]);
 
+/** Destinations that only make sense for an owner/admin-managed server. */
+export const SERVER_MANAGEMENT_DESTINATION_KEYS = new Set(["workflows"]);
+
 export function isAgentManagementDestination(key: string): boolean {
   return AGENT_MANAGEMENT_DESTINATION_KEYS.has(key);
+}
+
+export function isServerManagementDestination(key: string): boolean {
+  return SERVER_MANAGEMENT_DESTINATION_KEYS.has(key);
 }
 
 /** Convenience selectors. */

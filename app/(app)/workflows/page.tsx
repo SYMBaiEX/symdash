@@ -3,12 +3,10 @@
 /**
  * /workflows — the standalone Workflows index.
  *
- * Lists every workflow across the viewer's active workspace company, with a
- * Runs tab for execution history. Resolves the active company from the viewer's
- * activeWorkspaceId + companies list, honoring an explicit ?companyId override —
- * the SAME resolution the Agent Builder route uses (agents/builder/page.tsx).
- * If the workspace has no companies it shows a "create a server" empty state;
- * if there are several and none selected it shows a lightweight company picker.
+ * Lists workflows for servers the viewer owns/administers, with a Runs tab for
+ * execution history. It honors an explicit ?companyId override only when that
+ * server is in the authoritative managed-server list. If none are manageable
+ * it shows an empty state; if several exist it shows a lightweight picker.
  *
  * Opening a workflow card routes to /workflows/[workflowId] (the dedicated
  * builder route) rather than mounting the builder inline, so workflows are
@@ -26,7 +24,7 @@ import { useSearchParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
-import type { Doc, Id } from "@/convex/_generated/dataModel";
+import type { Id } from "@/convex/_generated/dataModel";
 import * as Lucide from "lucide-react";
 import { motion } from "motion/react";
 
@@ -149,8 +147,8 @@ function NoCompany() {
     <div className="flex h-full items-center justify-center p-8">
       <EmptyState
         icon={Lucide.Building2}
-        title="No server yet"
-        description="Workflows live inside a server. Create one to start automating your crew."
+        title="No managed server"
+        description="Only server owners and administrators can manage workflows. Create a server to start automating your crew."
         action={
           <Button asChild className="gap-1.5 rounded-xl font-semibold ring-glow">
             <Link href="/">
@@ -165,7 +163,15 @@ function NoCompany() {
 }
 
 /** Multiple companies, none selected → pick one. */
-function CompanyPicker({ companies }: { companies: Doc<"companies">[] }) {
+function CompanyPicker({
+  companies,
+}: {
+  companies: Array<{
+    _id: Id<"companies">;
+    name: string;
+    goal: string;
+  }>;
+}) {
   const router = useRouter();
   return (
     <div className="flex h-full items-center justify-center p-6">
@@ -231,22 +237,22 @@ function WorkflowsPageInner() {
   const setIntegrationsTab = useUIStore((s) => s.setIntegrationsTab);
   const section: Section = storeTab === "runs" ? "runs" : "workflows";
 
-  const viewer = useQuery(api.users.viewer, {});
-  const workspaceId = viewer?.activeWorkspaceId ?? null;
-  const companies = useQuery(
-    api.companies.list,
-    workspaceId ? { workspaceId } : "skip",
-  );
+  const companies = useQuery(api.roles.listManagedCompanies);
 
   // Resolve the company: explicit param wins, else the only one, else null.
   const resolvedCompanyId = useMemo<Id<"companies"> | null>(() => {
-    if (explicitCompanyId) return explicitCompanyId;
+    if (
+      explicitCompanyId &&
+      companies?.some((company) => company._id === explicitCompanyId)
+    ) {
+      return explicitCompanyId;
+    }
     if (companies && companies.length === 1) return companies[0]._id;
     return null;
   }, [explicitCompanyId, companies]);
 
   // --- Loading prerequisites. ---
-  if (viewer === undefined || (workspaceId && companies === undefined)) {
+  if (companies === undefined) {
     return (
       <WorkflowsShell>
         <WorkflowsPane subtitle="Loading workspace…">
@@ -257,7 +263,7 @@ function WorkflowsPageInner() {
   }
 
   // --- No workspace / no companies. ---
-  const noCompanies = !workspaceId || !companies || companies.length === 0;
+  const noCompanies = companies.length === 0;
   if (noCompanies) {
     return (
       <WorkflowsShell>
