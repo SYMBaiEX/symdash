@@ -14,7 +14,7 @@ An **AI command center, company simulator, and agent-orchestration platform** th
 | Auth | Convex Auth (Password + Anonymous demo) |
 | Local UI state | Zustand |
 | Game layer | Phaser 4 + EasyStar.js pathfinding, procedural swappable assets |
-| AI inference | AI SDK v6 via **Vercel AI Gateway** (`deepseek/deepseek-v4-flash`) — runs inside Convex actions |
+| AI inference | AI SDK v7 through **Vercel AI Gateway** or server-scoped BYOK providers — runs inside Convex actions |
 | Charts / tables / cmd | Recharts, TanStack Table, cmdk, Sonner |
 
 ## Architecture
@@ -26,7 +26,7 @@ game/               Phaser engine, scene, systems (pathfinding, procedural asset
 lib/                Shared pure modules: catalog, types, sprites, store, utils
 convex/             Backend: schema + 18 function modules + AI runtime
   schema.ts         28-table data model
-  ai.ts             generateCompanyPlan · runTask executor · replyToChat
+  ai.ts             planning · task execution · streaming room agent turns
   runtime.ts        internal read loaders for actions
   lib/              ai (gateway), access, worldgen, scoring, planFallback, agentContext
 ```
@@ -35,6 +35,7 @@ convex/             Backend: schema + 18 function modules + AI runtime
 - **CEO agent** drafts a founding plan (charter, roles, starter tasks) which the human approves before anything runs.
 - **Tasks** map to stations; the agent routes there, runs inference, produces an artifact, and earns XP / internal currency based on a reward score. Real money and internal currency are strictly separated.
 - **Approval gates** intercept spend, publishing, customer email, integration connections and other sensitive actions.
+- **Rich chat** keeps Convex as the realtime, authorization, and persistence layer while AI SDK v7 supplies streamed text/reasoning, live tool and approval states, citations, generated files, cancellation, regeneration, and per-run usage metadata across channel, DM, thread, floating, and voice surfaces.
 - **Telemetry + evals** log every action, tool call, cost and outcome — the foundation for later RL-style improvement.
 
 ## Develop

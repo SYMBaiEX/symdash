@@ -30,22 +30,84 @@ export interface FolderLite {
 }
 
 /**
- * An ordered piece of a rich agent turn (AI-Elements shaped). Tool parts carry
- * the call input + result; the agent's prose is a text part. Persisted on
- * `roomMessages.meta.parts` and streamed in live as the tool loop runs.
+ * An ordered piece of a rich agent turn. The contract mirrors AI SDK 7's
+ * UIMessage parts while remaining serializable in Convex:
+ * - text / reasoning stream incrementally
+ * - tools move through input → approval/output/error states
+ * - model and tool sources render as first-class citations
+ * - generated files can be surfaced without being folded into prose
+ *
+ * Older persisted `{ type: "tool" }` rows remain valid, so this is an additive
+ * migration rather than a destructive message rewrite.
  */
 export type MessagePart =
-  | { type: "text"; text: string }
-  | { type: "reasoning"; text: string }
+  | {
+      type: "text";
+      id?: string;
+      text: string;
+      state?: "streaming" | "done";
+    }
+  | {
+      type: "reasoning";
+      id?: string;
+      text: string;
+      state?: "streaming" | "done";
+    }
+  | {
+      type: "source-url";
+      sourceId: string;
+      url: string;
+      title?: string;
+    }
+  | {
+      type: "source-document";
+      sourceId: string;
+      mediaType: string;
+      title: string;
+      filename?: string;
+    }
+  | {
+      type: "file";
+      url: string;
+      mediaType: string;
+      filename?: string;
+    }
   | {
       type: "tool";
+      toolCallId?: string;
+      approvalId?: string;
       toolName: string;
-      state: "input-available" | "output-available" | "output-error";
+      title?: string;
+      state:
+        | "input-streaming"
+        | "input-available"
+        | "approval-requested"
+        | "output-available"
+        | "output-error"
+        | "output-denied";
       input?: unknown;
       output?: unknown;
       errorText?: string;
       taskId?: string | null;
     };
+
+/** Operational metadata for one AI SDK 7 agent run. No prompt or response
+ * content is stored here; it is safe to expose in the message details UI. */
+export interface MessageRun {
+  status: "submitted" | "streaming" | "completed" | "failed" | "aborted";
+  provider?: string;
+  modelId?: string;
+  finishReason?: string;
+  stepCount?: number;
+  inputTokens?: number;
+  outputTokens?: number;
+  totalTokens?: number;
+  reasoningTokens?: number;
+  cacheReadTokens?: number;
+  startedAt?: number;
+  completedAt?: number;
+  errorCode?: string;
+}
 
 /** A message as returned by `api.rooms.listMessages`. */
 export interface LinkEmbed {
@@ -77,6 +139,8 @@ export interface MessageLite {
   taskId: Id<"tasks"> | null;
   /** Rich agent-turn parts (tool calls + reasoning + text); null for plain msgs. */
   parts?: MessagePart[] | null;
+  /** AI SDK 7 run state/usage for rich assistant turns. */
+  run?: MessageRun | null;
   /** Message-interaction layer (reactions/media/reply/edit/pin). Optional so
       callers that don't hydrate them still typecheck. */
   attachments?: ChatAttachment[];

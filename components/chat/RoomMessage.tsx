@@ -2,8 +2,20 @@
 
 import * as React from "react";
 import { motion, useReducedMotion } from "motion/react";
-import { Pin, Ban, MessagesSquare, Forward } from "lucide-react";
+import { useMutation } from "convex/react";
+import {
+  Pin,
+  Ban,
+  MessagesSquare,
+  Forward,
+  Info,
+  RotateCcw,
+  Square,
+  Loader2,
+} from "lucide-react";
+import { toast } from "sonner";
 import { cn } from "@/lib/utils";
+import { api } from "@/convex/_generated/api";
 import {
   agentHue,
   userHue,
@@ -357,6 +369,10 @@ export const RoomMessage = React.memo(function RoomMessage({
                   <MessageParts parts={toolParts} pending={message.pending} />
                 </div>
               )}
+
+              {isAgent && !ambient && (message.run || message.pending) && (
+                <AgentRunFooter message={message} />
+              )}
             </div>
 
             {showActions && (
@@ -397,6 +413,152 @@ export const RoomMessage = React.memo(function RoomMessage({
     </motion.div>
   );
 });
+
+function AgentRunFooter({ message }: { message: MessageLite }) {
+  const stopReply = useMutation(api.rooms.stopAgentReply);
+  const retryReply = useMutation(api.rooms.retryAgentReply);
+  const [busy, setBusy] = React.useState<"stop" | "retry" | null>(null);
+  const run = message.run;
+  const status = message.pending ? "streaming" : (run?.status ?? "completed");
+  const statusLabel =
+    status === "submitted" || status === "streaming"
+      ? "Working"
+      : status === "failed"
+        ? "Failed"
+        : status === "aborted"
+          ? "Stopped"
+          : "Completed";
+  const modelLabel = run?.modelId?.split("/").at(-1);
+
+  const stop = async () => {
+    setBusy("stop");
+    try {
+      await stopReply({ messageId: message.id });
+    } catch {
+      toast.error("Couldn't stop that response.");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const retry = async () => {
+    setBusy("retry");
+    try {
+      await retryReply({ messageId: message.id });
+      toast.success("Regenerating response…");
+    } catch (error) {
+      const detail = String((error as Error)?.message ?? "");
+      toast.error(
+        detail.includes("original prompt")
+          ? "The original prompt is no longer available."
+          : "Couldn't regenerate that response.",
+      );
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  return (
+    <div className="flex max-w-full flex-wrap items-center gap-1.5 px-1 text-[10px] text-muted-foreground">
+      <span
+        className={cn(
+          "inline-flex items-center gap-1 font-medium",
+          status === "failed" && "text-destructive",
+          status === "aborted" && "text-amber-300",
+          status === "completed" && "text-primary/80",
+        )}
+      >
+        {(status === "submitted" || status === "streaming") && (
+          <Loader2 className="size-3 animate-spin" aria-hidden />
+        )}
+        {statusLabel}
+      </span>
+      {modelLabel && (
+        <>
+          <span aria-hidden>·</span>
+          <span className="max-w-36 truncate">{modelLabel}</span>
+        </>
+      )}
+      {(run?.stepCount ?? 0) > 1 && (
+        <>
+          <span aria-hidden>·</span>
+          <span>{run!.stepCount} steps</span>
+        </>
+      )}
+      {run && (
+        <details className="group/run relative">
+          <summary
+            aria-label="AI run details"
+            className="flex size-5 cursor-pointer list-none items-center justify-center rounded-md transition-colors hover:bg-muted/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden"
+          >
+            <Info className="size-3.5" aria-hidden />
+          </summary>
+          <div className="glass-panel absolute bottom-[calc(100%+6px)] left-0 z-30 w-56 rounded-xl p-3 text-[11px] shadow-xl shadow-black/30">
+            <p className="mb-2 font-semibold text-foreground">AI run details</p>
+            <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
+              <dt>Provider</dt>
+              <dd className="truncate text-right text-foreground/85">
+                {run.provider ?? "—"}
+              </dd>
+              <dt>Model</dt>
+              <dd className="truncate text-right text-foreground/85">
+                {run.modelId ?? "—"}
+              </dd>
+              <dt>Finish</dt>
+              <dd className="text-right text-foreground/85">
+                {run.finishReason ?? status}
+              </dd>
+              <dt>Tokens</dt>
+              <dd className="text-right tabular-nums text-foreground/85">
+                {run.totalTokens?.toLocaleString() ?? "—"}
+              </dd>
+              {(run.reasoningTokens ?? 0) > 0 && (
+                <>
+                  <dt>Reasoning</dt>
+                  <dd className="text-right tabular-nums text-foreground/85">
+                    {run.reasoningTokens!.toLocaleString()}
+                  </dd>
+                </>
+              )}
+              {(run.cacheReadTokens ?? 0) > 0 && (
+                <>
+                  <dt>Cache read</dt>
+                  <dd className="text-right tabular-nums text-foreground/85">
+                    {run.cacheReadTokens!.toLocaleString()}
+                  </dd>
+                </>
+              )}
+            </dl>
+          </div>
+        </details>
+      )}
+      {message.pending ? (
+        <button
+          type="button"
+          onClick={() => void stop()}
+          disabled={busy !== null}
+          className="ml-0.5 inline-flex h-6 items-center gap-1 rounded-md px-1.5 font-medium text-foreground/75 transition-colors hover:bg-muted/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+        >
+          <Square className="size-2.5 fill-current" aria-hidden />
+          Stop
+        </button>
+      ) : (
+        <button
+          type="button"
+          onClick={() => void retry()}
+          disabled={busy !== null}
+          className="ml-0.5 inline-flex h-6 items-center gap-1 rounded-md px-1.5 font-medium text-foreground/75 transition-colors hover:bg-muted/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+        >
+          <RotateCcw
+            className={cn("size-3", busy === "retry" && "animate-spin")}
+            aria-hidden
+          />
+          Regenerate
+        </button>
+      )}
+    </div>
+  );
+}
 
 /** Open-Graph link preview card. */
 function LinkEmbedCard({ embed }: { embed: LinkEmbed }) {

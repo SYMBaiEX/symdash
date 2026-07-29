@@ -16,6 +16,7 @@ import {
   useAttachmentUploads,
   AttachButton,
   AttachmentTray,
+  type AttachmentMeta,
 } from "./AttachmentUploader";
 import { useChatDraft } from "@/hooks/use-chat-draft";
 
@@ -37,6 +38,11 @@ export function ChatComposer({
   autoFocus = false,
   replyTo = null,
   onClearReply,
+  onSend,
+  draftSurface = "room",
+  draftId,
+  showTyping = true,
+  allowGif = true,
 }: {
   roomId: Id<"chatRooms"> | null;
   agents: AgentMentionLite[];
@@ -45,14 +51,24 @@ export function ChatComposer({
   /** When set, the composer shows a reply banner and quotes this message. */
   replyTo?: ComposerReplyTarget | null;
   onClearReply?: () => void;
+  /** Optional transport override for room-adjacent surfaces such as threads. */
+  onSend?: (message: {
+    content: string;
+    attachments: AttachmentMeta[];
+    replyToMessageId?: Id<"roomMessages">;
+  }) => Promise<unknown>;
+  draftSurface?: "room" | "thread";
+  draftId?: string;
+  showTyping?: boolean;
+  allowGif?: boolean;
 }) {
   const send = useMutation(api.rooms.send);
   const typing = useTypingPing("room", roomId ?? "");
   const uploads = useAttachmentUploads();
   const reduceMotion = useReducedMotion();
   const [value, setValue] = useChatDraft(
-    "room",
-    roomId ? String(roomId) : null,
+    draftSurface,
+    draftId ?? (roomId ? String(roomId) : null),
   );
   const [sending, setSending] = React.useState(false);
   const [mentionQuery, setMentionQuery] = React.useState<string | null>(null);
@@ -126,12 +142,16 @@ export function ChatComposer({
     setMentionQuery(null);
     const replyToMessageId = replyTo?.id;
     try {
-      await send({
-        roomId,
-        content,
-        ...(attachments.length ? { attachments } : {}),
-        ...(replyToMessageId ? { replyToMessageId } : {}),
-      });
+      if (onSend) {
+        await onSend({ content, attachments, replyToMessageId });
+      } else {
+        await send({
+          roomId,
+          content,
+          ...(attachments.length ? { attachments } : {}),
+          ...(replyToMessageId ? { replyToMessageId } : {}),
+        });
+      }
       uploads.clear();
       onClearReply?.();
       typing.clear();
@@ -153,7 +173,18 @@ export function ChatComposer({
       setSending(false);
       requestAnimationFrame(() => taRef.current?.focus());
     }
-  }, [value, uploads, roomId, sending, send, typing, replyTo, onClearReply, setValue]);
+  }, [
+    value,
+    uploads,
+    roomId,
+    sending,
+    onSend,
+    send,
+    typing,
+    replyTo,
+    onClearReply,
+    setValue,
+  ]);
 
   const sendGif = React.useCallback(
     (url: string) => {
@@ -259,7 +290,7 @@ export function ChatComposer({
         )}
       </AnimatePresence>
 
-      {roomId && (
+      {roomId && showTyping && (
         <div className="px-1 pb-1">
           <TypingIndicator surface="room" surfaceId={roomId} />
         </div>
@@ -296,17 +327,19 @@ export function ChatComposer({
         }}
       >
         <AttachButton onFiles={uploads.addFiles} disabled={disabled || sending} />
-        <GifPicker onPick={sendGif}>
-          <button
-            type="button"
-            disabled={disabled || sending}
-            aria-label="Send a GIF"
-            title="GIF"
-            className="flex h-9 shrink-0 items-center rounded-lg px-2 text-[11px] font-bold tracking-wide text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
-          >
-            GIF
-          </button>
-        </GifPicker>
+        {allowGif && !onSend && (
+          <GifPicker onPick={sendGif}>
+            <button
+              type="button"
+              disabled={disabled || sending}
+              aria-label="Send a GIF"
+              title="GIF"
+              className="flex h-9 shrink-0 items-center rounded-lg px-2 text-[11px] font-bold tracking-wide text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+            >
+              GIF
+            </button>
+          </GifPicker>
+        )}
         <label className="sr-only" htmlFor="chat-composer-input">
           Message the crew
         </label>
@@ -325,7 +358,7 @@ export function ChatComposer({
           onChange={(e) => {
             setValue(e.target.value);
             updateMentionState(e.target.value, e.target.selectionStart ?? 0);
-            if (roomId && e.target.value.trim()) typing.ping();
+            if (roomId && showTyping && e.target.value.trim()) typing.ping();
           }}
           onKeyDown={onKeyDown}
           onPaste={(e) => {

@@ -2,8 +2,14 @@ import { query, mutation } from "./_generated/server";
 import type { QueryCtx } from "./_generated/server";
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
+import { internal } from "./_generated/api";
 import { tryCompany, now } from "./lib/access";
-import { viewerCanAccessChannel } from "./rooms";
+import {
+  agentCanAccessChannel,
+  parseMentions,
+  viewerCanAccessChannel,
+} from "./rooms";
+import { messageAttachments } from "./schema";
 import {
   reactionView,
   resolveAttachments,
@@ -170,6 +176,7 @@ export const listThreadMessages = query({
       .withIndex("by_thread", (q) => q.eq("threadId", args.threadId))
       .order("asc")
       .take(200);
+    const rowById = new Map(rows.map((row) => [String(row._id), row]));
 
     return await Promise.all(
       rows.map(async (m) => {
@@ -179,6 +186,12 @@ export const listThreadMessages = query({
           !!m.authorUserId &&
           m.authorUserId === viewerId;
         const deleted = m.deletedAt != null;
+        const replyParent = m.replyToMessageId
+          ? rowById.get(String(m.replyToMessageId))
+          : undefined;
+        const replyAuthor = replyParent
+          ? await authorCard(ctx, replyParent, viewerId)
+          : null;
         return {
           id: m._id,
           authorType: m.authorType,
@@ -193,10 +206,29 @@ export const listThreadMessages = query({
           kind: m.kind,
           pending: m.pending ?? false,
           taskId: m.taskId ?? null,
-          parts: null,
+          parts: deleted
+            ? null
+            : (((m.meta as { parts?: unknown[] } | undefined)?.parts as
+                | unknown[]
+                | undefined) ?? null),
+          run: deleted
+            ? null
+            : ((m.meta as { run?: Record<string, unknown> } | undefined)?.run ??
+              null),
           attachments: deleted ? [] : await resolveAttachments(ctx, m.attachments),
           reactions: deleted ? [] : reactionView(m.reactions, viewerId),
-          replyTo: null,
+          replyTo: replyParent
+            ? {
+                id: replyParent._id,
+                authorName: replyAuthor?.authorName ?? "User",
+                preview: previewText(
+                  replyParent.content,
+                  replyParent.attachments?.length ?? 0,
+                  replyParent.deletedAt != null,
+                ),
+                deleted: replyParent.deletedAt != null,
+              }
+            : null,
           editedAt: m.editedAt ?? null,
           deleted,
           pinned: m.pinnedAt != null,
@@ -214,7 +246,12 @@ export const listThreadMessages = query({
 // ---------------------------------------------------------------------------
 
 export const sendThreadMessage = mutation({
-  args: { threadId: v.id("roomThreads"), content: v.string() },
+  args: {
+    threadId: v.id("roomThreads"),
+    content: v.string(),
+    attachments: v.optional(messageAttachments),
+    replyToMessageId: v.optional(v.id("roomMessages")),
+  },
   handler: async (ctx, args): Promise<{ messageId: Id<"roomMessages"> | null }> => {
     const thread = await ctx.db.get(args.threadId);
     if (!thread) throw new Error("Thread not found");
@@ -225,7 +262,29 @@ export const sendThreadMessage = mutation({
       throw new Error("No access to this thread");
     }
     const content = args.content.trim();
-    if (!content) return { messageId: null };
+    const attachments = args.attachments ?? [];
+    if (!content && attachments.length === 0) return { messageId: null };
+
+    let replyToMessageId: Id<"roomMessages"> | undefined;
+    if (args.replyToMessageId) {
+      const parent = await ctx.db.get(args.replyToMessageId);
+      if (
+        parent &&
+        String(parent.threadId ?? "") === String(args.threadId)
+      ) {
+        replyToMessageId = parent._id;
+      }
+    }
+
+    const agents = await ctx.db
+      .query("agents")
+      .withIndex("by_company", (q) => q.eq("companyId", thread.companyId))
+      .collect();
+    const mentioned = parseMentions(content, agents);
+    const routed: Id<"agents">[] = [];
+    for (const agentId of mentioned) {
+      if (await agentCanAccessChannel(ctx, room, agentId)) routed.push(agentId);
+    }
 
     const ts = now();
     const messageId = await ctx.db.insert("roomMessages", {
@@ -235,8 +294,10 @@ export const sendThreadMessage = mutation({
       authorType: "user",
       authorUserId: access.userId,
       content,
-      mentions: [],
-      routedToAgentIds: [],
+      ...(attachments.length ? { attachments } : {}),
+      ...(replyToMessageId ? { replyToMessageId } : {}),
+      mentions: mentioned,
+      routedToAgentIds: routed,
       kind: "text",
       createdAt: ts,
     });
@@ -244,6 +305,25 @@ export const sendThreadMessage = mutation({
       messageCount: thread.messageCount + 1,
       lastMessageAt: ts,
     });
+
+    const urlMatch = content.match(/(https?:\/\/[^\s<>"']+)/i);
+    if (urlMatch) {
+      await ctx.scheduler.runAfter(0, internal.embeds.fetchLinkPreview, {
+        messageId,
+        url: urlMatch[1],
+      });
+    }
+
+    let delay = 250;
+    for (const agentId of routed) {
+      await ctx.scheduler.runAfter(delay, internal.ai.replyInRoom, {
+        roomId: thread.roomId,
+        agentId,
+        triggerMessageId: messageId,
+        allowDelegation: false,
+      });
+      delay += 1_200;
+    }
     return { messageId };
   },
 });

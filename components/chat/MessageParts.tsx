@@ -17,6 +17,10 @@ import {
   ArrowUpRight,
   Sparkles,
   Loader2,
+  ExternalLink,
+  FileText,
+  ShieldAlert,
+  Search,
   type LucideIcon,
 } from "lucide-react";
 
@@ -107,7 +111,31 @@ export function MessageParts({
   parts: MessagePart[];
   pending?: boolean;
 }) {
-  const segments = React.useMemo(() => buildSegments(parts), [parts]);
+  const sources = React.useMemo(
+    () =>
+      parts.filter(
+        (
+          part,
+        ): part is Extract<
+          MessagePart,
+          { type: "source-url" | "source-document" }
+        > =>
+          part.type === "source-url" || part.type === "source-document",
+      ),
+    [parts],
+  );
+  const renderParts = React.useMemo(
+    () =>
+      parts.filter(
+        (part) =>
+          part.type !== "source-url" && part.type !== "source-document",
+      ),
+    [parts],
+  );
+  const segments = React.useMemo(
+    () => buildSegments(renderParts),
+    [renderParts],
+  );
   // The agent is still working, so the final tool run may still be growing —
   // surface a live "running" state on the last group only.
   const lastGroupIdx = segments.reduce(
@@ -136,9 +164,25 @@ export function MessageParts({
           ) : null;
         }
         if (part.type === "reasoning") {
-          return <ReasoningPart key={i} text={part.text} />;
+          return (
+            <ReasoningPart
+              key={i}
+              text={part.text}
+              streaming={part.state === "streaming"}
+            />
+          );
+        }
+        if (part.type === "file") {
+          return <GeneratedFilePart key={i} part={part} />;
+        }
+        // Sources are rendered together after the ordered activity parts.
+        if (part.type === "source-url" || part.type === "source-document") {
+          return null;
         }
         // tool
+        if (part.state === "approval-requested") {
+          return <ApprovalPart key={i} part={part} />;
+        }
         if (part.toolName === "create_task" && !part.errorText) {
           return <TaskPart key={i} part={part} />;
         }
@@ -147,6 +191,7 @@ export function MessageParts({
         }
         return <ToolPart key={i} part={part} />;
       })}
+      {sources.length > 0 && <SourcesPart sources={sources} />}
     </div>
   );
 }
@@ -350,7 +395,12 @@ function ToolPart({
   const [open, setOpen] = React.useState(false);
   const meta = TOOL_META[part.toolName] ?? { icon: Wrench, label: part.toolName };
   const Icon = meta.icon;
-  const isError = part.state === "output-error" || !!part.errorText;
+  const isRunning =
+    part.state === "input-streaming" || part.state === "input-available";
+  const isError =
+    part.state === "output-error" ||
+    part.state === "output-denied" ||
+    !!part.errorText;
 
   return (
     <div
@@ -369,11 +419,22 @@ function ToolPart({
         aria-expanded={open}
         className="flex w-full items-center gap-2 px-3 py-2 text-left transition-colors hover:bg-muted/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
-        <Icon className="size-4 shrink-0 text-muted-foreground/80" aria-hidden />
+        {isRunning ? (
+          <Loader2
+            className="size-4 shrink-0 animate-spin text-primary/80"
+            aria-hidden
+          />
+        ) : (
+          <Icon className="size-4 shrink-0 text-muted-foreground/80" aria-hidden />
+        )}
         <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-foreground/90">
-          {meta.label}
+          {part.title ?? meta.label}
         </span>
-        {isError ? (
+        {isRunning ? (
+          <span className="shrink-0 text-[11px] text-muted-foreground">
+            running…
+          </span>
+        ) : isError ? (
           <span className="flex shrink-0 items-center gap-1 text-[11px] text-destructive">
             <AlertTriangle className="size-3.5" /> error
           </span>
@@ -395,9 +456,9 @@ function ToolPart({
           <JsonBlock label="Input" value={part.input} />
           {isError ? (
             <JsonBlock label="Error" value={part.errorText} tone="error" />
-          ) : (
+          ) : part.state === "output-available" ? (
             <JsonBlock label="Result" value={part.output} />
-          )}
+          ) : null}
         </div>
       )}
     </div>
@@ -437,8 +498,14 @@ function JsonBlock({
 // ReasoningPart — a collapsible "thinking" block.
 // ---------------------------------------------------------------------------
 
-function ReasoningPart({ text }: { text: string }) {
-  const [open, setOpen] = React.useState(false);
+function ReasoningPart({
+  text,
+  streaming = false,
+}: {
+  text: string;
+  streaming?: boolean;
+}) {
+  const [open, setOpen] = React.useState(streaming);
   if (!text.trim()) return null;
   return (
     <div className="glass-inset overflow-hidden rounded-xl">
@@ -448,8 +515,14 @@ function ReasoningPart({ text }: { text: string }) {
         aria-expanded={open}
         className="flex w-full items-center gap-2 px-3 py-2 text-left text-[13px] text-muted-foreground transition-colors hover:bg-muted/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
-        <Brain className="size-4 shrink-0 text-muted-foreground/70" aria-hidden />
-        <span className="min-w-0 flex-1">Reasoning</span>
+        {streaming ? (
+          <Loader2 className="size-4 shrink-0 animate-spin text-primary/75" aria-hidden />
+        ) : (
+          <Brain className="size-4 shrink-0 text-muted-foreground/70" aria-hidden />
+        )}
+        <span className="min-w-0 flex-1">
+          {streaming ? "Thinking…" : "Reasoning"}
+        </span>
         <ChevronRight
           className={cn(
             "size-4 shrink-0 transition-transform",
@@ -464,6 +537,150 @@ function ReasoningPart({ text }: { text: string }) {
         </p>
       )}
     </div>
+  );
+}
+
+function ApprovalPart({
+  part,
+}: {
+  part: Extract<MessagePart, { type: "tool" }>;
+}) {
+  const output = (part.output ?? {}) as {
+    message?: string;
+    approvalId?: string;
+  };
+  return (
+    <div className="glass-inset flex w-full max-w-md items-start gap-2.5 rounded-xl border border-amber-400/20 px-3 py-2.5">
+      <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-lg bg-amber-400/10 text-amber-300 ring-1 ring-amber-300/25">
+        <ShieldAlert className="size-4" aria-hidden />
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className="text-sm font-medium text-foreground">Approval required</p>
+        <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
+          {output.message ??
+            `${part.title ?? TOOL_META[part.toolName]?.label ?? part.toolName} is waiting for an owner or admin.`}
+        </p>
+      </div>
+      <Link
+        href="/approvals"
+        className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-amber-400/10 px-2 py-1.5 text-xs font-semibold text-amber-200 transition-colors hover:bg-amber-400/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        Review
+        <ArrowUpRight className="size-3" />
+      </Link>
+    </div>
+  );
+}
+
+function SourcesPart({
+  sources,
+}: {
+  sources: Array<
+    Extract<MessagePart, { type: "source-url" | "source-document" }>
+  >;
+}) {
+  const [open, setOpen] = React.useState(false);
+  return (
+    <div className="glass-inset w-full max-w-md overflow-hidden rounded-xl">
+      <button
+        type="button"
+        onClick={() => setOpen((value) => !value)}
+        aria-expanded={open}
+        className="flex w-full items-center gap-2 px-3 py-2 text-left transition-colors hover:bg-muted/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        <Search className="size-4 shrink-0 text-primary/80" aria-hidden />
+        <span className="min-w-0 flex-1 text-[13px] font-medium text-foreground/90">
+          {sources.length} {sources.length === 1 ? "source" : "sources"}
+        </span>
+        <ChevronRight
+          className={cn(
+            "size-4 text-muted-foreground transition-transform",
+            open && "rotate-90",
+          )}
+          aria-hidden
+        />
+      </button>
+      {open && (
+        <ol className="space-y-1 border-t border-border/50 p-2">
+          {sources.map((source, index) => {
+            if (source.type === "source-url") {
+              let host = source.url;
+              try {
+                host = new URL(source.url).hostname.replace(/^www\./, "");
+              } catch {
+                // Keep the URL as the fallback label.
+              }
+              return (
+                <li key={`${source.sourceId}:${index}`}>
+                  <a
+                    href={source.url}
+                    target="_blank"
+                    rel="noopener noreferrer nofollow"
+                    className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-xs transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <span className="flex size-5 shrink-0 items-center justify-center rounded-md bg-primary/10 text-[10px] font-semibold text-primary">
+                      {index + 1}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate font-medium text-foreground/90">
+                        {source.title ?? host}
+                      </span>
+                      <span className="block truncate text-[10px] text-muted-foreground">
+                        {host}
+                      </span>
+                    </span>
+                    <ExternalLink className="size-3.5 shrink-0 text-muted-foreground" />
+                  </a>
+                </li>
+              );
+            }
+            return (
+              <li
+                key={`${source.sourceId}:${index}`}
+                className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-xs"
+              >
+                <FileText className="size-4 shrink-0 text-muted-foreground" />
+                <span className="min-w-0 flex-1 truncate text-foreground/90">
+                  {source.title || source.filename || "Document"}
+                </span>
+              </li>
+            );
+          })}
+        </ol>
+      )}
+    </div>
+  );
+}
+
+function GeneratedFilePart({
+  part,
+}: {
+  part: Extract<MessagePart, { type: "file" }>;
+}) {
+  const isImage = part.mediaType.startsWith("image/");
+  if (isImage) {
+    return (
+      // eslint-disable-next-line @next/next/no-img-element
+      <img
+        src={part.url}
+        alt={part.filename ?? "Generated image"}
+        className="max-h-72 max-w-full rounded-xl object-contain ring-1 ring-border/50"
+      />
+    );
+  }
+  return (
+    <a
+      href={part.url}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="glass-inset flex max-w-sm items-center gap-2.5 rounded-xl px-3 py-2 text-sm transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      <FileText className="size-5 shrink-0 text-primary/80" aria-hidden />
+      <span className="min-w-0 flex-1 truncate">
+        {part.filename ?? "Generated file"}
+      </span>
+      <ExternalLink className="size-3.5 shrink-0 text-muted-foreground" />
+    </a>
   );
 }
 

@@ -39,6 +39,8 @@ export function AgentDmTranscript({
   accentColor,
   companyName,
   onBack,
+  showBackOnDesktop = false,
+  backLabel = "Back to messages",
 }: {
   roomId: Id<"chatRooms">;
   companyId: Id<"companies">;
@@ -51,6 +53,8 @@ export function AgentDmTranscript({
   accentColor: string | null;
   companyName: string | null;
   onBack: () => void;
+  showBackOnDesktop?: boolean;
+  backLabel?: string;
 }) {
   const [limit, setLimit] = React.useState(120);
   // Reset limit when conversation changes so we don't carry a large limit to a new DM.
@@ -117,8 +121,11 @@ export function AgentDmTranscript({
         <button
           type="button"
           onClick={onBack}
-          aria-label="Back to messages"
-          className="tactile flex size-9 items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:hidden"
+          aria-label={backLabel}
+          className={cn(
+            "tactile flex size-9 items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+            !showBackOnDesktop && "sm:hidden",
+          )}
         >
           <ChevronLeft className="size-5" />
         </button>

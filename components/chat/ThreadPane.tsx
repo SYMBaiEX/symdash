@@ -10,21 +10,20 @@
 
 import * as React from "react";
 import { useQuery, useMutation } from "convex/react";
-import { ChevronDown, MessagesSquare, SendHorizonal, Hash } from "lucide-react";
+import { ChevronDown, MessagesSquare, Hash } from "lucide-react";
 import { useReducedMotion } from "motion/react";
-import { toast } from "sonner";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
-import type { MessageLite } from "./types";
+import type { AgentMentionLite, MessageLite } from "./types";
 import { RoomMessage } from "./RoomMessage";
 import { useRoomChat } from "./useRoomChat";
+import { ChatComposer } from "./ChatComposer";
 import {
   Sheet,
   SheetContent,
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
-import { useChatDraft } from "@/hooks/use-chat-draft";
 import { useStickyScroll } from "@/hooks/use-sticky-scroll";
 
 export function ThreadPane({
@@ -48,12 +47,20 @@ export function ThreadPane({
   ) as MessageLite[] | undefined;
   const send = useMutation(api.threads.sendThreadMessage);
   const chat = useRoomChat(canManageMessages);
-
-  const [draft, setDraft] = useChatDraft(
-    "thread",
-    threadId ? String(threadId) : null,
+  const crew = useQuery(
+    api.world.agentViews,
+    thread?.companyId ? { companyId: thread.companyId } : "skip",
   );
-  const [sending, setSending] = React.useState(false);
+  const mentionAgents: AgentMentionLite[] = React.useMemo(
+    () =>
+      (crew ?? []).map((agent) => ({
+        id: agent.id as Id<"agents">,
+        name: agent.name,
+        roleKey: agent.roleKey,
+        isCeo: agent.isCeo,
+      })),
+    [crew],
+  );
   const count = messages?.length ?? 0;
   const {
     setScrollRef,
@@ -62,20 +69,26 @@ export function ThreadPane({
     scrollToBottom,
   } = useStickyScroll(count, threadId);
 
-  const submit = async () => {
-    const content = draft.trim();
-    if (!content || !threadId) return;
-    setSending(true);
-    setDraft("");
-    try {
-      await send({ threadId, content });
-    } catch {
-      toast.error("Couldn't send.");
-      setDraft(content);
-    } finally {
-      setSending(false);
-    }
-  };
+  const sendThreadMessage = React.useCallback(
+    async ({
+      content,
+      attachments,
+      replyToMessageId,
+    }: {
+      content: string;
+      attachments: Parameters<typeof send>[0]["attachments"];
+      replyToMessageId?: Id<"roomMessages">;
+    }) => {
+      if (!threadId) return;
+      await send({
+        threadId,
+        content,
+        ...(attachments?.length ? { attachments } : {}),
+        ...(replyToMessageId ? { replyToMessageId } : {}),
+      });
+    },
+    [send, threadId],
+  );
 
   return (
     <Sheet open={open} onOpenChange={(o) => !o && onClose()}>
@@ -169,39 +182,18 @@ export function ThreadPane({
 
         {/* Composer */}
         <div className="shrink-0 border-t border-border/60 p-3">
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              void submit();
-            }}
-            className="flex items-end gap-2"
-          >
-            <textarea
-              value={draft}
-              autoCapitalize="sentences"
-              autoCorrect="on"
-              enterKeyHint="send"
-              spellCheck
-              onChange={(e) => setDraft(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && !e.shiftKey) {
-                  e.preventDefault();
-                  void submit();
-                }
-              }}
-              rows={1}
-              placeholder="Reply to thread…"
-              className="glass-inset max-h-32 min-h-10 w-full resize-none rounded-xl border-0 px-3 py-2.5 text-sm outline-none placeholder:text-muted-foreground/60 focus-visible:ring-2 focus-visible:ring-ring"
-            />
-            <button
-              type="submit"
-              disabled={sending || !draft.trim()}
-              aria-label="Send reply"
-              className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary/15 text-primary transition-colors hover:bg-primary/25 disabled:opacity-50"
-            >
-              <SendHorizonal className="size-4" aria-hidden />
-            </button>
-          </form>
+          <ChatComposer
+            roomId={thread?.roomId ?? null}
+            agents={mentionAgents}
+            placeholder="Reply…  @mention an agent"
+            replyTo={chat.reply}
+            onClearReply={() => chat.setReply(null)}
+            onSend={sendThreadMessage}
+            draftSurface="thread"
+            draftId={threadId ? String(threadId) : undefined}
+            showTyping={false}
+            allowGif={false}
+          />
         </div>
       </SheetContent>
     </Sheet>
