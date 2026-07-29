@@ -61,6 +61,19 @@ final class AppModel: ObservableObject {
         open(url)
     }
 
+    func handleNotificationRoute(_ route: String?) {
+        let safeRoute = URLPolicy.notificationDestination(route)
+        open(URL(string: "symdash://\(safeRoute.dropFirst())")!)
+    }
+
+    func deliverNativeNotificationState(_ state: NativeNotificationState) {
+        guard let data = try? JSONEncoder().encode(state),
+              let json = String(data: data, encoding: .utf8) else { return }
+        webView?.evaluateJavaScript(
+            "window.dispatchEvent(new CustomEvent('symdash:native-notifications',{detail:\(json)}));"
+        )
+    }
+
     func openInBrowser() {
         UIApplication.shared.open(currentURL)
     }

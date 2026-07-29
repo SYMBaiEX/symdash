@@ -9,6 +9,9 @@ interface SymDashIOSBridge {
     readonly text?: string;
     readonly url?: string;
   }): void;
+  requestNotifications(): void;
+  notificationStatus(): void;
+  disableNotifications(): void;
   onAuthCallback(
     listener: (payload: {
       readonly code: string | null;

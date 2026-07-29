@@ -11,7 +11,7 @@
  * default to all-on.
  */
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import * as Lucide from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { useAction, useMutation, useQuery } from "convex/react";
@@ -67,11 +67,37 @@ function PushCard() {
     usePushSubscription();
   const sendTest = useAction(api.push.sendTest);
   const devices = useQuery(api.push.listMine);
+  const nativeDevices = useQuery(api.apns.listMine);
+  const unregisterNativeDevice = useMutation(api.apns.unregisterByDevice);
   const [testing, setTesting] = useState(false);
+  const [nativeDeviceId, setNativeDeviceId] = useState<string | null>(null);
 
-  const iosNeedsInstall = isIOS() && !isStandalone();
+  const nativeIOS = typeof window !== "undefined" && window.symdashIOS?.isIOS;
+  const iosNeedsInstall = isIOS() && !isStandalone() && !nativeIOS;
+  const nativeSubscribed = nativeIOS && (nativeDevices?.some((device) => device.deviceId === nativeDeviceId) ?? false);
+
+  useEffect(() => {
+    if (!nativeIOS) return;
+    const listener = (event: Event) => {
+      const detail = (event as CustomEvent<{ deviceId?: string }>).detail;
+      if (detail?.deviceId) setNativeDeviceId(detail.deviceId);
+    };
+    window.addEventListener("symdash:native-notifications", listener);
+    window.symdashIOS?.notificationStatus();
+    return () => window.removeEventListener("symdash:native-notifications", listener);
+  }, [nativeIOS]);
 
   const onToggle = async () => {
+    if (nativeIOS) {
+      if (nativeSubscribed && nativeDeviceId) {
+        await unregisterNativeDevice({ deviceId: nativeDeviceId });
+        window.symdashIOS?.disableNotifications();
+        toast.success("Native notifications turned off");
+      } else {
+        window.symdashIOS?.requestNotifications();
+      }
+      return;
+    }
     if (subscribed) {
       const res = await unsubscribe();
       if (res.ok) toast.success("Push notifications turned off");
@@ -122,7 +148,7 @@ function PushCard() {
     );
   }
 
-  if (!supported) {
+  if (!nativeIOS && !supported) {
     return (
       <ComingSoon
         icon={Lucide.BellOff}
@@ -132,34 +158,36 @@ function PushCard() {
     );
   }
 
-  const deviceCount = devices?.length ?? 0;
+  const deviceCount = nativeIOS ? (nativeDevices?.length ?? 0) : (devices?.length ?? 0);
+  const isSubscribed = nativeIOS ? nativeSubscribed : subscribed;
+  const currentPermission = nativeIOS ? (nativeSubscribed ? "granted" : "default") : permission;
 
   return (
     <SettingsRow
-      icon={subscribed ? Lucide.BellRing : Lucide.Bell}
-      tone={subscribed ? "primary" : "muted"}
+      icon={isSubscribed ? Lucide.BellRing : Lucide.Bell}
+      tone={isSubscribed ? "primary" : "muted"}
       title={
         <span className="flex items-center gap-2">
-          Push notifications
-          {subscribed ? (
+          {nativeIOS ? "Native notifications" : "Push notifications"}
+          {isSubscribed ? (
             <SettingsPill tone="success">On</SettingsPill>
-          ) : permission === "denied" ? (
+          ) : currentPermission === "denied" ? (
             <SettingsPill tone="primary">Blocked</SettingsPill>
           ) : null}
         </span>
       }
       blurb={
-        subscribed
+        isSubscribed
           ? deviceCount > 0
             ? `Active on ${deviceCount} device${deviceCount === 1 ? "" : "s"}.`
             : "Active on this device."
-          : permission === "denied"
+          : currentPermission === "denied"
             ? "Blocked — re-enable notifications for this site in your browser."
-            : "Get approval, mention & task alerts even when SYMDash is closed."
+          : "Get approval, mention & task alerts even when SYMDash is closed."
       }
       trailing={
         <div className="flex items-center gap-2">
-          {subscribed && (
+          {isSubscribed && !nativeIOS && (
             <Button
               variant="outline"
               size="sm"
@@ -175,13 +203,13 @@ function PushCard() {
             </Button>
           )}
           <Button
-            variant={subscribed ? "ghost" : "default"}
+            variant={isSubscribed ? "ghost" : "default"}
             size="sm"
             onClick={onToggle}
-            disabled={busy || permission === "denied"}
+            disabled={busy || currentPermission === "denied"}
           >
             {busy && <Lucide.Loader2 className="animate-spin" />}
-            {subscribed ? "Turn off" : "Enable"}
+            {isSubscribed ? "Turn off" : "Enable"}
           </Button>
         </div>
       }

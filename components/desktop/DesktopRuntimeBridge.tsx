@@ -3,7 +3,7 @@
 import { useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { useAuthActions } from "@convex-dev/auth/react";
-import { useQuery } from "convex/react";
+import { useMutation, useQuery } from "convex/react";
 import { toast } from "sonner";
 import { api } from "@/convex/_generated/api";
 
@@ -125,6 +125,32 @@ export function DesktopNotificationBridge() {
       seenIds.current.add(String(notification._id));
     }
   }, [desktop, notifications]);
+
+  return null;
+}
+
+/** Registers APNs only after the user explicitly enables it in settings. */
+export function IOSNotificationBridge() {
+  const register = useMutation(api.apns.register);
+
+  useEffect(() => {
+    const ios = window.symdashIOS;
+    if (!ios?.isIOS) return;
+    const listener = (event: Event) => {
+      const detail = (event as CustomEvent<{
+        permission?: string; token?: string; deviceId?: string;
+        environment?: "development" | "production";
+      }>).detail;
+      if (detail?.permission !== "granted" || !detail.token || !detail.deviceId) return;
+      void register({
+        token: detail.token,
+        deviceId: detail.deviceId,
+        environment: detail.environment === "production" ? "production" : "development",
+      });
+    };
+    window.addEventListener("symdash:native-notifications", listener);
+    return () => window.removeEventListener("symdash:native-notifications", listener);
+  }, [register]);
 
   return null;
 }

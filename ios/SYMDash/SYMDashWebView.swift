@@ -16,6 +16,9 @@ struct SYMDashWebView: UIViewRepresentable {
             "symdashRetry",
             "symdashOpenInBrowser",
             "symdashShare",
+            "symdashRequestNotifications",
+            "symdashNotificationStatus",
+            "symdashDisableNotifications",
         ]
         bridgeNames.forEach {
             controller.add(context.coordinator, name: $0)
@@ -63,7 +66,7 @@ struct SYMDashWebView: UIViewRepresentable {
 
     static func dismantleUIView(_ webView: WKWebView, coordinator: Coordinator) {
         coordinator.stopObserving()
-        ["symdashRetry", "symdashOpenInBrowser", "symdashShare"].forEach {
+        ["symdashRetry", "symdashOpenInBrowser", "symdashShare", "symdashRequestNotifications", "symdashNotificationStatus", "symdashDisableNotifications"].forEach {
             webView.configuration.userContentController.removeScriptMessageHandler(
                 forName: $0
             )
@@ -84,6 +87,9 @@ struct SYMDashWebView: UIViewRepresentable {
         retry: () => call("symdashRetry"),
         openInBrowser: () => call("symdashOpenInBrowser"),
         share: (payload) => call("symdashShare", payload || {}),
+        requestNotifications: () => call("symdashRequestNotifications"),
+        notificationStatus: () => call("symdashNotificationStatus"),
+        disableNotifications: () => call("symdashDisableNotifications"),
         onAuthCallback: (listener) => {
           if (typeof listener !== "function") return () => {};
           const handler = (event) => listener(Object.freeze(event.detail || {}));
@@ -316,6 +322,12 @@ extension SYMDashWebView.Coordinator: WKScriptMessageHandler {
             let text = payload?["text"] as? String
             let url = (payload?["url"] as? String).flatMap(URL.init(string:))
             model.share(title: title, text: text, url: url)
+        case "symdashRequestNotifications":
+            (UIApplication.shared.delegate as? AppDelegate)?.notifications.requestPermission()
+        case "symdashNotificationStatus":
+            (UIApplication.shared.delegate as? AppDelegate)?.notifications.publishCurrentState()
+        case "symdashDisableNotifications":
+            (UIApplication.shared.delegate as? AppDelegate)?.notifications.disable()
         default:
             break
         }

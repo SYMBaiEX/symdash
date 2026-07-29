@@ -904,6 +904,20 @@ export default defineSchema({
     .index("by_user", ["userId"])
     .index("by_endpoint", ["endpoint"]),
 
+  // Native iOS APNs registrations. These intentionally remain separate from
+  // Web Push because APNs tokens, ownership and delivery semantics differ.
+  apnsDeviceTokens: defineTable({
+    userId: v.id("users"),
+    deviceId: v.string(),
+    token: v.string(),
+    environment: v.union(v.literal("development"), v.literal("production")),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_user", ["userId"])
+    .index("by_device", ["deviceId"])
+    .index("by_token", ["token"]),
+
   chatMessages: defineTable({
     companyId: v.id("companies"),
     agentId: v.id("agents"),

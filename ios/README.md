@@ -24,3 +24,19 @@ Build numbers live in `ios/project.yml`. Increment
 
 The public `/.well-known/apple-app-site-association` file must remain deployed
 on `symdash.com` for universal links and shared web credentials.
+
+## Native notifications and system actions
+
+APNs registration is explicit: the web Settings control asks the native app for
+permission, then sends the device token and stable per-install device ID to the
+authenticated Convex mutation. APNs provider credentials stay in Convex env
+variables and are never exposed to the app or web renderer.
+
+The iOS app includes only two thin App Shortcuts: Open Command Center and Open
+Notifications. Both use the `symdash://` URL policy so routing remains central.
+
+PushKit/CallKit are deliberately not included: calls do not have a native
+incoming-invitation or ringing-state contract. Native RealtimeKit is also out
+of scope because the app has no authenticated native Convex session bridge.
+There is no Share Extension because no secure native authenticated compose or
+upload handoff exists yet.

@@ -13,7 +13,10 @@
 		52BFB0FEAB5A21B81AE23B14 /* URLPolicyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E6A0139F171B2A699D9FD3DB /* URLPolicyTests.swift */; };
 		5417FE08CBD3F9042729608F /* SYMDashApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A269BC9EDAF6CD996153370 /* SYMDashApp.swift */; };
 		5EE40396D3F452F728A29803 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 3712D304028357FFB0A4F722 /* Assets.xcassets */; };
+		8D8A66202277B8B19F6E2363 /* NativeNotifications.swift in Sources */ = {isa = PBXBuildFile; fileRef = 67B403C2A012EB3AA4F3FA47 /* NativeNotifications.swift */; };
 		B4EC24A6F5A6C8170EFFAE08 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 81FBE18D74B8994C486C8F0D /* ContentView.swift */; };
+		BA263461E360279A5DE507C2 /* SYMDashIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8926DAE1DCBD186C9DFB1DE7 /* SYMDashIntents.swift */; };
+		D5BFCBBD1F97546A50CAF3A1 /* NativeNotificationsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 58111709A44EE75492FFB96B /* NativeNotificationsTests.swift */; };
 		F3EE138D319220011A6E9BF3 /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8D797AE3339BE38479252458 /* AppModel.swift */; };
 /* End PBXBuildFile section */
 
@@ -31,7 +34,10 @@
 		00AC887C911C4617EA25DD6E /* SYMDashWebView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SYMDashWebView.swift; sourceTree = "<group>"; };
 		1A269BC9EDAF6CD996153370 /* SYMDashApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SYMDashApp.swift; sourceTree = "<group>"; };
 		3712D304028357FFB0A4F722 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		58111709A44EE75492FFB96B /* NativeNotificationsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeNotificationsTests.swift; sourceTree = "<group>"; };
+		67B403C2A012EB3AA4F3FA47 /* NativeNotifications.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeNotifications.swift; sourceTree = "<group>"; };
 		81FBE18D74B8994C486C8F0D /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
+		8926DAE1DCBD186C9DFB1DE7 /* SYMDashIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SYMDashIntents.swift; sourceTree = "<group>"; };
 		8D797AE3339BE38479252458 /* AppModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModel.swift; sourceTree = "<group>"; };
 		A984395A43A660E4DDC91B32 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		AE9319DD0EC428FCD8A83742 /* URLPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = URLPolicy.swift; sourceTree = "<group>"; };
@@ -62,6 +68,7 @@
 		60B6F61B2465C8BEDF114617 /* SYMDashTests */ = {
 			isa = PBXGroup;
 			children = (
+				58111709A44EE75492FFB96B /* NativeNotificationsTests.swift */,
 				E6A0139F171B2A699D9FD3DB /* URLPolicyTests.swift */,
 			);
 			path = SYMDashTests;
@@ -73,8 +80,10 @@
 				8D797AE3339BE38479252458 /* AppModel.swift */,
 				3712D304028357FFB0A4F722 /* Assets.xcassets */,
 				81FBE18D74B8994C486C8F0D /* ContentView.swift */,
+				67B403C2A012EB3AA4F3FA47 /* NativeNotifications.swift */,
 				A984395A43A660E4DDC91B32 /* PrivacyInfo.xcprivacy */,
 				1A269BC9EDAF6CD996153370 /* SYMDashApp.swift */,
+				8926DAE1DCBD186C9DFB1DE7 /* SYMDashIntents.swift */,
 				00AC887C911C4617EA25DD6E /* SYMDashWebView.swift */,
 				AE9319DD0EC428FCD8A83742 /* URLPolicy.swift */,
 			);
@@ -178,7 +187,9 @@
 			files = (
 				F3EE138D319220011A6E9BF3 /* AppModel.swift in Sources */,
 				B4EC24A6F5A6C8170EFFAE08 /* ContentView.swift in Sources */,
+				8D8A66202277B8B19F6E2363 /* NativeNotifications.swift in Sources */,
 				5417FE08CBD3F9042729608F /* SYMDashApp.swift in Sources */,
+				BA263461E360279A5DE507C2 /* SYMDashIntents.swift in Sources */,
 				1BB002459AA1E9E5FC6FF33E /* SYMDashWebView.swift in Sources */,
 				1BF285BA856036343387FBC3 /* URLPolicy.swift in Sources */,
 			);
@@ -188,6 +199,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				D5BFCBBD1F97546A50CAF3A1 /* NativeNotificationsTests.swift in Sources */,
 				52BFB0FEAB5A21B81AE23B14 /* URLPolicyTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

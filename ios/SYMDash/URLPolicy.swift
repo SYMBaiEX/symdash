@@ -96,4 +96,11 @@ enum URLPolicy {
             errorDescription: value("error_description")
         )
     }
+
+    static func notificationDestination(_ route: String?) -> String {
+        guard let route, route.hasPrefix("/"), !route.hasPrefix("//"), route.count <= 512 else {
+            return "/notifications"
+        }
+        return route
+    }
 }

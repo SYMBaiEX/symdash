@@ -206,6 +206,10 @@ export const create = internalMutation({
           tag: args.type,
         },
       });
+      await ctx.scheduler.runAfter(0, internal.apnsNode.deliver, {
+        userId: args.userId,
+        payload: { title: args.title, body: args.body, url: args.link ?? "/command-center", tag: args.type },
+      });
     }
 
     return id;
@@ -297,6 +301,10 @@ export const createForCompanyMembers = internalMutation({
             url: args.link ?? "/command-center",
             tag: args.type,
           },
+        });
+        await ctx.scheduler.runAfter(0, internal.apnsNode.deliver, {
+          userId: member.userId,
+          payload: { title: args.title, body: args.body, url: args.link ?? "/command-center", tag: args.type },
         });
       }),
     );
