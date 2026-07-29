@@ -8,7 +8,7 @@
  *
  * The default surface is the company's general room chat — chat is primary.
  * The node command center, and the (demoted) company tools (Tasks / Agents /
- * Ledger / Upgrades / Integrations / Traces), are selectable *views* driven by
+ * Integrations / Traces), are selectable *views* driven by
  * the channel sidebar. View + room live in the URL (`?view=` / `?room=`) so
  * deep-linking and the back button keep working.
  *
@@ -28,7 +28,9 @@ import { cn } from "@/lib/utils";
 import { useUIStore } from "@/lib/store";
 import {
   canAccessCompanyView,
+  isCompanyView,
   isServerAdminView,
+  type CompanyView,
 } from "@/lib/company-view-access";
 
 import { ChannelSidebar } from "@/components/shell/ChannelSidebar";
@@ -47,13 +49,11 @@ import {
 import { CommandGraph } from "@/components/game/CommandGraph";
 import { TaskBoard } from "@/components/tasks/TaskBoard";
 import { AgentBuilder } from "@/components/agents/AgentBuilder";
-import { CompanyLedger } from "@/components/company/CompanyLedger";
 import { CompanyIntegrations } from "@/components/integrations/CompanyIntegrations";
 import { TraceView } from "@/components/dev/TraceView";
 import { ServerSettingsView } from "@/components/company/ServerSettingsView";
 
 import { Button } from "@/components/ui/button";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import {
   Sheet,
   SheetContent,
@@ -63,86 +63,6 @@ import {
 import { useMediaQuery } from "@/hooks/use-media-query";
 import { PanelResizeHandle } from "@/components/ui/panel-resize-handle";
 import { SHELL_PANEL_WIDTHS } from "@/lib/store";
-
-// Must mirror ChannelSidebar's local ShellView union exactly.
-type ShellView =
-  | "command"
-  | "room"
-  | "tasks"
-  | "agents"
-  | "ledger"
-  | "integrations"
-  | "traces"
-  | "settings";
-
-const VIEW_LABELS: Record<ShellView, string> = {
-  command: "Command Center",
-  room: "Channel",
-  tasks: "Tasks",
-  agents: "Agents",
-  ledger: "Ledger",
-  integrations: "Integrations",
-  traces: "Traces",
-  settings: "Settings",
-};
-
-// ---------------------------------------------------------------------------
-// Mobile top bar — a minimal back / title / members strip shown only on mobile
-// (the channel list and main pane swap full-screen there, so a way back is
-// needed). On desktop there is NO top bar: each view owns its own header and
-// the channel sidebar owns identity + navigation.
-// ---------------------------------------------------------------------------
-
-function MobileTopBar({
-  companyId,
-  view,
-  onBack,
-  onToggleMembers,
-  showMembersToggle,
-}: {
-  companyId: Id<"companies">;
-  view: ShellView;
-  onBack: () => void;
-  onToggleMembers: () => void;
-  showMembersToggle: boolean;
-}) {
-  const company = useQuery(api.companies.get, { companyId });
-
-  return (
-    <header className="flex h-12 shrink-0 items-center gap-1.5 border-b border-border/60 px-1.5 md:hidden">
-      <Button
-        variant="ghost"
-        size="icon"
-        onClick={onBack}
-        aria-label="Back to channels"
-        className="h-9 w-9 shrink-0 rounded-xl text-muted-foreground hover:text-foreground"
-      >
-        <Lucide.ChevronLeft className="h-5 w-5" />
-      </Button>
-
-      <div className="min-w-0 flex-1">
-        <span className="block truncate text-sm font-semibold text-foreground">
-          {company?.name ?? "Company"}
-        </span>
-        <span className="block truncate text-[11px] text-muted-foreground">
-          {VIEW_LABELS[view]}
-        </span>
-      </div>
-
-      {showMembersToggle && (
-        <Button
-          variant="ghost"
-          size="icon"
-          onClick={onToggleMembers}
-          aria-label="Toggle members"
-          className="h-9 w-9 shrink-0 rounded-xl text-muted-foreground hover:text-foreground"
-        >
-          <Lucide.Users className="h-5 w-5" />
-        </Button>
-      )}
-    </header>
-  );
-}
 
 // ---------------------------------------------------------------------------
 // Main pane — renders the selected view.
@@ -158,7 +78,7 @@ function MainPane({
   canManageAgents,
   voiceChatSignal = 0,
 }: {
-  view: ShellView;
+  view: CompanyView;
   companyId: Id<"companies">;
   roomId: Id<"chatRooms"> | null;
   activeRoom: { kind: string; name: string } | null;
@@ -284,14 +204,6 @@ function MainPane({
           <AgentBuilder companyId={companyId} embedded />
         </div>
       );
-    case "ledger":
-      return (
-        <ScrollArea className="h-full">
-          <div className="p-4 sm:p-6">
-            <CompanyLedger companyId={companyId} />
-          </div>
-        </ScrollArea>
-      );
     case "integrations":
       // Full Automations & Integrations experience IN-COMPANY (Workflows +
       // Integrations + Runs) — same shared component as the /integrations page,
@@ -354,9 +266,9 @@ export default function CompanyPage() {
   const canManageAgents = roleSummary?.canManageAgents;
   const ensureRooms = useMutation(api.rooms.ensureRooms);
 
-  const urlView = searchParams.get("view") as ShellView | null;
+  const urlView = searchParams.get("view");
   const urlRoom = searchParams.get("room") as Id<"chatRooms"> | null;
-  const requestedView: ShellView = urlView ?? "room";
+  const requestedView: CompanyView = isCompanyView(urlView) ? urlView : "room";
   const roleResolved = roleSummary !== undefined;
   const requestedViewAllowed =
     !roleResolved ||
@@ -364,7 +276,7 @@ export default function CompanyPage() {
       canManage: canManage ?? false,
       canManageAgents: canManageAgents ?? false,
     });
-  const view: ShellView = requestedViewAllowed ? requestedView : "room";
+  const view: CompanyView = requestedViewAllowed ? requestedView : "room";
 
   React.useEffect(() => {
     if (!roleResolved || requestedViewAllowed) return;
@@ -394,7 +306,12 @@ export default function CompanyPage() {
     urlRoom ?? generalRoom?.id ?? null;
   const activeRoom = rooms?.find((r) => r.id === activeRoomId) ?? null;
 
-  const [mobileShowChannels, setMobileShowChannels] = React.useState(true);
+  const mobileShowChannels = useUIStore(
+    (s) => s.mobileCompanyChannelsOpen,
+  );
+  const setMobileShowChannels = useUIStore(
+    (s) => s.setMobileCompanyChannelsOpen,
+  );
   // Each tool view hosts its own nav in the channel sidebar, so a change of its
   // sub-selection (not the room) is what should reveal the pane on mobile.
   const builderAgentId = useUIStore((s) => s.builderAgentId);
@@ -411,8 +328,7 @@ export default function CompanyPage() {
   );
   const resetMembersPanelWidth = useUIStore((s) => s.resetMembersPanelWidth);
   // When the active room/view (or a tool's sub-view) changes, reveal the content
-  // pane on mobile. Reconciled during render — no effect — so the initial
-  // channel-list view + the "back" button still work.
+  // pane on mobile. TopBar owns the single contextual route back to channels.
   const navKey =
     view === "agents"
       ? `agents:${builderAgentId ?? ""}`
@@ -425,11 +341,21 @@ export default function CompanyPage() {
             : view === "settings"
               ? `settings:${settingsSection}`
               : `${view}:${activeRoomId ?? ""}`;
-  const [prevNavKey, setPrevNavKey] = React.useState(navKey);
-  if (prevNavKey !== navKey) {
-    setPrevNavKey(navKey);
+  const prevNavKey = React.useRef(navKey);
+  React.useEffect(() => {
+    if (prevNavKey.current === navKey) return;
+    prevNavKey.current = navKey;
     setMobileShowChannels(false);
-  }
+  }, [navKey, setMobileShowChannels]);
+
+  // A newly selected server opens its active conversation; the TopBar back
+  // button and Rooms dock item reveal the channel browser on demand.
+  const previousCompanyId = React.useRef(companyId);
+  React.useEffect(() => {
+    if (previousCompanyId.current === companyId) return;
+    previousCompanyId.current = companyId;
+    setMobileShowChannels(false);
+  }, [companyId, setMobileShowChannels]);
   // Desktop (xl+): the members panel is a persistent column, shown by default
   // and toggled by the chat header's "Members" button. Mobile (< xl): it's a
   // drawer opened by the same button.
@@ -455,7 +381,7 @@ export default function CompanyPage() {
   }, []);
 
   const setParams = React.useCallback(
-    (next: { view?: ShellView; room?: Id<"chatRooms"> | null }) => {
+    (next: { view?: CompanyView; room?: Id<"chatRooms"> | null }) => {
       const p = new URLSearchParams(searchParams.toString());
       if (next.view) p.set("view", next.view);
       if (next.room !== undefined) {
@@ -468,7 +394,7 @@ export default function CompanyPage() {
   );
 
   const onSelectView = React.useCallback(
-    (v: string) => {
+    (v: CompanyView) => {
       if (
         !canAccessCompanyView(v, {
           canManage: canManage ?? false,
@@ -477,10 +403,10 @@ export default function CompanyPage() {
       ) {
         return;
       }
-      setParams({ view: v as ShellView });
+      setParams({ view: v });
       setMobileShowChannels(false);
     },
-    [setParams, canManage, canManageAgents],
+    [setParams, canManage, canManageAgents, setMobileShowChannels],
   );
 
   // Home — return to the channel list: reset to the room view AND reveal the
@@ -488,14 +414,14 @@ export default function CompanyPage() {
   const onHome = React.useCallback(() => {
     setParams({ view: "room" });
     setMobileShowChannels(true);
-  }, [setParams]);
+  }, [setParams, setMobileShowChannels]);
 
   const onSelectRoom = React.useCallback(
     (id: Id<"chatRooms">) => {
       setParams({ view: "room", room: id });
       setMobileShowChannels(false);
     },
-    [setParams],
+    [setParams, setMobileShowChannels],
   );
 
   // Voice text chat: the sidebar's per-channel chat button selects the voice
@@ -515,7 +441,7 @@ export default function CompanyPage() {
       setParams({ view: "room", room: id });
       setMobileShowChannels(false);
     },
-    [setParams],
+    [setParams, setMobileShowChannels],
   );
 
   const isRoomView = view === "room";
@@ -569,14 +495,6 @@ export default function CompanyPage() {
         )}
         aria-label="Server workspace"
       >
-        <MobileTopBar
-          companyId={companyId}
-          view={view}
-          onBack={() => setMobileShowChannels(true)}
-          onToggleMembers={toggleMembers}
-          showMembersToggle={isRoomView}
-        />
-
         <div className="relative min-h-0 flex-1 overflow-hidden">
           {company === undefined ? (
             <div className="flex h-full items-center justify-center">

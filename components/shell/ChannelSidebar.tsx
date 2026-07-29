@@ -62,6 +62,7 @@ import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { cn } from "@/lib/utils";
 import { agentHue } from "@/components/chat/types";
+import type { CompanyView } from "@/lib/company-view-access";
 import { useVoice } from "@/components/voice/VoiceProvider";
 import { useUIStore } from "@/lib/store";
 import { useCollapsed } from "@/hooks/use-collapsed";
@@ -152,22 +153,11 @@ interface FolderRow {
   createdAt: number;
 }
 
-/** The shell view keys the parent shell routes between. */
-type ShellView =
-  | "command"
-  | "room"
-  | "tasks"
-  | "agents"
-  | "ledger"
-  | "integrations"
-  | "traces"
-  | "settings";
-
 export interface ChannelSidebarProps {
   companyId: Id<"companies">;
-  activeView: ShellView;
+  activeView: CompanyView;
   activeRoomId: Id<"chatRooms"> | null;
-  onSelectView: (view: string) => void;
+  onSelectView: (view: CompanyView) => void;
   onSelectRoom: (roomId: Id<"chatRooms">) => void;
   /** Open a voice channel's TEXT chat without joining the call (the row's
    *  inline chat button). Falls back to onSelectRoom when absent. */
@@ -187,7 +177,7 @@ export interface ChannelSidebarProps {
 // ---------------------------------------------------------------------------
 
 const FOOTER_TOOLS: {
-  key: Exclude<ShellView, "command" | "room">;
+  key: Exclude<CompanyView, "command" | "room" | "settings">;
   label: string;
   icon: LucideIcon;
 }[] = [
@@ -1031,7 +1021,7 @@ export function ChannelSidebar({
 
       {/* Owner/admin management rail — members do not need this second nav. */}
       {canManage && (
-        <footer className="border-t border-border/60 px-2 py-2">
+        <footer className="hidden border-t border-border/60 px-2 py-2 md:block">
           <div className="flex items-center justify-between gap-0.5">
             {/* Home — back to the channel list (exits any tool view). */}
             <Tooltip>
@@ -1373,7 +1363,7 @@ function FolderCategory({
   folders: FolderRow[];
   canManage: boolean;
   canManageAgents: boolean;
-  activeView: ShellView;
+  activeView: CompanyView;
   activeRoomId: Id<"chatRooms"> | null;
   onSelectRoom: (roomId: Id<"chatRooms">) => void;
   onRename: (name: string) => void;

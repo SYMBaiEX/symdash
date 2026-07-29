@@ -75,7 +75,11 @@ export const AGENT_MANAGEMENT_DESTINATION_KEYS = new Set([
 ]);
 
 /** Destinations that only make sense for an owner/admin-managed server. */
-export const SERVER_MANAGEMENT_DESTINATION_KEYS = new Set(["workflows"]);
+export const SERVER_MANAGEMENT_DESTINATION_KEYS = new Set([
+  "workflows",
+  "integrations",
+  "analytics",
+]);
 
 export function isAgentManagementDestination(key: string): boolean {
   return AGENT_MANAGEMENT_DESTINATION_KEYS.has(key);

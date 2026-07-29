@@ -1,27 +1,35 @@
 "use client";
 
-import { useState } from "react";
-import { useParams, useSearchParams, useRouter, usePathname } from "next/navigation";
+import { createElement, useState } from "react";
+import {
+  useParams,
+  useSearchParams,
+  useRouter,
+  usePathname,
+} from "next/navigation";
 import Link from "next/link";
 import { useQuery } from "convex/react";
 import * as Lucide from "lucide-react";
 import { motion } from "motion/react";
 
 import { api } from "@/convex/_generated/api";
-
+import type { Id } from "@/convex/_generated/dataModel";
 import { cn } from "@/lib/utils";
 import { useUIStore } from "@/lib/store";
-import type { Id } from "@/convex/_generated/dataModel";
 import { SPRING_SMOOTH } from "@/lib/motion";
-import { canAccessCompanyView } from "@/lib/company-view-access";
+import {
+  canAccessCompanyView,
+  isCompanyView,
+  type CompanyView,
+} from "@/lib/company-view-access";
 import {
   GLOBAL_DESTINATIONS,
   isAgentManagementDestination,
   isDestinationActive,
   isServerManagementDestination,
   navIcon,
+  type GlobalDestination,
 } from "@/components/shell/PrimaryNav";
-
 import {
   Sheet,
   SheetContent,
@@ -30,74 +38,118 @@ import {
   SheetDescription,
 } from "@/components/ui/sheet";
 
-// ---------------------------------------------------------------------------
-// View config
-// ---------------------------------------------------------------------------
-
-// Mirrors the company page's ShellView union (chat-first IA). `room` is the
-// default landing surface — the channel sidebar owns deeper navigation, so the
-// tab bar exposes just the top-level company destinations.
-type CompanyView =
-  | "command"
-  | "room"
-  | "tasks"
-  | "agents"
-  | "ledger"
-  | "integrations"
-  | "traces"
-  | "settings";
-
 type IconName = keyof typeof Lucide;
 
-const PRIMARY_VIEWS: { view: CompanyView; label: string; icon: IconName }[] = [
-  { view: "room", label: "Rooms", icon: "Hash" },
-  { view: "tasks", label: "Tasks", icon: "ListTodo" },
-  { view: "agents", label: "Agents", icon: "Users" },
-  { view: "ledger", label: "Ledger", icon: "DollarSign" },
+type CompanyDestination = {
+  view: CompanyView;
+  label: string;
+  icon: IconName;
+  description: string;
+};
+
+const COMPANY_DOCK_VIEWS: CompanyDestination[] = [
+  {
+    view: "room",
+    label: "Rooms",
+    icon: "Hash",
+    description: "Browse channels and conversations.",
+  },
+  {
+    view: "command",
+    label: "Command",
+    icon: "Orbit",
+    description: "Open the server command map.",
+  },
+  {
+    view: "tasks",
+    label: "Tasks",
+    icon: "ListTodo",
+    description: "Manage the server work queue.",
+  },
 ];
 
-const OVERFLOW_VIEWS: { view: CompanyView; label: string; icon: IconName }[] = [
-  { view: "command", label: "Command", icon: "LayoutDashboard" },
-  { view: "integrations", label: "Integrations", icon: "Plug" },
-  { view: "traces", label: "Traces", icon: "Activity" },
-  { view: "settings", label: "Settings", icon: "Settings" },
+const COMPANY_MANAGEMENT_VIEWS: CompanyDestination[] = [
+  {
+    view: "agents",
+    label: "Agent Builder",
+    icon: "Bot",
+    description: "Create and configure this server's AI crew.",
+  },
+  {
+    view: "integrations",
+    label: "Integrations",
+    icon: "Workflow",
+    description: "Connect tools, automations, and credentials.",
+  },
+  {
+    view: "traces",
+    label: "Traces",
+    icon: "Activity",
+    description: "Review agent runs and system telemetry.",
+  },
+  {
+    view: "settings",
+    label: "Server Settings",
+    icon: "Settings",
+    description: "Manage roles, members, and server preferences.",
+  },
 ];
 
-// Global (non-company) primary nav — the lean set of slots from the shared
-// GLOBAL_DESTINATIONS source of truth, with shorter labels for the tab bar.
-// The trailing "More" sheet holds everything else (Settings, Admin, and the
-// overflow Workspace tools: Integrations / Builder / Analytics).
 const GLOBAL_TAB_LABELS: Record<string, string> = {
-  "command-center": "Center",
+  "command-center": "Home",
   dms: "DMs",
   discover: "Discover",
+  calendar: "Calendar",
 };
 
 const GLOBAL_PRIMARY = GLOBAL_DESTINATIONS.filter(
-  (d) => d.key in GLOBAL_TAB_LABELS,
+  (destination) => destination.key in GLOBAL_TAB_LABELS,
 );
 
 const GLOBAL_OVERFLOW = GLOBAL_DESTINATIONS.filter(
-  (d) => !(d.key in GLOBAL_TAB_LABELS),
+  (destination) => !(destination.key in GLOBAL_TAB_LABELS),
 );
 
-// 56px content row + the iOS home-indicator safe area as bottom padding — the
-// documented standard for a fixed bottom nav (web.dev display-cutout / Apple).
-// Resolves to 0 on non-PWA / Android.
+const COMPANY_GLOBAL_KEYS = new Set([
+  "command-center",
+  "discover",
+  "calendar",
+  "notifications",
+  "settings",
+]);
+
+const DESTINATION_DESCRIPTIONS: Record<string, string> = {
+  "command-center": "See every server and active crew.",
+  dms: "Jump into your direct conversations.",
+  discover: "Find communities and people.",
+  calendar: "Review meetings and scheduled events.",
+  notifications: "Catch up on mentions and activity.",
+  approvals: "Review actions waiting for your decision.",
+  agents: "Manage AI crews across your servers.",
+  workflows: "Build and monitor automations.",
+  integrations: "Connect workspace tools and providers.",
+  "agent-builder": "Create and configure agents.",
+  analytics: "Review workspace performance.",
+  settings: "Update your profile and app preferences.",
+  admin: "Open the SYMDash administration console.",
+};
+
 const SAFE_AREA_STYLE: React.CSSProperties = {
   paddingBottom: "env(safe-area-inset-bottom)",
 };
 
-// ---------------------------------------------------------------------------
-// Tab button (shared shape)
-// ---------------------------------------------------------------------------
+function resolveIcon(icon: IconName) {
+  return (
+    (Lucide[icon] as React.ComponentType<{ className?: string }>) ??
+    Lucide.Circle
+  );
+}
 
-function TabButton({
+function DockButton({
   label,
   icon,
   active,
   onClick,
-  badge,
   hasPopup,
   expanded,
 }: {
@@ -105,11 +157,9 @@ function TabButton({
   icon: IconName;
   active: boolean;
   onClick: () => void;
-  badge?: boolean;
   hasPopup?: "dialog";
   expanded?: boolean;
 }) {
-  const Icon = (Lucide[icon] as React.ComponentType<{ className?: string }>) ?? Lucide.Circle;
   return (
     <button
       type="button"
@@ -119,62 +169,166 @@ function TabButton({
       aria-haspopup={hasPopup}
       aria-expanded={hasPopup ? expanded : undefined}
       className={cn(
-        "relative flex min-h-[44px] flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1 transition-colors duration-150 select-none motion-reduce:transition-none",
-        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
-        active ? "text-primary" : "text-muted-foreground hover:text-foreground active:text-foreground",
+        "relative flex min-h-14 flex-1 flex-col items-center justify-center gap-1 rounded-2xl px-1 py-1.5 text-muted-foreground transition-colors duration-150 select-none",
+        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none",
+        active && "text-primary",
       )}
     >
-      {/* Active glass tint pill */}
       {active && (
         <motion.span
-          layoutId="mobile-tab-pill"
-          className="absolute inset-x-2 inset-y-1 -z-10 rounded-xl bg-primary/12 ring-1 ring-primary/25"
+          layoutId="mobile-dock-active"
+          className="absolute inset-x-1 inset-y-1 -z-10 rounded-2xl bg-primary/14 ring-1 ring-primary/30 shadow-[0_0_24px_-10px_var(--glow)]"
           transition={SPRING_SMOOTH}
         />
       )}
-      <span className="relative flex h-5 w-5 items-center justify-center">
-        <Icon className="h-[18px] w-[18px]" />
-        {badge && (
-          <span className="absolute -right-1 -top-1 h-1.5 w-1.5 rounded-full bg-primary ring-2 ring-background" />
-        )}
+      {createElement(resolveIcon(icon), { className: "size-5" })}
+      <span className="text-[10px] font-semibold leading-none tracking-tight">
+        {label}
       </span>
-      <span className="text-[10px] font-medium leading-none tracking-tight">{label}</span>
-      {/* Active accent bar (color + shape, not color alone) */}
-      {active && (
-        <motion.span
-          layoutId="mobile-tab-accent"
-          className="absolute top-0 h-[3px] w-7 rounded-full bg-primary shadow-[0_0_6px_1px_rgba(var(--primary)/0.6)]"
-          transition={SPRING_SMOOTH}
-        />
-      )}
     </button>
   );
 }
 
-// ---------------------------------------------------------------------------
-// MobileTabBar
-// ---------------------------------------------------------------------------
+function DockLink({
+  destination,
+  label,
+  active,
+  onClick,
+}: {
+  destination: GlobalDestination;
+  label: string;
+  active: boolean;
+  onClick?: () => void;
+}) {
+  return (
+    <Link
+      href={destination.href}
+      onClick={onClick}
+      aria-current={active ? "page" : undefined}
+      aria-label={destination.label}
+      className={cn(
+        "relative flex min-h-14 flex-1 flex-col items-center justify-center gap-1 rounded-2xl px-1 py-1.5 text-muted-foreground transition-colors duration-150",
+        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none",
+        active && "text-primary",
+      )}
+    >
+      {active && (
+        <motion.span
+          layoutId="mobile-dock-active"
+          className="absolute inset-x-1 inset-y-1 -z-10 rounded-2xl bg-primary/14 ring-1 ring-primary/30 shadow-[0_0_24px_-10px_var(--glow)]"
+          transition={SPRING_SMOOTH}
+        />
+      )}
+      {createElement(navIcon(destination.icon), { className: "size-5" })}
+      <span className="text-[10px] font-semibold leading-none tracking-tight">
+        {label}
+      </span>
+    </Link>
+  );
+}
+
+function MenuSection({
+  label,
+  children,
+}: {
+  label: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <section className="space-y-1.5">
+      <p className="px-2 text-[10px] font-semibold uppercase tracking-[0.18em] text-muted-foreground/70">
+        {label}
+      </p>
+      <div className="overflow-hidden rounded-2xl border border-border/60 bg-muted/15">
+        {children}
+      </div>
+    </section>
+  );
+}
+
+function MenuRow({
+  label,
+  description,
+  icon,
+  active,
+  onClick,
+  href,
+}: {
+  label: string;
+  description: string;
+  icon: IconName;
+  active?: boolean;
+  onClick?: () => void;
+  href?: string;
+}) {
+  const className = cn(
+    "group flex min-h-[4.25rem] w-full items-center gap-3 border-b border-border/45 px-3 py-2.5 text-left transition-colors last:border-b-0",
+    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+    active
+      ? "bg-primary/10 text-foreground"
+      : "text-foreground hover:bg-muted/35",
+  );
+  const content = (
+    <>
+      <span
+        className={cn(
+          "flex size-10 shrink-0 items-center justify-center rounded-xl ring-1",
+          active
+            ? "bg-primary/15 text-primary ring-primary/30"
+            : "bg-background/45 text-muted-foreground ring-border/60 group-hover:text-foreground",
+        )}
+      >
+        {createElement(resolveIcon(icon), { className: "size-[18px]" })}
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block text-sm font-semibold">{label}</span>
+        <span className="mt-0.5 block text-xs leading-snug text-muted-foreground">
+          {description}
+        </span>
+      </span>
+      <Lucide.ChevronRight className="size-4 shrink-0 text-muted-foreground/55" />
+    </>
+  );
+
+  return href ? (
+    <Link href={href} onClick={onClick} className={className}>
+      {content}
+    </Link>
+  ) : (
+    <button type="button" onClick={onClick} className={className}>
+      {content}
+    </button>
+  );
+}
 
 /**
- * Fixed bottom tab bar — the primary nav on mobile (<768, DESIGN_BIBLE §5.2).
- *
- * On a company route it drives the `?view=` switch (Office / Tasks / Agents /
- * Ledger) with a "More" sheet for overflow views (Upgrades / Integrations /
- * Traces). Off-route it falls back to global app nav. 56px tall + safe-area;
- * hidden at `md` and up where the rail + sidebar/tab-ribbon take over.
+ * Mobile thumb dock. Server routes keep everyday chat and Command close while
+ * moving role-gated management into a grouped sheet. Global routes use four
+ * stable destinations plus the same grouped overflow treatment.
  */
 export function MobileTabBar() {
   const params = useParams();
-  const pathname = usePathname();
+  const pathname = usePathname() ?? "";
   const searchParams = useSearchParams();
   const router = useRouter();
-  const { navDrawerOpen } = useUIStore();
+  const {
+    navDrawerOpen,
+    setNavDrawerOpen,
+    setMobileCompanyChannelsOpen,
+  } = useUIStore();
 
   const viewer = useQuery(api.users.viewer);
   const isAdmin = viewer?.isAdmin ?? false;
-
-  const companyId = (params?.companyId as Id<"companies"> | undefined) ?? undefined;
-  const currentView = (searchParams.get("view") ?? "room") as CompanyView;
+  const companyId =
+    (params?.companyId as Id<"companies"> | undefined) ?? undefined;
+  const company = useQuery(
+    api.companies.get,
+    companyId ? { companyId } : "skip",
+  );
+  const requestedView = searchParams.get("view");
+  const currentView: CompanyView = isCompanyView(requestedView)
+    ? requestedView
+    : "room";
   const manageableCompanies = useQuery(
     api.agentBuilder.listManageableCompanies,
   );
@@ -191,31 +345,37 @@ export function MobileTabBar() {
   const [moreOpen, setMoreOpen] = useState(false);
   const [globalMoreOpen, setGlobalMoreOpen] = useState(false);
 
-  // Off-company overflow destinations (respecting admin-only entries).
-  const globalOverflow = GLOBAL_OVERFLOW.filter(
+  const filterGlobalDestination = (destination: GlobalDestination) =>
+    (!destination.adminOnly || isAdmin) &&
+    (!isAgentManagementDestination(destination.key) || canManageAnyAgents) &&
+    (!isServerManagementDestination(destination.key) || canManageAnyServer);
+
+  const globalOverflow = GLOBAL_OVERFLOW.filter(filterGlobalDestination);
+  const companyDockViews = COMPANY_DOCK_VIEWS.filter((item) =>
+    canAccessCompanyView(item.view, {
+      canManage: canManageCompany,
+      canManageAgents: canManageCompanyAgents,
+    }),
+  );
+  const companyManagementViews = COMPANY_MANAGEMENT_VIEWS.filter((item) =>
+    canAccessCompanyView(item.view, {
+      canManage: canManageCompany,
+      canManageAgents: canManageCompanyAgents,
+    }),
+  );
+  const companyGlobalLinks = GLOBAL_DESTINATIONS.filter(
     (destination) =>
-      (!destination.adminOnly || isAdmin) &&
-      (!isAgentManagementDestination(destination.key) ||
-        canManageAnyAgents) &&
-      (!isServerManagementDestination(destination.key) ||
-        canManageAnyServer),
+      COMPANY_GLOBAL_KEYS.has(destination.key) &&
+      filterGlobalDestination(destination),
   );
-  const companyPrimaryViews = PRIMARY_VIEWS.filter(
-    (item) =>
-      canAccessCompanyView(item.view, {
-        canManage: canManageCompany,
-        canManageAgents: canManageCompanyAgents,
-      }),
+  const globalOverflowActive = globalOverflow.some((destination) =>
+    isDestinationActive(destination.href, pathname),
   );
-  const companyOverflowViews = OVERFLOW_VIEWS.filter(
-    (item) =>
-      canAccessCompanyView(item.view, {
-        canManage: canManageCompany,
-        canManageAgents: canManageCompanyAgents,
-      }),
+  const companyOverflowActive = companyManagementViews.some(
+    (destination) => destination.view === currentView,
   );
-  const globalOverflowActive = globalOverflow.some((d) =>
-    isDestinationActive(d.href, pathname),
+  const dmsDestination = GLOBAL_DESTINATIONS.find(
+    (destination) => destination.key === "dms",
   );
 
   function goToView(view: CompanyView) {
@@ -228,13 +388,10 @@ export function MobileTabBar() {
     ) {
       return;
     }
+
+    setMobileCompanyChannelsOpen(view === "room");
     router.push(`/company/${companyId}?view=${view}`);
   }
-
-  // An overflow view is currently active → light up "More".
-  const overflowActive = companyOverflowViews.some(
-    (v) => v.view === currentView,
-  );
 
   return (
     <>
@@ -242,28 +399,34 @@ export function MobileTabBar() {
         aria-label={companyId ? "Company navigation" : "Primary navigation"}
         style={SAFE_AREA_STYLE}
         className={cn(
-          "brushed fixed inset-x-0 bottom-0 z-[var(--z-chrome)] flex h-[calc(2.75rem+env(safe-area-inset-bottom))] items-stretch gap-0.5 border-t border-border/50 px-1.5 md:hidden",
-          "shadow-[0_-2px_22px_-6px_rgba(0,0,0,0.6)]",
-          // Defer to the nav drawer overlay when it's open.
+          "brushed fixed inset-x-0 bottom-0 z-[var(--z-chrome)] flex h-[calc(4rem+env(safe-area-inset-bottom))] items-stretch gap-0.5 border-t border-border/55 px-2 pt-1 md:hidden",
+          "shadow-[0_-10px_35px_-20px_rgba(0,0,0,0.95)] backdrop-blur-xl",
           navDrawerOpen && "pointer-events-none opacity-0",
         )}
       >
         {companyId ? (
           <>
-            {companyPrimaryViews.map((v) => (
-              <TabButton
-                key={v.view}
-                label={v.label}
-                icon={v.icon}
-                active={currentView === v.view}
-                onClick={() => goToView(v.view)}
+            {companyDockViews.map((destination) => (
+              <DockButton
+                key={destination.view}
+                label={destination.label}
+                icon={destination.icon}
+                active={currentView === destination.view}
+                onClick={() => goToView(destination.view)}
               />
             ))}
-            <TabButton
+            {dmsDestination && (
+              <DockLink
+                destination={dmsDestination}
+                label="DMs"
+                active={false}
+                onClick={() => setMobileCompanyChannelsOpen(false)}
+              />
+            )}
+            <DockButton
               label="More"
               icon="Ellipsis"
-              active={overflowActive}
-              badge={overflowActive}
+              active={companyOverflowActive}
               hasPopup="dialog"
               expanded={moreOpen}
               onClick={() => setMoreOpen(true)}
@@ -271,48 +434,19 @@ export function MobileTabBar() {
           </>
         ) : (
           <>
-            {GLOBAL_PRIMARY.map((item) => {
-              const Icon = navIcon(item.icon);
-              const active = isDestinationActive(item.href, pathname);
-              return (
-                <Link
-                  key={item.key}
-                  href={item.href}
-                  aria-current={active ? "page" : undefined}
-                  aria-label={item.label}
-                  className={cn(
-                    "relative flex min-h-[44px] flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1 transition-colors",
-                    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                    active ? "text-primary" : "text-muted-foreground hover:text-foreground",
-                  )}
-                >
-                  {active && (
-                    <motion.span
-                      layoutId="mobile-tab-pill"
-                      className="absolute inset-x-2 inset-y-1 -z-10 rounded-xl bg-primary/12 ring-1 ring-primary/25"
-                      transition={SPRING_SMOOTH}
-                    />
-                  )}
-                  {active && (
-                    <motion.span
-                      layoutId="mobile-tab-accent"
-                      className="absolute top-0 h-[3px] w-7 rounded-full bg-primary shadow-[0_0_6px_1px_rgba(var(--primary)/0.6)]"
-                      transition={SPRING_SMOOTH}
-                    />
-                  )}
-                  <Icon className="h-[18px] w-[18px]" />
-                  <span className="text-[10px] font-medium leading-none tracking-tight">
-                    {GLOBAL_TAB_LABELS[item.key] ?? item.label}
-                  </span>
-                </Link>
-              );
-            })}
+            {GLOBAL_PRIMARY.map((destination) => (
+              <DockLink
+                key={destination.key}
+                destination={destination}
+                label={GLOBAL_TAB_LABELS[destination.key] ?? destination.label}
+                active={isDestinationActive(destination.href, pathname)}
+              />
+            ))}
             {globalOverflow.length > 0 && (
-              <TabButton
+              <DockButton
                 label="More"
                 icon="Ellipsis"
                 active={globalOverflowActive}
-                badge={globalOverflowActive}
                 hasPopup="dialog"
                 expanded={globalMoreOpen}
                 onClick={() => setGlobalMoreOpen(true)}
@@ -322,104 +456,133 @@ export function MobileTabBar() {
         )}
       </nav>
 
-      {/* Overflow views sheet */}
       <Sheet open={moreOpen} onOpenChange={setMoreOpen}>
         <SheetContent
           side="bottom"
-          className="max-h-[60vh] p-0 md:hidden"
+          className="max-h-[82dvh] gap-0 overflow-hidden rounded-t-[1.75rem] border-t border-primary/15 p-0 md:hidden"
           style={SAFE_AREA_STYLE}
         >
-          <SheetHeader className="px-4 pt-4 pb-2">
-            <SheetTitle>More views</SheetTitle>
-            <SheetDescription className="sr-only">
-              Additional company views.
+          <SheetHeader className="border-b border-border/45 px-5 pb-4 pt-5 text-left">
+            <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-primary/80">
+              {company?.name ?? "Server"}
+            </p>
+            <SheetTitle>Server & app</SheetTitle>
+            <SheetDescription>
+              Everything else, organized around what you can access.
             </SheetDescription>
           </SheetHeader>
-          <div className="grid grid-cols-3 gap-2 px-4 pb-6">
-            {companyOverflowViews.map((v) => {
-              const Icon =
-                (Lucide[v.icon] as React.ComponentType<{ className?: string }>) ??
-                Lucide.Circle;
-              const active = currentView === v.view;
-              return (
-                <button
-                  key={v.view}
-                  type="button"
-                  onClick={() => {
-                    goToView(v.view);
-                    setMoreOpen(false);
-                  }}
-                  aria-current={active ? "page" : undefined}
-                  className={cn(
-                    "neu flex min-h-[88px] flex-col items-center justify-center gap-2 rounded-2xl p-3 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-95 motion-reduce:transform-none motion-reduce:transition-none",
-                    active
-                      ? "text-primary ring-2 ring-primary/40 bg-primary/10 ring-glow"
-                      : "text-muted-foreground hover:text-foreground",
-                  )}
-                >
-                  <span
-                    className={cn(
-                      "flex h-9 w-9 items-center justify-center rounded-xl ring-1",
-                      active
-                        ? "bg-primary/20 text-primary ring-primary/30"
-                        : "bg-muted/30 text-muted-foreground ring-border/30",
-                    )}
-                  >
-                    <Icon className="h-4 w-4" />
-                  </span>
-                  <span className="text-xs font-medium">{v.label}</span>
-                </button>
-              );
-            })}
+          <div className="space-y-5 overflow-y-auto overscroll-contain px-3 pb-6 pt-4">
+            {companyManagementViews.length > 0 && (
+              <MenuSection label="Manage server">
+                {companyManagementViews.map((destination) => (
+                  <MenuRow
+                    key={destination.view}
+                    label={destination.label}
+                    description={destination.description}
+                    icon={destination.icon}
+                    active={currentView === destination.view}
+                    onClick={() => {
+                      goToView(destination.view);
+                      setMoreOpen(false);
+                    }}
+                  />
+                ))}
+              </MenuSection>
+            )}
+
+            <MenuSection label="Navigate">
+              <MenuRow
+                label="Servers & channels"
+                description="Switch communities or jump to another conversation."
+                icon="PanelLeft"
+                onClick={() => {
+                  setMoreOpen(false);
+                  setNavDrawerOpen(true);
+                }}
+              />
+              {companyGlobalLinks.map((destination) => (
+                <MenuRow
+                  key={destination.key}
+                  label={
+                    destination.key === "command-center"
+                      ? "All servers"
+                      : destination.label
+                  }
+                  description={
+                    DESTINATION_DESCRIPTIONS[destination.key] ??
+                    "Open this SYMDash destination."
+                  }
+                  icon={destination.icon as IconName}
+                  href={destination.href}
+                  onClick={() => setMoreOpen(false)}
+                />
+              ))}
+            </MenuSection>
           </div>
         </SheetContent>
       </Sheet>
 
-      {/* Global (off-company) overflow sheet */}
       <Sheet open={globalMoreOpen} onOpenChange={setGlobalMoreOpen}>
         <SheetContent
           side="bottom"
-          className="max-h-[60vh] p-0 md:hidden"
+          className="max-h-[82dvh] gap-0 overflow-hidden rounded-t-[1.75rem] border-t border-primary/15 p-0 md:hidden"
           style={SAFE_AREA_STYLE}
         >
-          <SheetHeader className="px-4 pt-4 pb-2">
+          <SheetHeader className="border-b border-border/45 px-5 pb-4 pt-5 text-left">
+            <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-primary/80">
+              SYMDash
+            </p>
             <SheetTitle>More</SheetTitle>
-            <SheetDescription className="sr-only">
-              Additional destinations.
+            <SheetDescription>
+              Workspace tools and account controls.
             </SheetDescription>
           </SheetHeader>
-          <div className="grid grid-cols-3 gap-2 px-4 pb-6">
-            {globalOverflow.map((d) => {
-              const Icon = navIcon(d.icon);
-              const active = isDestinationActive(d.href, pathname);
-              return (
-                <Link
-                  key={d.key}
-                  href={d.href}
-                  onClick={() => setGlobalMoreOpen(false)}
-                  aria-current={active ? "page" : undefined}
-                  className={cn(
-                    "neu flex min-h-[88px] flex-col items-center justify-center gap-2 rounded-2xl p-3 transition-all active:scale-95",
-                    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                    active
-                      ? "text-primary ring-2 ring-primary/40 bg-primary/10 ring-glow"
-                      : "text-muted-foreground hover:text-foreground",
-                  )}
-                >
-                  <span
-                    className={cn(
-                      "flex h-9 w-9 items-center justify-center rounded-xl ring-1",
-                      active
-                        ? "bg-primary/20 text-primary ring-primary/30"
-                        : "bg-muted/30 text-muted-foreground ring-border/30",
-                    )}
-                  >
-                    <Icon className="h-4 w-4" />
-                  </span>
-                  <span className="text-xs font-medium">{d.label}</span>
-                </Link>
-              );
-            })}
+          <div className="space-y-5 overflow-y-auto overscroll-contain px-3 pb-6 pt-4">
+            <MenuSection label="Workspace">
+              {globalOverflow
+                .filter(
+                  (destination) =>
+                    destination.key !== "settings" &&
+                    destination.key !== "admin",
+                )
+                .map((destination) => (
+                  <MenuRow
+                    key={destination.key}
+                    label={destination.label}
+                    description={
+                      DESTINATION_DESCRIPTIONS[destination.key] ??
+                      "Open this workspace tool."
+                    }
+                    icon={destination.icon as IconName}
+                    active={isDestinationActive(destination.href, pathname)}
+                    href={destination.href}
+                    onClick={() => setGlobalMoreOpen(false)}
+                  />
+                ))}
+            </MenuSection>
+
+            <MenuSection label="Account">
+              {globalOverflow
+                .filter(
+                  (destination) =>
+                    destination.key === "settings" ||
+                    destination.key === "admin",
+                )
+                .map((destination) => (
+                  <MenuRow
+                    key={destination.key}
+                    label={destination.label}
+                    description={
+                      DESTINATION_DESCRIPTIONS[destination.key] ??
+                      "Open account controls."
+                    }
+                    icon={destination.icon as IconName}
+                    active={isDestinationActive(destination.href, pathname)}
+                    href={destination.href}
+                    onClick={() => setGlobalMoreOpen(false)}
+                  />
+                ))}
+            </MenuSection>
           </div>
         </SheetContent>
       </Sheet>

@@ -7,6 +7,24 @@
  * Agent Builder keeps its separate owner-delegated Manage Agents permission.
  */
 
+export const COMPANY_VIEWS = [
+  "command",
+  "room",
+  "tasks",
+  "agents",
+  "integrations",
+  "traces",
+  "settings",
+] as const;
+
+export type CompanyView = (typeof COMPANY_VIEWS)[number];
+
+const COMPANY_VIEW_SET: ReadonlySet<string> = new Set(COMPANY_VIEWS);
+
+export function isCompanyView(view: string | null): view is CompanyView {
+  return view != null && COMPANY_VIEW_SET.has(view);
+}
+
 export const SERVER_ADMIN_VIEWS = [
   "tasks",
   "integrations",
@@ -23,7 +41,7 @@ export function isServerAdminView(view: string): view is ServerAdminView {
 }
 
 export function canAccessCompanyView(
-  view: string,
+  view: CompanyView,
   access: { canManage: boolean; canManageAgents: boolean },
 ): boolean {
   if (view === "agents") return access.canManageAgents;

@@ -60,6 +60,11 @@ interface UIState {
   settingsSection: string;
   /** Mobile/tablet nav drawer (company switcher + sidebar nav + crew). */
   navDrawerOpen: boolean;
+  /**
+   * Whether the in-company mobile channel browser replaces the active pane.
+   * Shared with TopBar so one contextual back button can own the mobile flow.
+   */
+  mobileCompanyChannelsOpen: boolean;
   /** Desktop/tablet sidebar collapsed to an icon-rail (persisted). */
   sidebarCollapsed: boolean;
   /**
@@ -93,6 +98,7 @@ interface UIState {
   setSettingsSection: (v: string) => void;
   setNavDrawerOpen: (open: boolean) => void;
   toggleNavDrawer: () => void;
+  setMobileCompanyChannelsOpen: (open: boolean) => void;
   setSidebarCollapsed: (collapsed: boolean) => void;
   toggleSidebarCollapsed: () => void;
   setRailExpanded: (expanded: boolean) => void;
@@ -128,6 +134,7 @@ export const useUIStore = create<UIState>()(
       tracesTab: "traces",
       settingsSection: "overview",
       navDrawerOpen: false,
+      mobileCompanyChannelsOpen: false,
       sidebarCollapsed: false,
       railExpanded: false,
       channelSidebarWidth: SHELL_PANEL_WIDTHS.channels.default,
@@ -174,6 +181,8 @@ export const useUIStore = create<UIState>()(
       setSettingsSection: (v) => set({ settingsSection: v }),
       setNavDrawerOpen: (open) => set({ navDrawerOpen: open }),
       toggleNavDrawer: () => set((s) => ({ navDrawerOpen: !s.navDrawerOpen })),
+      setMobileCompanyChannelsOpen: (open) =>
+        set({ mobileCompanyChannelsOpen: open }),
       setSidebarCollapsed: (collapsed) => set({ sidebarCollapsed: collapsed }),
       toggleSidebarCollapsed: () =>
         set((s) => ({ sidebarCollapsed: !s.sidebarCollapsed })),

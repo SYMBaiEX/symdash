@@ -15,6 +15,10 @@ import * as Lucide from "lucide-react";
 
 import { cn } from "@/lib/utils";
 import { useUIStore } from "@/lib/store";
+import {
+  isCompanyView,
+  type CompanyView,
+} from "@/lib/company-view-access";
 
 import {
   Drawer,
@@ -31,17 +35,6 @@ import {
   ServerRailItem,
   type RailCompany,
 } from "@/components/shell/ServerRailItem";
-
-// Must mirror ChannelSidebar's local ShellView union.
-type ShellView =
-  | "command"
-  | "room"
-  | "tasks"
-  | "agents"
-  | "ledger"
-  | "integrations"
-  | "traces"
-  | "settings";
 
 // ---------------------------------------------------------------------------
 // MobileServerRail — the Discord server rail inside the drawer (tap to switch).
@@ -67,7 +60,7 @@ function MobileServerRail({
     <nav
       aria-label="Server switcher"
       aria-busy={layout === undefined}
-      className="brushed flex w-[64px] shrink-0 flex-col items-center gap-2 overflow-y-auto border-r border-border/40 py-3"
+      className="brushed flex w-[72px] shrink-0 flex-col items-center gap-2 overflow-y-auto overscroll-contain border-r border-border/40 py-3"
     >
       {/* Home */}
       <Link
@@ -153,11 +146,14 @@ function DrawerChannelNav({
 }) {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const view = (searchParams.get("view") as ShellView | null) ?? "room";
+  const requestedView = searchParams.get("view");
+  const view: CompanyView = isCompanyView(requestedView)
+    ? requestedView
+    : "room";
   const room = searchParams.get("room") as Id<"chatRooms"> | null;
 
   const onSelectView = React.useCallback(
-    (v: string) => {
+    (v: CompanyView) => {
       router.push(`/company/${companyId}?view=${v}`);
       onNavigate();
     },
@@ -244,7 +240,7 @@ export function MobileNavDrawer() {
     <Drawer direction="left" open={navDrawerOpen} onOpenChange={setNavDrawerOpen}>
       <DrawerContent
         id="mobile-nav-drawer"
-        className="w-[min(22rem,100vw)] max-w-[100vw] p-0 md:hidden"
+        className="w-[min(24rem,94vw)] max-w-[94vw] overflow-hidden rounded-r-[1.75rem] border-r border-primary/15 p-0 shadow-[20px_0_60px_-20px_rgba(0,0,0,0.85)] md:hidden"
         onOpenAutoFocus={(e) => {
           // Vaul (controlled, no DrawerTrigger) leaves focus on the external
           // trigger — the TopBar hamburger — which the open drawer then marks
@@ -267,7 +263,7 @@ export function MobileNavDrawer() {
         </DrawerHeader>
 
         {/* Pad past the iOS status bar (standalone PWA black-translucent bar). */}
-        <div className="flex h-full min-h-0 pt-[env(safe-area-inset-top)]">
+        <div className="flex h-full min-h-0 overscroll-contain pt-[env(safe-area-inset-top)]">
           <MobileServerRail
             activeCompanyId={companyId ?? null}
             onNavigate={close}

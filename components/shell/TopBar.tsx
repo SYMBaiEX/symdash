@@ -1,6 +1,6 @@
 "use client";
 
-import { useParams, usePathname } from "next/navigation";
+import { useParams, usePathname, useSearchParams } from "next/navigation";
 import { useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
@@ -10,6 +10,10 @@ import type { LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { archetypeByKey } from "@/lib/catalog";
 import { useUIStore } from "@/lib/store";
+import {
+  isCompanyView,
+  type CompanyView,
+} from "@/lib/company-view-access";
 import { currentGlobalDestination } from "@/components/shell/PrimaryNav";
 
 import { Button } from "@/components/ui/button";
@@ -17,6 +21,16 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { NotificationsButton } from "@/components/shell/NotificationsButton";
 
 const LucideIcons = Lucide as unknown as Record<string, LucideIcon>;
+
+const COMPANY_CONTEXT_LABELS: Record<CompanyView, string> = {
+  command: "Command Center",
+  room: "Conversation",
+  tasks: "Tasks",
+  agents: "Agent Builder",
+  integrations: "Integrations",
+  traces: "Traces",
+  settings: "Server Settings",
+};
 
 /**
  * Mobile-only top app-bar (DESIGN_BIBLE §5.2).
@@ -32,12 +46,23 @@ const LucideIcons = Lucide as unknown as Record<string, LucideIcon>;
 export function TopBar() {
   const params = useParams();
   const pathname = usePathname() ?? "";
+  const searchParams = useSearchParams();
   const companyId = (params?.companyId as Id<"companies"> | undefined) ?? undefined;
 
-  const { navDrawerOpen, toggleNavDrawer, setCommandOpen } = useUIStore();
+  const {
+    navDrawerOpen,
+    toggleNavDrawer,
+    setCommandOpen,
+    mobileCompanyChannelsOpen,
+    setMobileCompanyChannelsOpen,
+  } = useUIStore();
 
   const company = useQuery(
     api.companies.get,
+    companyId ? { companyId } : "skip",
+  );
+  const rooms = useQuery(
+    api.rooms.listRooms,
     companyId ? { companyId } : "skip",
   );
 
@@ -53,6 +78,23 @@ export function TopBar() {
   const ArchIcon =
     LucideIcons[archetype?.icon ?? (companyId ? "Rocket" : meta.icon)] ??
     Lucide.Rocket;
+  const requestedView = searchParams.get("view");
+  const companyView: CompanyView = isCompanyView(requestedView)
+    ? requestedView
+    : "room";
+  const activeRoomId = searchParams.get("room");
+  const activeRoom =
+    rooms?.find((room) => String(room.id) === activeRoomId) ??
+    rooms?.find((room) => room.kind === "general") ??
+    null;
+  const companyContext = mobileCompanyChannelsOpen
+    ? "Browse channels"
+    : companyView === "room"
+      ? activeRoom?.name
+        ? `# ${activeRoom.name}`
+        : "Conversation"
+      : COMPANY_CONTEXT_LABELS[companyView];
+  const showCompanyBack = Boolean(companyId && !mobileCompanyChannelsOpen);
 
   return (
     <header
@@ -66,18 +108,27 @@ export function TopBar() {
         "shadow-[0_2px_18px_-6px_rgba(0,0,0,0.5)] md:hidden",
       )}
     >
-      {/* Hamburger — opens nav drawer */}
+      {/* Mobile company panes use a single contextual back action. The channel
+          browser and global routes keep the server-switcher menu. */}
       <Button
         variant="ghost"
         size="icon"
-        aria-label="Open navigation menu"
-        aria-controls="mobile-nav-drawer"
-        aria-expanded={navDrawerOpen}
-        aria-haspopup="dialog"
-        onClick={toggleNavDrawer}
+        aria-label={showCompanyBack ? "Back to channels" : "Open navigation menu"}
+        aria-controls={showCompanyBack ? undefined : "mobile-nav-drawer"}
+        aria-expanded={showCompanyBack ? undefined : navDrawerOpen}
+        aria-haspopup={showCompanyBack ? undefined : "dialog"}
+        onClick={
+          showCompanyBack
+            ? () => setMobileCompanyChannelsOpen(true)
+            : toggleNavDrawer
+        }
         className="h-11 w-11 shrink-0 rounded-xl text-muted-foreground transition-all hover:bg-primary/10 hover:text-primary focus-visible:ring-2 focus-visible:ring-ring active:scale-95 motion-reduce:transform-none motion-reduce:transition-none"
       >
-        <Lucide.Menu className="h-5 w-5" />
+        {showCompanyBack ? (
+          <Lucide.ChevronLeft className="h-5 w-5" />
+        ) : (
+          <Lucide.Menu className="h-5 w-5" />
+        )}
       </Button>
 
       {/* Title / active company */}
@@ -89,9 +140,14 @@ export function TopBar() {
           company === undefined ? (
             <Skeleton className="h-4 w-32" />
           ) : (
-            <h1 className="truncate font-heading text-sm font-semibold tracking-tight text-foreground">
-              {company?.name ?? "Company"}
-            </h1>
+            <div className="min-w-0">
+              <h1 className="truncate font-heading text-sm font-semibold leading-tight tracking-tight text-foreground">
+                {company?.name ?? "Company"}
+              </h1>
+              <p className="mt-0.5 truncate text-[10px] uppercase leading-none tracking-[0.14em] text-muted-foreground/70">
+                {companyContext}
+              </p>
+            </div>
           )
         ) : (
           <h1 className="truncate font-heading text-sm font-semibold tracking-tight text-foreground">

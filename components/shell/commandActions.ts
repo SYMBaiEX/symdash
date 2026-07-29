@@ -24,7 +24,7 @@ import {
 //
 // These are the destinations that don't depend on live Convex data: the global
 // app routes (mirroring PrimaryNav's GLOBAL_DESTINATIONS) and the in-company
-// shell views (mirroring the company page's ShellView union + the channel
+// shell views (mirroring the shared CompanyView union + the channel
 // sidebar's FOOTER_TOOLS). Live entries — rail servers, channels, agents,
 // tasks — are assembled inside CommandMenu from the existing Convex queries.
 //
@@ -182,7 +182,7 @@ export type CompanyViewItem = {
 };
 
 /**
- * In-company views, mirroring the company page's ShellView union + the channel
+ * In-company views, mirroring the shared CompanyView union + the channel
  * sidebar's pinned Command Center and FOOTER_TOOLS. `room` deep-links to the
  * channel surface (Channels). "upgrades" was removed and is intentionally
  * absent.

@@ -2,10 +2,27 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  COMPANY_VIEWS,
   SERVER_ADMIN_VIEWS,
   canAccessCompanyView,
+  isCompanyView,
   isServerAdminView,
 } from "../lib/company-view-access.ts";
+
+test("the company route catalog only exposes current SYMDash surfaces", () => {
+  assert.deepEqual(COMPANY_VIEWS, [
+    "command",
+    "room",
+    "tasks",
+    "agents",
+    "integrations",
+    "traces",
+    "settings",
+  ]);
+  assert.equal(isCompanyView("room"), true);
+  assert.equal(isCompanyView("ledger"), false);
+  assert.equal(isCompanyView(null), false);
+});
 
 test("server operational views require owner/admin access", () => {
   assert.deepEqual(SERVER_ADMIN_VIEWS, [
