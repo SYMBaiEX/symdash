@@ -71,6 +71,9 @@ function PushCard() {
   const unregisterNativeDevice = useMutation(api.apns.unregisterByDevice);
   const [testing, setTesting] = useState(false);
   const [nativeDeviceId, setNativeDeviceId] = useState<string | null>(null);
+  const [nativePermission, setNativePermission] = useState<
+    "default" | "granted" | "denied" | "error"
+  >("default");
 
   const nativeIOS = typeof window !== "undefined" && window.symdashIOS?.isIOS;
   const iosNeedsInstall = isIOS() && !isStandalone() && !nativeIOS;
@@ -79,8 +82,12 @@ function PushCard() {
   useEffect(() => {
     if (!nativeIOS) return;
     const listener = (event: Event) => {
-      const detail = (event as CustomEvent<{ deviceId?: string }>).detail;
+      const detail = (event as CustomEvent<{
+        deviceId?: string;
+        permission?: "default" | "granted" | "denied" | "error";
+      }>).detail;
       if (detail?.deviceId) setNativeDeviceId(detail.deviceId);
+      if (detail?.permission) setNativePermission(detail.permission);
     };
     window.addEventListener("symdash:native-notifications", listener);
     window.symdashIOS?.notificationStatus();
@@ -160,7 +167,11 @@ function PushCard() {
 
   const deviceCount = nativeIOS ? (nativeDevices?.length ?? 0) : (devices?.length ?? 0);
   const isSubscribed = nativeIOS ? nativeSubscribed : subscribed;
-  const currentPermission = nativeIOS ? (nativeSubscribed ? "granted" : "default") : permission;
+  const currentPermission = nativeIOS
+    ? nativeSubscribed
+      ? "granted"
+      : nativePermission
+    : permission;
 
   return (
     <SettingsRow
