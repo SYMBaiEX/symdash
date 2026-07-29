@@ -12,6 +12,8 @@ import { Markdown } from "@/components/chat/Markdown";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { useArtifactViewer } from "./ArtifactViewerContext";
 import { useArtifactStore } from "@/lib/stores/artifactStore";
+import { GenerativeArtifact } from "./GenerativeArtifact";
+import { parseGenerativeUiDocument } from "@/lib/generative-ui";
 
 /**
  * ArtifactsPanel — the right-pane artifact viewer (replaces the members list).
@@ -43,6 +45,7 @@ type ArtifactDoc = {
 type ArtifactRow = ArtifactDoc;
 
 const KIND_META: Record<string, { icon: Lucide.LucideIcon; label: string }> = {
+  component: { icon: Lucide.LayoutDashboard, label: "Interactive view" },
   report: { icon: Lucide.FileText, label: "Report" },
   markdown: { icon: Lucide.FileText, label: "Document" },
   html: { icon: Lucide.LayoutTemplate, label: "Page" },
@@ -61,6 +64,7 @@ function kindMeta(kind: string) {
 }
 
 const DOWNLOAD_EXT: Record<string, string> = {
+  component: "json",
   markdown: "md",
   report: "md",
   html: "html",
@@ -607,6 +611,32 @@ function ArtifactBody({
   // artifact url so switching artifacts remounts it with the new address.
   if (kind === "url") {
     return <BrowserFrame key={artifact.url ?? "blank"} initialUrl={artifact.url ?? ""} />;
+  }
+
+  // Declarative generative UI — schema-validated and rendered only through the
+  // allowlisted SYMDash component set. No model-authored code is executed.
+  if (kind === "component") {
+    const parsed = parseGenerativeUiDocument(content);
+    return (
+      <ScrollArea className="h-full">
+        <div ref={contentRef} className="p-3 sm:p-4">
+          {parsed.success ? (
+            <GenerativeArtifact
+              document={parsed.data}
+              showHeader={false}
+              className="border-0 bg-transparent shadow-none"
+            />
+          ) : (
+            <div className="flex items-start gap-2 rounded-xl border border-amber-400/25 bg-amber-400/[0.08] p-3 text-sm text-amber-200">
+              <Lucide.AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden />
+              <span>
+                This component could not be rendered safely. {parsed.error}
+              </span>
+            </div>
+          )}
+        </div>
+      </ScrollArea>
+    );
   }
 
   // Agent HTML — sandboxed, null-origin iframe (no allow-same-origin).

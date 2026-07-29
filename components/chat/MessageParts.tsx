@@ -29,6 +29,7 @@ import type { Id } from "@/convex/_generated/dataModel";
 import type { MessagePart } from "./types";
 import { Markdown } from "./Markdown";
 import { useArtifactViewer } from "@/components/artifacts/ArtifactViewerContext";
+import { InlineGenerativeArtifact } from "@/components/artifacts/GenerativeArtifact";
 
 // ---------------------------------------------------------------------------
 // MessageParts — renders the ordered parts of a rich agent turn, modeled on
@@ -95,6 +96,7 @@ const TOOL_META: Record<string, { icon: LucideIcon; label: string }> = {
 };
 
 const ARTIFACT_KIND_LABEL: Record<string, string> = {
+  component: "Interactive view",
   report: "Report",
   markdown: "Document",
   html: "Page",
@@ -347,6 +349,15 @@ function ArtifactPart({ part }: { part: Extract<MessagePart, { type: "tool" }> }
   const kind = out.kind ?? input.kind ?? "artifact";
   const kindLabel = ARTIFACT_KIND_LABEL[kind] ?? "Artifact";
   const id = out.artifactId;
+
+  if (kind === "component" && id) {
+    return (
+      <InlineGenerativeArtifact
+        artifactId={id as Id<"artifacts">}
+        onOpen={() => viewer.openArtifact(id as Id<"artifacts">)}
+      />
+    );
+  }
 
   return (
     <div className="glass-inset flex w-fit max-w-[min(34rem,100%)] items-start gap-2.5 rounded-xl px-3 py-2">

@@ -21,6 +21,7 @@ import {
   Link as LinkIcon,
   Paperclip,
   Layers,
+  LayoutDashboard,
   ChevronDown,
   ArrowUpRight,
   type LucideIcon,
@@ -42,6 +43,7 @@ import {
 // ── kind taxonomy ────────────────────────────────────────────────────────────
 
 type Kind =
+  | "component"
   | "text"
   | "json"
   | "image"
@@ -61,6 +63,12 @@ const KIND_SPEC: Record<
   Kind,
   { label: string; icon: LucideIcon; tint: string; preview: boolean }
 > = {
+  component: {
+    label: "Component",
+    icon: LayoutDashboard,
+    tint: "var(--chart-1)",
+    preview: false,
+  },
   text: {
     label: "Text",
     icon: FileText,
@@ -118,6 +126,7 @@ const KIND_SPEC: Record<
 };
 
 const KIND_ORDER: Kind[] = [
+  "component",
   "text",
   "markdown",
   "json",
