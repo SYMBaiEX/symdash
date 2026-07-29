@@ -24,6 +24,7 @@ import { buildFallbackPlan, ALL_ROLE_KEYS } from "./lib/planFallback";
 import { computeRewardScore, rewardToEconomy } from "./lib/scoring";
 import { buildSystemPrompt, estimateCostCents } from "./lib/agentContext";
 import {
+  operationalErrorData,
   stableChatToolOrder,
   synthesisReadOnlyTools,
 } from "@/lib/ai-models";
@@ -1037,6 +1038,9 @@ export const replyToChat = internalAction({
 // replyInRoom — room-aware responder with CEO delegation.
 // ---------------------------------------------------------------------------
 
+const ROOM_AGENT_REPLY_TIMEOUT_MS = 120_000;
+const ROOM_AGENT_REPLY_WATCHDOG_MS = 150_000;
+
 export const replyInRoom = internalAction({
   args: {
     roomId: v.id("chatRooms"),
@@ -1228,6 +1232,13 @@ export const replyInRoom = internalAction({
       authorAgentId: agent._id,
       taskId: task?._id,
     });
+    // This durable watchdog settles the placeholder even if the action runtime
+    // is interrupted or a provider stream fails to deliver a terminal event.
+    await ctx.scheduler.runAfter(
+      ROOM_AGENT_REPLY_WATCHDOG_MS,
+      internal.rooms.expirePendingAgentMessage,
+      { messageId },
+    );
 
     // Per-agent tool governance: the Agent Builder writes agents.toolsAllowed
     // and agentToolPermissions rows. buildAgentTools enforces them — the
@@ -1330,7 +1341,14 @@ export const replyInRoom = internalAction({
           }
         },
       });
-      const result = await loopAgent.stream({ messages });
+      const result = await loopAgent.stream({
+        messages,
+        timeout: {
+          totalMs: ROOM_AGENT_REPLY_TIMEOUT_MS,
+          firstChunkMs: 30_000,
+          chunkMs: 45_000,
+        },
+      });
 
       // Persist just a bounded number of evolving text snapshots. Stream parts
       // are model output only; reasoning deltas and raw provider errors are
@@ -1411,7 +1429,8 @@ export const replyInRoom = internalAction({
           text: finalText,
         });
       }
-    } catch {
+    } catch (error) {
+      console.error("[ai:replyInRoom] failed", operationalErrorData(error));
       const failText =
         "Sorry, I hit a snag reaching the comms array. Try me again in a sec.";
       await ctx.runMutation(internal.rooms.finalizeAgentMessage, {

@@ -1064,6 +1064,7 @@ export default defineSchema({
     .index("by_room", ["roomId"])
     .index("by_company", ["companyId"])
     .index("by_thread", ["threadId"])
+    .index("by_pending_created_at", ["pending", "createdAt"])
     // Full-text message search, server-scoped or channel-scoped (rooms.search).
     .searchIndex("search_content", {
       searchField: "content",

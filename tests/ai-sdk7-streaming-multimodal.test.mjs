@@ -9,7 +9,14 @@ test("room replies consume the supported SDK 7 stream with bounded snapshots", a
   const source = await read("convex/ai.ts");
   const roomReply = source.slice(source.indexOf("export const replyInRoom"));
 
-  assert.match(roomReply, /loopAgent\.stream\(\{ messages \}\)/);
+  assert.match(roomReply, /loopAgent\.stream\(\{\s*messages,\s*timeout:/);
+  assert.match(roomReply, /totalMs: ROOM_AGENT_REPLY_TIMEOUT_MS/);
+  assert.match(roomReply, /firstChunkMs: 30_000/);
+  assert.match(roomReply, /chunkMs: 45_000/);
+  assert.match(
+    roomReply,
+    /internal\.rooms\.expirePendingAgentMessage/,
+  );
   assert.match(roomReply, /for await \(const part of result\.stream\)/);
   assert.doesNotMatch(roomReply, /\.fullStream/);
   assert.doesNotMatch(roomReply, /loopAgent\.generate\(\{ messages \}\)/);
@@ -22,6 +29,24 @@ test("room replies consume the supported SDK 7 stream with bounded snapshots", a
   assert.match(roomReply, /await flushStepText\(true\)/);
   assert.match(roomReply, /part\.type === "error" \|\| part\.type === "abort"/);
   assert.match(roomReply, /throw new Error\("AI room stream did not complete"\)/);
+});
+
+test("gateway metadata and room placeholders fail safely", async () => {
+  const [runtime, rooms, schema, crons] = await Promise.all([
+    read("convex/lib/aiRuntime.ts"),
+    read("convex/rooms.ts"),
+    read("convex/schema.ts"),
+    read("convex/crons.ts"),
+  ]);
+
+  assert.doesNotMatch(runtime, /quotaEntityId\s*:/);
+  assert.match(runtime, /company:\$\{scope\.companyId\}/);
+  assert.match(rooms, /export const expirePendingAgentMessage/);
+  assert.match(rooms, /export const expireStaleAgentMessages/);
+  assert.match(rooms, /if \(!m\?\.pending\) return/g);
+  assert.match(schema, /\.index\("by_pending_created_at"/);
+  assert.match(crons, /"expire stuck agent replies"/);
+  assert.match(crons, /internal\.rooms\.expireStaleAgentMessages/);
 });
 
 test("room replies use safe bounded FileParts for resolved multimodal context", async () => {

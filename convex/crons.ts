@@ -16,6 +16,17 @@ crons.interval(
 );
 
 /**
+ * Repair any AI reply placeholder orphaned by a provider failure, action crash,
+ * or deployment so chat never remains on "working on it" indefinitely.
+ */
+crons.interval(
+  "expire stuck agent replies",
+  { minutes: 1 },
+  internal.rooms.expireStaleAgentMessages,
+  {},
+);
+
+/**
  * Schedule-trigger delivery for the workflow engine. Every minute, scan
  * published workflows whose entry node is an enabled `schedule` trigger,
  * match each node's 5-field cron expression against the current wall clock in

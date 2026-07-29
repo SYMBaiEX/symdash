@@ -2277,6 +2277,10 @@ export const postAgentMessage = internalMutation({
 // `parts` items are { type:"tool"|"text"|"reasoning", ... } (AI-Elements shaped).
 // ---------------------------------------------------------------------------
 
+const FAILED_AGENT_REPLY =
+  "Sorry, I couldn't finish that reply. Please try me again.";
+const STALE_AGENT_REPLY_MS = 3 * 60_000;
+
 export const beginAgentMessage = internalMutation({
   args: {
     roomId: v.id("chatRooms"),
@@ -2308,7 +2312,7 @@ export const appendMessagePart = internalMutation({
   args: { messageId: v.id("roomMessages"), part: v.any() },
   handler: async (ctx, args) => {
     const m = await ctx.db.get(args.messageId);
-    if (!m) return;
+    if (!m?.pending) return;
     const meta = (m.meta ?? {}) as { parts?: unknown[] };
     const parts = Array.isArray(meta.parts) ? meta.parts : [];
     parts.push(args.part);
@@ -2325,7 +2329,7 @@ export const streamAgentText = internalMutation({
   args: { messageId: v.id("roomMessages"), text: v.string() },
   handler: async (ctx, args) => {
     const m = await ctx.db.get(args.messageId);
-    if (!m) return;
+    if (!m?.pending) return;
     const text = args.text.trim();
     if (!text) return;
     await ctx.db.patch(args.messageId, {
@@ -2339,7 +2343,7 @@ export const finalizeAgentMessage = internalMutation({
   args: { messageId: v.id("roomMessages"), content: v.string() },
   handler: async (ctx, args) => {
     const m = await ctx.db.get(args.messageId);
-    if (!m) return;
+    if (!m?.pending) return;
     const meta = (m.meta ?? {}) as { parts?: unknown[] };
     const existing = Array.isArray(meta.parts) ? [...meta.parts] : [];
     const content = args.content.trim();
@@ -2364,6 +2368,58 @@ export const finalizeAgentMessage = internalMutation({
       meta: { ...meta, parts },
     });
     await touchRoomImpl(ctx, m.roomId, preview, now());
+  },
+});
+
+async function expirePendingAgentMessageImpl(
+  ctx: MutationCtx,
+  message: Doc<"roomMessages">,
+): Promise<boolean> {
+  if (!message.pending) return false;
+  await ctx.db.patch(message._id, {
+    content: FAILED_AGENT_REPLY,
+    pending: false,
+    meta: {
+      ...((message.meta ?? {}) as Record<string, unknown>),
+      parts: [{ type: "text", text: FAILED_AGENT_REPLY }],
+    },
+  });
+  await touchRoomImpl(ctx, message.roomId, FAILED_AGENT_REPLY, now());
+  return true;
+}
+
+/**
+ * Durable per-reply watchdog. A late provider result cannot overwrite this
+ * settlement because append/stream/finalize all require pending === true.
+ */
+export const expirePendingAgentMessage = internalMutation({
+  args: { messageId: v.id("roomMessages") },
+  handler: async (ctx, args): Promise<{ expired: boolean }> => {
+    const message = await ctx.db.get(args.messageId);
+    if (!message) return { expired: false };
+    return { expired: await expirePendingAgentMessageImpl(ctx, message) };
+  },
+});
+
+/**
+ * Deployment/crash recovery for placeholders created before the watchdog was
+ * installed or before its scheduler job could be persisted.
+ */
+export const expireStaleAgentMessages = internalMutation({
+  args: {},
+  handler: async (ctx): Promise<{ expired: number }> => {
+    const cutoff = now() - STALE_AGENT_REPLY_MS;
+    const stale = await ctx.db
+      .query("roomMessages")
+      .withIndex("by_pending_created_at", (q) =>
+        q.eq("pending", true).lt("createdAt", cutoff),
+      )
+      .take(50);
+    let expired = 0;
+    for (const message of stale) {
+      if (await expirePendingAgentMessageImpl(ctx, message)) expired += 1;
+    }
+    return { expired };
   },
 });
 

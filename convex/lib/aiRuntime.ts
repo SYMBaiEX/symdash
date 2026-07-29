@@ -136,8 +136,12 @@ export function gatewayProviderOptions(
   const gateway: GatewayProviderOptions = {
     caching: "auto",
     tags,
-    quotaEntityId: scope.companyId ? String(scope.companyId) : undefined,
   };
+  // quotaEntityId is intentionally omitted. Vercel only accepts IDs backed by
+  // a quota created through its Quotas API; an arbitrary company ID causes the
+  // entire inference request to fail with GatewayInvalidRequestError. The
+  // company/agent/task tags above retain per-tenant usage attribution without
+  // requiring provisioned quota entities.
   if (options.includeFallbacks !== false) {
     gateway.models = gatewayFallbackModels(modelId);
   }
