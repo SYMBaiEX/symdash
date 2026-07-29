@@ -7,7 +7,8 @@ build
 .open-next
 
 # Desktop/mobile source and distributable archives are released separately.
-desktop
+desktop/*
+!desktop/titlebar.css
 ios
 release
 realtime-voice-agent
