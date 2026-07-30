@@ -1,5 +1,7 @@
 "use strict";
 
+const path = require("node:path");
+
 const hasAppleNotarizationCredentials = Boolean(
   (process.env.APPLE_API_KEY &&
     process.env.APPLE_API_KEY_ID &&
@@ -12,6 +14,11 @@ const requireAppleNotarization =
   process.env.SYMDASH_REQUIRE_NOTARIZATION === "true";
 const requireWindowsSigning =
   process.env.SYMDASH_REQUIRE_WINDOWS_SIGNING === "true";
+const hasArtifactSigningCredentials = Boolean(
+  process.env.SYMDASH_SIGNTOOL_PATH &&
+    process.env.SYMDASH_ARTIFACT_SIGNING_DLIB &&
+    process.env.SYMDASH_ARTIFACT_SIGNING_METADATA,
+);
 
 if (requireAppleNotarization && !hasAppleNotarizationCredentials) {
   throw new Error(
@@ -19,9 +26,13 @@ if (requireAppleNotarization && !hasAppleNotarizationCredentials) {
   );
 }
 
-if (requireWindowsSigning && !process.env.CSC_LINK) {
+if (
+  requireWindowsSigning &&
+  !process.env.CSC_LINK &&
+  !hasArtifactSigningCredentials
+) {
   throw new Error(
-    "A release build requires a Windows Authenticode certificate in CSC_LINK.",
+    "A release build requires Azure Artifact Signing or a Windows Authenticode certificate in CSC_LINK.",
   );
 }
 
@@ -112,6 +123,12 @@ module.exports = {
   win: {
     icon: "resources/icon.ico",
     target: [{ target: "nsis", arch: ["x64", "arm64"] }],
+    signtoolOptions: hasArtifactSigningCredentials
+      ? {
+          sign: path.join(__dirname, "scripts/artifact-signing.cjs"),
+          signingHashAlgorithms: ["sha256"],
+        }
+      : undefined,
   },
   appx: {
     applicationId: "SYMDash",

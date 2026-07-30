@@ -52,10 +52,18 @@ API credentials (`APPLE_API_KEY`, `APPLE_API_KEY_ID`, `APPLE_API_ISSUER`) or
 the Apple ID credentials used in `.github/workflows/desktop-release.yml`.
 Notarization is enabled automatically when a complete credential set exists.
 
-The direct Windows NSIS installer should use an Authenticode code-signing
-certificate via `WIN_CSC_LINK` and `WIN_CSC_KEY_PASSWORD` in GitHub Actions.
-Unsigned NSIS installers still build, but Windows SmartScreen will warn
-recipients.
+The direct Windows NSIS installers use Azure Artifact Signing with the
+`symdash-public-release` Public Trust certificate profile. GitHub Actions
+authenticates without a stored client secret through the `artifact-signing`
+environment and Microsoft Entra workload identity federation. The custom
+electron-builder signing hook signs the packaged application and final
+installers before electron-builder generates blockmaps and update hashes.
+
+The repository requires `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, and
+`AZURE_SUBSCRIPTION_ID` GitHub Actions secrets. The Entra application needs the
+**Artifact Signing Certificate Profile Signer** role on the certificate
+profile. Local PFX signing through `WIN_CSC_LINK` remains supported for
+developers who use a different certificate.
 
 The Microsoft Store build uses the reserved `SYMXLabs.SYMDash` package
 identity and `SYMX Labs` publisher display name. Run
