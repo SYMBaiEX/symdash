@@ -1,0 +1,62 @@
+{
+  "name": "@symdash/realtime",
+  "version": "0.1.0",
+  "description": "SYMDash's open realtime kit for voice, video, live captions, moderation, and synchronized AI speech.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "sideEffects": false,
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE",
+    "THIRD_PARTY_NOTICES.md",
+    "CHANGELOG.md"
+  ],
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./server": {
+      "types": "./dist/server.d.ts",
+      "import": "./dist/server.js"
+    }
+  },
+  "scripts": {
+    "build": "tsup",
+    "prepack": "pnpm build",
+    "test": "node --test tests/*.test.mjs",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@cloudflare/realtimekit": "^2.0.1",
+    "@cloudflare/realtimekit-virtual-background": "^0.0.2"
+  },
+  "devDependencies": {
+    "tsup": "^8.5.1",
+    "typescript": "^5.9.3"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/SYMBaiEX/spacecase.git",
+    "directory": "packages/realtime"
+  },
+  "keywords": [
+    "realtime",
+    "webrtc",
+    "voice",
+    "video",
+    "ai",
+    "symdash"
+  ]
+}
