@@ -2,9 +2,10 @@ packages:
   - packages/*
   - realtime-voice-agent
 
-ignoredBuiltDependencies:
-  - sharp
-  - unrs-resolver
+allowBuilds:
+  esbuild: true
+  sharp: false
+  unrs-resolver: false
 
 overrides:
   brace-expansion@<=5.0.7: ^5.0.8
