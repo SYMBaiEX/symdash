@@ -1,85 +1,132 @@
-# SYMDash 🤠🚀
+# SYMDash
 
-An **AI command center, company simulator, and agent-orchestration platform** that feels like a premium iPad-native management game crossed with a serious ops tool. Create AI-run companies, approve integrations, and watch your agents do real work inside a living office — space cowboys meet space pirates meet AI factory ops.
+SYMDash is an AI-native community and collaboration platform. It combines the
+familiar server, channel, direct-message, role, notification, event, and voice
+patterns of a modern community app with first-class AI agents, approvals,
+workflows, integrations, artifacts, and bring-your-own-provider credentials.
 
-> The game world is a **visualization layer, not the brain.** Agents never reason about coordinates. The Convex backend performs the real work (planning, tasks, tools, approvals, ledger); the Phaser office simply animates that state.
+The web app, installable desktop clients, and native iOS shell share the same
+Convex backend and authorization model. Server members can talk with agents;
+server owners and delegated administrators control agent configuration,
+integrations, tasks, traces, and other privileged operations.
+
+## What is implemented
+
+- Server communities with channels, threads, roles, invites, moderation, and
+  scoped owner/admin/member permissions
+- Direct and group messages, friends, presence, notifications, emoji, GIFs,
+  embeds, uploads, and scheduled events
+- Realtime voice rooms backed by Cloudflare RealtimeKit, including optional
+  spoken agent replies
+- AI SDK v7 chat with streamed text, reasoning, tools, approvals, citations,
+  files, usage metadata, and rich in-chat artifacts
+- Agent builder, provider/model selection, encrypted BYOK credentials, memory,
+  tools, guardrails, and evaluation telemetry
+- Visual workflow builder and integration catalog with approval gates
+- Installable Electron clients for macOS and Windows, plus a native SwiftUI iOS
+  wrapper
+
+Some catalog integrations and workflow actions are intentionally scaffolded
+and fail explicitly until their provider executor is implemented. See
+[`docs/OPEN_SOURCE_RELEASE.md`](docs/OPEN_SOURCE_RELEASE.md) for the current
+release-readiness status and known caveats.
 
 ## Stack
 
-| Layer | Tech |
+| Layer | Technology |
 | --- | --- |
-| App shell | Next.js 16 (App Router, Turbopack), React 19, TypeScript |
-| Styling | Tailwind CSS v4, shadcn/ui (radix-nova), lucide-react, motion |
-| Reactive state | Convex (queries/mutations/actions/scheduler) |
-| Auth | Convex Auth (Password + Anonymous demo) |
-| Local UI state | Zustand |
-| Game layer | Phaser 4 + EasyStar.js pathfinding, procedural swappable assets |
-| AI inference | AI SDK v7 through **Vercel AI Gateway** or server-scoped BYOK providers — runs inside Convex actions |
-| Charts / tables / cmd | Recharts, TanStack Table, cmdk, Sonner |
+| Web | Next.js 16 App Router, React 19, TypeScript |
+| UI | Tailwind CSS v4, Radix primitives, Motion, Lucide |
+| Backend | Convex queries, mutations, actions, HTTP actions, crons |
+| Authentication | Convex Auth with password and optional Google OAuth |
+| AI | AI SDK v7, Vercel AI Gateway, and encrypted server-scoped BYOK |
+| Realtime voice | Cloudflare RealtimeKit |
+| Desktop | Electron and electron-builder |
+| iOS | SwiftUI with an authenticated production web experience |
 
-## Architecture
+## Repository layout
 
+```text
+app/                    Next.js routes and application shell
+components/             Product UI grouped by feature
+convex/                 Schema, authorization, realtime data, AI, and workflows
+lib/                    Shared models, provider catalogs, and utilities
+tests/                  Authorization and backend regression tests
+desktop/                Electron shell, installers, signing, and auto-updates
+ios/                    SwiftUI project and native bridge
+realtime-voice-agent/   Optional Cloudflare Worker for spoken agent replies
+scripts/                Build and desktop publishing utilities
 ```
-app/                Next.js routes (landing, auth, onboarding, (app) shell)
-components/         UI: shell, agents, tasks, company, integrations, approvals, dev, game bridge
-game/               Phaser engine, scene, systems (pathfinding, procedural assets, sprites)
-lib/                Shared pure modules: catalog, types, sprites, store, utils
-convex/             Backend: schema + 18 function modules + AI runtime
-  schema.ts         28-table data model
-  ai.ts             planning · task execution · streaming room agent turns
-  runtime.ts        internal read loaders for actions
-  lib/              ai (gateway), access, worldgen, scoring, planFallback, agentContext
-```
 
-- **Companies** have a goal, budget, risk/autonomy level, a CEO agent, role agents, tasks, integrations, a generated office map, an economy and analytics.
-- **CEO agent** drafts a founding plan (charter, roles, starter tasks) which the human approves before anything runs.
-- **Tasks** map to stations; the agent routes there, runs inference, produces an artifact, and earns XP / internal currency based on a reward score. Real money and internal currency are strictly separated.
-- **Approval gates** intercept spend, publishing, customer email, integration connections and other sensitive actions.
-- **Rich chat** keeps Convex as the realtime, authorization, and persistence layer while AI SDK v7 supplies streamed text/reasoning, live tool and approval states, citations, generated files, cancellation, regeneration, and per-run usage metadata across channel, DM, thread, floating, and voice surfaces.
-- **Telemetry + evals** log every action, tool call, cost and outcome — the foundation for later RL-style improvement.
+## Local development
 
-## Develop
+Requirements:
+
+- Node.js 22 or newer
+- pnpm 10.30.0
+- A Convex project for backend development
 
 ```bash
-pnpm install
-pnpm dev          # runs Next.js + `convex dev` together
+pnpm install --frozen-lockfile
+cp .env.example .env.local
+pnpm dev
 ```
 
-Environment (see `.env.example`):
-- `.env.local` — `NEXT_PUBLIC_CONVEX_URL`, `AI_GATEWAY_API_KEY`, `AI_GATEWAY_MODEL`
-- On the **Convex deployment** (`npx convex env set …`): `JWT_PRIVATE_KEY`, `JWKS`, `SITE_URL`, `AI_GATEWAY_API_KEY`, `AI_GATEWAY_MODEL`
-- Voice captions: optional Convex `REALTIMEKIT_CAPTION_LANGUAGE` selects one of
-  `multi` (default), `en`, `en-US`, `en-AU`, `en-GB`, `en-IN`, `en-NZ`, `es`,
-  `es-419`, `fr`, `fr-CA`, `de`, `de-CH`, `hi`, `ru`, `pt`, `pt-BR`, `pt-PT`,
-  `ja`, `it`, or `nl`. Invalid values safely use `multi`.
+`pnpm dev` starts Next.js and `convex dev` together. Convex writes the local
+deployment URLs into `.env.local`; backend secrets belong in the Convex
+deployment environment, not in that file. The complete variable inventory is
+in [`docs/ENVIRONMENT.md`](docs/ENVIRONMENT.md).
 
-Seed reference data: `npx convex run seed:seedCatalog`
-
-## Desktop apps
-
-The installable macOS and Windows client lives in `desktop/`. It uses Electron
-as a hardened native shell around the same deployed SYMDash application, so
-chat, voice, auth, workflows, and Convex realtime state stay linked to the web
-product rather than branching into a second frontend.
+Seed the reference catalog after the Convex deployment is running:
 
 ```bash
-pnpm desktop:test       # desktop policy/state regression tests
-pnpm desktop:dev        # open the verified live SYMDash origin
-pnpm desktop:dist:mac   # universal macOS DMG + ZIP
-pnpm desktop:dist:win   # Windows x64 + ARM64 NSIS installers (run on Windows)
-pnpm desktop:dist:win:store # Microsoft Store x64 + ARM64 AppX packages
+pnpm seed
 ```
 
-See [`desktop/README.md`](desktop/README.md) for local-origin development,
-signing/notarization requirements, installer outputs, and the tagged release
-workflow.
+## Verification
 
-## Deploy
+```bash
+pnpm typecheck
+pnpm lint
+pnpm test:permissions
+pnpm build
+pnpm desktop:test
 
-- **Vercel** is connected to this GitHub repo (auto-deploy on push to `main`).
-- **Convex** autodeploys via the Vercel build command `npx convex deploy --cmd 'next build'`, which requires a production `CONVEX_DEPLOY_KEY` (generated in the Convex dashboard → Settings → Deploy Keys) added to the Vercel project's environment variables.
-- CI (`.github/workflows/ci.yml`) runs typecheck + lint on every push/PR.
+cd realtime-voice-agent
+npm ci
+npm run typecheck
+```
 
-## License
+GitHub Actions runs the web build, tests, dependency audit, desktop tests, and
+voice-worker checks on every pull request.
 
-Private / unreleased.
+## Desktop and iOS
+
+```bash
+pnpm desktop:dev
+pnpm desktop:dist:mac
+pnpm desktop:dist:win
+pnpm desktop:dist:win:store
+```
+
+See [`desktop/README.md`](desktop/README.md) for signing, notarization,
+Microsoft Store packaging, automatic updates, and tagged releases. See
+[`ios/README.md`](ios/README.md) for the native iOS project and release flow.
+
+## Deployment
+
+The checked-in [`vercel.ts`](vercel.ts) builds the Next.js app and deploys
+Convex when `CONVEX_DEPLOY_KEY` is available. Production secrets remain in
+Vercel, Convex, GitHub Actions, Cloudflare, and Apple—not in this repository.
+
+## Contributing and security
+
+Read [`CONTRIBUTING.md`](CONTRIBUTING.md) before opening a pull request. Report
+security issues privately using the process in [`SECURITY.md`](SECURITY.md).
+
+## License status
+
+No open-source license has been selected yet. Until a root `LICENSE` file is
+added, copyright law reserves all rights and the repository should remain
+private. Selecting a license and aligning the desktop and worker package
+metadata is the final legal blocker before changing repository visibility.

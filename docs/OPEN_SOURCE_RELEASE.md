@@ -1,0 +1,144 @@
+# Public repository release checklist
+
+This checklist separates technical readiness from the legal decision to license
+the source. Do not change repository visibility until every blocking item is
+complete.
+
+## Current status
+
+The repository remains private. The July 29, 2026 readiness pass found:
+
+- No secret findings in the tracked tree or complete Git history using
+  Gitleaks 8.30.1
+- No tracked `.env`, private key, signing certificate, provisioning profile, or
+  platform credential files
+- No known high-severity production dependency advisories after the checked-in
+  upgrades and overrides
+- Reproducible frozen-lockfile installs for the web, desktop, and voice-worker
+  projects
+- Public-facing contribution, security, environment, dependency, issue, and CI
+  documentation in place
+- One unresolved legal blocker: there is no root `LICENSE`
+
+The scan is evidence for this commit, not a permanent guarantee. Run the final
+checks again immediately before changing visibility.
+
+The complete development dependency audit still reports the
+`brace-expansion` memory-exhaustion advisory through ESLint 9 and
+electron-builder. The only fixed release npm currently identifies is
+`brace-expansion` 5, which is API-incompatible with the older `minimatch`
+consumers. Those packages process trusted repository/build input and are not
+shipped in the web or desktop runtime. CI therefore audits production
+dependencies and separately executes the affected lint/build tooling. Remove
+this exception when upstream consumers publish compatible dependency updates.
+
+## Blocking decisions
+
+### 1. Select the source license
+
+Choose a license that matches the product strategy and have counsel review it
+when appropriate:
+
+- **Apache-2.0** for broad commercial adoption plus an explicit patent grant
+- **MIT** for the shortest, most permissive terms
+- **AGPL-3.0-only** when hosted modifications should also be offered as source
+
+After choosing:
+
+1. Add the complete standard license text as `LICENSE`.
+2. Replace `UNLICENSED` in `desktop/package.json`.
+3. Add matching `license` metadata to the root, desktop, and voice-worker
+   packages.
+4. Replace the README license-status warning with the selected license.
+5. Decide whether the SYMDash and SYMX Labs names and logos need a separate
+   trademark policy.
+
+Without a license, a public repository is source-visible but not open source.
+
+### 2. Resolve the RealtimeKit license-metadata caveat
+
+The installed `@cloudflare/realtimekit` and
+`@cloudflare/realtimekit-virtual-background` packages do not declare a package
+license. Cloudflare publishes a third-party dependency notice, but that notice
+is not itself a license grant for the SDK. Confirm the governing Cloudflare
+terms before representing the entire dependency graph as cleared for
+redistribution. See [`../THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md).
+
+## Final technical checks
+
+Run from a fresh clone:
+
+```bash
+pnpm install --frozen-lockfile
+pnpm audit --prod --audit-level high
+pnpm typecheck
+pnpm lint
+pnpm test:permissions
+NEXT_PUBLIC_CONVEX_URL=https://public-ci.convex.cloud \
+NEXT_PUBLIC_CONVEX_SITE_URL=https://public-ci.convex.site \
+NEXT_PUBLIC_SITE_URL=https://example.invalid \
+pnpm build
+
+pnpm --dir desktop install --frozen-lockfile
+pnpm --dir desktop audit --prod --audit-level high
+pnpm desktop:test
+
+cd realtime-voice-agent
+npm ci
+npm audit --audit-level high
+npm run typecheck
+```
+
+Then rerun a full-history secret scan:
+
+```bash
+gitleaks git --redact --no-banner --log-opts="--all"
+```
+
+Before publication:
+
+- Rotate any production credential whose handling history is uncertain.
+- Confirm all secrets live in Convex, Vercel, GitHub Actions, Cloudflare, Apple,
+  or another encrypted provider—not in source or build output.
+- Review GitHub Actions logs and release assets for accidental environment
+  output.
+- Confirm the default branch and required CI checks are correct.
+
+## GitHub settings
+
+Enable these controls before accepting outside contributions:
+
+- Branch protection or a ruleset requiring the three CI jobs
+- Secret scanning and push protection
+- Dependabot alerts and security updates
+- Private vulnerability reporting
+- Two-factor authentication for maintainers
+- Minimal GitHub Actions token permissions
+- Approval for workflows opened from first-time contributors
+
+The repository already includes Dependabot configuration, issue forms, a pull
+request template, a security policy, and read-only default CI permissions.
+
+## Visibility change
+
+Only after the license and dependency caveat are resolved, review the target
+one last time:
+
+```bash
+gh repo view SYMBaiEX/symdash --json nameWithOwner,visibility,defaultBranchRef
+```
+
+Changing visibility is an external, high-impact action and is intentionally not
+automated by this checklist. When explicitly approved, an owner can use GitHub
+Settings or:
+
+```bash
+gh repo edit SYMBaiEX/symdash \
+  --visibility public \
+  --accept-visibility-change-consequences
+```
+
+Afterward, verify the README, license detection, CI, security-advisory flow,
+Vercel integration, and a tagged desktop release from a signed-out browser.
+GitHub Release assets that were private with the repository become publicly
+reachable when the repository is public.

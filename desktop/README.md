@@ -64,9 +64,10 @@ signs accepted Store packages after certification, so this submission path does
 not require buying a separate code-signing certificate.
 
 Tagging `vX.Y.Z` runs the macOS and Windows jobs and attaches their artifacts to
-a GitHub release. Because this repository is private, those release downloads
-remain private; copy the signed installer files to the public download channel
-you choose before broadly distributing them.
+a GitHub release. Release downloads follow the repository visibility: they are
+private while the repository is private and public after the repository is
+made public. The same tagged workflow also copies signed installer files to the
+public Vercel Blob download and update channel.
 
 The desktop package version and the release tag must match.
 
