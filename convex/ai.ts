@@ -15,6 +15,7 @@ import {
 import { z } from "zod";
 import { chatModel, companyChatModel, resolveModelId } from "./lib/ai";
 import {
+  AI_TIMEOUTS,
   companyAiRuntimeOptions,
   gatewayProviderOptions,
   privateTelemetry,
@@ -151,6 +152,7 @@ export const generateCompanyPlan = action({
         telemetry: privateTelemetry(ctx, {
           functionId: "generate_company_plan",
         }),
+        timeout: AI_TIMEOUTS.interactive,
       });
       const object = result.output;
 
@@ -532,7 +534,7 @@ export const runTask = internalAction({
             companyId: company._id,
             agentId: agent._id,
             taskId: args.taskId,
-          }),
+          }, { timeout: "workflow" }),
         });
         object = gen.output;
         usage = gen.usage;

@@ -11,7 +11,7 @@ import {
 const root = new URL("../", import.meta.url);
 const read = (path) => readFile(new URL(path, root), "utf8");
 
-test("the application is pinned to the AI SDK 7 package family", async () => {
+test("the application uses open AI SDK 7 package ranges", async () => {
   const pkg = JSON.parse(await read("package.json"));
   assert.match(pkg.dependencies.ai, /^\^7\./);
   for (const provider of [
@@ -24,7 +24,7 @@ test("the application is pinned to the AI SDK 7 package family", async () => {
     assert.match(pkg.dependencies[provider], /^\^4\./);
   }
   assert.equal(pkg.type, "module");
-  assert.match(pkg.engines.node, />=22/);
+  assert.match(pkg.engines.node, />=24/);
 });
 
 test("rich tool payloads are bounded, redacted, and source URLs are safe", () => {

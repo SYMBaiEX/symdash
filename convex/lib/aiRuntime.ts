@@ -24,6 +24,22 @@ export interface AiRuntimeScope {
   taskId?: Id<"tasks">;
 }
 
+/**
+ * Shared AI SDK 7 timeout profiles. Every inference path gets a finite budget;
+ * interactive and voice surfaces fail quickly, while tool loops and durable
+ * workflow steps retain enough headroom for legitimate multi-step work.
+ */
+export const AI_TIMEOUTS = {
+  connectivity: { totalMs: 20_000, stepMs: 20_000 },
+  embedding: { totalMs: 20_000, stepMs: 20_000 },
+  interactive: { totalMs: 75_000, stepMs: 60_000 },
+  voice: { totalMs: 75_000, stepMs: 45_000, toolMs: 30_000 },
+  workflow: { totalMs: 180_000, stepMs: 90_000 },
+  agent: { totalMs: 300_000, stepMs: 90_000, toolMs: 60_000 },
+} as const;
+
+export type AiTimeoutProfile = keyof typeof AI_TIMEOUTS;
+
 function compact<T extends Record<string, unknown>>(value: T): T {
   return Object.fromEntries(
     Object.entries(value).filter(([, item]) => item !== undefined),
@@ -94,9 +110,30 @@ function privateConvexTelemetry(
         ...usageData(event.usage),
       });
     },
-    async onEnd(event) {
-      if (!("steps" in event) || !("finalStep" in event)) return;
+    async onToolExecutionEnd(event) {
       callId = event.callId;
+      await write(
+        "ai_tool_completed",
+        {
+          toolName: event.toolCall.toolName,
+          latencyMs: event.toolExecutionMs,
+          success: event.toolOutput.type === "tool-result",
+        },
+        event.toolOutput.type === "tool-result" ? "info" : "warn",
+      );
+    },
+    async onEnd(event) {
+      callId = event.callId;
+      if ("embedding" in event) {
+        await write("ai_embedding_completed", {
+          provider: event.provider,
+          model: event.modelId,
+          tokens: event.usage.tokens,
+          warningsCount: event.warnings.length,
+        });
+        return;
+      }
+      if (!("steps" in event) || !("finalStep" in event)) return;
       await write("ai_run_completed", {
         stepNumber: event.stepNumber,
         provider: event.model.provider,
@@ -113,6 +150,22 @@ function privateConvexTelemetry(
         warningsCount: event.warnings?.length ?? 0,
         ...usageData(event.usage),
       });
+    },
+    async onAbort(event) {
+      callId = event.callId;
+      await write(
+        "ai_run_aborted",
+        {
+          completedSteps: event.steps.length,
+          reason:
+            typeof event.reason === "string"
+              ? event.reason.slice(0, 40)
+              : event.reason == null
+                ? undefined
+                : "unknown",
+        },
+        "warn",
+      );
     },
     async onError(error: unknown) {
       await write("ai_run_failed", { ...operationalErrorData(error) }, "error");
@@ -164,7 +217,10 @@ export function companyAiRuntimeOptions(
   ctx: ActionCtx,
   resolved: Pick<ResolvedCompanyModel, "provider" | "modelId">,
   scope: AiRuntimeScope,
-  options: { includeFallbacks?: boolean } = {},
+  options: {
+    includeFallbacks?: boolean;
+    timeout?: AiTimeoutProfile;
+  } = {},
 ) {
   return {
     providerOptions:
@@ -172,5 +228,6 @@ export function companyAiRuntimeOptions(
         ? gatewayProviderOptions(resolved.modelId, scope, options)
         : undefined,
     telemetry: privateTelemetry(ctx, scope),
+    timeout: AI_TIMEOUTS[options.timeout ?? "agent"],
   };
 }

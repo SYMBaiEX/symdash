@@ -13,6 +13,7 @@ import { internal } from "./_generated/api";
 import { getViewerId, tryCompany, now, isReservedAgentName } from "./lib/access";
 import { chatModel, companyChatModel, resolveModelId } from "./lib/ai";
 import {
+  AI_TIMEOUTS,
   companyAiRuntimeOptions,
   gatewayProviderOptions,
   privateTelemetry,
@@ -883,13 +884,19 @@ export const runVoiceReply = internalAction({
           agentId: agent._id,
         };
         const runtime = resolvedModel
-          ? companyAiRuntimeOptions(ctx, resolvedModel, runtimeScope)
+          ? companyAiRuntimeOptions(
+              ctx,
+              resolvedModel,
+              runtimeScope,
+              { timeout: "voice" },
+            )
           : {
               providerOptions: gatewayProviderOptions(
                 fallbackModelId,
                 runtimeScope,
               ),
               telemetry: privateTelemetry(ctx, runtimeScope),
+              timeout: AI_TIMEOUTS.voice,
             };
         const voiceAgent = new ToolLoopAgent({
           id: "symdash-company-voice",

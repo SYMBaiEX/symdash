@@ -877,10 +877,15 @@ export const previewAgent = action({
         model: resolved.model,
         instructions: system,
         messages: [{ role: "user" as const, content: args.message }],
-        ...companyAiRuntimeOptions(ctx, resolved, {
-          functionId: "preview_agent",
-          companyId: args.companyId,
-        }),
+        ...companyAiRuntimeOptions(
+          ctx,
+          resolved,
+          {
+            functionId: "preview_agent",
+            companyId: args.companyId,
+          },
+          { timeout: "interactive" },
+        ),
       });
       return {
         text:

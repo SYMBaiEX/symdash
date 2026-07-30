@@ -2603,10 +2603,15 @@ export const runWorkflow = internalAction({
                     : undefined,
               },
             );
-            const runtime = companyAiRuntimeOptions(ctx, resolvedModel, {
-              functionId: "workflow_llm_prompt",
-              companyId: workflow.companyId,
-            });
+            const runtime = companyAiRuntimeOptions(
+              ctx,
+              resolvedModel,
+              {
+                functionId: "workflow_llm_prompt",
+                companyId: workflow.companyId,
+              },
+              { timeout: "workflow" },
+            );
             if (outputMode === "json") {
               try {
                 const { output, text, usage } = await withTransientRetry(
@@ -2828,10 +2833,15 @@ export const runWorkflow = internalAction({
               },
             );
             const model = resolvedModel.model;
-            const runtime = companyAiRuntimeOptions(ctx, resolvedModel, {
-              functionId: "workflow_agent_decision",
-              companyId: workflow.companyId,
-            });
+            const runtime = companyAiRuntimeOptions(
+              ctx,
+              resolvedModel,
+              {
+                functionId: "workflow_agent_decision",
+                companyId: workflow.companyId,
+              },
+              { timeout: "workflow" },
+            );
 
             let chosen: string | undefined;
             let rawText = "";

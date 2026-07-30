@@ -11,6 +11,7 @@ import { internal } from "./_generated/api";
 import { now, isReservedAgentName } from "./lib/access";
 import { chatModel, resolveModelId } from "./lib/ai";
 import {
+  AI_TIMEOUTS,
   gatewayProviderOptions,
   privateTelemetry,
 } from "./lib/aiRuntime";
@@ -738,6 +739,7 @@ export const runVoiceReply = internalAction({
         toolOrder,
         providerOptions: gatewayProviderOptions(modelId, runtimeScope),
         telemetry: privateTelemetry(ctx, runtimeScope),
+        timeout: AI_TIMEOUTS.voice,
         prepareStep: ({ stepNumber }) => {
           if (stepNumber < 3) return undefined;
           return {

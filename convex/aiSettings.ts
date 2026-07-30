@@ -220,7 +220,7 @@ export const testProvider = action({
             functionId: "test_ai_provider",
             companyId: args.companyId,
           },
-          { includeFallbacks: false },
+          { includeFallbacks: false, timeout: "connectivity" },
         ),
       });
       return { ok: true, latencyMs: Date.now() - startedAt };

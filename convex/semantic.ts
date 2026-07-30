@@ -34,6 +34,7 @@ import {
   SEMANTIC_EMBEDDING_VERSION,
   type SemanticSourceType,
 } from "@/lib/semantic-contract";
+import { AI_TIMEOUTS, privateTelemetry } from "./lib/aiRuntime";
 
 const sourceTypeValidator = v.union(
   v.literal("agentMemory"),
@@ -137,6 +138,11 @@ async function embeddingForCompany(
     model,
     value,
     maxRetries: 1,
+    abortSignal: AbortSignal.timeout(AI_TIMEOUTS.embedding.totalMs),
+    telemetry: privateTelemetry(ctx, {
+      functionId: "semantic_embedding",
+      companyId,
+    }),
     providerOptions: {
       openai: { dimensions: SEMANTIC_EMBEDDING_DIMENSIONS },
     },

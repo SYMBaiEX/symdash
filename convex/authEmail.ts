@@ -1,18 +1,21 @@
 import type { EmailConfig } from "@auth/core/providers/email";
-import {
-  generateRandomString,
-  type RandomReader,
-} from "@oslojs/crypto/random";
 import { sendEmail } from "./lib/email";
 
 const DIGITS = "0123456789";
 const CODE_TTL_SECONDS = 10 * 60;
 
-const secureRandom: RandomReader = {
-  read(bytes) {
-    crypto.getRandomValues(bytes);
-  },
-};
+function generateVerificationCode(): string {
+  let code = "";
+  while (code.length < 8) {
+    const bytes = crypto.getRandomValues(new Uint8Array(8));
+    for (const value of bytes) {
+      // Reject 250–255 so modulo 10 remains uniform.
+      if (value < 250) code += DIGITS[value % DIGITS.length];
+      if (code.length === 8) break;
+    }
+  }
+  return code;
+}
 
 function renderCodeEmail(options: {
   code: string;
@@ -57,8 +60,7 @@ function codeProvider(
     name: purpose === "reset" ? "SYMDash password reset" : "SYMDash email verification",
     from: process.env.INVITE_FROM_EMAIL || "SYMDash <onboarding@resend.dev>",
     maxAge: CODE_TTL_SECONDS,
-    generateVerificationToken: () =>
-      generateRandomString(secureRandom, DIGITS, 8),
+    generateVerificationToken: generateVerificationCode,
     async sendVerificationRequest({ identifier, token }) {
       const message = renderCodeEmail({ code: token, purpose });
       const result = await sendEmail({
