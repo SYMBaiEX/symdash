@@ -18,6 +18,7 @@ on:
 
 permissions:
   contents: write
+  id-token: write
 
 jobs:
   verify:
@@ -104,6 +105,7 @@ jobs:
     if: github.event_name == 'push' || inputs.platform == 'all' || inputs.platform == 'windows'
     needs: verify
     runs-on: windows-latest
+    environment: artifact-signing
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
@@ -113,34 +115,87 @@ jobs:
           cache: pnpm
           cache-dependency-path: desktop/pnpm-lock.yaml
       - run: pnpm --dir desktop install --frozen-lockfile
+      - name: Sign in to Azure with GitHub OIDC
+        uses: azure/login@v3
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      - name: Prepare Azure Artifact Signing
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $artifactSigningRoot = Join-Path $env:RUNNER_TEMP "artifact-signing"
+          nuget install Microsoft.ArtifactSigning.Client `
+            -ExcludeVersion `
+            -OutputDirectory $artifactSigningRoot `
+            -NonInteractive
+
+          $dlibPath = Join-Path $artifactSigningRoot "Microsoft.ArtifactSigning.Client\bin\x64\Azure.CodeSigning.Dlib.dll"
+          if (-not (Test-Path $dlibPath)) {
+            throw "Azure.CodeSigning.Dlib.dll was not installed."
+          }
+
+          $signTool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin" `
+            -Filter "signtool.exe" `
+            -Recurse |
+            Where-Object { $_.FullName -match '\\x64\\signtool\.exe$' } |
+            Sort-Object FullName -Descending |
+            Select-Object -First 1
+          if (-not $signTool) {
+            throw "A 64-bit Windows SDK SignTool installation was not found."
+          }
+
+          $metadataPath = Join-Path $artifactSigningRoot "metadata.json"
+          [ordered]@{
+            Endpoint = "https://eus.codesigning.azure.net/"
+            CodeSigningAccountName = "symdash-signing"
+            CertificateProfileName = "symdash-public-release"
+            CorrelationId = "github-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
+          } |
+            ConvertTo-Json |
+            Set-Content -Path $metadataPath -Encoding utf8
+
+          "SYMDASH_SIGNTOOL_PATH=$($signTool.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append
+          "SYMDASH_ARTIFACT_SIGNING_DLIB=$dlibPath" | Out-File -FilePath $env:GITHUB_ENV -Append
+          "SYMDASH_ARTIFACT_SIGNING_METADATA=$metadataPath" | Out-File -FilePath $env:GITHUB_ENV -Append
       - name: Build Windows direct installer
         run: pnpm desktop:dist:win
         env:
-          CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
-          CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
-      - name: Build Microsoft Store packages
-        run: pnpm desktop:dist:win:store
-        env:
-          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+          SYMDASH_REQUIRE_WINDOWS_SIGNING: "true"
       - name: Verify Windows Authenticode signatures
         shell: pwsh
-        env:
-          WINDOWS_SIGNING_CONFIGURED: ${{ secrets.WIN_CSC_LINK != '' }}
         run: |
           $installers = Get-ChildItem release -Filter "symdash-*-win*.exe"
           if (-not $installers) {
             throw "No Windows installer was produced."
           }
-          if ($env:WINDOWS_SIGNING_CONFIGURED -eq "true") {
-            foreach ($installer in $installers) {
-              $signature = Get-AuthenticodeSignature $installer.FullName
-              if ($signature.Status -ne "Valid") {
-                throw "$($installer.Name) has Authenticode status $($signature.Status)."
-              }
+          foreach ($installer in $installers) {
+            $signature = Get-AuthenticodeSignature $installer.FullName
+            if ($signature.Status -ne "Valid") {
+              throw "$($installer.Name) has Authenticode status $($signature.Status)."
             }
-          } else {
-            Write-Warning "WIN_CSC_LINK is not configured; direct installers are unsigned."
           }
+
+          $applicationExecutables = Get-ChildItem release `
+            -Filter "SYMDash.exe" `
+            -Recurse
+          if (-not $applicationExecutables) {
+            throw "No packaged SYMDash executable was produced."
+          }
+          foreach ($executable in $applicationExecutables) {
+            $signature = Get-AuthenticodeSignature $executable.FullName
+            if ($signature.Status -ne "Valid") {
+              throw "$($executable.FullName) has Authenticode status $($signature.Status)."
+            }
+          }
+      - name: Build Microsoft Store packages
+        run: pnpm desktop:dist:win:store
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+          SYMDASH_SIGNTOOL_PATH: ""
+          SYMDASH_ARTIFACT_SIGNING_DLIB: ""
+          SYMDASH_ARTIFACT_SIGNING_METADATA: ""
       - name: Verify Microsoft Store package identities
         shell: pwsh
         run: |
