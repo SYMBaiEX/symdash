@@ -15,7 +15,9 @@
     "isolatedModules": true,
     "noEmit": true,
     "paths": {
-      "@/*": ["../*"]
+      "@/*": ["../*"],
+      "@symdash/realtime": ["../packages/realtime/src/index.ts"],
+      "@symdash/realtime/server": ["../packages/realtime/src/server.ts"]
     }
   },
   "include": ["./**/*"],
