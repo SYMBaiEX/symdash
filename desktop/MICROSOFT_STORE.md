@@ -32,3 +32,14 @@ Microsoft signs accepted AppX packages after Store certification. Direct
 distribution of the AppX files outside the Store requires a trusted signing
 certificate. On macOS, electron-builder requires a configured Windows virtual
 machine to access Microsoft's AppX packaging tools.
+
+## Store listing assets
+
+Use `desktop/store-assets/symdash-store-screenshot-windows.png` for the
+Windows desktop listing. Microsoft Store certification requires screenshots
+for a Windows package to show Windows UI; screenshots with macOS window
+controls are rejected as inaccurate representation.
+
+Before resubmitting a release, verify that Partner Center recognizes both the
+x64 and ARM64 packages at the new version and reports each package as
+validated.
