@@ -61,6 +61,7 @@ module.exports = {
     "config.cjs",
     "url-policy.cjs",
     "window-state.cjs",
+    "native-integrations.cjs",
     "offline.html",
     "offline.css",
     "offline.js",
