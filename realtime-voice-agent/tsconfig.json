@@ -3,7 +3,6 @@
     "target": "es2022",
     "module": "es2022",
     "moduleResolution": "bundler",
-    "baseUrl": ".",
     "paths": {
       "@symdash/realtime/server": ["../packages/realtime/src/server.ts"]
     },

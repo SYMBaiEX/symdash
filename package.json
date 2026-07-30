@@ -4,14 +4,14 @@
   "private": true,
   "type": "module",
   "engines": {
-    "node": ">=22"
+    "node": ">=24"
   },
   "packageManager": "pnpm@10.30.0",
   "scripts": {
     "build": "next build",
     "build:realtime": "pnpm --filter @symdash/realtime build",
-    "dev": "concurrently -n next,convex -c blue,magenta \"next dev --turbopack\" \"convex dev\"",
-    "dev:next": "next dev --turbopack",
+    "dev": "concurrently -n next,convex -c blue,magenta \"next dev\" \"convex dev\"",
+    "dev:next": "next dev",
     "dev:convex": "convex dev",
     "desktop:dev": "pnpm --dir desktop run dev",
     "desktop:test": "pnpm --dir desktop run test",
@@ -38,11 +38,11 @@
     "@ai-sdk/provider": "^4.0.4",
     "@auth/core": "^0.41.3",
     "@convex-dev/auth": "^0.0.94",
+    "@convex-dev/rate-limiter": "^0.3.2",
     "@convex-dev/workflow": "^0.4.4",
     "@dnd-kit/core": "^6.3.1",
     "@dnd-kit/sortable": "^10.0.0",
     "@dnd-kit/utilities": "^3.2.2",
-    "@oslojs/crypto": "^1.0.1",
     "@symdash/realtime": "workspace:*",
     "@xyflow/react": "^12.11.2",
     "ai": "^7.0.42",
@@ -72,7 +72,7 @@
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4.3.3",
-    "@types/node": "^22.20.1",
+    "@types/node": "^24.13.3",
     "@types/react": "^19.2.17",
     "@types/react-dom": "^19.2.3",
     "@types/web-push": "^3.6.4",
@@ -85,6 +85,6 @@
     "eslint-plugin-react-hooks": "^7.1.1",
     "shadcn": "^4.16.0",
     "tailwindcss": "^4.3.3",
-    "typescript": "^5.9.3"
+    "typescript": "^6.0.3"
   }
 }

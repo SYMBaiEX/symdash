@@ -2,45 +2,39 @@ version: 2
 updates:
   - package-ecosystem: npm
     directory: /
+    versioning-strategy: increase
     schedule:
       interval: weekly
       day: monday
     open-pull-requests-limit: 10
     groups:
-      root-minor-and-patch:
+      root-dependencies:
         patterns:
           - "*"
-        update-types:
-          - minor
-          - patch
 
   - package-ecosystem: npm
     directory: /desktop
+    versioning-strategy: increase
     schedule:
       interval: weekly
       day: monday
     open-pull-requests-limit: 5
     groups:
-      desktop-minor-and-patch:
+      desktop-dependencies:
         patterns:
           - "*"
-        update-types:
-          - minor
-          - patch
 
   - package-ecosystem: npm
     directory: /realtime-voice-agent
+    versioning-strategy: increase
     schedule:
       interval: weekly
       day: monday
     open-pull-requests-limit: 5
     groups:
-      voice-worker-minor-and-patch:
+      voice-worker-dependencies:
         patterns:
           - "*"
-        update-types:
-          - minor
-          - patch
 
   - package-ecosystem: github-actions
     directory: /
@@ -49,9 +43,6 @@ updates:
       day: monday
     open-pull-requests-limit: 5
     groups:
-      github-actions-minor-and-patch:
+      github-actions:
         patterns:
           - "*"
-        update-types:
-          - minor
-          - patch

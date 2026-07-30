@@ -12,8 +12,8 @@ The repository remains private. The July 29, 2026 readiness pass found:
   Gitleaks 8.30.1
 - No tracked `.env`, private key, signing certificate, provisioning profile, or
   platform credential files
-- No known high-severity production dependency advisories after the checked-in
-  upgrades and overrides
+- No known dependency advisories after the checked-in upgrades and narrowly
+  scoped open security floors
 - Reproducible frozen-lockfile installs for the web, desktop, and voice-worker
   projects
 - Public-facing contribution, security, environment, dependency, issue, and CI
@@ -23,14 +23,20 @@ The repository remains private. The July 29, 2026 readiness pass found:
 The scan is evidence for this commit, not a permanent guarantee. Run the final
 checks again immediately before changing visibility.
 
-The complete development dependency audit still reports the
-`brace-expansion` memory-exhaustion advisory through ESLint 9 and
-electron-builder. The only fixed release npm currently identifies is
-`brace-expansion` 5, which is API-incompatible with the older `minimatch`
-consumers. Those packages process trusted repository/build input and are not
-shipped in the web or desktop runtime. CI therefore audits production
-dependencies and separately executes the affected lint/build tooling. Remove
-this exception when upstream consumers publish compatible dependency updates.
+The complete root and desktop dependency audits currently report zero known
+advisories. Some direct SDKs still request vulnerable transitive versions, so
+the workspace files declare open security floors for affected versions of
+`brace-expansion`, `esbuild`, `postcss`, `sharp`, and `uuid`. These are not exact
+pins: they accept compatible patched releases and only replace vulnerable
+ranges. Remove each floor once the owning SDK updates its dependency.
+The checked-in `minimatch` compatibility patches only bridge legacy consumers
+to `brace-expansion`'s named export; they do not alter matching behavior.
+
+TypeScript 7 and ESLint 10 are intentionally not installed yet. The current
+Next.js/Convex toolchain still declares TypeScript support only through 6.x,
+while the ESLint plugins used by `eslint-config-next` still declare ESLint 9.
+The repository uses the latest supported TypeScript 6 and ESLint 9 releases and
+Dependabot now proposes major as well as minor and patch updates each week.
 
 ## Blocking decisions
 
