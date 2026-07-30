@@ -207,10 +207,11 @@ export function RoomMainPane({
     processedMsgRef.current = highlightId;
     const el = document.getElementById(`msg-${highlightId}`);
     el?.scrollIntoView({ behavior: "smooth", block: "center" });
-    setFlashId(highlightId);
+    const frame = requestAnimationFrame(() => setFlashId(highlightId));
     const p = new URLSearchParams(searchParams.toString());
     p.delete("msg");
     router.replace(`${pathname}?${p.toString()}`, { scroll: false });
+    return () => cancelAnimationFrame(frame);
   }, [highlightId, messages, pathname, router, searchParams]);
 
   React.useEffect(() => {

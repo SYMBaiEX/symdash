@@ -33,19 +33,14 @@ export function RelativeTime({
   const [label, setLabel] = React.useState<string>(() => compact(Date.now() - epoch));
 
   React.useEffect(() => {
-    setLabel(compact(Date.now() - epoch));
-
-    function schedule() {
+    function update() {
       const age = Date.now() - epoch;
+      setLabel(compact(age));
       const interval = age < 3_600_000 ? 30_000 : 300_000;
-      id = setTimeout(() => {
-        setLabel(compact(Date.now() - epoch));
-        schedule();
-      }, interval);
+      id = setTimeout(update, interval);
     }
 
-    let id: ReturnType<typeof setTimeout>;
-    schedule();
+    let id = setTimeout(update, 0);
     return () => clearTimeout(id);
   }, [epoch]);
 
