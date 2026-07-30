@@ -8,8 +8,8 @@
  *                   channel-list: glass-panel column, icon-badge header, a
  *                   "+ New agent" row, avatar + role rows, selected highlight.
  *   • content     — a glass pane with a slim header (identity + Save/Archive)
- *                   over the config form (Identity / Brain / Capabilities /
- *                   Governance), driven entirely by BuilderState, plus the
+ *                   over focused build stages (Identity / Intelligence /
+ *                   Access / Guardrails), driven entirely by BuilderState, plus the
  *                   sticky <PermissionBoundaryCard> capability envelope on wide
  *                   viewports (inline on narrow ones).
  *
@@ -61,7 +61,6 @@ import { cn } from "@/lib/utils";
 import { announce } from "@/lib/announce";
 import { fadeRise, STAGGER } from "@/lib/motion";
 import { useUIStore } from "@/lib/store";
-import { useIsMobile } from "@/hooks/use-media-query";
 
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -83,12 +82,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import {
-  Accordion,
-  AccordionItem,
-  AccordionTrigger,
-  AccordionContent,
-} from "@/components/ui/accordion";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -456,33 +449,6 @@ function ChipMultiSelect({
   );
 }
 
-/** Section accordion heading with an icon chip. */
-function SectionTrigger({
-  icon: Icon,
-  title,
-  subtitle,
-}: {
-  icon: Lucide.LucideIcon;
-  title: string;
-  subtitle: string;
-}) {
-  return (
-    <span className="flex min-w-0 items-center gap-3">
-      <span className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-primary/12 ring-1 ring-primary/20">
-        <Icon aria-hidden className="size-4 text-primary" />
-      </span>
-      <span className="min-w-0 text-left">
-        <span className="block truncate font-heading text-sm font-bold text-foreground">
-          {title}
-        </span>
-        <span className="block truncate text-[11px] text-muted-foreground">
-          {subtitle}
-        </span>
-      </span>
-    </span>
-  );
-}
-
 type BuilderSectionId = "identity" | "brain" | "capabilities" | "governance";
 
 const FIELD_TO_SECTION: Record<keyof BuilderErrors, BuilderSectionId> = {
@@ -505,10 +471,288 @@ const SECTION_ORDER: BuilderSectionId[] = [
 
 const SECTION_LABEL: Record<BuilderSectionId, string> = {
   identity: "Identity",
-  brain: "Brain",
-  capabilities: "Capabilities",
-  governance: "Governance",
+  brain: "Intelligence",
+  capabilities: "Access",
+  governance: "Guardrails",
 };
+
+const SECTION_META: Record<
+  BuilderSectionId,
+  {
+    icon: Lucide.LucideIcon;
+    eyebrow: string;
+    description: string;
+  }
+> = {
+  identity: {
+    icon: Lucide.IdCard,
+    eyebrow: "Who they are",
+    description: "Name, role, voice, and visual presence",
+  },
+  brain: {
+    icon: Lucide.BrainCircuit,
+    eyebrow: "How they think",
+    description: "Provider, model, expertise, and instructions",
+  },
+  capabilities: {
+    icon: Lucide.WandSparkles,
+    eyebrow: "What they can do",
+    description: "Tools, integrations, and workflow access",
+  },
+  governance: {
+    icon: Lucide.ShieldHalf,
+    eyebrow: "How they behave",
+    description: "Spending, escalation, availability, and authority",
+  },
+};
+
+function sectionIssueCount(
+  section: BuilderSectionId,
+  errors: BuilderErrors,
+): number {
+  return (Object.keys(errors) as Array<keyof BuilderErrors>).filter(
+    (field) => FIELD_TO_SECTION[field] === section,
+  ).length;
+}
+
+function BuilderSectionPanel({
+  id,
+  active,
+  children,
+}: {
+  id: BuilderSectionId;
+  active: BuilderSectionId;
+  children: ReactNode;
+}) {
+  if (id !== active) return null;
+  const meta = SECTION_META[id];
+  const Icon = meta.icon;
+
+  return (
+    <motion.section
+      key={id}
+      initial={{ opacity: 0, y: 8 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.2, ease: "easeOut" }}
+      aria-labelledby={`agent-builder-${id}-title`}
+      className="glass-panel overflow-hidden rounded-2xl border-white/[0.09]"
+    >
+      <header className="relative border-b border-white/[0.07] px-4 py-4 sm:px-5">
+        <div
+          aria-hidden
+          className="pointer-events-none absolute inset-y-0 left-0 w-32 bg-gradient-to-r from-primary/[0.07] to-transparent"
+        />
+        <div className="relative flex items-center gap-3">
+          <span className="flex size-9 shrink-0 items-center justify-center rounded-xl border border-primary/25 bg-primary/12 text-primary">
+            <Icon aria-hidden className="size-4" />
+          </span>
+          <div className="min-w-0">
+            <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-primary/75">
+              {meta.eyebrow}
+            </p>
+            <h2
+              id={`agent-builder-${id}-title`}
+              className="mt-0.5 font-heading text-base font-semibold text-foreground"
+            >
+              {SECTION_LABEL[id]}
+            </h2>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              {meta.description}
+            </p>
+          </div>
+        </div>
+      </header>
+      <div className="space-y-4 p-4 sm:p-5">{children}</div>
+    </motion.section>
+  );
+}
+
+function BuilderJourneyNav({
+  active,
+  errors,
+  state,
+  onSelect,
+}: {
+  active: BuilderSectionId;
+  errors: BuilderErrors;
+  state: BuilderState;
+  onSelect: (section: BuilderSectionId) => void;
+}) {
+  const detail: Record<BuilderSectionId, string> = {
+    identity: state.role.trim() || "Choose a role",
+    brain:
+      state.aiProvider === "inherit"
+        ? "Server default"
+        : providerById(state.aiProvider).shortLabel,
+    capabilities: `${
+      state.toolsAllowed.length +
+      state.integrationsAllowed.length +
+      state.workflowIds.length
+    } enabled`,
+    governance: `$${(state.spendLimitCents / 100).toFixed(0)} spend ceiling`,
+  };
+
+  return (
+    <nav
+      aria-label="Agent configuration stages"
+      className="grid grid-cols-2 gap-2 lg:grid-cols-4"
+    >
+      {SECTION_ORDER.map((section, index) => {
+        const meta = SECTION_META[section];
+        const Icon = meta.icon;
+        const issueCount = sectionIssueCount(section, errors);
+        const selected = active === section;
+
+        return (
+          <button
+            key={section}
+            type="button"
+            aria-current={selected ? "step" : undefined}
+            onClick={() => onSelect(section)}
+            className={cn(
+              "tactile group relative min-h-[76px] overflow-hidden rounded-2xl border p-3 text-left",
+              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              selected
+                ? "border-primary/45 bg-primary/[0.1] ring-1 ring-primary/25"
+                : issueCount > 0
+                  ? "border-destructive/20 bg-destructive/[0.025] hover:border-destructive/35"
+                  : "border-white/[0.08] bg-white/[0.025] hover:border-primary/25 hover:bg-white/[0.045]",
+            )}
+          >
+            <span
+              aria-hidden
+              className={cn(
+                "absolute inset-x-3 top-0 h-px bg-gradient-to-r from-transparent to-transparent transition-colors",
+                selected ? "via-primary/80" : "via-white/15",
+              )}
+            />
+            <span className="flex items-start gap-2.5">
+              <span
+                className={cn(
+                  "flex size-8 shrink-0 items-center justify-center rounded-xl border",
+                  selected
+                    ? "border-primary/30 bg-primary/15 text-primary"
+                    : "border-white/[0.08] bg-white/[0.04] text-muted-foreground group-hover:text-foreground",
+                )}
+              >
+                <Icon aria-hidden className="size-4" />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="flex items-center gap-1.5">
+                  <span className="text-[10px] font-semibold tabular-nums text-muted-foreground/55">
+                    0{index + 1}
+                  </span>
+                  <span className="truncate text-sm font-semibold text-foreground">
+                    {SECTION_LABEL[section]}
+                  </span>
+                  {issueCount > 0 ? (
+                    <span className="ml-auto flex size-4 shrink-0 items-center justify-center rounded-full bg-destructive/15 text-[9px] font-bold text-destructive">
+                      {issueCount}
+                    </span>
+                  ) : (
+                    <Lucide.Check
+                      aria-label="No issues"
+                      className="ml-auto size-3.5 shrink-0 text-[var(--chart-4)]"
+                    />
+                  )}
+                </span>
+                <span className="mt-1 block truncate text-[11px] text-muted-foreground">
+                  {detail[section]}
+                </span>
+              </span>
+            </span>
+          </button>
+        );
+      })}
+    </nav>
+  );
+}
+
+function AgentBuildSnapshot({
+  state,
+  errors,
+}: {
+  state: BuilderState;
+  errors: BuilderErrors;
+}) {
+  const sectionsWithIssues = new Set(
+    (Object.keys(errors) as Array<keyof BuilderErrors>).map(
+      (field) => FIELD_TO_SECTION[field],
+    ),
+  );
+  const readySections = SECTION_ORDER.length - sectionsWithIssues.size;
+  const readiness = Math.round((readySections / SECTION_ORDER.length) * 100);
+  const providerLabel =
+    state.aiProvider === "inherit"
+      ? "Server default"
+      : providerById(state.aiProvider).shortLabel;
+
+  return (
+    <aside className="glass-panel overflow-hidden rounded-2xl border-white/[0.08]">
+      <div className="relative border-b border-white/[0.07] p-4">
+        <div
+          aria-hidden
+          className="pointer-events-none absolute inset-0 opacity-70"
+          style={{
+            background:
+              "radial-gradient(circle at 16% 12%, color-mix(in oklch, var(--glow) 18%, transparent), transparent 46%)",
+          }}
+        />
+        <div className="relative flex items-center gap-3">
+          <AvatarTile
+            roleKey={state.roleKey}
+            accentColor={state.accentColor || undefined}
+            name={state.name}
+            avatarUrl={state.avatarUrl}
+            size={48}
+          />
+          <div className="min-w-0 flex-1">
+            <p className="truncate font-heading text-base font-semibold text-foreground">
+              {state.name.trim() || "Untitled agent"}
+            </p>
+            <p className="mt-0.5 truncate text-xs text-muted-foreground">
+              {state.tagline.trim() || state.role.trim() || "No role selected"}
+            </p>
+          </div>
+          <span className="font-mono text-sm font-semibold tabular-nums text-primary">
+            {readiness}%
+          </span>
+        </div>
+        <div className="relative mt-3 h-1.5 overflow-hidden rounded-full bg-white/[0.06]">
+          <motion.div
+            className="h-full rounded-full bg-primary"
+            initial={false}
+            animate={{ width: `${readiness}%` }}
+            transition={{ duration: 0.28, ease: "easeOut" }}
+          />
+        </div>
+      </div>
+
+      <dl className="grid grid-cols-2 gap-px bg-white/[0.06]">
+        {[
+          ["Provider", providerLabel],
+          ["Model", state.model.split("/").pop() || "Inherited"],
+          [
+            "Capabilities",
+            String(
+              state.toolsAllowed.length + state.integrationsAllowed.length,
+            ),
+          ],
+          ["Workflows", String(state.workflowIds.length)],
+        ].map(([label, value]) => (
+          <div key={label} className="bg-card/70 px-3 py-2.5">
+            <dt className="text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground/60">
+              {label}
+            </dt>
+            <dd className="mt-1 truncate text-xs font-medium text-foreground">
+              {value}
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </aside>
+  );
+}
 
 function BuilderStatusSummary({
   errors,
@@ -551,7 +795,7 @@ function BuilderStatusSummary({
       ? "Preview uses the current draft, including unsaved instruction changes."
       : isDirty
         ? "Save updates the roster entry, workflow grants, and tool permissions together."
-        : "Identity, brain, capabilities, and governance stay grouped here so the build stays manageable.";
+        : "Identity, intelligence, access, and guardrails stay organized as a focused build journey.";
 
   return (
     <div
@@ -666,6 +910,21 @@ function AgentRosterRail({
   className?: string;
 }) {
   const count = agents?.length ?? 0;
+  const [query, setQuery] = useState("");
+  const [showArchived, setShowArchived] = useState(false);
+  const visibleAgents = useMemo(() => {
+    const normalized = query.trim().toLowerCase();
+    return (agents ?? []).filter((agent) => {
+      if (!showArchived && agent.status === "archived") return false;
+      if (!normalized) return true;
+      return [agent.name, agent.role, agent.tagline ?? ""].some((value) =>
+        value.toLowerCase().includes(normalized),
+      );
+    });
+  }, [agents, query, showArchived]);
+  const archivedCount =
+    agents?.filter((agent) => agent.status === "archived").length ?? 0;
+
   return (
     <nav
       aria-label="Agent roster"
@@ -721,11 +980,64 @@ function AgentRosterRail({
         </button>
       </div>
 
+      <div className="space-y-2 px-2 pb-1 pt-2">
+        <div className="glass-inset relative rounded-xl">
+          <Lucide.Search
+            aria-hidden
+            className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground/60"
+          />
+          <input
+            type="search"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder="Find an agent"
+            aria-label="Search agent roster"
+            className="h-9 w-full rounded-xl bg-transparent pl-8 pr-8 text-xs text-foreground outline-none placeholder:text-muted-foreground/50"
+          />
+          {query ? (
+            <button
+              type="button"
+              onClick={() => setQuery("")}
+              aria-label="Clear agent search"
+              className="absolute right-1.5 top-1/2 flex size-6 -translate-y-1/2 items-center justify-center rounded-lg text-muted-foreground hover:bg-white/[0.06] hover:text-foreground"
+            >
+              <Lucide.X aria-hidden className="size-3" />
+            </button>
+          ) : null}
+        </div>
+        {archivedCount > 0 ? (
+          <button
+            type="button"
+            aria-pressed={showArchived}
+            onClick={() => setShowArchived((value) => !value)}
+            className={cn(
+              "flex w-full items-center gap-2 rounded-lg px-2 py-1 text-[11px] font-medium transition-colors",
+              showArchived
+                ? "bg-white/[0.05] text-foreground"
+                : "text-muted-foreground hover:text-foreground",
+            )}
+          >
+            <Lucide.Archive aria-hidden className="size-3" />
+            {showArchived ? "Hide archived" : "Show archived"}
+            <span className="ml-auto font-mono text-[10px] text-muted-foreground">
+              {archivedCount}
+            </span>
+          </button>
+        ) : null}
+      </div>
+
       {/* Roster — independently scrollable channel-list. */}
       <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2.5 pt-1.5">
-        <p className="px-2 pb-1 pt-0.5 text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground/70">
-          Crew
-        </p>
+        <div className="flex items-center gap-2 px-2 pb-1 pt-0.5">
+          <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground/70">
+            Crew
+          </p>
+          {!loading && agents && agents.length > 0 ? (
+            <span className="ml-auto font-mono text-[10px] text-muted-foreground/55">
+              {visibleAgents.length}
+            </span>
+          ) : null}
+        </div>
         {loading ? (
           <div role="status" aria-busy="true">
             <span className="sr-only">Loading agent roster…</span>
@@ -767,6 +1079,16 @@ function AgentRosterRail({
               <Lucide.ChevronRight className="size-3" />
             </button>
           </div>
+        ) : visibleAgents.length === 0 ? (
+          <div className="flex flex-col items-center gap-2 px-3 py-8 text-center">
+            <span className="flex size-9 items-center justify-center rounded-xl bg-white/[0.04] text-muted-foreground">
+              <Lucide.SearchX aria-hidden className="size-4" />
+            </span>
+            <p className="text-xs font-medium text-foreground">No agents found</p>
+            <p className="text-[11px] leading-snug text-muted-foreground">
+              Try another name or show archived agents.
+            </p>
+          </div>
         ) : (
           <motion.ul
             variants={{ animate: { transition: { staggerChildren: STAGGER.fast } } }}
@@ -774,7 +1096,7 @@ function AgentRosterRail({
             animate="animate"
             className="space-y-0.5"
           >
-            {agents.map((a) => {
+            {visibleAgents.map((a) => {
               const active = a.id === activeId;
               return (
                 <motion.li key={a.id} variants={fadeRise}>
@@ -866,7 +1188,6 @@ export function AgentBuilder({
   embedded?: boolean;
 }) {
   const router = useRouter();
-  const isMobile = useIsMobile();
 
   // Embedded in the company shell, the channel sidebar hosts the roster and
   // drives selection through the UI store; the standalone /agents/builder route
@@ -918,6 +1239,10 @@ export function AgentBuilder({
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   // Configure vs. Test (live sandbox) panes.
   const [activeTab, setActiveTab] = useState<"configure" | "test">("configure");
+  // Configure is a focused four-stage workbench. One stage is visible at a
+  // time, which keeps the form legible without hiding any advanced controls.
+  const [activeSection, setActiveSection] =
+    useState<BuilderSectionId>("identity");
   // A pending agent selection deferred behind the unsaved-changes guard.
   const pendingSelectRef = useRef<{ kind: "select" | "new"; id?: string } | null>(
     null,
@@ -1245,6 +1570,13 @@ export function AgentBuilder({
   // --- Save. ---
   const handleSave = useCallback(async () => {
     if (!isBuilderValid(state)) {
+      const firstField = (Object.keys(validateBuilder(state)) as Array<
+        keyof BuilderErrors
+      >)[0];
+      if (firstField) {
+        setActiveTab("configure");
+        setActiveSection(FIELD_TO_SECTION[firstField]);
+      }
       toast.error("Fix the highlighted fields before saving.");
       return;
     }
@@ -1321,6 +1653,7 @@ export function AgentBuilder({
     (id: string) => {
       setActiveAgentId(id as Id<"agents">);
       setActiveTab("configure");
+      setActiveSection("identity");
       setMobileShowRoster(false);
       if (!embedded)
         router.replace(`/agents/builder?companyId=${companyId}&agentId=${id}`);
@@ -1336,6 +1669,7 @@ export function AgentBuilder({
     initialIntegrations.current = [];
     initialWorkflowIds.current = [];
     setActiveTab("configure");
+    setActiveSection("identity");
     setMobileShowRoster(false);
     if (!embedded) router.replace(`/agents/builder?companyId=${companyId}`);
   }, [companyId, router, embedded]);
@@ -1412,6 +1746,13 @@ export function AgentBuilder({
   const agentsLoading = agents === undefined;
   const agentsError = agents === null;
   const editLoading = isEdit && full === undefined;
+  const activeSectionIndex = SECTION_ORDER.indexOf(activeSection);
+  const previousSection =
+    activeSectionIndex > 0 ? SECTION_ORDER[activeSectionIndex - 1] : null;
+  const nextSection =
+    activeSectionIndex < SECTION_ORDER.length - 1
+      ? SECTION_ORDER[activeSectionIndex + 1]
+      : null;
 
   // ---------------------------------------------------------------------------
 
@@ -1439,32 +1780,16 @@ export function AgentBuilder({
             isEdit={isEdit}
             activeTab={activeTab}
           />
-          <Accordion
-            // Lazy-expand only the first section on small screens (P1 #8); open
-            // everything on larger viewports. `key` re-seeds the default once the
-            // breakpoint resolves on the client (SSR default = desktop).
-            key={isMobile ? "accordion-mobile" : "accordion-desktop"}
-            type="multiple"
-            defaultValue={
-              isMobile
-                ? ["identity"]
-                : ["identity", "brain", "capabilities", "governance"]
-            }
-            className="space-y-3"
-          >
+          <BuilderJourneyNav
+            active={activeSection}
+            errors={errors}
+            state={state}
+            onSelect={setActiveSection}
+          />
+
+          <div className="space-y-3">
             {/* ---- IDENTITY ---- */}
-            <AccordionItem
-              value="identity"
-              className="glass-panel overflow-hidden rounded-2xl border-white/[0.08] px-4"
-            >
-              <AccordionTrigger className="py-3.5 hover:no-underline">
-                <SectionTrigger
-                  icon={Lucide.IdCard}
-                  title="Identity"
-                  subtitle="Name, avatar, role & personality"
-                />
-              </AccordionTrigger>
-              <AccordionContent className="space-y-4 pb-4">
+            <BuilderSectionPanel id="identity" active={activeSection}>
               <div className="flex items-start gap-3">
                 <AvatarTile
                   roleKey={state.roleKey}
@@ -1662,22 +1987,10 @@ export function AgentBuilder({
                   className="glass-inset resize-none rounded-xl border-white/[0.08]"
                 />
               </Field>
-              </AccordionContent>
-            </AccordionItem>
+            </BuilderSectionPanel>
 
-          {/* ---- BRAIN ---- */}
-          <AccordionItem
-            value="brain"
-            className="glass-panel overflow-hidden rounded-2xl border-white/[0.08] px-4"
-          >
-            <AccordionTrigger className="py-3.5 hover:no-underline">
-              <SectionTrigger
-                icon={Lucide.BrainCircuit}
-                title="Brain"
-                subtitle="Model, skills & instructions"
-              />
-            </AccordionTrigger>
-            <AccordionContent className="space-y-4 pb-4">
+            {/* ---- INTELLIGENCE ---- */}
+            <BuilderSectionPanel id="brain" active={activeSection}>
               <Field
                 label="Provider"
                 htmlFor="ab-provider"
@@ -1903,22 +2216,10 @@ export function AgentBuilder({
                   className="glass-inset resize-y rounded-xl border-white/[0.08] font-mono text-xs leading-relaxed"
                 />
               </Field>
-            </AccordionContent>
-          </AccordionItem>
+            </BuilderSectionPanel>
 
-          {/* ---- CAPABILITIES ---- */}
-          <AccordionItem
-            value="capabilities"
-            className="glass-panel overflow-hidden rounded-2xl border-white/[0.08] px-4"
-          >
-            <AccordionTrigger className="py-3.5 hover:no-underline">
-              <SectionTrigger
-                icon={Lucide.Wrench}
-                title="Capabilities"
-                subtitle="Tools, integrations & workflows"
-              />
-            </AccordionTrigger>
-            <AccordionContent className="space-y-4 pb-4">
+            {/* ---- ACCESS ---- */}
+            <BuilderSectionPanel id="capabilities" active={activeSection}>
               <Field label="Tools" hint="What the agent can do directly.">
                 <ChipMultiSelect
                   ariaLabel="Tools"
@@ -2023,22 +2324,10 @@ export function AgentBuilder({
                   />
                 )}
               </Field>
-            </AccordionContent>
-          </AccordionItem>
+            </BuilderSectionPanel>
 
-          {/* ---- GOVERNANCE ---- */}
-          <AccordionItem
-            value="governance"
-            className="glass-panel overflow-hidden rounded-2xl border-white/[0.08] px-4"
-          >
-            <AccordionTrigger className="py-3.5 hover:no-underline">
-              <SectionTrigger
-                icon={Lucide.ShieldHalf}
-                title="Governance"
-                subtitle="Spend, escalation & availability"
-              />
-            </AccordionTrigger>
-            <AccordionContent className="space-y-5 pb-4">
+            {/* ---- GUARDRAILS ---- */}
+            <BuilderSectionPanel id="governance" active={activeSection}>
               {/* Spend ceiling */}
               <Field
                 label={`Spend ceiling — $${(state.spendLimitCents / 100).toFixed(2)}`}
@@ -2256,9 +2545,56 @@ export function AgentBuilder({
                   </p>
                 ) : null}
               </div>
-            </AccordionContent>
-          </AccordionItem>
-          </Accordion>
+            </BuilderSectionPanel>
+          </div>
+
+          <div className="glass-panel sticky bottom-3 z-10 flex items-center gap-3 rounded-2xl border-white/[0.1] px-3 py-2.5 shadow-2xl shadow-background/50 backdrop-blur-2xl sm:px-4">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={!previousSection}
+              onClick={() => previousSection && setActiveSection(previousSection)}
+              className="rounded-xl"
+            >
+              <Lucide.ArrowLeft aria-hidden className="size-3.5" />
+              Back
+            </Button>
+            <div className="min-w-0 flex-1 text-center">
+              <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground/60">
+                Stage {activeSectionIndex + 1} of {SECTION_ORDER.length}
+              </p>
+              <p className="truncate text-xs font-medium text-foreground">
+                {SECTION_META[activeSection].eyebrow}
+              </p>
+            </div>
+            {nextSection ? (
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => setActiveSection(nextSection)}
+                className="rounded-xl font-semibold ring-glow"
+              >
+                Continue
+                <Lucide.ArrowRight aria-hidden className="size-3.5" />
+              </Button>
+            ) : (
+              <Button
+                type="button"
+                size="sm"
+                onClick={handleSave}
+                disabled={saving || !!saveBlockedReason || (isEdit && !isDirty)}
+                className="rounded-xl font-semibold ring-glow"
+              >
+                {saving ? (
+                  <Lucide.Loader2 aria-hidden className="size-3.5 animate-spin" />
+                ) : (
+                  <Lucide.Check aria-hidden className="size-3.5" />
+                )}
+                {saving ? "Saving…" : isEdit ? "Save agent" : "Create agent"}
+              </Button>
+            )}
+          </div>
         </>
       )}
     </div>
@@ -2465,7 +2801,8 @@ export function AgentBuilder({
             <div className="flex flex-col gap-4 @[78rem]/builder:flex-row @[78rem]/builder:items-start">
               <div className="min-w-0 flex-1">{formBody}</div>
               {/* Boundary card: right rail on wide, inline on narrow */}
-              <div className="px-4 pb-6 @[78rem]/builder:sticky @[78rem]/builder:top-4 @[78rem]/builder:w-80 @[78rem]/builder:shrink-0 @[78rem]/builder:px-0 @[78rem]/builder:pr-6 @[78rem]/builder:pt-6">
+              <div className="space-y-3 px-4 pb-6 @[78rem]/builder:sticky @[78rem]/builder:top-4 @[78rem]/builder:w-80 @[78rem]/builder:shrink-0 @[78rem]/builder:px-0 @[78rem]/builder:pr-6 @[78rem]/builder:pt-6">
+                <AgentBuildSnapshot state={state} errors={errors} />
                 <PermissionBoundaryCard state={state} providers={providers ?? undefined} />
               </div>
             </div>
