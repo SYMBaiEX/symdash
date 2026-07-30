@@ -8,6 +8,18 @@ import { toast } from "sonner";
 
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
+import { Button } from "@/components/ui/button";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogMedia,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 
 type Provider = "microsoft" | "google";
 
@@ -56,6 +68,8 @@ export function UserIntegrations() {
   const [busy, setBusy] = React.useState<Provider | null>(null);
   const [disconnecting, setDisconnecting] =
     React.useState<Id<"calendarConnections"> | null>(null);
+  const [pendingDisconnect, setPendingDisconnect] =
+    React.useState<{ connection: Connection; label: string } | null>(null);
 
   const connect = async (provider: Provider) => {
     setBusy(provider);
@@ -92,102 +106,200 @@ export function UserIntegrations() {
     for (const c of connections ?? []) m.set(c.provider, c);
     return m;
   }, [connections]);
+  const connectedCount = connections?.filter(
+    (connection) => connection.status === "connected",
+  ).length ?? 0;
+  const attentionCount = connections?.filter(
+    (connection) => connection.status !== "connected",
+  ).length ?? 0;
+
+  const formatLastSync = (timestamp: number | null) => {
+    if (!timestamp) return "Waiting for first sync";
+    return new Intl.DateTimeFormat(undefined, {
+      month: "short",
+      day: "numeric",
+      hour: "numeric",
+      minute: "2-digit",
+    }).format(timestamp);
+  };
 
   return (
-    <div className="mx-auto w-full max-w-2xl space-y-5 p-4 sm:p-6">
-      <div className="flex items-center gap-3">
-        <Lucide.UserCog className="size-5 text-primary" aria-hidden />
-        <div>
-          <h2 className="text-sm font-semibold text-foreground">Your connected accounts</h2>
-          <p className="text-xs text-muted-foreground">
-            Personal integrations tied to your account — not shared with a server.
-          </p>
+    <div className="mx-auto w-full max-w-5xl space-y-5 p-4 sm:p-6">
+      <div className="glass-panel relative overflow-hidden rounded-2xl border-white/[0.08] p-4 sm:p-5">
+        <div
+          aria-hidden
+          className="pointer-events-none absolute inset-0 opacity-70"
+          style={{
+            background:
+              "radial-gradient(circle at 92% 0%, color-mix(in oklch, var(--glow) 14%, transparent), transparent 42%)",
+          }}
+        />
+        <div className="relative flex flex-col gap-4 sm:flex-row sm:items-center">
+          <div className="flex min-w-0 items-start gap-3">
+            <span className="flex size-10 shrink-0 items-center justify-center rounded-2xl border border-primary/25 bg-primary/10 text-primary">
+              <Lucide.UserRoundCog className="size-4.5" aria-hidden />
+            </span>
+            <div>
+              <p className="text-[10px] font-semibold uppercase tracking-[0.17em] text-primary/70">
+                Your account
+              </p>
+              <h2 className="mt-0.5 font-heading text-lg font-semibold text-foreground">
+                Personal connections
+              </h2>
+              <p className="mt-1 max-w-xl text-xs leading-relaxed text-muted-foreground">
+                Your private calendar accounts power availability and event context.
+                They are never shared as server-wide credentials.
+              </p>
+            </div>
+          </div>
+          <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-white/[0.07] bg-white/[0.07] sm:ml-auto sm:w-56">
+            <div className="bg-card/75 px-3 py-2.5">
+              <dt className="text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground/60">
+                Healthy
+              </dt>
+              <dd className="mt-1 font-mono text-lg font-semibold text-[var(--chart-4)]">
+                {connectedCount}
+              </dd>
+            </div>
+            <div className="bg-card/75 px-3 py-2.5">
+              <dt className="text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground/60">
+                Attention
+              </dt>
+              <dd className="mt-1 font-mono text-lg font-semibold text-amber-400">
+                {attentionCount}
+              </dd>
+            </div>
+          </dl>
         </div>
       </div>
 
-      <div className="space-y-2.5">
+      <div className="grid gap-3 md:grid-cols-2">
         {ACCOUNTS.map((a) => {
           const conn = byProvider.get(a.provider);
           const isConfigured = configured?.[a.provider] ?? true;
           return (
             <div
               key={a.provider}
-              className="flex items-center gap-3 rounded-2xl border border-border bg-card/50 px-4 py-3"
+              className="neu group relative flex min-h-48 flex-col overflow-hidden rounded-2xl border border-white/[0.07] p-4 transition-colors hover:border-white/[0.14]"
             >
-              <span
-                className="flex size-9 shrink-0 items-center justify-center rounded-xl"
-                style={{ background: `color-mix(in oklch, ${a.color} 18%, transparent)` }}
-                aria-hidden
-              >
-                <Lucide.Calendar className="size-4" style={{ color: a.color }} />
-              </span>
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-medium text-foreground">{a.label}</p>
-                <p className="truncate text-xs text-muted-foreground">
-                  {conn
-                    ? conn.status === "error"
-                      ? (conn.lastError ?? "Needs reconnect")
-                      : conn.status === "expired"
-                        ? "Access expired — reconnect to resume syncing"
-                        : `Connected${conn.accountEmail ? ` · ${conn.accountEmail}` : ""}`
-                    : a.desc}
-                </p>
+              <span aria-hidden className="specular" />
+              <div className="flex items-start gap-3">
+                <span
+                  className="flex size-10 shrink-0 items-center justify-center rounded-xl border border-white/[0.08]"
+                  style={{
+                    background: `color-mix(in oklch, ${a.color} 16%, transparent)`,
+                  }}
+                  aria-hidden
+                >
+                  <Lucide.Calendar className="size-4.5" style={{ color: a.color }} />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-semibold text-foreground">
+                    {a.label}
+                  </p>
+                  <p className="mt-0.5 truncate text-xs text-muted-foreground">
+                    {conn?.accountEmail ?? a.desc}
+                  </p>
+                </div>
+                {conn?.status === "connected" ? (
+                  <span className="flex items-center gap-1 rounded-full bg-emerald-500/12 px-2 py-1 text-[10px] font-semibold text-emerald-400">
+                    <Lucide.Check className="size-3" aria-hidden />
+                    Healthy
+                  </span>
+                ) : conn ? (
+                  <span className="flex items-center gap-1 rounded-full bg-amber-500/12 px-2 py-1 text-[10px] font-semibold text-amber-400">
+                    <Lucide.TriangleAlert className="size-3" aria-hidden />
+                    Attention
+                  </span>
+                ) : (
+                  <span className="rounded-full bg-white/[0.05] px-2 py-1 text-[10px] font-semibold text-muted-foreground">
+                    Available
+                  </span>
+                )}
               </div>
-              {conn ? (
-                <div className="flex shrink-0 items-center gap-2">
-                  {/* Status chip — healthy (emerald) vs expired (amber) vs error (red). */}
-                  {conn.status === "connected" ? (
-                    <span className="flex items-center gap-1.5 rounded-full bg-emerald-500/12 px-2.5 py-1 text-[11px] font-semibold text-emerald-400">
-                      <Lucide.Check className="size-3" aria-hidden /> Connected
-                    </span>
-                  ) : conn.status === "expired" ? (
-                    <span className="flex items-center gap-1.5 rounded-full bg-amber-500/12 px-2.5 py-1 text-[11px] font-semibold text-amber-400">
-                      <Lucide.Clock className="size-3" aria-hidden /> Expired
-                    </span>
-                  ) : (
-                    <span className="flex items-center gap-1.5 rounded-full bg-red-500/12 px-2.5 py-1 text-[11px] font-semibold text-red-400">
-                      <Lucide.TriangleAlert className="size-3" aria-hidden /> Error
-                    </span>
-                  )}
 
-                  {/* Reconnect — re-runs the OAuth consent flow for unhealthy accounts. */}
-                  {conn.status !== "connected" && (
-                    <button
+              <div className="mt-4 min-h-10">
+                {conn ? (
+                  <>
+                    <p className="flex items-start gap-1.5 text-xs leading-relaxed text-muted-foreground">
+                      {conn.status === "connected" ? (
+                        <Lucide.RefreshCw className="mt-0.5 size-3 shrink-0 text-[var(--chart-4)]" aria-hidden />
+                      ) : (
+                        <Lucide.CircleAlert className="mt-0.5 size-3 shrink-0 text-amber-400" aria-hidden />
+                      )}
+                      <span>
+                        {conn.status === "connected"
+                          ? `Last synced ${formatLastSync(conn.lastSyncAt)}`
+                          : conn.status === "expired"
+                            ? "Access expired. Reconnect to resume calendar sync."
+                            : conn.lastError ?? "The connection needs attention."}
+                      </span>
+                    </p>
+                  </>
+                ) : (
+                  <p className="text-xs leading-relaxed text-muted-foreground">
+                    Connect with OAuth to bring events and availability into your
+                    SYMDash workspace.
+                  </p>
+                )}
+              </div>
+
+              <div className="mt-auto flex flex-wrap items-center gap-2 border-t border-white/[0.06] pt-3">
+                {conn ? (
+                  <>
+                    {conn.status !== "connected" ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        onClick={() => void connect(a.provider)}
+                        disabled={busy === a.provider || !isConfigured}
+                      >
+                        {busy === a.provider ? (
+                          <Lucide.Loader2 className="size-3.5 animate-spin" aria-hidden />
+                        ) : (
+                          <Lucide.RefreshCw className="size-3.5" aria-hidden />
+                        )}
+                        {busy === a.provider ? "Opening…" : "Reconnect"}
+                      </Button>
+                    ) : null}
+                    <Button
                       type="button"
-                      onClick={() => void connect(a.provider)}
-                      disabled={busy === a.provider || !isConfigured}
-                      className="tactile flex h-8 items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.04] px-3 text-xs font-medium text-foreground transition-colors hover:bg-white/[0.08] disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      size="sm"
+                      variant="ghost"
+                      onClick={() =>
+                        setPendingDisconnect({ connection: conn, label: a.label })
+                      }
+                      disabled={disconnecting === conn.id}
+                      className="ml-auto text-muted-foreground hover:text-destructive"
                     >
-                      <Lucide.RefreshCw className="size-3" aria-hidden />
-                      {busy === a.provider ? "Opening…" : "Reconnect"}
-                    </button>
-                  )}
-
-                  {/* Disconnect — removes the connection + its synced events. */}
-                  <button
+                      {disconnecting === conn.id ? (
+                        <Lucide.Loader2 className="size-3.5 animate-spin" aria-hidden />
+                      ) : (
+                        <Lucide.Unplug className="size-3.5" aria-hidden />
+                      )}
+                      Disconnect
+                    </Button>
+                  </>
+                ) : (
+                  <Button
                     type="button"
-                    onClick={() => void handleDisconnect(conn, a.label)}
-                    disabled={disconnecting === conn.id}
-                    aria-label={`Disconnect ${a.label}`}
-                    className="tactile flex size-8 items-center justify-center rounded-lg border border-white/10 bg-white/[0.04] text-muted-foreground transition-colors hover:border-red-500/30 hover:bg-red-500/10 hover:text-red-400 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    size="sm"
+                    onClick={() => void connect(a.provider)}
+                    disabled={busy === a.provider || !isConfigured}
                   >
-                    {disconnecting === conn.id ? (
+                    {busy === a.provider ? (
                       <Lucide.Loader2 className="size-3.5 animate-spin" aria-hidden />
                     ) : (
-                      <Lucide.Unplug className="size-3.5" aria-hidden />
+                      <Lucide.PlugZap className="size-3.5" aria-hidden />
                     )}
-                  </button>
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => void connect(a.provider)}
-                  disabled={busy === a.provider || !isConfigured}
-                  className="tactile flex h-8 items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.04] px-3 text-xs font-medium text-foreground transition-colors hover:bg-white/[0.08] disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  {busy === a.provider ? "Opening…" : isConfigured ? "Connect" : "Soon"}
-                </button>
-              )}
+                    {busy === a.provider
+                      ? "Opening…"
+                      : isConfigured
+                        ? "Connect account"
+                        : "Coming soon"}
+                  </Button>
+                )}
+              </div>
             </div>
           );
         })}
@@ -200,6 +312,41 @@ export function UserIntegrations() {
         <Lucide.CalendarDays className="size-4" /> Open Calendar
         <Lucide.ChevronRight className="size-3.5" />
       </Link>
+
+      <AlertDialog
+        open={Boolean(pendingDisconnect)}
+        onOpenChange={(open) => !open && setPendingDisconnect(null)}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogMedia className="text-destructive">
+              <Lucide.Unplug aria-hidden />
+            </AlertDialogMedia>
+            <AlertDialogTitle>Disconnect calendar?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {pendingDisconnect
+                ? `${pendingDisconnect.label} will stop syncing and its imported events will be removed from SYMDash.`
+                : "This calendar will stop syncing."}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Keep connected</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              onClick={() => {
+                if (!pendingDisconnect) return;
+                void handleDisconnect(
+                  pendingDisconnect.connection,
+                  pendingDisconnect.label,
+                );
+                setPendingDisconnect(null);
+              }}
+            >
+              Disconnect
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

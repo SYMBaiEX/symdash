@@ -55,10 +55,26 @@ const INLINE_SECTIONS: {
   id: IntegrationsSection;
   icon: LucideIcon;
   label: string;
+  description: string;
 }[] = [
-  { id: "workflows", icon: WorkflowIcon, label: "Workflows" },
-  { id: "integrations", icon: Plug, label: "Integrations" },
-  { id: "runs", icon: Activity, label: "Runs" },
+  {
+    id: "workflows",
+    icon: WorkflowIcon,
+    label: "Workflows",
+    description: "Build repeatable playbooks",
+  },
+  {
+    id: "integrations",
+    icon: Plug,
+    label: "App connections",
+    description: "Connect shared server tools",
+  },
+  {
+    id: "runs",
+    icon: Activity,
+    label: "Run history",
+    description: "Inspect every execution",
+  },
 ];
 
 function WorkflowSection({ companyId }: { companyId: Id<"companies"> }) {
@@ -99,23 +115,12 @@ export function CompanyIntegrations({
     <div className="flex h-full min-h-0 w-full flex-col overflow-hidden">
       {/* Optional in-pane tab strip — only for sidebar-less surfaces. */}
       {showInlineNav && (
-        <header className="flex h-13 shrink-0 items-center gap-3 border-b border-border/60 px-4 sm:px-5">
-          <span
-            aria-hidden
-            className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/12 text-primary ring-1 ring-primary/25"
-            style={{ boxShadow: "0 0 16px -6px var(--glow)" }}
-          >
-            <WorkflowIcon className="size-4" />
-          </span>
-          <h1 className="hidden shrink-0 font-heading text-sm font-semibold leading-tight tracking-tight text-foreground sm:block sm:text-base">
-            Automations
-          </h1>
-
+        <header className="shrink-0 border-b border-border/60 px-4 py-3 sm:px-6">
           <nav
             aria-label="Automation sections"
-            className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto"
+            className="grid min-w-0 grid-cols-3 gap-1.5"
           >
-            {INLINE_SECTIONS.map(({ id, icon: Icon, label }) => {
+            {INLINE_SECTIONS.map(({ id, icon: Icon, label, description }) => {
               const isActive = id === section;
               return (
                 <button
@@ -124,21 +129,37 @@ export function CompanyIntegrations({
                   onClick={() => setIntegrationsTab(id)}
                   aria-current={isActive ? "page" : undefined}
                   className={cn(
-                    "flex min-h-9 shrink-0 items-center gap-2 rounded-lg px-3 text-sm font-medium transition-colors",
+                    "relative flex min-h-12 min-w-0 items-center gap-2 rounded-xl border px-2.5 py-2 text-left transition-colors sm:min-h-14 sm:px-3",
                     "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                     isActive
-                      ? "bg-primary/15 text-foreground"
-                      : "text-muted-foreground hover:bg-muted/40 hover:text-foreground",
+                      ? "border-primary/25 bg-primary/[0.09] text-foreground ring-1 ring-primary/10"
+                      : "border-white/[0.06] bg-white/[0.02] text-muted-foreground hover:border-white/[0.12] hover:bg-muted/40 hover:text-foreground",
                   )}
                 >
-                  <Icon
+                  <span
                     className={cn(
-                      "size-4 shrink-0",
-                      isActive ? "text-primary" : "text-muted-foreground/70",
+                      "flex size-7 shrink-0 items-center justify-center rounded-lg",
+                      isActive
+                        ? "bg-primary/15 text-primary"
+                        : "bg-white/[0.04] text-muted-foreground",
                     )}
-                    aria-hidden
-                  />
-                  {label}
+                  >
+                    <Icon className="size-3.5" aria-hidden />
+                  </span>
+                  <span className="min-w-0">
+                    <span className="block truncate text-xs font-semibold sm:text-sm">
+                      {label}
+                    </span>
+                    <span className="mt-0.5 hidden truncate text-[10px] text-muted-foreground sm:block">
+                      {description}
+                    </span>
+                  </span>
+                  {isActive ? (
+                    <span
+                      aria-hidden
+                      className="absolute inset-x-3 bottom-0 h-px bg-gradient-to-r from-transparent via-primary/80 to-transparent"
+                    />
+                  ) : null}
                 </button>
               );
             })}
