@@ -24,7 +24,7 @@ test("the application uses open AI SDK 7 package ranges", async () => {
     assert.match(pkg.dependencies[provider], /^\^4\./);
   }
   assert.equal(pkg.type, "module");
-  assert.match(pkg.engines.node, />=24/);
+  assert.match(pkg.engines.node, /^(?:24\.x|>=24)/);
 });
 
 test("rich tool payloads are bounded, redacted, and source URLs are safe", () => {
