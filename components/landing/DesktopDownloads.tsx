@@ -41,10 +41,10 @@ const RELEASES = [
     size: DESKTOP_RELEASE.windows.size,
     checksum: DESKTOP_RELEASE.windows.sha256,
     storeUrl: DESKTOP_RELEASE.windows.storeUrl,
-    status: "Direct installer unsigned",
+    status: "Windows verified",
     notice:
-      "The direct installer is unsigned, so Windows SmartScreen may ask you to confirm. Microsoft signs the Store package after certification.",
-    verified: false,
+      "Signed with a Public Trust certificate through Azure Artifact Signing and verified by Windows. Microsoft signs the Store package after certification.",
+    verified: true,
     recommended: false,
   },
 ] as const;
