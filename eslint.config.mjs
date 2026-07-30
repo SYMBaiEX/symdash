@@ -1,3 +1,4 @@
+import { fixupConfigRules, fixupPluginRules } from "@eslint/compat";
 import { defineConfig, globalIgnores } from "eslint/config";
 import nextVitals from "eslint-config-next/core-web-vitals";
 import nextTs from "eslint-config-next/typescript";
@@ -5,8 +6,8 @@ import react from "eslint-plugin-react";
 import reactHooks from "eslint-plugin-react-hooks";
 
 const eslintConfig = defineConfig([
-  ...nextVitals,
-  ...nextTs,
+  ...fixupConfigRules(nextVitals),
+  ...fixupConfigRules(nextTs),
   // Override default ignores of eslint-config-next.
   globalIgnores([
     // Default ignores of eslint-config-next:
@@ -25,7 +26,10 @@ const eslintConfig = defineConfig([
     // react / react-hooks are registered here explicitly: unlike @typescript-eslint
     // and @next/next, their registration from eslint-config-next doesn't reliably
     // reach this override object on a fresh (canonical) pnpm install.
-    plugins: { react, "react-hooks": reactHooks },
+    plugins: {
+      react: fixupPluginRules(react),
+      "react-hooks": fixupPluginRules(reactHooks),
+    },
     rules: {
       "@typescript-eslint/no-explicit-any": "warn",
       // Allow intentionally-unused `_`-prefixed args/vars/catch bindings (convention).

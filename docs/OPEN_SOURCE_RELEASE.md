@@ -32,11 +32,22 @@ ranges. Remove each floor once the owning SDK updates its dependency.
 The checked-in `minimatch` compatibility patches only bridge legacy consumers
 to `brace-expansion`'s named export; they do not alter matching behavior.
 
-TypeScript 7 and ESLint 10 are intentionally not installed yet. The current
-Next.js/Convex toolchain still declares TypeScript support only through 6.x,
-while the ESLint plugins used by `eslint-config-next` still declare ESLint 9.
-The repository uses the latest supported TypeScript 6 and ESLint 9 releases and
-Dependabot now proposes major as well as minor and patch updates each week.
+The application is validated with TypeScript 7's native `tsc`, ESLint 10, and
+the Node.js 26 type definitions. Production and CI continue to run on Node.js
+24 LTS, so the new type definitions do not change the deployed runtime
+contract. TypeScript 7.0 does not expose a programmatic compiler API, so the
+workspace follows TypeScript's official side-by-side setup: `@typescript/native`
+provides the TypeScript 7 CLI, while the `typescript` package name resolves to
+`@typescript/typescript6` for tools such as `typescript-eslint` that still need
+the TypeScript 6 API. The independently published realtime kit uses TypeScript
+7 directly for both checks and declaration emission.
+
+Some plugins used by `eslint-config-next` have not yet expanded their peer
+metadata for ESLint 10. The workspace records only the exact
+parent-to-peer compatibility ranges covered by this repository's lint,
+typecheck, test, and production-build gates. ESLint's official compatibility
+adapter bridges legacy plugin rule APIs until those plugins publish native
+ESLint 10 support.
 
 ## Blocking decisions
 
@@ -95,7 +106,7 @@ pnpm --dir desktop install --frozen-lockfile
 pnpm --dir desktop audit --prod --audit-level high
 pnpm desktop:test
 
-pnpm --filter @symdash/realtime-speech-worker audit --audit-level high
+pnpm --dir realtime-voice-agent audit --audit-level high
 ```
 
 Then rerun a full-history secret scan:

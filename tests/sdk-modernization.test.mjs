@@ -10,7 +10,7 @@ function assertOpenRanges(dependencies, label) {
   for (const [name, range] of Object.entries(dependencies ?? {})) {
     assert.match(
       range,
-      /^(?:\^|workspace:\*)/,
+      /^(?:\^|workspace:\*|npm:(?:@[^/]+\/)?[^@]+@\^)/,
       `${label} ${name} must use an open semver or workspace range`,
     );
   }
@@ -27,6 +27,29 @@ test("direct JavaScript dependencies use open ranges in every workspace", () => 
     assertOpenRanges(pkg.dependencies, label);
     assertOpenRanges(pkg.devDependencies, label);
   }
+});
+
+test("the TypeScript 7, ESLint 10, and Node 26 transition stays explicit", () => {
+  const [pkg, realtime, speechWorker, eslintConfig, realtimeBuildConfig] = [
+    json("package.json"),
+    json("packages/realtime/package.json"),
+    json("realtime-voice-agent/package.json"),
+    read("eslint.config.mjs"),
+    read("packages/realtime/tsconfig.build.json"),
+  ];
+
+  assert.match(pkg.devDependencies["@typescript/native"], /^npm:typescript@\^7\./);
+  assert.match(
+    pkg.devDependencies.typescript,
+    /^npm:@typescript\/typescript6@\^6\./,
+  );
+  assert.match(pkg.devDependencies.eslint, /^\^10\./);
+  assert.match(pkg.devDependencies["@types/node"], /^\^26\./);
+  assert.match(realtime.devDependencies.typescript, /^\^7\./);
+  assert.match(speechWorker.devDependencies.typescript, /^\^7\./);
+  assert.match(eslintConfig, /fixupConfigRules\(nextVitals\)/);
+  assert.match(eslintConfig, /fixupPluginRules\(react\)/);
+  assert.match(realtimeBuildConfig, /"emitDeclarationOnly": true/);
 });
 
 test("security overrides are open, narrow floors for vulnerable transitives", () => {
