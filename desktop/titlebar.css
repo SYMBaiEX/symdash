@@ -7,6 +7,19 @@
  * This file is both imported by Next.js and injected by the packaged client, so
  * an installer is safe against web/native version skew.
  */
+html[data-symdash-desktop="true"][data-symdash-platform="darwin"] {
+  /*
+   * The collapsed rail shares the native title-bar row with all three traffic
+   * lights. Give that rail a little extra inline room without changing the
+   * expanded web layout. The shell and rail both consume this variable so the
+   * content column can never slide underneath the wider native rail.
+   */
+  --symdash-desktop-collapsed-rail-gutter: max(
+    0.5rem,
+    env(safe-area-inset-left, 0px)
+  );
+}
+
 html[data-symdash-desktop="true"][data-symdash-platform="darwin"] body {
   height: 100dvh !important;
   overflow: hidden !important;

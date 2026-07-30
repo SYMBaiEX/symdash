@@ -211,7 +211,9 @@ export function CompanyRail() {
         id="company-rail-nav"
         className={cn(
           "brushed fixed left-0 top-0 bottom-0 z-[var(--z-overlay)] hidden flex-col border-r border-border/40 pt-[calc(0.75rem+env(safe-area-inset-top))] pb-3 gap-1.5 shadow-[2px_0_24px_0_rgba(0,0,0,0.35)] transition-[width] duration-200 md:flex",
-          expanded ? "w-60 items-stretch px-2" : "w-20 items-center",
+          expanded
+            ? "w-60 items-stretch px-2"
+            : "w-[calc(5rem+var(--symdash-desktop-collapsed-rail-gutter,0px))] items-center",
         )}
         aria-label="Server navigation rail"
       >

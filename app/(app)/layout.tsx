@@ -41,7 +41,7 @@ function AuthSkeleton() {
       className="relative flex h-dvh w-full bg-background"
     >
       {/* Rail skeleton — tablet + desktop only */}
-      <div className="hidden w-20 border-r border-border/40 brushed flex-col items-center py-3 gap-3 md:flex">
+      <div className="hidden w-[calc(5rem+var(--symdash-desktop-collapsed-rail-gutter,0px))] border-r border-border/40 brushed flex-col items-center py-3 gap-3 md:flex">
         <Skeleton className="h-10 w-10 rounded-xl" />
         <Skeleton className="h-1 w-8 rounded" />
         {[0, 1, 2].map((i) => (
@@ -205,14 +205,18 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
               <CompanyRail />
 
               {/*
-                Main content column. Offset for the collapsed rail width (80px);
-                no offset on mobile where the rail is hidden and the TopBar +
-                bottom MobileTabBar carry navigation instead.
+                Main content column. The collapsed rail is 80px on the web and
+                gains a shared macOS window gutter in Electron; the expanded
+                rail stays at its existing 240px. No offset on mobile, where
+                the rail is hidden and the TopBar + bottom MobileTabBar carry
+                navigation instead.
               */}
               <div
                 className={cn(
                   "relative z-10 flex flex-1 flex-col min-w-0 overflow-hidden transition-[padding] duration-200 motion-reduce:transition-none",
-                  railExpanded ? "md:pl-60" : "md:pl-20",
+                  railExpanded
+                    ? "md:pl-60"
+                    : "md:pl-[calc(5rem+var(--symdash-desktop-collapsed-rail-gutter,0px))]",
                 )}
               >
                 {/* Global admin announcement — slim dismissible glass strip.
