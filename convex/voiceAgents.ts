@@ -25,6 +25,10 @@ import {
   synthesisReadOnlyTools,
 } from "@/lib/ai-models";
 import { scheduleSemanticEmbedding } from "./lib/semanticScheduling";
+import {
+  estimateSpeechDurationMs,
+  requestSpeechAsset,
+} from "@symdash/realtime/server";
 
 /**
  * Voice agents — "hey <agent>" summoning inside a call.
@@ -33,8 +37,8 @@ import { scheduleSemanticEmbedding } from "./lib/semanticScheduling";
  * `summon`, which finds the named agent in that company, creates a
  * `voiceAgentSessions` row (drives the server-synced Siri overlay for every
  * client in the call), and dispatches the agent's reply. The reply lands in the
- * channel chat via the existing room AI pipeline (`ai.replyInRoom`); WS4 adds
- * the Cloudflare Worker so the agent also SPEAKS the reply via Workers AI TTS.
+ * channel chat via the existing room AI pipeline (`ai.replyInRoom`). Finished
+ * speech is generated once and synchronized to every connected client.
  *
  * Scope: summoning is room-scope only (voice channels belong to a company, so
  * "the server you're in" has agents to find). DM/group calls have no company.
@@ -327,8 +331,11 @@ export const summon = mutation({
     const persistent = !!args.persistent;
     const ts = now();
 
-    // One orb at a time per call — clear any prior session for this target.
-    for (const s of current) await ctx.db.delete(s._id);
+    // One orb at a time per call — clear any prior session and speech asset.
+    for (const s of current) {
+      if (s.audioStorageId) await ctx.storage.delete(s.audioStorageId);
+      await ctx.db.delete(s._id);
+    }
 
     const sessionId = await ctx.db.insert("voiceAgentSessions", {
       scope: args.scope,
@@ -477,6 +484,7 @@ export const dismissSession = mutation({
       if (!mem) return { ok: false };
     }
 
+    if (s.audioStorageId) await ctx.storage.delete(s.audioStorageId);
     await ctx.db.delete(args.sessionId);
     return { ok: true };
   },
@@ -496,6 +504,9 @@ export const getSession = query({
       .collect();
     if (rows.length === 0) return null;
     const s = rows.sort((a, b) => b.updatedAt - a.updatedAt)[0];
+    const audioUrl = s.audioStorageId
+      ? await ctx.storage.getUrl(s.audioStorageId)
+      : null;
     return {
       id: s._id,
       agentId: s.agentId ?? null,
@@ -506,6 +517,10 @@ export const getSession = query({
       state: s.state,
       request: s.request ?? null,
       response: s.response ?? null,
+      audioUrl,
+      audioStartsAt: s.audioStartsAt ?? null,
+      audioDurationMs: s.audioDurationMs ?? null,
+      audioMimeType: s.audioMimeType ?? null,
       persistent: !!s.persistent,
       startedByUserId: s.startedByUserId,
       updatedAt: s.updatedAt,
@@ -517,7 +532,7 @@ export const getSession = query({
 // Internal lifecycle (called by the AI pipeline / scheduler)
 // ---------------------------------------------------------------------------
 
-/** Mark a session's reply ready → "speaking", then auto-end after read time. */
+/** Mark a reply ready and start the shared speech-asset pipeline. */
 export const completeSession = internalMutation({
   args: {
     sessionId: v.id("voiceAgentSessions"),
@@ -527,44 +542,34 @@ export const completeSession = internalMutation({
   handler: async (ctx, args) => {
     const s = await ctx.db.get(args.sessionId);
     if (!s) return { ok: false };
-    const text = args.response.trim();
+    const text =
+      args.response.trim() || (args.failed ? "Sorry, I hit a snag." : "");
     const ts = now();
-
-    if (args.failed) {
-      await ctx.db.patch(args.sessionId, {
-        state: "speaking",
-        response: text || "Sorry, I hit a snag.",
-        updatedAt: ts,
-      });
-      await ctx.scheduler.runAfter(4000, internal.voiceAgents.afterSpeak, {
-        sessionId: args.sessionId,
-      });
-      return { ok: true };
-    }
-
+    if (s.audioStorageId) await ctx.storage.delete(s.audioStorageId);
     await ctx.db.patch(args.sessionId, {
       state: "speaking",
       response: text,
+      audioStorageId: undefined,
+      audioStartsAt: undefined,
+      audioDurationMs: undefined,
+      audioMimeType: undefined,
       updatedAt: ts,
     });
-    // Approximate spoken duration so the orb lingers while the reply is read out.
-    const words = text ? text.split(/\s+/).length : 0;
-    const speakMs = Math.min(22_000, Math.max(4500, words * 320));
-    await ctx.scheduler.runAfter(speakMs, internal.voiceAgents.afterSpeak, {
+    await ctx.scheduler.runAfter(0, internal.voiceAgents.synthesizeSpeech, {
       sessionId: args.sessionId,
+      text,
+      responseUpdatedAt: ts,
     });
     return { ok: true };
   },
 });
 
 // ---------------------------------------------------------------------------
-// Voice (WS4) — push the agent's reply text to the Cloudflare Worker so it
-// SPEAKS it in the call via Workers AI TTS. No-op when the Worker isn't
-// configured (chat-only fallback). The Worker is a pure "join + speak" bot;
-// STT, the agent brain, the overlay, and chat all stay in this stack.
+// Shared speech assets — one generated response, one storage object, and one
+// server timestamp consumed by every connected client.
 // ---------------------------------------------------------------------------
 
-/** Minimal session fields needed to mint an agent token + reach the Worker. */
+/** Minimal session fields needed to generate the configured agent voice. */
 export const loadVoiceSession = internalQuery({
   args: { sessionId: v.id("voiceAgentSessions") },
   handler: async (ctx, args) => {
@@ -592,63 +597,118 @@ export const loadVoiceSession = internalQuery({
       systemAgentSlug: s.systemAgentSlug ?? null,
       agentName: s.agentName,
       agentVoiceId,
-      meetingId: s.meetingId ?? null,
-      persistent: !!s.persistent,
+      state: s.state,
+      updatedAt: s.updatedAt,
     };
   },
 });
 
-/** Have the Worker speak `text` as the agent in the call. Best-effort. */
-export const speakViaWorker = internalAction({
-  args: { sessionId: v.id("voiceAgentSessions"), text: v.string() },
+export const attachSpeechAsset = internalMutation({
+  args: {
+    sessionId: v.id("voiceAgentSessions"),
+    storageId: v.id("_storage"),
+    startsAt: v.number(),
+    durationMs: v.number(),
+    mimeType: v.string(),
+    responseUpdatedAt: v.number(),
+  },
+  handler: async (ctx, args) => {
+    const session = await ctx.db.get(args.sessionId);
+    if (
+      !session ||
+      session.state !== "speaking" ||
+      session.updatedAt !== args.responseUpdatedAt
+    ) {
+      return { attached: false as const };
+    }
+    if (session.audioStorageId) {
+      await ctx.storage.delete(session.audioStorageId);
+    }
+    await ctx.db.patch(args.sessionId, {
+      audioStorageId: args.storageId,
+      audioStartsAt: args.startsAt,
+      audioDurationMs: args.durationMs,
+      audioMimeType: args.mimeType,
+    });
+    return { attached: true as const };
+  },
+});
+
+/** Generate, store, and schedule a synchronized speech asset. Best-effort. */
+export const synthesizeSpeech = internalAction({
+  args: {
+    sessionId: v.id("voiceAgentSessions"),
+    text: v.string(),
+    responseUpdatedAt: v.number(),
+  },
   handler: async (ctx, args) => {
     const workerUrl = process.env.VOICE_AGENT_WORKER_URL;
     const secret = process.env.VOICE_AGENT_WORKER_SECRET;
-    if (!workerUrl || !secret) return; // chat-only mode
     const text = args.text.trim();
-    if (!text) return;
+    const durationMs = estimateSpeechDurationMs(text);
+
+    const scheduleFallback = async () => {
+      await ctx.scheduler.runAfter(
+        durationMs,
+        internal.voiceAgents.afterSpeak,
+        {
+          sessionId: args.sessionId,
+          responseUpdatedAt: args.responseUpdatedAt,
+        },
+      );
+    };
+    if (!workerUrl || !secret || !text) {
+      await scheduleFallback();
+      return;
+    }
 
     const session = await ctx.runQuery(internal.voiceAgents.loadVoiceSession, {
       sessionId: args.sessionId,
     });
-    if (!session || !session.meetingId) return;
-
-    // Participant id for the bot: the agent id, or "jenni" for the system agent.
-    const participantId = session.agentId
-      ? String(session.agentId)
-      : (session.systemAgentSlug ?? "agent");
-    const minted = await ctx.runAction(internal.voice.mintAgentToken, {
-      meetingId: session.meetingId,
-      agentId: participantId,
-      agentName: session.agentName,
-    });
-    if (!minted) return;
+    if (
+      !session ||
+      session.state !== "speaking" ||
+      session.updatedAt !== args.responseUpdatedAt
+    ) {
+      return;
+    }
 
     try {
-      await fetch(
-        `${workerUrl.replace(/\/$/, "")}/speak?meetingId=${encodeURIComponent(
-          session.meetingId,
-        )}`,
+      const response = await requestSpeechAsset({
+        workerUrl,
+        secret,
+        text,
+        voiceId: session.agentVoiceId ?? undefined,
+        modelId: process.env.ELEVENLABS_MODEL_ID,
+      });
+      const blob = await response.blob();
+      const storageId = await ctx.storage.store(blob);
+      const startsAt = Date.now() + 1_200;
+      const attached = await ctx.runMutation(
+        internal.voiceAgents.attachSpeechAsset,
         {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "X-Worker-Secret": secret,
-          },
-          body: JSON.stringify({
-            agentToken: minted.token,
-            text,
-            agentId: participantId,
-            agentName: session.agentName,
-            // Per-agent voice override; omitted when unset (Worker falls back
-            // to ELEVENLABS_VOICE_ID → its hardcoded default).
-            voiceId: session.agentVoiceId ?? undefined,
-            persistent: session.persistent,
-          }),
+          sessionId: args.sessionId,
+          storageId,
+          startsAt,
+          durationMs,
+          mimeType: response.headers.get("Content-Type") || "audio/mpeg",
+          responseUpdatedAt: args.responseUpdatedAt,
+        },
+      );
+      if (!attached.attached) {
+        await ctx.storage.delete(storageId);
+        return;
+      }
+      await ctx.scheduler.runAfter(
+        1_200 + durationMs,
+        internal.voiceAgents.afterSpeak,
+        {
+          sessionId: args.sessionId,
+          responseUpdatedAt: args.responseUpdatedAt,
         },
       );
     } catch {
-      // Voice is best-effort — the chat reply already landed.
+      await scheduleFallback();
     }
   },
 });
@@ -659,16 +719,30 @@ export const speakViaWorker = internalAction({
  * Then schedule an idle cleanup that ends the session after a quiet window.
  */
 export const afterSpeak = internalMutation({
-  args: { sessionId: v.id("voiceAgentSessions") },
+  args: {
+    sessionId: v.id("voiceAgentSessions"),
+    responseUpdatedAt: v.optional(v.number()),
+  },
   handler: async (ctx, args) => {
     const s = await ctx.db.get(args.sessionId);
     if (!s) return { ok: false };
+    if (
+      args.responseUpdatedAt !== undefined &&
+      s.updatedAt !== args.responseUpdatedAt
+    ) {
+      return { ok: false };
+    }
     // A fresh summon/follow-up may have re-armed this session already.
     if (s.state !== "speaking" && s.state !== "done") return { ok: false };
+    if (s.audioStorageId) await ctx.storage.delete(s.audioStorageId);
     await ctx.db.patch(args.sessionId, {
       state: "listening",
       request: undefined,
       response: undefined,
+      audioStorageId: undefined,
+      audioStartsAt: undefined,
+      audioDurationMs: undefined,
+      audioMimeType: undefined,
       updatedAt: now(),
     });
     await ctx.scheduler.runAfter(
@@ -693,6 +767,7 @@ export const idleCleanup = internalMutation({
     if (s.state !== "listening") return { ok: false }; // re-engaged
     if (now() - s.updatedAt < FOLLOWUP_WINDOW_MS - 1000) return { ok: false };
     if (s.persistent) return { ok: true, kept: true }; // joined the call — stays
+    if (s.audioStorageId) await ctx.storage.delete(s.audioStorageId);
     await ctx.db.delete(args.sessionId);
     return { ok: true };
   },
@@ -854,10 +929,6 @@ export const runVoiceReply = internalAction({
     await ctx.runMutation(internal.voiceAgents.completeSession, {
       sessionId: args.sessionId,
       response: answer,
-    });
-    await ctx.scheduler.runAfter(0, internal.voiceAgents.speakViaWorker, {
-      sessionId: args.sessionId,
-      text: answer,
     });
   },
 });

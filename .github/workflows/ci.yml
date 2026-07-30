@@ -69,25 +69,29 @@ jobs:
       - name: Test desktop policies
         run: pnpm desktop:test
 
-  voice-worker:
-    name: Realtime voice worker
+  realtime:
+    name: SYMDash realtime kit
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: realtime-voice-agent
     steps:
       - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
         with:
           node-version: 22
-          cache: npm
-          cache-dependency-path: realtime-voice-agent/package-lock.json
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
 
       - name: Install dependencies
-        run: npm ci
+        run: pnpm install --frozen-lockfile
 
       - name: Audit dependencies
-        run: npm audit --audit-level high
+        run: pnpm audit --prod --audit-level high
 
-      - name: Typecheck
-        run: npm run typecheck
+      - name: Build and test package
+        run: pnpm realtime:test
+
+      - name: Typecheck package and worker
+        run: pnpm realtime:typecheck
+
+      - name: Validate worker bundle
+        run: pnpm --filter @symdash/realtime-speech-worker exec wrangler deploy --dry-run

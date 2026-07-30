@@ -2078,6 +2078,11 @@ export default defineSchema({
     ),
     request: v.optional(v.string()),
     response: v.optional(v.string()),
+    /** Shared generated speech asset; clients play it against audioStartsAt. */
+    audioStorageId: v.optional(v.id("_storage")),
+    audioStartsAt: v.optional(v.number()),
+    audioDurationMs: v.optional(v.number()),
+    audioMimeType: v.optional(v.string()),
     meetingId: v.optional(v.string()),
     /** "hey <agent> join this channel" — agent stays in the call. */
     persistent: v.optional(v.boolean()),

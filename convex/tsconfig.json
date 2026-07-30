@@ -8,7 +8,11 @@
     "allowJs": true,
     "strict": true,
     "moduleResolution": "Bundler",
-    "paths": { "@/*": ["../*"] },
+    "paths": {
+      "@/*": ["../*"],
+      "@symdash/realtime": ["../packages/realtime/src/index.ts"],
+      "@symdash/realtime/server": ["../packages/realtime/src/server.ts"]
+    },
     "jsx": "react-jsx",
     "skipLibCheck": true,
     "allowSyntheticDefaultImports": true,

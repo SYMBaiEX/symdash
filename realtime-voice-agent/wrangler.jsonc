@@ -2,28 +2,15 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "symdash-realtime-voice-agent",
   "main": "src/index.ts",
-  "compatibility_date": "2025-06-01",
-  "compatibility_flags": ["nodejs_compat"],
-
-  // The voice agent runs as a SQLite-backed Durable Object (one per meeting).
+  "compatibility_date": "2026-07-29",
   "migrations": [
     {
       "tag": "v1",
       "new_sqlite_classes": ["VoiceAgent"]
+    },
+    {
+      "tag": "v2",
+      "deleted_classes": ["VoiceAgent"]
     }
-  ],
-  "durable_objects": {
-    "bindings": [
-      {
-        "name": "VOICE_AGENT",
-        "class_name": "VoiceAgent"
-      }
-    ]
-  },
-
-  // RealtimeKit account id is not secret; the API token, shared secret, and
-  // Deepgram/ElevenLabs keys are set with `wrangler secret put` (see README).
-  "vars": {
-    "RTK_ACCOUNT_ID": "c2fadb05722ca3df6528265a674ca69e"
-  }
+  ]
 }

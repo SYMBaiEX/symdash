@@ -4,8 +4,13 @@ import * as React from "react";
 import { useQuery } from "convex/react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { Sparkles } from "lucide-react";
+import {
+  createSynchronizedAudioCue,
+  type SynchronizedAudioCue,
+} from "@symdash/realtime";
 
 import { api } from "@/convex/_generated/api";
+import { useVoice } from "@/components/voice/VoiceProvider";
 
 type Scope = "room" | "dm" | "group";
 type SessionState = "listening" | "thinking" | "speaking" | "done";
@@ -20,6 +25,10 @@ interface VoiceAgentSessionView {
   state: SessionState;
   request: string | null;
   response: string | null;
+  audioUrl: string | null;
+  audioStartsAt: number | null;
+  audioDurationMs: number | null;
+  audioMimeType: string | null;
   persistent: boolean;
   startedByUserId: string;
   updatedAt: number;
@@ -46,10 +55,32 @@ export function VoiceAgentOverlay({
   scope: Scope;
   scopeId: string;
 }) {
+  const { deafened } = useVoice();
+  const cueRef = React.useRef<SynchronizedAudioCue | null>(null);
   const session = useQuery(api.voiceAgents.getSession, { scope, scopeId }) as
     | VoiceAgentSessionView
     | null
     | undefined;
+
+  React.useEffect(() => {
+    cueRef.current?.dispose();
+    cueRef.current = null;
+    if (!session?.audioUrl || session.audioStartsAt === null) return;
+    cueRef.current = createSynchronizedAudioCue({
+      url: session.audioUrl,
+      startsAt: session.audioStartsAt,
+      container: document.getElementById("voice-audio-sink"),
+      muted: false,
+    });
+    return () => {
+      cueRef.current?.dispose();
+      cueRef.current = null;
+    };
+  }, [session?.audioUrl, session?.audioStartsAt]);
+
+  React.useEffect(() => {
+    cueRef.current?.setMuted(deafened);
+  }, [deafened, session?.audioUrl, session?.audioStartsAt]);
 
   const accent = session?.agentAccentColor || "#10b981";
 
@@ -118,7 +149,10 @@ export function VoiceAgentOverlay({
                   <Sparkles className="size-3" style={{ color: accent }} />
                   {session.agentName}
                 </p>
-                <p className="mt-1 whitespace-pre-wrap text-sm leading-snug text-foreground/90">
+                <p
+                  aria-live="polite"
+                  className="mt-1 whitespace-pre-wrap text-sm leading-snug text-foreground/90"
+                >
                   {session.response}
                 </p>
               </div>

@@ -1,8 +1,8 @@
 {
-  "name": "symdash-realtime-voice-agent",
-  "version": "0.2.0",
+  "name": "@symdash/realtime-speech-worker",
+  "version": "0.3.0",
   "private": true,
-  "description": "Cloudflare Worker that joins a SYMDash RealtimeKit call as a voice agent and speaks replies via Workers AI TTS.",
+  "description": "Private speech asset runtime for @symdash/realtime.",
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
@@ -10,14 +10,11 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@cloudflare/realtime-agents": "^0.0.6"
-  },
-  "overrides": {
-    "uuid": "11.1.1"
+    "@symdash/realtime": "workspace:*"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "^5.20260722.1",
-    "typescript": "^5.6.0",
+    "@cloudflare/workers-types": "^5.20260730.1",
+    "typescript": "^5.9.3",
     "wrangler": "^4.115.0"
   }
 }

@@ -1,92 +1,49 @@
-# SYMDash — Realtime Voice Agent Worker
+# SYMDash realtime speech worker
 
-A Cloudflare Worker that joins a SYMDash RealtimeKit call as a voice agent and
-**speaks** the agent's replies via **Workers AI TTS**.
+The private speech runtime used by `@symdash/realtime`. It converts one approved
+agent response into an MP3 response. Convex stores the asset and publishes a
+shared start timestamp, so every connected client plays the same speech in sync.
 
-This is a **speak-only** bot. All the smart parts live in the SYMDash app +
-Convex:
-
-- **Wake word** (`"hey <agent>"`) is detected client-side in `VoiceProvider`
-  from the live transcript.
-- **The agent brain** is the existing room AI loop (`convex/ai.ts replyInRoom`).
-- **The Siri overlay** is a server-synced `voiceAgentSessions` row.
-- **The chat reply** is written to the channel by the same AI loop.
-
-When a reply is finalized, Convex (`voiceAgents.speakViaWorker`) mints a
-RealtimeKit participant token for `agent:<id>` and POSTs `/speak` here. This
-Worker joins the meeting once (a Durable Object keyed by `meetingId`) and speaks
-the text. It does **not** transcribe/answer on its own — STT is wired into the
-pipeline only because the SDK requires a full chain, and its transcripts are
-ignored.
-
-```
-hey <agent> (mic)
-  → app transcript → VoiceProvider.handleWakeWord → convex voiceAgents.summon
-      → roomMessage + ai.replyInRoom (chat reply + overlay)
-          → voiceAgents.speakViaWorker → mint agent token → POST /speak (this Worker)
-              → join meeting as agent:<id> → WorkersAITTS speaks the reply
-```
+This worker does not join calls, transcribe users, or run an agent brain. Those
+concerns stay in the SYMDash app and Convex. Removing the synthetic participant
+also removes the legacy `@cloudflare/realtime-agents` and RealtimeKit v1 stack.
 
 ## Endpoints
 
-All require a `meetingId` query param. `/speak` and `/deinit` require the
-`X-Worker-Secret` header (must equal `WORKER_SHARED_SECRET`).
+| Method | Path | Authentication | Result |
+| --- | --- | --- | --- |
+| `GET` | `/health` | none | service and active model metadata |
+| `POST` | `/v1/speech` | `X-Worker-Secret` | `audio/mpeg` |
 
-| Method | Path                  | Body                                                        |
-| ------ | --------------------- | ---------------------------------------------------------- |
-| POST   | `/speak`              | `{ agentToken, text, agentId, agentName, persistent? }`     |
-| POST   | `/deinit`             | —                                                          |
-| any    | `/agentsInternal/*`   | forwarded to the DO (SDK-internal channel)                  |
+The speech body is:
 
-## Deploy
+```json
+{
+  "text": "Ready when you are.",
+  "voiceId": "optional ElevenLabs voice id",
+  "modelId": "optional ElevenLabs model id"
+}
+```
 
-> **TTS provider note:** the published `@cloudflare/realtime-agents` (0.0.6) ships
-> only **DeepgramSTT + ElevenLabsTTS** — there is no Workers AI TTS component yet.
-> So this Worker uses **Deepgram** (STT) + **ElevenLabs** (TTS) and needs their
-> API keys. Swap to Workers AI once those components are published.
+## Configure and deploy
 
 ```bash
+pnpm install
+pnpm --filter @symdash/realtime build
+
 cd realtime-voice-agent
-npm install
-
-# 1) RealtimeKit account id — set in wrangler.jsonc `vars`, or as a secret.
-npx wrangler secret put RTK_ACCOUNT_ID      # Cloudflare Realtime account id
-
-# 2) Secrets:
-npx wrangler secret put RTK_API_TOKEN          # RealtimeKit API token (cfat_...)
-npx wrangler secret put WORKER_SHARED_SECRET   # any strong random string
-npx wrangler secret put DEEPGRAM_API_KEY       # Deepgram (STT)
-npx wrangler secret put ELEVENLABS_API_KEY     # ElevenLabs (TTS)
-# optional: npx wrangler secret put ELEVENLABS_VOICE_ID
-
-# 3) Deploy (needs a Cloudflare API token with Workers scope, or `wrangler login`)
-npx wrangler deploy
+pnpm exec wrangler secret put WORKER_SHARED_SECRET
+pnpm exec wrangler secret put ELEVENLABS_API_KEY
+# Optional:
+pnpm exec wrangler secret put ELEVENLABS_VOICE_ID
+pnpm exec wrangler secret put ELEVENLABS_MODEL_ID
+pnpm deploy
 ```
 
-`wrangler deploy` prints the Worker URL, e.g.
-`https://symdash-realtime-voice-agent.<subdomain>.workers.dev`.
-
-## Wire it to Convex
-
-Set these on the **Convex** deployment (prod) so the app starts using the Worker
-(until they're set, voice is a no-op and replies are chat-only):
+The default model is ElevenLabs Flash v2.5. Keep these values on the production
+Convex deployment:
 
 ```bash
-npx convex env set VOICE_AGENT_WORKER_URL    https://symdash-realtime-voice-agent.<subdomain>.workers.dev
-npx convex env set VOICE_AGENT_WORKER_SECRET <same value as WORKER_SHARED_SECRET>
+pnpm exec convex env set VOICE_AGENT_WORKER_URL https://symdash-realtime-voice-agent.<subdomain>.workers.dev
+pnpm exec convex env set VOICE_AGENT_WORKER_SECRET <same shared secret>
 ```
-
-Convex must also already have the RealtimeKit vars used to mint the agent token:
-`REALTIMEKIT_ACCOUNT_ID`, `REALTIMEKIT_APP_ID`, `REALTIMEKIT_API_TOKEN`
-(+ optional `REALTIMEKIT_PRESET_MEMBER`).
-
-## Notes / tuning
-
-- The bot joins as participant `agent:<agentId>`; the RealtimeKit webhook
-  surfaces it in `voicePresence` with the agent's name, so it shows up as a
-  normal participant tile.
-- `WorkersAITTS` returns MP3; that's fine for the WebRTC (RealtimeKit) transport.
-- Exact SDK event names (e.g. `roomLeft`) can vary by `@cloudflare/realtime-agents`
-  version — the cleanup listener is best-effort and guarded. Run
-  `npm run types && npm run typecheck` after `npm install` to pin against the
-  installed version.

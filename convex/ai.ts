@@ -1784,11 +1784,6 @@ export const replyInRoom = internalAction({
           sessionId: args.voiceSessionId,
           response: finalText,
         });
-        // Speak the reply in the call via the Worker (no-op if unconfigured).
-        await ctx.scheduler.runAfter(0, internal.voiceAgents.speakViaWorker, {
-          sessionId: args.voiceSessionId,
-          text: finalText,
-        });
       }
     } catch (error) {
       if (error instanceof RoomReplyCancelled) return;

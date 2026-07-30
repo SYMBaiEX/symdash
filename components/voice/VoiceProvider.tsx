@@ -2,7 +2,11 @@
 
 import * as React from "react";
 import { useAction, useMutation } from "convex/react";
-import RealtimeKitClient from "@cloudflare/realtimekit";
+import {
+  SymdashRealtimeClient,
+  type SymdashRealtimeParticipant,
+  type SymdashRealtimeTranscript,
+} from "@symdash/realtime";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 
@@ -29,20 +33,7 @@ export interface VoiceTarget {
   companyId?: string;
 }
 
-export interface VoiceParticipant {
-  id: string;
-  identity: string;
-  name: string;
-  isLocal: boolean;
-  isSpeaking: boolean;
-  isMuted: boolean;
-  videoOn: boolean;
-  screenOn: boolean;
-  videoTrack: MediaStreamTrack | null;
-  screenTrack: MediaStreamTrack | null;
-  /** True when the SDK reports a poor connection for this peer. */
-  weak: boolean;
-}
+export type VoiceParticipant = SymdashRealtimeParticipant;
 
 export interface MediaDevices {
   audio: MediaDeviceInfo[];
@@ -130,7 +121,7 @@ const HEARTBEAT_MS = 20_000;
 const AUDIO_SINK_ID = "voice-audio-sink";
 const DESKTOP_MUTE_SHORTCUT = "CommandOrControl+Shift+Space";
 
-type RTKClient = RealtimeKitClient;
+type RealtimeClient = SymdashRealtimeClient;
 
 function sameTarget(a: VoiceTarget | null, b: VoiceTarget | null): boolean {
   return !!a && !!b && a.scope === b.scope && a.id === b.id;
@@ -169,19 +160,6 @@ function setSinkMuted(muted: boolean) {
   const { byPid } = audioSinkEls();
   for (const el of byPid.values()) el.muted = muted;
 }
-
-/** RealtimeKit modules we don't use — disabled to trim SDK init work. */
-const RTK_MODULES = {
-  chat: false,
-  poll: false,
-  plugin: false,
-  stage: false,
-  recording: false,
-  livestream: false,
-  connectedMeetings: false,
-  pip: false,
-  theme: false,
-} as const;
 
 export function VoiceProvider({ children }: { children: React.ReactNode }) {
   const getToken = useAction(api.voice.getToken);
@@ -224,7 +202,7 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
   // Mic noise suppression (browser-native via track constraints). Default on.
   const [noiseSuppression, setNoiseSuppressionState] = React.useState(true);
 
-  const meetingRef = React.useRef<RTKClient | null>(null);
+  const meetingRef = React.useRef<RealtimeClient | null>(null);
   const identityRef = React.useRef<string | null>(null);
   const displayNameRef = React.useRef<string>("You");
   const activeTargetRef = React.useRef<VoiceTarget | null>(null);
@@ -232,17 +210,10 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
   // Per-participant local playback volume (0–1), keyed by RTK peer id. Source
   // of truth for applying el.volume in syncAudio; persisted to localStorage.
   const volumesRef = React.useRef<Map<string, number>>(new Map());
-  // Desired mic noise-suppression state + the track id it was last applied to
-  // (RTK re-acquires the mic track on unmute, so we re-apply on track change).
+  // Desired mic noise-suppression state. The kit reapplies it to live tracks.
   const nsWantRef = React.useRef(true);
-  const nsTrackIdRef = React.useRef<string | null>(null);
   const leavingRef = React.useRef(false);
   const heartbeatRef = React.useRef<ReturnType<typeof setInterval> | null>(null);
-  // Peer ids the SDK flagged as poorly-connected (auto-expire after ~12s).
-  const weakRef = React.useRef<Set<string>>(new Set());
-  const weakTimersRef = React.useRef<Map<string, ReturnType<typeof setTimeout>>>(
-    new Map(),
-  );
   // Recent caption lines keyed by utterance id; cleared after a quiet gap.
   const captionsRef = React.useRef<
     Map<string, { name: string; text: string }>
@@ -258,150 +229,25 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
     sessionId: string;
     expiresAt: number;
   } | null>(null);
-  // Background-blur transformer + its active video middleware (lazy-loaded).
-  const blurRef = React.useRef<{
-    transformer: { destruct?: () => void };
-    middleware: unknown;
-  } | null>(null);
-  // Serializes blur toggles so a click during the async model load / add /
-  // remove can't leave the middleware in an inconsistent state.
   const blurBusyRef = React.useRef(false);
 
-  const speakingIds = React.useCallback((m: RTKClient): Set<string> => {
-    const peers =
-      (m.participants as { activeSpeakerPeers?: string[] }).activeSpeakerPeers ??
-      [];
-    return new Set(peers);
-  }, []);
-
-  // Apply a noise-suppression constraint to the live mic track, then reflect the
-  // browser's ACTUAL applied value back to state (so the toggle never lies when
-  // a browser ignores runtime changes). Standard Web API — no RTK guessing.
-  const applyNoiseSuppressionTo = React.useCallback(
-    (track: MediaStreamTrack, want: boolean) => {
-      nsTrackIdRef.current = track.id;
-      void (async () => {
-        try {
-          await track.applyConstraints({ noiseSuppression: want });
-        } catch {
-          /* browser may not support runtime toggling */
-        }
-        try {
-          const real = track.getSettings().noiseSuppression;
-          if (typeof real === "boolean") setNoiseSuppressionState(real);
-        } catch {
-          /* getSettings unavailable */
-        }
-      })();
+  const sync = React.useCallback(
+    (client: RealtimeClient) => {
+      const snapshot = client.snapshot();
+      setParticipants(snapshot.participants);
+      setMuted(snapshot.muted);
+      setCameraOn(snapshot.cameraOn);
+      setScreenSharing(snapshot.screenSharing);
+      setCanModerate(snapshot.canModerate);
     },
     [],
   );
 
-  const sync = React.useCallback(
-    (m: RTKClient) => {
-      const speaking = speakingIds(m);
-      const self = m.self;
-      const selfId = self.id;
-      const next: VoiceParticipant[] = [];
-
-      next.push({
-        id: selfId,
-        identity: self.customParticipantId || selfId,
-        name: displayNameRef.current,
-        isLocal: true,
-        isSpeaking: speaking.has(selfId),
-        isMuted: !self.audioEnabled,
-        videoOn: self.videoEnabled,
-        screenOn: self.screenShareEnabled,
-        videoTrack: self.videoEnabled ? self.videoTrack ?? null : null,
-        screenTrack: self.screenShareEnabled
-          ? self.screenShareTracks?.video ?? null
-          : null,
-        weak: weakRef.current.has(selfId),
-      });
-
-      for (const p of m.participants.joined.toArray()) {
-        next.push({
-          id: p.id,
-          identity: p.customParticipantId || p.id,
-          name: p.name || p.customParticipantId || p.id,
-          isLocal: false,
-          isSpeaking: speaking.has(p.id),
-          isMuted: !p.audioEnabled,
-          videoOn: p.videoEnabled,
-          screenOn: p.screenShareEnabled,
-          videoTrack: p.videoEnabled ? p.videoTrack ?? null : null,
-          screenTrack: p.screenShareEnabled
-            ? p.screenShareTracks?.video ?? null
-            : null,
-          weak: weakRef.current.has(p.id),
-        });
-      }
-
-      next.sort(
-        (a, b) =>
-          Number(b.isLocal) - Number(a.isLocal) || a.name.localeCompare(b.name),
-      );
-      setParticipants(next);
-      setMuted(!self.audioEnabled);
-      setCameraOn(self.videoEnabled);
-      setScreenSharing(self.screenShareEnabled);
-      // Host controls follow the preset (admins get group_call_host). Reads
-      // from the SDK's own permission flags so UI only offers what it'll honor.
-      const perms = self.permissions;
-      setCanModerate(
-        Boolean(perms?.canDisableParticipantAudio || perms?.kickParticipant),
-      );
-      // Re-apply mic noise suppression when the track is (re-)acquired.
-      let at: MediaStreamTrack | null = null;
-      try {
-        at = self.audioEnabled ? self.audioTrack : null;
-      } catch {
-        at = null;
-      }
-      if (at && at.id !== nsTrackIdRef.current) {
-        applyNoiseSuppressionTo(at, nsWantRef.current);
-      }
-    },
-    [speakingIds, applyNoiseSuppressionTo],
-  );
-
-  // Flag a peer as poorly-connected; auto-clears after ~12s (no "recovered"
-  // event, so we expire optimistically and re-flag if it fires again).
-  const markWeak = React.useCallback(
-    (peerId: string) => {
-      weakRef.current.add(peerId);
-      const prev = weakTimersRef.current.get(peerId);
-      if (prev) clearTimeout(prev);
-      weakTimersRef.current.set(
-        peerId,
-        setTimeout(() => {
-          weakRef.current.delete(peerId);
-          weakTimersRef.current.delete(peerId);
-          const m = meetingRef.current;
-          if (m) sync(m);
-        }, 12_000),
-      );
-      const m = meetingRef.current;
-      if (m) sync(m);
-    },
-    [sync],
-  );
-
-  const refreshDevices = React.useCallback(async (m: RTKClient) => {
+  const refreshDevices = React.useCallback(async (m: RealtimeClient) => {
     try {
-      const [audio, video, speaker] = await Promise.all([
-        m.self.getAudioDevices(),
-        m.self.getVideoDevices(),
-        m.self.getSpeakerDevices(),
-      ]);
-      setDevices({ audio, video, speaker });
-      const cur = m.self.getCurrentDevices();
-      setCurrentDevices({
-        audioId: cur.audio?.deviceId ?? null,
-        videoId: cur.video?.deviceId ?? null,
-        speakerId: cur.speaker?.deviceId ?? null,
-      });
+      const next = await m.devices();
+      setDevices(next.devices);
+      setCurrentDevices(next.current);
     } catch {
       /* devices unavailable (no permission / headless) */
     }
@@ -412,7 +258,7 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
       const m = meetingRef.current;
       if (!m) return;
       try {
-        await m.self.setDevice(device);
+        await m.setDevice(device);
       } catch {
         /* device switch failed */
       }
@@ -503,14 +349,7 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
   // after a quiet gap (no "speech ended" event to rely on). Also feeds the
   // wake-word detector for the local speaker's final transcripts.
   const handleTranscript = React.useCallback(
-    (t: {
-      id: string;
-      name: string;
-      transcript: string;
-      customParticipantId?: string;
-      userId?: string;
-      isPartialTranscript?: boolean;
-    }) => {
+    (t: SymdashRealtimeTranscript) => {
       if (!t.transcript) return;
       // Opt-in diagnostic: run `localStorage.voiceDebug = "1"` in the console to
       // see exactly what transcript events arrive (id / speaker / final flag).
@@ -575,40 +414,24 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
     const m = meetingRef.current;
     if (!m || blurBusyRef.current) return;
     blurBusyRef.current = true;
-    type VideoMW = Parameters<RTKClient["self"]["addVideoMiddleware"]>[0];
     try {
-      if (blurRef.current) {
-        await m.self.removeVideoMiddleware(blurRef.current.middleware as VideoMW);
-        blurRef.current.transformer.destruct?.();
-        blurRef.current = null;
-        setBlurOn(false);
-        return;
-      }
-      const mod = await import("@cloudflare/realtimekit-virtual-background");
-      const Transformer = mod.default;
-      if (!Transformer.isSupported()) return;
-      const transformer = await Transformer.init({ meeting: m });
-      const middleware = await transformer.createBackgroundBlurVideoMiddleware(15);
-      await m.self.addVideoMiddleware(middleware as VideoMW);
-      blurRef.current = { transformer, middleware };
-      setBlurOn(true);
+      setBlurOn(await m.toggleBackgroundBlur());
     } catch {
-      blurRef.current = null;
       setBlurOn(false);
     } finally {
       blurBusyRef.current = false;
     }
   }, []);
 
-  const syncAudio = React.useCallback((m: RTKClient) => {
+  const syncAudio = React.useCallback((m: RealtimeClient) => {
     const { sink, byPid } = audioSinkEls();
     if (!sink) return;
     const seen = new Set<string>();
-    for (const p of m.participants.joined.toArray()) {
+    for (const p of m.snapshot().participants.filter((p) => !p.isLocal)) {
       seen.add(p.id);
-      const hasAudio = p.audioEnabled && p.audioTrack;
+      const audioTrack = !p.isMuted ? p.audioTrack : null;
       const existing = byPid.get(p.id);
-      if (hasAudio) {
+      if (audioTrack) {
         let el = existing;
         if (!el) {
           el = document.createElement("audio");
@@ -618,11 +441,11 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
         }
         const stream = el.srcObject as MediaStream | null;
         const curId = stream?.getAudioTracks()[0]?.id;
-        if (curId !== p.audioTrack.id) {
-          el.srcObject = new MediaStream([p.audioTrack]);
+        if (curId !== audioTrack.id) {
+          el.srcObject = new MediaStream([audioTrack]);
         }
         el.muted = deafenedRef.current;
-        el.volume = volumesRef.current.get(p.customParticipantId || p.id) ?? 1;
+        el.volume = volumesRef.current.get(p.identity) ?? 1;
         void el.play?.().catch(() => {});
       } else if (existing) {
         existing.srcObject = null;
@@ -650,16 +473,18 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
     const target = activeTargetRef.current;
     const id = identityRef.current;
     if (!m || !target || !id) return;
+    const snapshot = m.snapshot();
+    const self = snapshot.participants.find((participant) => participant.isLocal);
     void heartbeatMut({
       scope: target.scope,
       scopeId: target.id,
       identity: id,
-      muted: !m.self.audioEnabled,
-      speaking: speakingIds(m).has(m.self.id),
-      video: m.self.videoEnabled,
-      screenshare: m.self.screenShareEnabled,
+      muted: snapshot.muted,
+      speaking: self?.isSpeaking ?? false,
+      video: snapshot.cameraOn,
+      screenshare: snapshot.screenSharing,
     }).catch(() => {});
-  }, [heartbeatMut, speakingIds]);
+  }, [heartbeatMut]);
 
   const teardown = React.useCallback(() => {
     if (heartbeatRef.current) {
@@ -682,19 +507,11 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
     setCameraOn(false);
     setScreenSharing(false);
     setCanModerate(false);
-    nsTrackIdRef.current = null;
-    for (const t of weakTimersRef.current.values()) clearTimeout(t);
-    weakTimersRef.current.clear();
-    weakRef.current.clear();
     if (captionTimerRef.current) clearTimeout(captionTimerRef.current);
     captionsRef.current.clear();
     setCaptions([]);
     handledUtterancesRef.current.clear();
     awaitingRequestRef.current = null;
-    if (blurRef.current) {
-      blurRef.current.transformer.destruct?.();
-      blurRef.current = null;
-    }
     setBlurOn(false);
     setDevices({ audio: [], video: [], speaker: [] });
     setCurrentDevices({ audioId: null, videoId: null, speakerId: null });
@@ -760,10 +577,11 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
         const displayName = result.displayName;
         // Init WITHOUT media so the connection isn't gated on getUserMedia;
         // the mic is enabled in the background after join (listen-first).
-        const meeting = await RealtimeKitClient.init({
+        const meeting = await SymdashRealtimeClient.init({
           authToken: result.token,
+          displayName: displayName || name,
           defaults: { audio: false, video: false },
-          modules: RTK_MODULES,
+          onError: (clientError) => setError(clientError.message),
         });
         const tInit = perfNow();
         setConfigured(true);
@@ -776,33 +594,16 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
           syncAudio(meeting);
         };
 
-        meeting.participants.joined.on("participantJoined", resync);
-        meeting.participants.joined.on("participantLeft", resync);
-        meeting.participants.on("activeSpeaker", () => sync(meeting));
-        meeting.participants.joined.on("audioUpdate", resync);
-        meeting.participants.joined.on("videoUpdate", () => sync(meeting));
-        meeting.participants.joined.on("screenShareUpdate", () => sync(meeting));
-        meeting.self.on("audioUpdate", () => {
-          sync(meeting);
+        meeting.on("state", () => {
+          resync();
           pushHeartbeat();
         });
-        meeting.self.on("videoUpdate", () => {
-          sync(meeting);
-          pushHeartbeat();
+        meeting.on("devices", ({ devices: nextDevices, current }) => {
+          setDevices(nextDevices);
+          setCurrentDevices(current);
         });
-        meeting.self.on("screenShareUpdate", () => {
-          sync(meeting);
-          pushHeartbeat();
-        });
-        meeting.self.on("roomLeft", () => {
-          void leave();
-        });
-        meeting.meta.on("poorConnection", () => markWeak(meeting.self.id));
-        meeting.participants.on("poorConnection", (payload) =>
-          markWeak(payload.participantId),
-        );
-        meeting.self.on("deviceListUpdate", () => void refreshDevices(meeting));
-        meeting.ai.on("transcript", handleTranscript);
+        meeting.on("room-left", () => void leave());
+        meeting.on("transcript", handleTranscript);
 
         await meeting.join();
         const tJoin = perfNow();
@@ -838,9 +639,12 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
         // self "audioUpdate" listener re-syncs + heartbeats when it lands; if
         // there's no mic / permission denied we simply stay listen-only.
         const tMic = perfNow();
-        void meeting.self
+        void meeting
           .enableAudio()
           .then(() => {
+            void meeting
+              .setNoiseSuppression(nsWantRef.current)
+              .then(setNoiseSuppressionState);
             if (process.env.NODE_ENV === "development") {
               console.info(`[voice] mic ready in ${Math.round(perfNow() - tMic)}ms`);
             }
@@ -848,14 +652,15 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
           .catch(() => {});
 
         try {
+          const snapshot = meeting.snapshot();
           await joinVoiceMut({
             scope: target.scope,
             scopeId: target.id,
             identity,
             displayName: displayNameRef.current,
-            muted: !meeting.self.audioEnabled,
-            video: meeting.self.videoEnabled,
-            screenshare: meeting.self.screenShareEnabled,
+            muted: snapshot.muted,
+            video: snapshot.cameraOn,
+            screenshare: snapshot.screenSharing,
           });
         } catch {
           /* presence is best-effort */
@@ -880,7 +685,6 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
       pushHeartbeat,
       leave,
       teardown,
-      markWeak,
       refreshDevices,
       handleTranscript,
     ],
@@ -890,10 +694,10 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
     const m = meetingRef.current;
     if (!m) return;
     try {
-      if (m.self.audioEnabled) {
-        await m.self.disableAudio();
+      if (!m.snapshot().muted) {
+        await m.disableAudio();
       } else {
-        await m.self.enableAudio();
+        await m.enableAudio();
         if (deafenedRef.current) {
           deafenedRef.current = false;
           setDeafened(false);
@@ -915,8 +719,8 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
     const m = meetingRef.current;
     if (m) {
       try {
-        if (next) await m.self.disableAudio();
-        else await m.self.enableAudio();
+        if (next) await m.disableAudio();
+        else await m.enableAudio();
       } catch {
         /* ignore */
       }
@@ -950,7 +754,7 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
       // Turning PTT on mutes the mic as the baseline (hold Space to talk).
       const m = meetingRef.current;
       if (on && m) {
-        m.self.disableAudio().catch(() => {});
+        m.disableAudio().catch(() => {});
         sync(m);
       }
     },
@@ -995,15 +799,9 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
       // Apply to the current mic track immediately (if live).
       const m = meetingRef.current;
       if (!m) return;
-      let at: MediaStreamTrack | null = null;
-      try {
-        at = m.self.audioEnabled ? m.self.audioTrack : null;
-      } catch {
-        at = null;
-      }
-      if (at) applyNoiseSuppressionTo(at, on);
+      void m.setNoiseSuppression(on).then(setNoiseSuppressionState);
     },
-    [applyNoiseSuppressionTo],
+    [],
   );
 
   const getParticipantVolume = React.useCallback(
@@ -1018,9 +816,9 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
     // stable identity, so find the current peer matching this identity).
     const m = meetingRef.current;
     if (m) {
-      const peer = m.participants.joined
-        .toArray()
-        .find((p) => (p.customParticipantId || p.id) === pid);
+      const peer = m
+        .snapshot()
+        .participants.find((participant) => participant.identity === pid);
       if (peer) {
         const { byPid } = audioSinkEls();
         const el = byPid.get(peer.id);
@@ -1035,37 +833,23 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
-  // Resolve a live RTK participant instance from a stable participant identity.
-  // RealtimeKit browser SDK v2 exposes host moderation on the participant,
-  // rather than the participants collection.
-  const peerForIdentity = React.useCallback((pid: string) => {
-    const m = meetingRef.current;
-    return m?.participants.joined
-      .toArray()
-      .find((p) => (p.customParticipantId || p.id) === pid);
-  }, []);
-
   // Host action — server-mute a participant for everyone. Server-authoritative
   // via the RealtimeKit SDK (the target is muted by the server; we never touch
   // their mic path here). Gated by the preset's disableParticipantAudio.
   const serverMuteParticipant = React.useCallback(
     async (pid: string) => {
-      const peer = peerForIdentity(pid);
-      if (!peer) return;
-      await peer.disableAudio();
+      await meetingRef.current?.muteParticipant(pid);
     },
-    [peerForIdentity],
+    [],
   );
 
   // Host action — disconnect a participant from the call (kick). Gated by the
   // preset's kickParticipant; the SDK rejects if the preset doesn't allow it.
   const disconnectParticipant = React.useCallback(
     async (pid: string) => {
-      const peer = peerForIdentity(pid);
-      if (!peer) return;
-      await peer.kick();
+      await meetingRef.current?.disconnectParticipant(pid);
     },
-    [peerForIdentity],
+    [],
   );
 
   // While push-to-talk is on + connected, hold Space to transmit.
@@ -1087,20 +871,20 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
       if (talking) return;
       talking = true;
       const m = meetingRef.current;
-      m?.self.enableAudio().then(() => sync(m)).catch(() => {});
+      m?.enableAudio().then(() => sync(m)).catch(() => {});
     };
     const up = (e: KeyboardEvent) => {
       if (e.code !== "Space" || !talking) return;
       talking = false;
       const m = meetingRef.current;
-      m?.self.disableAudio().then(() => sync(m)).catch(() => {});
+      m?.disableAudio().then(() => sync(m)).catch(() => {});
     };
     window.addEventListener("keydown", down);
     window.addEventListener("keyup", up);
     return () => {
       window.removeEventListener("keydown", down);
       window.removeEventListener("keyup", up);
-      meetingRef.current?.self.disableAudio().catch(() => {});
+      meetingRef.current?.disableAudio().catch(() => {});
     };
   }, [pushToTalk, connected, sync]);
 
@@ -1135,8 +919,8 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
     const m = meetingRef.current;
     if (!m) return;
     try {
-      if (m.self.videoEnabled) await m.self.disableVideo();
-      else await m.self.enableVideo();
+      if (m.snapshot().cameraOn) await m.disableVideo();
+      else await m.enableVideo();
     } catch {
       /* no camera / denied */
     }
@@ -1148,8 +932,8 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
     const m = meetingRef.current;
     if (!m) return;
     try {
-      if (m.self.screenShareEnabled) await m.self.disableScreenShare();
-      else await m.self.enableScreenShare();
+      if (m.snapshot().screenSharing) await m.disableScreenShare();
+      else await m.enableScreenShare();
     } catch {
       /* user cancelled the picker / unsupported */
     }

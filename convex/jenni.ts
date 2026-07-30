@@ -766,11 +766,6 @@ export const runVoiceReply = internalAction({
       sessionId: args.sessionId,
       response: answer,
     });
-    await ctx.scheduler.runAfter(0, internal.voiceAgents.speakViaWorker, {
-      sessionId: args.sessionId,
-      text: answer,
-    });
-
     // Room scope: DM the asker a link back to the channel (they're not in the
     // channel's text chat otherwise). DM/group: they're already here.
     if (args.scope === "room" && context?.companyId) {
@@ -807,10 +802,6 @@ export const announceJoin = internalAction({
     await ctx.runMutation(internal.voiceAgents.completeSession, {
       sessionId: args.sessionId,
       response: args.text,
-    });
-    await ctx.scheduler.runAfter(0, internal.voiceAgents.speakViaWorker, {
-      sessionId: args.sessionId,
-      text: args.text,
     });
   },
 });

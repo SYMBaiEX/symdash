@@ -1,5 +1,9 @@
-import { action, internalAction } from "./_generated/server";
+import { action } from "./_generated/server";
 import { v } from "convex/values";
+import {
+  SymdashRealtimeApi,
+  jwtExpiresAt,
+} from "@symdash/realtime/server";
 import { internal } from "./_generated/api";
 import { VOICE_MEETING_CONFIG_VERSION } from "./voiceData";
 import { realtimeKitCaptionLanguage } from "./lib/realtimekit";
@@ -25,34 +29,6 @@ import { realtimeKitCaptionLanguage } from "./lib/realtimekit";
  *     language code only)
  * If any required var is missing, returns `{ configured: false }`.
  */
-
-const RTK_API_BASE = "https://api.cloudflare.com/client/v4";
-
-/** Unwrap a Cloudflare API response envelope ({ success, data | result }). */
-function unwrap<T>(json: unknown): T {
-  const j = json as { success?: boolean; data?: T; result?: T; errors?: unknown };
-  if (j && j.success === false) {
-    throw new Error(`RealtimeKit API error: ${JSON.stringify(j.errors)}`);
-  }
-  return (j?.data ?? j?.result ?? (j as T)) as T;
-}
-
-/**
- * Decode a JWT's `exp` claim (seconds) to epoch ms. Returns null if the token
- * isn't a parseable JWT — callers then skip caching and re-mint next time.
- */
-function jwtExpMs(token: string): number | null {
-  const parts = token.split(".");
-  if (parts.length < 2) return null;
-  try {
-    const b64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
-    const padded = b64 + "=".repeat((4 - (b64.length % 4)) % 4);
-    const exp = (JSON.parse(atob(padded)) as { exp?: number }).exp;
-    return typeof exp === "number" ? exp * 1000 : null;
-  } catch {
-    return null;
-  }
-}
 
 export const getToken = action({
   args: {
@@ -91,11 +67,7 @@ export const getToken = action({
       process.env.REALTIMEKIT_CAPTION_LANGUAGE,
     );
 
-    const base = `${RTK_API_BASE}/accounts/${accountId}/realtime/kit/${appId}`;
-    const headers = {
-      Authorization: `Bearer ${apiToken}`,
-      "Content-Type": "application/json",
-    };
+    const realtime = new SymdashRealtimeApi({ accountId, appId, apiToken });
 
     // 1) Ensure the target's persistent meeting exists AND is on the current
     //    config version. A bound-but-stale meeting (created under an older
@@ -136,17 +108,10 @@ export const getToken = action({
           summary_type: "team_meeting",
         };
       }
-      const res = await fetch(`${base}/meetings`, {
-        method: "POST",
-        headers,
-        body: JSON.stringify(meetingBody),
+      const created = await realtime.createMeeting({
+        title: resolved.title || "Call",
+        body: meetingBody,
       });
-      if (!res.ok) {
-        throw new Error(
-          `RealtimeKit create-meeting failed (${res.status}): ${await res.text()}`,
-        );
-      }
-      const created = unwrap<{ id: string }>(await res.json());
       const bound = await ctx.runMutation(internal.voiceData.setMeetingId, {
         scope: args.scope,
         scopeId: args.scopeId,
@@ -184,25 +149,16 @@ export const getToken = action({
       };
     }
 
-    const res = await fetch(`${base}/meetings/${meetingId}/participants`, {
-      method: "POST",
-      headers,
-      body: JSON.stringify({
-        name: resolved.displayName,
-        preset_name: preset,
-        custom_participant_id: identity,
-      }),
+    const participant = await realtime.addParticipant({
+      meetingId,
+      name: resolved.displayName,
+      presetName: preset,
+      identity,
     });
-    if (!res.ok) {
-      throw new Error(
-        `RealtimeKit add-participant failed (${res.status}): ${await res.text()}`,
-      );
-    }
-    const participant = unwrap<{ token: string }>(await res.json());
 
     // Cache the token until its JWT `exp` so future joins reuse it. If the exp
     // can't be decoded we simply don't cache (next join re-mints — safe).
-    const expiresAt = jwtExpMs(participant.token);
+    const expiresAt = jwtExpiresAt(participant.token);
     if (expiresAt) {
       await ctx.runMutation(internal.voiceData.cacheVoiceToken, {
         userId: resolved.userId,
@@ -219,52 +175,5 @@ export const getToken = action({
       identity,
       displayName: resolved.displayName,
     };
-  },
-});
-
-/**
- * Mint a RealtimeKit participant token for a VOICE AGENT (the Cloudflare Worker
- * bot). Joins an existing meeting as `agent:<agentId>` with the member preset so
- * it can publish audio (TTS). Returns null when RealtimeKit isn't configured or
- * the add-participant call fails — voice is always best-effort (chat still
- * works). Called by `voiceAgents.speakViaWorker`.
- */
-export const mintAgentToken = internalAction({
-  args: {
-    meetingId: v.string(),
-    agentId: v.string(),
-    agentName: v.string(),
-  },
-  handler: async (ctx, args): Promise<{ token: string } | null> => {
-    const accountId = process.env.REALTIMEKIT_ACCOUNT_ID;
-    const appId = process.env.REALTIMEKIT_APP_ID;
-    const apiToken = process.env.REALTIMEKIT_API_TOKEN;
-    if (!accountId || !appId || !apiToken) return null;
-    const memberPreset =
-      process.env.REALTIMEKIT_PRESET_MEMBER ?? "group_call_participant";
-    const base = `${RTK_API_BASE}/accounts/${accountId}/realtime/kit/${appId}`;
-    const headers = {
-      Authorization: `Bearer ${apiToken}`,
-      "Content-Type": "application/json",
-    };
-    try {
-      const res = await fetch(
-        `${base}/meetings/${args.meetingId}/participants`,
-        {
-          method: "POST",
-          headers,
-          body: JSON.stringify({
-            name: args.agentName,
-            preset_name: memberPreset,
-            custom_participant_id: `agent:${args.agentId}`,
-          }),
-        },
-      );
-      if (!res.ok) return null;
-      const participant = unwrap<{ token: string }>(await res.json());
-      return { token: participant.token };
-    } catch {
-      return null;
-    }
   },
 });
