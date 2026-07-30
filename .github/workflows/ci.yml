@@ -6,24 +6,88 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  verify:
+  web:
+    name: Web and backend
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
       - uses: pnpm/action-setup@v4
-
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
 
       - name: Install dependencies
-        run: pnpm install --frozen-lockfile=false
+        run: pnpm install --frozen-lockfile
+
+      - name: Audit dependencies
+        run: pnpm audit --prod --audit-level high
 
       - name: Typecheck
         run: pnpm typecheck
 
       - name: Lint
         run: pnpm lint
+
+      - name: Permission and backend tests
+        run: pnpm test:permissions
+
+      - name: Production build
+        env:
+          NEXT_PUBLIC_CONVEX_URL: https://public-ci.convex.cloud
+          NEXT_PUBLIC_CONVEX_SITE_URL: https://public-ci.convex.site
+          NEXT_PUBLIC_SITE_URL: https://example.invalid
+        run: pnpm build
+
+  desktop:
+    name: Desktop shell
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: desktop/pnpm-lock.yaml
+
+      - name: Install dependencies
+        run: pnpm --dir desktop install --frozen-lockfile
+
+      - name: Audit dependencies
+        run: pnpm --dir desktop audit --prod --audit-level high
+
+      - name: Test desktop policies
+        run: pnpm desktop:test
+
+  voice-worker:
+    name: Realtime voice worker
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: realtime-voice-agent
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: realtime-voice-agent/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Audit dependencies
+        run: npm audit --audit-level high
+
+      - name: Typecheck
+        run: npm run typecheck

@@ -1,0 +1,57 @@
+name: Bug report
+description: Report reproducible incorrect behavior in SYMDash
+title: "[Bug]: "
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Do not report security vulnerabilities here. Follow SECURITY.md instead.
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: Describe the observed behavior and what you expected.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Reproduction steps
+      description: Include the smallest reliable sequence, workspace role, and relevant feature.
+      placeholder: |
+        1. Open…
+        2. Select…
+        3. Observe…
+    validations:
+      required: true
+  - type: dropdown
+    id: surface
+    attributes:
+      label: Surface
+      options:
+        - Web
+        - macOS desktop
+        - Windows desktop
+        - iOS
+        - Convex/backend
+        - Realtime voice worker
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit
+      description: App version, release tag, or commit SHA when known.
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: OS, browser, device, and any non-secret configuration relevant to the issue.
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Logs or screenshots
+      description: Remove tokens, credentials, personal data, and private workspace content.
