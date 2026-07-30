@@ -7,9 +7,12 @@ updates:
       day: monday
     open-pull-requests-limit: 10
     groups:
-      root-dependencies:
+      root-minor-and-patch:
         patterns:
           - "*"
+        update-types:
+          - minor
+          - patch
 
   - package-ecosystem: npm
     directory: /desktop
@@ -18,9 +21,12 @@ updates:
       day: monday
     open-pull-requests-limit: 5
     groups:
-      desktop-dependencies:
+      desktop-minor-and-patch:
         patterns:
           - "*"
+        update-types:
+          - minor
+          - patch
 
   - package-ecosystem: npm
     directory: /realtime-voice-agent
@@ -29,9 +35,12 @@ updates:
       day: monday
     open-pull-requests-limit: 5
     groups:
-      voice-worker-dependencies:
+      voice-worker-minor-and-patch:
         patterns:
           - "*"
+        update-types:
+          - minor
+          - patch
 
   - package-ecosystem: github-actions
     directory: /
@@ -40,6 +49,9 @@ updates:
       day: monday
     open-pull-requests-limit: 5
     groups:
-      github-actions:
+      github-actions-minor-and-patch:
         patterns:
           - "*"
+        update-types:
+          - minor
+          - patch
