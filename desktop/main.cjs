@@ -13,6 +13,7 @@ const {
   nativeTheme,
   Notification,
   powerMonitor,
+  powerSaveBlocker,
   screen,
   session,
   shell,
@@ -63,6 +64,7 @@ let desktopUpdater = null;
 let appUrl;
 let tray = null;
 let powerStateTimer = null;
+let voicePowerSaveBlockerId = null;
 const activeNotifications = new Set();
 
 try {
@@ -195,6 +197,19 @@ function installPowerMonitoring() {
   powerStateTimer = setInterval(sampleIdleState, 30_000);
   powerStateTimer.unref?.();
   sampleIdleState();
+}
+
+function setVoiceCallActive(value) {
+  const active = value === true;
+  if (active && voicePowerSaveBlockerId === null) {
+    voicePowerSaveBlockerId = powerSaveBlocker.start("prevent-display-sleep");
+  } else if (!active && voicePowerSaveBlockerId !== null) {
+    if (powerSaveBlocker.isStarted(voicePowerSaveBlockerId)) {
+      powerSaveBlocker.stop(voicePowerSaveBlockerId);
+    }
+    voicePowerSaveBlockerId = null;
+  }
+  return voicePowerSaveBlockerId !== null;
 }
 
 function openDeepLink(value) {
@@ -610,6 +625,7 @@ app.on("will-quit", () => {
   globalShortcut.unregisterAll();
   if (powerStateTimer) clearInterval(powerStateTimer);
   powerStateTimer = null;
+  setVoiceCallActive(false);
   activeNotifications.clear();
   tray?.destroy();
   tray = null;
@@ -635,3 +651,6 @@ ipcMain.handle("symdash:clear-voice-shortcut", () => {
   globalShortcut.unregisterAll();
   return true;
 });
+ipcMain.handle("symdash:set-voice-call-active", (_event, value) =>
+  setVoiceCallActive(value),
+);

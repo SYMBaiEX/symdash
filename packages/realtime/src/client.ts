@@ -4,6 +4,7 @@ import RealtimeKitClient, {
 } from "@cloudflare/realtimekit";
 
 import type {
+  SymdashRealtimeConnection,
   SymdashRealtimeDeviceSelection,
   SymdashRealtimeDevices,
   SymdashRealtimeEvent,
@@ -102,6 +103,7 @@ export class SymdashRealtimeClient {
 
   async join(): Promise<void> {
     await this.meeting.join();
+    this.emitConnection();
     this.emitState();
     await this.emitDevices();
   }
@@ -171,6 +173,7 @@ export class SymdashRealtimeClient {
     );
     return {
       participants,
+      connection: this.connectionSnapshot(),
       muted: !self.audioEnabled,
       cameraOn: self.videoEnabled,
       screenSharing: self.screenShareEnabled,
@@ -294,6 +297,14 @@ export class SymdashRealtimeClient {
     this.meeting.meta.on("poorConnection", () =>
       this.markWeak(this.meeting.self.id),
     );
+    this.meeting.meta.on("socketConnectionUpdate", () => {
+      this.emitConnection();
+      this.emitState();
+    });
+    this.meeting.meta.on("mediaConnectionUpdate", () => {
+      this.emitConnection();
+      this.emitState();
+    });
     this.meeting.participants.on("poorConnection", (payload) =>
       this.markWeak(payload.participantId),
     );
@@ -325,6 +336,33 @@ export class SymdashRealtimeClient {
     );
     this.emit("poor-connection", { participantId });
     this.emitState();
+  }
+
+  private connectionSnapshot(): SymdashRealtimeConnection {
+    const socket = this.meeting.meta.socketState;
+    const media = this.meeting.meta.mediaState;
+    const receiving = media?.recv?.state ?? "new";
+    const sending = media?.send?.state ?? "new";
+    const socketState = socket?.state ?? "disconnected";
+    const reconnecting =
+      socketState === "reconnecting" ||
+      receiving === "reconnecting" ||
+      sending === "reconnecting";
+    return {
+      socket: socketState,
+      receiving,
+      sending,
+      reconnectionAttempt: socket?.reconnectionAttempt ?? 0,
+      reconnecting,
+      healthy:
+        socketState === "connected" &&
+        receiving === "connected" &&
+        sending === "connected",
+    };
+  }
+
+  private emitConnection(): void {
+    this.emit("connection", this.connectionSnapshot());
   }
 
   private emitState(): void {

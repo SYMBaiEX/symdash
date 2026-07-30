@@ -1,10 +1,35 @@
 export type SymdashRealtimeEvent =
   | "state"
+  | "connection"
   | "transcript"
   | "poor-connection"
   | "room-left"
   | "devices"
   | "error";
+
+export type SymdashRealtimeSocketState =
+  | "connected"
+  | "disconnected"
+  | "reconnecting"
+  | "failed";
+
+export type SymdashRealtimeMediaState =
+  | "new"
+  | "connecting"
+  | "reconnecting"
+  | "disconnected"
+  | "connected"
+  | "failed"
+  | "closed";
+
+export interface SymdashRealtimeConnection {
+  socket: SymdashRealtimeSocketState;
+  receiving: SymdashRealtimeMediaState;
+  sending: SymdashRealtimeMediaState;
+  reconnectionAttempt: number;
+  reconnecting: boolean;
+  healthy: boolean;
+}
 
 export interface SymdashRealtimeParticipant {
   id: string;
@@ -23,6 +48,7 @@ export interface SymdashRealtimeParticipant {
 
 export interface SymdashRealtimeSnapshot {
   participants: SymdashRealtimeParticipant[];
+  connection: SymdashRealtimeConnection;
   muted: boolean;
   cameraOn: boolean;
   screenSharing: boolean;
@@ -57,6 +83,7 @@ export interface SymdashRealtimeError {
 
 export interface SymdashRealtimeEventMap {
   state: SymdashRealtimeSnapshot;
+  connection: SymdashRealtimeConnection;
   transcript: SymdashRealtimeTranscript;
   "poor-connection": { participantId: string };
   "room-left": undefined;

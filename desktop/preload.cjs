@@ -62,6 +62,10 @@ contextBridge.exposeInMainWorld(
         ? ipcRenderer.invoke("symdash:configure-voice-shortcut", accelerator)
         : Promise.resolve({ active: false, accelerator: null, reason: "invalid" }),
     clearVoiceShortcut: () => ipcRenderer.invoke("symdash:clear-voice-shortcut"),
+    setVoiceCallActive: (active) =>
+      typeof active === "boolean"
+        ? ipcRenderer.invoke("symdash:set-voice-call-active", active)
+        : Promise.resolve(false),
     onVoiceShortcut: (listener) =>
       onDesktopEvent(
         "symdash:voice-shortcut",

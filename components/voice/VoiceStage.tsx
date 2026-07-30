@@ -157,6 +157,13 @@ export function CallStage({
 
   const hereConnected = voice.isActive(target) && voice.connected;
   const hereConnecting = voice.isActive(target) && voice.connecting;
+  const hereReconnecting =
+    hereConnected && voice.connection?.reconnecting === true;
+  const hereConnectionFailed =
+    hereConnected &&
+    (voice.connection?.socket === "failed" ||
+      voice.connection?.receiving === "failed" ||
+      voice.connection?.sending === "failed");
 
   const tiles: StageTile[] = hereConnected
     ? voice.participants.map(fromParticipant)
@@ -195,6 +202,22 @@ export function CallStage({
       )}
       aria-label={`Call: ${title}`}
     >
+      {(hereReconnecting || hereConnectionFailed) && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="flex shrink-0 items-center justify-center gap-2 border-b border-warning/25 bg-warning/10 px-3 py-1.5 text-xs font-medium text-warning"
+        >
+          <WifiOff className="size-3.5" aria-hidden />
+          {hereConnectionFailed
+            ? "Call connection lost. Rejoin if it does not recover."
+            : `Reconnecting to the call${
+                voice.connection?.reconnectionAttempt
+                  ? ` · attempt ${voice.connection.reconnectionAttempt}`
+                  : ""
+              }…`}
+        </div>
+      )}
       {!embedded && (
         <header className="flex shrink-0 items-center gap-3 border-b border-border/60 px-4 py-2.5 sm:px-5">
           {stage ? (

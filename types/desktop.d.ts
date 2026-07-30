@@ -17,6 +17,7 @@ interface SymDashDesktopBridge {
     readonly reason: "invalid" | "unavailable" | null;
   }>;
   clearVoiceShortcut(): Promise<boolean>;
+  setVoiceCallActive(active: boolean): Promise<boolean>;
   onVoiceShortcut(listener: (payload: { readonly accelerator: string }) => void): () => void;
   onPowerState(
     listener: (state: "idle" | "active" | "locked" | "suspended") => void,

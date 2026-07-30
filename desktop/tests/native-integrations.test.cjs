@@ -60,6 +60,8 @@ test("desktop main retains tray, shortcut teardown, and power forwarding contrac
   assert.match(source, /powerMonitor\.on\("user-did-resign-active"/);
   assert.match(source, /powerMonitor\.on\("lock-screen"/);
   assert.match(source, /symdash:power-state/);
+  assert.match(source, /powerSaveBlocker\.start\("prevent-display-sleep"\)/);
+  assert.match(source, /symdash:set-voice-call-active/);
   assert.doesNotMatch(source, /powerMonitor\.on\("idle"/);
   assert.doesNotMatch(source, /registeredVoiceShortcut/);
   assert.match(presence, /state === "idle" \|\| state === "locked"/);

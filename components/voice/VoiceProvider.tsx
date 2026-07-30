@@ -4,6 +4,7 @@ import * as React from "react";
 import { useAction, useMutation } from "convex/react";
 import {
   SymdashRealtimeClient,
+  type SymdashRealtimeConnection,
   type SymdashRealtimeParticipant,
   type SymdashRealtimeTranscript,
 } from "@symdash/realtime";
@@ -59,6 +60,7 @@ interface VoiceContextValue {
   activeRoomName: string | null;
   connected: boolean;
   connecting: boolean;
+  connection: SymdashRealtimeConnection | null;
   configured: boolean | null;
   participants: VoiceParticipant[];
   muted: boolean;
@@ -176,6 +178,8 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
   const [activeRoomName, setActiveRoomName] = React.useState<string | null>(null);
   const [connected, setConnected] = React.useState(false);
   const [connecting, setConnecting] = React.useState(false);
+  const [connection, setConnection] =
+    React.useState<SymdashRealtimeConnection | null>(null);
   const [configured, setConfigured] = React.useState<boolean | null>(null);
   const [participants, setParticipants] = React.useState<VoiceParticipant[]>([]);
   const [muted, setMuted] = React.useState(false);
@@ -503,6 +507,7 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
     }
     setConnected(false);
     setConnecting(false);
+    setConnection(null);
     setParticipants([]);
     setCameraOn(false);
     setScreenSharing(false);
@@ -602,6 +607,7 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
           setDevices(nextDevices);
           setCurrentDevices(current);
         });
+        meeting.on("connection", setConnection);
         meeting.on("room-left", () => void leave());
         meeting.on("transcript", handleTranscript);
 
@@ -736,7 +742,8 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
         typeof window !== "undefined" &&
         window.localStorage.getItem("sc-ptt") === "1"
       ) {
-        setPushToTalkState(true);
+        const id = window.setTimeout(() => setPushToTalkState(true), 0);
+        return () => window.clearTimeout(id);
       }
     } catch {
       /* localStorage unavailable */
@@ -780,7 +787,11 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
     try {
       if (window.localStorage.getItem("sc-voice-ns") === "0") {
         nsWantRef.current = false;
-        setNoiseSuppressionState(false);
+        const id = window.setTimeout(
+          () => setNoiseSuppressionState(false),
+          0,
+        );
+        return () => window.clearTimeout(id);
       }
     } catch {
       /* localStorage unavailable */
@@ -915,6 +926,15 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
     };
   }, [connected, toggleMute]);
 
+  React.useEffect(() => {
+    const desktop = window.symdashDesktop;
+    if (!desktop?.isDesktop) return;
+    void desktop.setVoiceCallActive(connected);
+    return () => {
+      void desktop.setVoiceCallActive(false);
+    };
+  }, [connected]);
+
   const toggleCamera = React.useCallback(async () => {
     const m = meetingRef.current;
     if (!m) return;
@@ -958,6 +978,7 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
       activeRoomName,
       connected,
       connecting,
+      connection,
       configured,
       participants,
       muted,
@@ -995,6 +1016,7 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
       activeRoomName,
       connected,
       connecting,
+      connection,
       configured,
       participants,
       muted,

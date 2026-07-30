@@ -61,6 +61,8 @@ test("the kit owns media, devices, moderation, captions, and quality features", 
     "toggleBackgroundBlur",
     '"transcript"',
     '"poor-connection"',
+    '"socketConnectionUpdate"',
+    '"mediaConnectionUpdate"',
   ]) {
     assert.match(kitClient, new RegExp(capability));
   }
