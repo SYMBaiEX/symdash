@@ -18,7 +18,8 @@ installed metadata with:
 ```bash
 pnpm licenses list
 pnpm --dir desktop licenses list
-npm --prefix realtime-voice-agent query ':attr(license)'
+pnpm --filter @symdash/realtime licenses list
+pnpm --filter @symdash/realtime-speech-worker licenses list
 ```
 
 Most installed packages declare permissive MIT, ISC, Apache-2.0, or BSD-family

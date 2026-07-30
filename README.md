@@ -54,7 +54,8 @@ lib/                    Shared models, provider catalogs, and utilities
 tests/                  Authorization and backend regression tests
 desktop/                Electron shell, installers, signing, and auto-updates
 ios/                    SwiftUI project and native bridge
-realtime-voice-agent/   Optional Cloudflare Worker for spoken agent replies
+packages/realtime/      Open-source-ready SYMDash voice/video and AI speech kit
+realtime-voice-agent/   Private speech asset runtime used by the realtime kit
 scripts/                Build and desktop publishing utilities
 ```
 
@@ -89,12 +90,11 @@ pnpm seed
 pnpm typecheck
 pnpm lint
 pnpm test:permissions
+pnpm realtime:test
 pnpm build
 pnpm desktop:test
 
-cd realtime-voice-agent
-npm ci
-npm run typecheck
+pnpm realtime:typecheck
 ```
 
 GitHub Actions runs the web build, tests, dependency audit, desktop tests, and

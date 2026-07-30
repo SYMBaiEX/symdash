@@ -1,8 +1,8 @@
 /**
  * Curated catalog of ElevenLabs stock ("pre-made") voices for the per-agent
  * voice picker. These voice ids are stable + available on every ElevenLabs
- * account, so they're safe defaults. The Worker (realtime-voice-agent) resolves
- * a per-agent voiceId → env ELEVENLABS_VOICE_ID → DEFAULT_VOICE_ID, so an agent
+ * account, so they're safe defaults. The SYMDash speech runtime resolves a
+ * per-agent voiceId → env ELEVENLABS_VOICE_ID → DEFAULT_VOICE_ID, so an agent
  * always has a voice even if none is picked here.
  *
  * Keep DEFAULT_VOICE_ID in sync with the Worker's DEFAULT_VOICE_ID.

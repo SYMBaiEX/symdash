@@ -47,13 +47,17 @@ After choosing:
 
 1. Add the complete standard license text as `LICENSE`.
 2. Replace `UNLICENSED` in `desktop/package.json`.
-3. Add matching `license` metadata to the root, desktop, and voice-worker
+3. Add matching `license` metadata to the root, desktop, and speech-worker
    packages.
 4. Replace the README license-status warning with the selected license.
 5. Decide whether the SYMDash and SYMX Labs names and logos need a separate
    trademark policy.
 
 Without a license, a public repository is source-visible but not open source.
+
+The independently publishable `packages/realtime` package is already licensed
+under Apache-2.0 with package-level notices. These steps govern publishing the
+entire application repository.
 
 ### 2. Resolve the RealtimeKit license-metadata caveat
 
@@ -74,6 +78,8 @@ pnpm audit --prod --audit-level high
 pnpm typecheck
 pnpm lint
 pnpm test:permissions
+pnpm realtime:test
+pnpm realtime:typecheck
 NEXT_PUBLIC_CONVEX_URL=https://public-ci.convex.cloud \
 NEXT_PUBLIC_CONVEX_SITE_URL=https://public-ci.convex.site \
 NEXT_PUBLIC_SITE_URL=https://example.invalid \
@@ -83,10 +89,7 @@ pnpm --dir desktop install --frozen-lockfile
 pnpm --dir desktop audit --prod --audit-level high
 pnpm desktop:test
 
-cd realtime-voice-agent
-npm ci
-npm audit --audit-level high
-npm run typecheck
+pnpm --filter @symdash/realtime-speech-worker audit --audit-level high
 ```
 
 Then rerun a full-history secret scan:

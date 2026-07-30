@@ -37,12 +37,11 @@ pnpm build
 pnpm desktop:test
 ```
 
-For the voice worker:
+For realtime and the speech worker:
 
 ```bash
-cd realtime-voice-agent
-npm ci
-npm run typecheck
+pnpm realtime:test
+pnpm realtime:typecheck
 ```
 
 New authorization behavior needs a regression test. Server-scoped management

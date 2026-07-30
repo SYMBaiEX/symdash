@@ -133,9 +133,9 @@ App Store Connect API-key notarization can instead use `APPLE_API_KEY`,
 `SYMDASH_REQUIRE_NOTARIZATION` and `SYMDASH_REQUIRE_WINDOWS_SIGNING` are
 non-secret release guard flags.
 
-## Cloudflare voice-worker environment
+## SYMDash realtime speech-worker environment
 
 Follow [`../realtime-voice-agent/README.md`](../realtime-voice-agent/README.md).
-The Worker uses `RTK_ACCOUNT_ID`, `RTK_API_TOKEN`, `WORKER_SHARED_SECRET`,
-`DEEPGRAM_API_KEY`, `ELEVENLABS_API_KEY`, and optionally
-`ELEVENLABS_VOICE_ID`.
+The Worker uses `WORKER_SHARED_SECRET`, `ELEVENLABS_API_KEY`, and optionally
+`ELEVENLABS_VOICE_ID` and `ELEVENLABS_MODEL_ID`. It returns a speech asset and
+does not hold RealtimeKit credentials or join a call.
