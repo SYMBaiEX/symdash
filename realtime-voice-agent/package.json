@@ -1,6 +1,6 @@
 {
   "name": "@symdash/realtime-speech-worker",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "description": "Private speech asset runtime for @symdash/realtime.",
   "scripts": {
