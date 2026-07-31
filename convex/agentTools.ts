@@ -10,9 +10,10 @@ import { resolveApiKey } from "./lib/integrationAuth";
 import { INTEGRATIONS, ROLE_TEMPLATES } from "@/lib/catalog";
 import {
   GENERATIVE_UI_AGENT_GUIDE,
+  generativeUiInputSchema,
   GENERATIVE_UI_VERSION,
-  generativeUiDocumentSchema,
   isSafeArtifactHref,
+  parseGenerativeUiDocument,
 } from "@/lib/generative-ui";
 
 /**
@@ -743,10 +744,10 @@ export function buildAgentTools(
           .describe(
             "component = safe inline generative UI; report/markdown = formatted document; html = standalone programmable page; code = source code; json = structured data; text = plain text; url = web link",
           ),
-        ui: generativeUiDocumentSchema
+        ui: generativeUiInputSchema
           .nullish()
           .describe(
-            "Required for kind component. A symdash.ui.v1 document made only from the allowlisted block schemas.",
+            "Required for kind component. A symdash.ui.v1 document made only from the allowlisted block schemas. A JSON-encoded document is also accepted for provider compatibility.",
           ),
         content: z
           .string()
@@ -769,12 +770,12 @@ export function buildAgentTools(
       }),
       execute: safe(async ({ title, kind, ui, content, url, language, summary }) => {
         if (kind === "component") {
-          const parsed = generativeUiDocumentSchema.safeParse(ui);
+          const parsed = parseGenerativeUiDocument(ui);
           if (!parsed.success) {
             return {
               error:
                 "A valid symdash.ui.v1 `ui` document is required for a component artifact.",
-              issue: parsed.error.issues[0]?.message,
+              issue: parsed.error,
             };
           }
           const unsafeAction = parsed.data.blocks

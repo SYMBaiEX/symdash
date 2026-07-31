@@ -197,6 +197,19 @@ export const generativeUiDocumentSchema = z
   })
   .strict();
 
+/**
+ * Provider-facing input boundary for generative UI.
+ *
+ * Some tool-capable models serialize a nested object as JSON text even when
+ * the advertised tool schema calls for an object. Accept that transport shape
+ * here and normalize it with parseGenerativeUiDocument before persistence.
+ * The durable artifact format remains the validated symdash.ui.v1 object.
+ */
+export const generativeUiInputSchema = z.union([
+  generativeUiDocumentSchema,
+  z.string().trim().min(2).max(100_000),
+]);
+
 export type GenerativeUiDocument = z.infer<typeof generativeUiDocumentSchema>;
 export type GenerativeUiBlock = z.infer<typeof generativeUiBlockSchema>;
 export type GenerativeUiTone = z.infer<typeof toneSchema>;
@@ -249,7 +262,7 @@ export function parseGenerativeUiDocument(
 
 export function isSafeArtifactHref(href: string): boolean {
   const value = href.trim();
-  if (value.startsWith("/")) {
+  if (value.startsWith("/") || value.startsWith("#") || value.startsWith("?")) {
     try {
       const base = new URL("https://symdash.invalid");
       return new URL(value, base).origin === base.origin;

@@ -37,8 +37,9 @@ import {
 import {
   GENERATIVE_UI_AGENT_GUIDE,
   GENERATIVE_UI_TASK_GUIDE,
+  generativeUiInputSchema,
   GENERATIVE_UI_VERSION,
-  generativeUiDocumentSchema,
+  parseGenerativeUiDocument,
 } from "@/lib/generative-ui";
 
 /**
@@ -244,7 +245,7 @@ const taskOutputSchema = z.object({
   artifactTitle: z.string(),
   artifactKind: z.enum(ARTIFACT_KINDS),
   artifactContent: z.string(),
-  artifactUi: generativeUiDocumentSchema.nullable(),
+  artifactUi: generativeUiInputSchema.nullable(),
   citations: z.array(z.string()),
   qualitySelfScore: z.number(),
   needsApproval: z.boolean(),
@@ -573,7 +574,7 @@ export const runTask = internalAction({
       const citations = object.citations ?? [];
       const componentUi =
         object.artifactKind === "component"
-          ? generativeUiDocumentSchema.safeParse(object.artifactUi)
+          ? parseGenerativeUiDocument(object.artifactUi)
           : null;
       const artifactKind =
         object.artifactKind === "component" && !componentUi?.success
@@ -1010,25 +1011,35 @@ export const replyToChat = internalAction({
               "calling tools and deliver a concise final answer now.",
           };
         },
-        onStepEnd: async ({ toolCalls, toolResults }) => {
+        onStepEnd: async ({ toolCalls, toolResults, content }) => {
+          const toolErrors = content.filter(
+            (part) => part.type === "tool-error",
+          );
           for (const call of toolCalls ?? []) {
             const res = (toolResults ?? []).find(
               (r) => r.toolCallId === call.toolCallId,
+            );
+            const toolError = toolErrors.find(
+              (part) => part.toolCallId === call.toolCallId,
             );
             const raw: unknown = res
               ? "output" in res
                 ? res.output
                 : (res as { result?: unknown }).result
               : undefined;
-            const isError =
+            const resultIsError =
               !!raw && typeof raw === "object" && "error" in raw;
+            const isError = Boolean(toolError) || resultIsError;
+            const errorText = toolError
+              ? "Tool input did not match the required schema."
+              : resultIsError
+                ? String((raw as { error: unknown }).error)
+                : undefined;
             toolCallLog.push({
               toolName: call.toolName,
               input: call.input,
               output: isError ? undefined : raw,
-              error: isError
-                ? String((raw as { error: unknown }).error)
-                : undefined,
+              error: errorText,
             });
             await ctx.runMutation(internal.tasks.recordToolCall, {
               companyId: company._id,
@@ -1037,6 +1048,7 @@ export const replyToChat = internalAction({
               args: call.input,
               result: raw,
               status: isError ? "error" : "success",
+              error: errorText,
             });
           }
         },
@@ -1399,18 +1411,30 @@ export const replyInRoom = internalAction({
               "calling tools and deliver a concise final answer now.",
           };
         },
-        onStepEnd: async ({ toolCalls, toolResults }) => {
+        onStepEnd: async ({ toolCalls, toolResults, content }) => {
+          const toolErrors = content.filter(
+            (part) => part.type === "tool-error",
+          );
           for (const call of toolCalls ?? []) {
             const res = (toolResults ?? []).find(
               (r) => r.toolCallId === call.toolCallId,
+            );
+            const toolError = toolErrors.find(
+              (part) => part.toolCallId === call.toolCallId,
             );
             const raw: unknown = res
               ? "output" in res
                 ? res.output
                 : (res as { result?: unknown }).result
               : undefined;
-            const isError =
+            const resultIsError =
               !!raw && typeof raw === "object" && "error" in raw;
+            const isError = Boolean(toolError) || resultIsError;
+            const errorText = toolError
+              ? "Tool input did not match the required schema."
+              : resultIsError
+                ? String((raw as { error: unknown }).error)
+                : undefined;
             await ctx.runMutation(internal.tasks.recordToolCall, {
               companyId: company._id,
               agentId: agent._id,
@@ -1418,6 +1442,7 @@ export const replyInRoom = internalAction({
               args: call.input,
               result: raw,
               status: isError ? "error" : "success",
+              error: errorText,
             });
           }
         },

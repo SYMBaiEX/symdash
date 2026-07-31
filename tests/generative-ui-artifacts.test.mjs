@@ -5,6 +5,7 @@ import test from "node:test";
 import {
   GENERATIVE_UI_VERSION,
   generativeUiDocumentSchema,
+  generativeUiInputSchema,
   isSafeArtifactHref,
   parseGenerativeUiDocument,
 } from "../lib/generative-ui.ts";
@@ -76,6 +77,18 @@ test("accepts and normalizes a complete declarative component artifact", () => {
   }
 });
 
+test("accepts a provider JSON-encoded component document at the tool boundary", () => {
+  const providerValue = JSON.stringify(dashboard);
+  assert.equal(generativeUiInputSchema.safeParse(providerValue).success, true);
+
+  const normalized = parseGenerativeUiDocument(providerValue);
+  assert.equal(normalized.success, true);
+  if (normalized.success) {
+    assert.equal(normalized.data.title, "Launch pulse");
+    assert.equal(normalized.data.blocks.length, 4);
+  }
+});
+
 test("rejects unknown executable component shapes and malformed JSON", () => {
   const executable = {
     ...dashboard,
@@ -98,6 +111,8 @@ test("only allows safe navigation targets in generated action blocks", () => {
   assert.equal(isSafeArtifactHref("/company/acme?view=tasks"), true);
   assert.equal(isSafeArtifactHref("https://symdash.com"), true);
   assert.equal(isSafeArtifactHref("mailto:hello@symdash.com"), true);
+  assert.equal(isSafeArtifactHref("#artifact-details"), true);
+  assert.equal(isSafeArtifactHref("?view=artifacts"), true);
   assert.equal(isSafeArtifactHref("//evil.example"), false);
   assert.equal(isSafeArtifactHref("/\\evil.example"), false);
   assert.equal(isSafeArtifactHref("javascript:alert(1)"), false);
@@ -119,7 +134,8 @@ test("wires component artifacts through agent defaults and both render surfaces"
   ]);
 
   assert.match(agentTools, /kind === "component"/);
-  assert.match(agentTools, /generativeUiDocumentSchema/);
+  assert.match(agentTools, /generativeUiInputSchema/);
+  assert.match(agentTools, /parseGenerativeUiDocument/);
   assert.match(aiRuntime, /GENERATIVE_UI_AGENT_GUIDE/);
   assert.match(messageParts, /InlineGenerativeArtifact/);
   assert.match(panel, /GenerativeArtifact/);

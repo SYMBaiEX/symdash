@@ -98,6 +98,9 @@ function privateConvexTelemetry(
     },
     async onStepEnd(event: GenerateTextStepEndEvent) {
       callId = event.callId;
+      const toolErrors = event.content.filter(
+        (part) => part.type === "tool-error",
+      );
       await write("ai_step_completed", {
         stepNumber: event.stepNumber,
         provider: event.model.provider,
@@ -106,9 +109,20 @@ function privateConvexTelemetry(
         latencyMs: event.performance.stepTimeMs,
         toolNames: event.toolCalls.map((call) => call.toolName),
         toolCount: event.toolCalls.length,
+        toolErrorCount: toolErrors.length,
         warningsCount: event.warnings?.length ?? 0,
         ...usageData(event.usage),
       });
+      for (const toolError of toolErrors) {
+        await write(
+          "ai_tool_failed",
+          {
+            toolName: toolError.toolName,
+            ...operationalErrorData(toolError.error),
+          },
+          "warn",
+        );
+      }
     },
     async onToolExecutionEnd(event) {
       callId = event.callId;
