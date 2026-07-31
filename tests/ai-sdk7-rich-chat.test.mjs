@@ -151,4 +151,7 @@ test("every agent chat entry point uses the shared rich room message UI", async 
   assert.match(roomMessage, /<AgentRunFooter/);
   assert.match(roomMessage, /api\.rooms\.stopAgentReply/);
   assert.match(roomMessage, /api\.rooms\.retryAgentReply/);
+  assert.match(roomMessage, /artifactReadyAfterInterruption/);
+  assert.match(roomMessage, /Artifact ready/);
+  assert.match(roomMessage, /The live response ended before I could finish the wrap-up/);
 });

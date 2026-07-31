@@ -107,6 +107,7 @@ export interface MessageRun {
   startedAt?: number;
   completedAt?: number;
   errorCode?: string;
+  recoveredFromStreamInterruption?: boolean;
 }
 
 /** A message as returned by `api.rooms.listMessages`. */

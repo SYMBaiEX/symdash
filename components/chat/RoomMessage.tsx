@@ -113,6 +113,15 @@ export const RoomMessage = React.memo(function RoomMessage({
   // parts, so this falls back to `content`).
   const parts = (message.parts ?? null) as MessagePart[] | null;
   const toolParts = parts ? parts.filter((p) => p.type !== "text") : [];
+  const completedArtifact = parts?.some(
+    (part) =>
+      part.type === "tool" &&
+      part.toolName === "create_artifact" &&
+      part.state === "output-available",
+  );
+  const recoveredArtifact =
+    message.run?.recoveredFromStreamInterruption === true ||
+    (message.run?.status === "failed" && completedArtifact === true);
   const textFromParts = parts
     ? parts
         .filter((p): p is Extract<MessagePart, { type: "text" }> => p.type === "text")
@@ -120,7 +129,13 @@ export const RoomMessage = React.memo(function RoomMessage({
         .filter(Boolean)
         .join("\n\n")
     : "";
-  const text = textFromParts || message.content;
+  const rawText = textFromParts || message.content;
+  const text =
+    recoveredArtifact &&
+    rawText ===
+      "Sorry, I hit a snag reaching the comms array. Try me again in a sec."
+      ? "I created the artifact successfully. The live response ended before I could finish the wrap-up, but the artifact is ready below."
+      : rawText;
   // Only agent prose auto-formats as Markdown; humans + ambient stay plain text.
   const renderMarkdown = isAgent && !ambient;
 
@@ -420,8 +435,19 @@ function AgentRunFooter({ message }: { message: MessageLite }) {
   const [busy, setBusy] = React.useState<"stop" | "retry" | null>(null);
   const run = message.run;
   const status = message.pending ? "streaming" : (run?.status ?? "completed");
+  const artifactReadyAfterInterruption =
+    run?.recoveredFromStreamInterruption === true ||
+    (status === "failed" &&
+      message.parts?.some(
+        (part) =>
+          part.type === "tool" &&
+          part.toolName === "create_artifact" &&
+          part.state === "output-available",
+      ));
   const statusLabel =
-    status === "submitted" || status === "streaming"
+    artifactReadyAfterInterruption
+      ? "Artifact ready"
+      : status === "submitted" || status === "streaming"
       ? "Working"
       : status === "failed"
         ? "Failed"
@@ -466,6 +492,7 @@ function AgentRunFooter({ message }: { message: MessageLite }) {
           status === "failed" && "text-destructive",
           status === "aborted" && "text-amber-300",
           status === "completed" && "text-primary/80",
+          artifactReadyAfterInterruption && "text-primary/80",
         )}
       >
         {(status === "submitted" || status === "streaming") && (
