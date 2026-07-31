@@ -239,9 +239,9 @@ function MetricsBlock({
   );
   const gridColumns = {
     1: "grid-cols-1",
-    2: "grid-cols-1 sm:grid-cols-2",
-    3: "grid-cols-1 sm:grid-cols-2 xl:grid-cols-3",
-    4: "grid-cols-1 sm:grid-cols-2 xl:grid-cols-4",
+    2: "grid-cols-1 @sm/artifact:grid-cols-2",
+    3: "grid-cols-1 @sm/artifact:grid-cols-2 @2xl/artifact:grid-cols-3",
+    4: "grid-cols-1 @sm/artifact:grid-cols-2 @3xl/artifact:grid-cols-4",
   }[requestedColumns];
 
   return (
@@ -259,10 +259,7 @@ function MetricsBlock({
           return (
             <div
               key={`${metric.label}-${index}`}
-              className={cn(
-                "min-w-0 rounded-xl border p-3",
-                tone.surface,
-              )}
+              className={cn("min-w-0 rounded-xl border p-3", tone.surface)}
             >
               <p className="truncate text-[11px] font-medium uppercase tracking-[0.11em] text-muted-foreground">
                 {metric.label}
@@ -540,7 +537,8 @@ function ListBlock({
                   <StatusIcon
                     className={cn(
                       "size-3.5",
-                      item.status === "active" && "animate-spin motion-reduce:animate-none",
+                      item.status === "active" &&
+                        "animate-spin motion-reduce:animate-none",
                     )}
                     aria-label={status?.label}
                   />
@@ -689,14 +687,17 @@ function CalloutBlock({
         tone.surface,
       )}
     >
-      <Icon className={cn("mt-0.5 size-4 shrink-0", tone.foreground)} aria-hidden />
+      <Icon
+        className={cn("mt-0.5 size-4 shrink-0", tone.foreground)}
+        aria-hidden
+      />
       <div className="min-w-0">
         <h3 className={cn("text-sm font-semibold", tone.foreground)}>
           {block.title}
         </h3>
-        <p className="mt-0.5 text-xs leading-relaxed text-foreground/75">
+        <Markdown className="mt-0.5 text-xs leading-relaxed text-foreground/75">
           {block.body}
-        </p>
+        </Markdown>
       </div>
     </section>
   );
@@ -791,6 +792,38 @@ function Block({
   }
 }
 
+class ArtifactBlockBoundary extends React.Component<
+  { children: React.ReactNode; blockType: string },
+  { failed: boolean }
+> {
+  state = { failed: false };
+
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+
+  componentDidCatch() {
+    // Keep the rest of an agent-built artifact usable when a visualization
+    // dependency cannot render one otherwise-valid block.
+  }
+
+  render() {
+    if (!this.state.failed) return this.props.children;
+    return (
+      <section
+        className="flex min-w-0 items-start gap-2 rounded-xl border border-amber-400/25 bg-amber-400/[0.08] p-3 text-xs text-amber-200"
+        role="status"
+      >
+        <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden />
+        <span>
+          The {this.props.blockType} section could not be displayed. The rest of
+          the artifact is still available.
+        </span>
+      </section>
+    );
+  }
+}
+
 export function GenerativeArtifact({
   document,
   compact = false,
@@ -806,15 +839,15 @@ export function GenerativeArtifact({
 }) {
   const layoutClass =
     document.layout === "grid"
-      ? "grid grid-cols-1 gap-3 xl:grid-cols-2"
+      ? "grid grid-cols-1 gap-3 @2xl/artifact:grid-cols-2"
       : document.layout === "dashboard"
-        ? "grid grid-cols-1 gap-3 2xl:grid-cols-2"
+        ? "grid grid-cols-1 gap-3 @3xl/artifact:grid-cols-2"
         : "flex flex-col gap-3";
 
   return (
     <Artifact
       className={cn(
-        "w-full min-w-0 border-white/[0.09] bg-background/75 shadow-[0_16px_55px_rgba(0,0,0,0.2)]",
+        "@container/artifact w-full min-w-0 border-white/[0.09] bg-background/75 shadow-[0_16px_55px_rgba(0,0,0,0.2)]",
         compact && "max-w-[42rem]",
         className,
       )}
@@ -847,13 +880,15 @@ export function GenerativeArtifact({
         </ArtifactHeader>
       )}
       <ArtifactContent
-        className={cn(
-          "min-w-0 overflow-visible p-3 sm:p-4",
-          layoutClass,
-        )}
+        className={cn("min-w-0 overflow-visible p-3 sm:p-4", layoutClass)}
       >
         {document.blocks.map((block, index) => (
-          <Block key={`${block.type}-${index}`} block={block} compact={compact} />
+          <ArtifactBlockBoundary
+            key={`${block.type}-${index}`}
+            blockType={block.type}
+          >
+            <Block block={block} compact={compact} />
+          </ArtifactBlockBoundary>
         ))}
       </ArtifactContent>
     </Artifact>
@@ -868,9 +903,7 @@ export function InlineGenerativeArtifact({
   onOpen: () => void;
 }) {
   const artifact = useQuery(api.artifacts.get, { artifactId }) as
-    | ArtifactRecord
-    | null
-    | undefined;
+    ArtifactRecord | null | undefined;
 
   if (artifact === undefined) {
     return (
@@ -905,11 +938,5 @@ export function InlineGenerativeArtifact({
     );
   }
 
-  return (
-    <GenerativeArtifact
-      compact
-      document={parsed.data}
-      onOpen={onOpen}
-    />
-  );
+  return <GenerativeArtifact compact document={parsed.data} onOpen={onOpen} />;
 }

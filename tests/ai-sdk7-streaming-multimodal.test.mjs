@@ -13,12 +13,11 @@ test("room replies consume the supported SDK 7 stream with bounded snapshots", a
   assert.match(roomReply, /abortSignal: abortController\.signal/);
   assert.match(roomReply, /timeout: \{/);
   assert.match(roomReply, /totalMs: ROOM_AGENT_REPLY_TIMEOUT_MS/);
+  assert.match(roomReply, /stepMs: 90_000/);
   assert.match(roomReply, /firstChunkMs: 30_000/);
-  assert.match(roomReply, /chunkMs: 45_000/);
-  assert.match(
-    roomReply,
-    /internal\.rooms\.expirePendingAgentMessage/,
-  );
+  assert.match(roomReply, /chunkMs: 75_000/);
+  assert.match(roomReply, /toolMs: 60_000/);
+  assert.match(roomReply, /internal\.rooms\.expirePendingAgentMessage/);
   assert.match(roomReply, /for await \(const part of result\.stream\)/);
   assert.doesNotMatch(roomReply, /\.fullStream/);
   assert.doesNotMatch(roomReply, /loopAgent\.generate\(\{ messages \}\)/);
@@ -27,10 +26,19 @@ test("room replies consume the supported SDK 7 stream with bounded snapshots", a
   assert.match(roomReply, /currentStepText \+= part\.text/);
   assert.match(roomReply, /text\.length - lastFlushedText\.length >= 80/);
   assert.match(roomReply, /now - lastFlushAt < 120/);
-  assert.match(roomReply, /part\.type === "text-end" \|\| part\.type === "finish-step"/);
+  assert.match(
+    roomReply,
+    /part\.type === "text-end" \|\| part\.type === "finish-step"/,
+  );
   assert.match(roomReply, /await flushStepText\(true\)/);
   assert.match(roomReply, /part\.type === "error" \|\| part\.type === "abort"/);
-  assert.match(roomReply, /throw new Error\("AI room stream did not complete"\)/);
+  assert.match(
+    roomReply,
+    /throw new Error\("AI room stream did not complete"\)/,
+  );
+  assert.match(roomReply, /recoveredFromStreamInterruption: true/);
+  assert.match(roomReply, /completedToolResults\.values\(\)/);
+  assert.match(roomReply, /completedToolResultPart/);
 });
 
 test("gateway metadata and room placeholders fail safely", async () => {
@@ -85,11 +93,15 @@ test("room bundle filters and caps attachments before resolving storage URLs", a
   assert.match(bundle, /attachment\.mime\.startsWith\("image\/"\)/);
   assert.match(bundle, /attachment\.mime === "application\/pdf"/);
   assert.ok(
-    bundle.indexOf("const selectedAttachments") < bundle.indexOf("resolveAttachments("),
+    bundle.indexOf("const selectedAttachments") <
+      bundle.indexOf("resolveAttachments("),
     "attachment metadata must be selected before storage URLs are resolved",
   );
   assert.match(bundle, /selectedAttachments\.get\(String\(message\._id\)\)/);
-  assert.match(streamText, /ctx\.db\.patch\(args\.messageId, \{\n      content: text,/);
+  assert.match(
+    streamText,
+    /ctx\.db\.patch\(args\.messageId, \{\n      content: text,/,
+  );
   assert.doesNotMatch(streamText, /meta:/);
   assert.doesNotMatch(streamText, /parts:/);
 });

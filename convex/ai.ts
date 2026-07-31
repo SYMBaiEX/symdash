@@ -30,6 +30,7 @@ import {
   synthesisReadOnlyTools,
 } from "@/lib/ai-models";
 import {
+  completedToolResultPart,
   safeRichValue,
   safeSourceUrl,
   sourcePartsFromToolResult,
@@ -171,16 +172,13 @@ export const generateCompanyPlan = action({
         charter: object.charter || fallback.charter,
         strategy: object.strategy || fallback.strategy,
         proposedRoles: cleanRoles,
-        requiredIntegrations:
-          object.requiredIntegrations?.length
-            ? object.requiredIntegrations
-            : fallback.requiredIntegrations,
-        starterTasks:
-          object.starterTasks?.length
-            ? object.starterTasks
-            : fallback.starterTasks,
-        estimatedBudgetCents:
-          object.estimatedBudgetCents || args.budgetCents,
+        requiredIntegrations: object.requiredIntegrations?.length
+          ? object.requiredIntegrations
+          : fallback.requiredIntegrations,
+        starterTasks: object.starterTasks?.length
+          ? object.starterTasks
+          : fallback.starterTasks,
+        estimatedBudgetCents: object.estimatedBudgetCents || args.budgetCents,
         estimatedModelCostCents:
           object.estimatedModelCostCents || fallback.estimatedModelCostCents,
       };
@@ -291,7 +289,8 @@ export const checkAgentSpend = internalQuery({
     if (!agent) return { overLimit: false, limitCents: 0, spentCents: 0 };
 
     const limitCents = agent.spendLimitCents ?? 0;
-    if (limitCents <= 0) return { overLimit: false, limitCents: 0, spentCents: 0 };
+    if (limitCents <= 0)
+      return { overLimit: false, limitCents: 0, spentCents: 0 };
 
     const entries = await ctx.db
       .query("ledgerEntries")
@@ -448,13 +447,16 @@ export const runTask = internalAction({
       // past work instead of repeating it. Semantic recall safely falls back
       // to the deterministic importance/recency query when embeddings are not
       // configured or temporarily unavailable.
-      const memories = await ctx.runAction(internal.semantic.recallAgentMemory, {
-        agentId: agent._id,
-        companyId: company._id,
-        query: [task.title, task.goal, task.expectedOutput]
-          .filter(Boolean)
-          .join("\n"),
-      });
+      const memories = await ctx.runAction(
+        internal.semantic.recallAgentMemory,
+        {
+          agentId: agent._id,
+          companyId: company._id,
+          query: [task.title, task.goal, task.expectedOutput]
+            .filter(Boolean)
+            .join("\n"),
+        },
+      );
       const system =
         `${buildSystemPrompt({ agent, company, memories })}\n\n` +
         GENERATIVE_UI_TASK_GUIDE;
@@ -530,12 +532,17 @@ export const runTask = internalAction({
           prompt,
           maxRetries: 2,
           abortSignal: controller.signal,
-          ...companyAiRuntimeOptions(ctx, resolvedModel, {
-            functionId: "run_task",
-            companyId: company._id,
-            agentId: agent._id,
-            taskId: args.taskId,
-          }, { timeout: "workflow" }),
+          ...companyAiRuntimeOptions(
+            ctx,
+            resolvedModel,
+            {
+              functionId: "run_task",
+              companyId: company._id,
+              agentId: agent._id,
+              taskId: args.taskId,
+            },
+            { timeout: "workflow" },
+          ),
         });
         object = gen.output;
         usage = gen.usage;
@@ -673,8 +680,7 @@ export const runTask = internalAction({
           citations,
           uiVersion:
             artifactKind === "component" ? GENERATIVE_UI_VERSION : undefined,
-          renderMode:
-            artifactKind === "component" ? "declarative" : undefined,
+          renderMode: artifactKind === "component" ? "declarative" : undefined,
         },
       });
 
@@ -839,7 +845,8 @@ export const runTask = internalAction({
         });
 
         const sourceRoomId = (
-          task.inputData as { sourceRoomId?: Id<"chatRooms"> } | undefined | null
+          task.inputData as
+            { sourceRoomId?: Id<"chatRooms"> } | undefined | null
         )?.sourceRoomId;
         if (sourceRoomId) {
           await ctx.runMutation(internal.rooms.postAgentMessage, {
@@ -896,14 +903,17 @@ export const replyToChat = internalAction({
     try {
       // Same persona composition as the room path: role template + company
       // context + recalled long-term memories + the safety rule.
-      const memories = await ctx.runAction(internal.semantic.recallAgentMemory, {
-        agentId: agent._id,
-        companyId: company._id,
-        query: bundle.recentChat
-          .slice(-4)
-          .map((message) => message.content)
-          .join("\n"),
-      });
+      const memories = await ctx.runAction(
+        internal.semantic.recallAgentMemory,
+        {
+          agentId: agent._id,
+          companyId: company._id,
+          query: bundle.recentChat
+            .slice(-4)
+            .map((message) => message.content)
+            .join("\n"),
+        },
+      );
       const persona = buildSystemPrompt({ agent, company, memories });
 
       const roster = bundle.companyAgents
@@ -1056,10 +1066,7 @@ export const replyToChat = internalAction({
       const result = await loopAgent.generate({ messages });
 
       // AI SDK 7 aggregates every step in usage for complete ledger cost.
-      const costCents = estimateCostCents(
-        result.usage,
-        resolvedModel.modelId,
-      );
+      const costCents = estimateCostCents(result.usage, resolvedModel.modelId);
       if (costCents > 0) {
         await ctx.runMutation(internal.ledger.recordModelCost, {
           companyId: company._id,
@@ -1105,6 +1112,13 @@ export const replyToChat = internalAction({
 const ROOM_AGENT_REPLY_TIMEOUT_MS = 120_000;
 const ROOM_AGENT_REPLY_WATCHDOG_MS = 150_000;
 const GENERATED_FILE_MAX_BYTES = 10 * 1024 * 1024;
+
+type CompletedRoomToolResult = {
+  toolCallId: string;
+  toolName: string;
+  input: unknown;
+  output: unknown;
+};
 
 function generatedFileExtension(mediaType: string): string {
   const known: Record<string, string> = {
@@ -1177,7 +1191,9 @@ export const replyInRoom = internalAction({
 
     const nameOf = (id: string | null | undefined): string | null => {
       if (!id) return null;
-      return companyAgents.find((a) => String(a._id) === String(id))?.name ?? null;
+      return (
+        companyAgents.find((a) => String(a._id) === String(id))?.name ?? null
+      );
     };
 
     // Select at most three recent, storage-resolved attachments before building
@@ -1190,8 +1206,10 @@ export const replyInRoom = internalAction({
       .reverse()
       .filter(
         (m) =>
-          !(m.authorType === "agent" && String(m.authorAgentId) === String(agent._id)) &&
-          m.authorType !== "system",
+          !(
+            m.authorType === "agent" &&
+            String(m.authorAgentId) === String(agent._id)
+          ) && m.authorType !== "system",
       )
       .sort((a, b) => {
         const aHuman = a.authorType === "user" ? 0 : 1;
@@ -1206,7 +1224,10 @@ export const replyInRoom = internalAction({
         if (
           !attachment.url ||
           attachment.size > 10 * 1024 * 1024 ||
-          !(attachment.mime.startsWith("image/") || attachment.mime === "application/pdf")
+          !(
+            attachment.mime.startsWith("image/") ||
+            attachment.mime === "application/pdf"
+          )
         ) {
           continue;
         }
@@ -1223,14 +1244,18 @@ export const replyInRoom = internalAction({
           // than failing the entire chat turn or exposing it to the provider.
         }
       }
-      if (files.length > 0) attachmentsByMessageId.set(String(message._id), files);
+      if (files.length > 0)
+        attachmentsByMessageId.set(String(message._id), files);
     }
 
     // Build the conversation from the recent transcript. The responding agent's
     // own lines are "assistant"; teammates/operator/system are "user" with a
     // speaker prefix so the model can follow a multi-party room.
     const messages: ModelMessage[] = recent.map((m) => {
-      if (m.authorType === "agent" && String(m.authorAgentId) === String(agent._id)) {
+      if (
+        m.authorType === "agent" &&
+        String(m.authorAgentId) === String(agent._id)
+      ) {
         return { role: "assistant" as const, content: m.content };
       }
       const speaker =
@@ -1322,7 +1347,7 @@ export const replyInRoom = internalAction({
         ? "If it's clearly outside your specialty, use handoff_to_teammate. "
         : "") +
       "When a request needs work, BEGIN your reply with ONE short, in-character " +
-      "sentence acknowledging it (e.g. \"On it — pulling that together now.\") in the " +
+      'sentence acknowledging it (e.g. "On it — pulling that together now.") in the ' +
       "SAME turn as your first tool call, so the operator hears from you while the " +
       "tools run; don't narrate every individual call. Once the work is done, write " +
       "your answer or findings. If no tools are needed, just reply directly.\n\n" +
@@ -1349,9 +1374,12 @@ export const replyInRoom = internalAction({
     // allow-list + explicit deny rows (an empty toolsAllowed means "default
     // everything") AND the per-call limits requiresApproval / maxCallsPerRun /
     // spendCapCents (see agentTools.governExecution).
-    const governance = await ctx.runQuery(internal.agentTools.getToolGovernance, {
-      agentId: agent._id,
-    });
+    const governance = await ctx.runQuery(
+      internal.agentTools.getToolGovernance,
+      {
+        agentId: agent._id,
+      },
+    );
 
     const tools = buildAgentTools(ctx, {
       companyId: company._id,
@@ -1364,11 +1392,26 @@ export const replyInRoom = internalAction({
       toolPermissions: governance.permissions,
     });
 
+    // AI SDK step callbacks can finish after a tool has executed but before its
+    // `tool-result` stream part reaches this consumer. Keep a bounded in-memory
+    // receipt so a later stream interruption can reconcile the durable message.
+    const completedToolResults = new Map<string, CompletedRoomToolResult>();
+    const completedUsage = {
+      inputTokens: 0,
+      outputTokens: 0,
+      totalTokens: 0,
+      reasoningTokens: 0,
+      cacheReadTokens: 0,
+    };
+    let completedStepCount = 0;
+    let resolvedModelId: string | undefined;
+
     try {
       const resolvedModel = await companyChatModel(ctx, company._id, {
         provider: agent.aiProvider,
         model: agent.model ?? undefined,
       });
+      resolvedModelId = resolvedModel.modelId;
       const availableToolNames = Object.keys(tools);
       const toolOrder = stableChatToolOrder(availableToolNames);
       const synthesisTools = synthesisReadOnlyTools(availableToolNames);
@@ -1411,7 +1454,21 @@ export const replyInRoom = internalAction({
               "calling tools and deliver a concise final answer now.",
           };
         },
-        onStepEnd: async ({ toolCalls, toolResults, content }) => {
+        onStepEnd: async ({
+          toolCalls,
+          toolResults,
+          content,
+          usage,
+          stepNumber,
+        }) => {
+          completedStepCount = Math.max(completedStepCount, stepNumber + 1);
+          completedUsage.inputTokens += usage.inputTokens ?? 0;
+          completedUsage.outputTokens += usage.outputTokens ?? 0;
+          completedUsage.totalTokens += usage.totalTokens ?? 0;
+          completedUsage.reasoningTokens +=
+            usage.outputTokenDetails.reasoningTokens ?? 0;
+          completedUsage.cacheReadTokens +=
+            usage.inputTokenDetails.cacheReadTokens ?? 0;
           const toolErrors = content.filter(
             (part) => part.type === "tool-error",
           );
@@ -1435,6 +1492,14 @@ export const replyInRoom = internalAction({
               : resultIsError
                 ? String((raw as { error: unknown }).error)
                 : undefined;
+            if (!isError && res) {
+              completedToolResults.set(call.toolCallId, {
+                toolCallId: call.toolCallId,
+                toolName: call.toolName,
+                input: call.input,
+                output: raw,
+              });
+            }
             await ctx.runMutation(internal.tasks.recordToolCall, {
               companyId: company._id,
               agentId: agent._id,
@@ -1453,8 +1518,13 @@ export const replyInRoom = internalAction({
         abortSignal: abortController.signal,
         timeout: {
           totalMs: ROOM_AGENT_REPLY_TIMEOUT_MS,
+          stepMs: 90_000,
           firstChunkMs: 30_000,
-          chunkMs: 45_000,
+          // Tool execution happens between provider chunks. This must remain
+          // above toolMs or a legitimate long-running tool can complete just
+          // as the inter-chunk timer aborts its successful result.
+          chunkMs: 75_000,
+          toolMs: 60_000,
         },
       });
 
@@ -1564,8 +1634,7 @@ export const replyInRoom = internalAction({
         const text = currentReasoning.trim();
         if (!text || text === lastFlushedReasoning || !reasoningId) return;
         const ts = Date.now();
-        const enoughNewText =
-          text.length - lastFlushedReasoning.length >= 160;
+        const enoughNewText = text.length - lastFlushedReasoning.length >= 160;
         if (!force && !enoughNewText && ts - lastReasoningFlushAt < 180) {
           return;
         }
@@ -1689,29 +1758,14 @@ export const replyInRoom = internalAction({
               : {}),
           });
         } else if (part.type === "tool-result") {
-          const output = safeRichValue(part.output);
-          const resultRecord =
-            output && typeof output === "object"
-              ? (output as Record<string, unknown>)
-              : null;
-          const approvalRequested =
-            resultRecord?.approvalRequired === true ||
-            resultRecord?.status === "waiting_for_human";
-          const taskId =
-            resultRecord?.taskId != null
-              ? String(resultRecord.taskId)
-              : undefined;
-          await upsertPart({
-            type: "tool",
-            toolCallId: part.toolCallId,
-            toolName: part.toolName,
-            state: approvalRequested
-              ? "approval-requested"
-              : "output-available",
-            input: safeRichValue(part.input),
-            output,
-            taskId,
-          });
+          await upsertPart(
+            completedToolResultPart({
+              toolCallId: part.toolCallId,
+              toolName: part.toolName,
+              toolInput: part.input,
+              toolOutput: part.output,
+            }),
+          );
           for (const source of sourcePartsFromToolResult(
             part.toolCallId,
             part.toolName,
@@ -1767,10 +1821,7 @@ export const replyInRoom = internalAction({
       ]);
 
       // AI SDK 7 aggregates every step in usage for complete ledger cost.
-      const costCents = estimateCostCents(
-        usage,
-        resolvedModel.modelId,
-      );
+      const costCents = estimateCostCents(usage, resolvedModel.modelId);
       if (costCents > 0) {
         await ctx.runMutation(internal.ledger.recordModelCost, {
           companyId: company._id,
@@ -1814,6 +1865,73 @@ export const replyInRoom = internalAction({
       }
     } catch (error) {
       if (error instanceof RoomReplyCancelled) return;
+
+      // A provider timeout can race a completed tool: onStepEnd has the real
+      // result, while the public stream still contains only input-streaming.
+      // Reconcile a completed artifact and finish the turn honestly instead of
+      // hiding valid work behind a generic failure.
+      const recoveredArtifact = Array.from(completedToolResults.values())
+        .reverse()
+        .find((result) => {
+          if (result.toolName !== "create_artifact") return false;
+          if (!result.output || typeof result.output !== "object") return false;
+          return (
+            typeof (result.output as { artifactId?: unknown }).artifactId ===
+            "string"
+          );
+        });
+      if (recoveredArtifact) {
+        const recoveredPart = completedToolResultPart({
+          toolCallId: recoveredArtifact.toolCallId,
+          toolName: recoveredArtifact.toolName,
+          toolInput: recoveredArtifact.input,
+          toolOutput: recoveredArtifact.output,
+        });
+        const state = await ctx.runMutation(internal.rooms.upsertMessagePart, {
+          messageId,
+          part: recoveredPart,
+        });
+        if (state.active) {
+          const recoveryText =
+            "I created the artifact successfully. The live response ended before I could finish the wrap-up, but the artifact is ready below.";
+          const costCents = estimateCostCents(completedUsage, resolvedModelId);
+          if (costCents > 0) {
+            await ctx.runMutation(internal.ledger.recordModelCost, {
+              companyId: company._id,
+              agentId: agent._id,
+              costCents,
+            });
+          }
+          console.warn(
+            "[ai:replyInRoom] recovered completed artifact after stream interruption",
+            { toolName: recoveredArtifact.toolName },
+          );
+          await ctx.runMutation(internal.rooms.finalizeAgentMessage, {
+            messageId,
+            content: recoveryText,
+            run: {
+              status: "completed",
+              finishReason: "tool-calls",
+              stepCount: completedStepCount,
+              inputTokens: completedUsage.inputTokens,
+              outputTokens: completedUsage.outputTokens,
+              totalTokens: completedUsage.totalTokens,
+              reasoningTokens: completedUsage.reasoningTokens,
+              cacheReadTokens: completedUsage.cacheReadTokens,
+              recoveredFromStreamInterruption: true,
+              completedAt: Date.now(),
+            },
+          });
+          if (args.voiceSessionId) {
+            await ctx.runMutation(internal.voiceAgents.completeSession, {
+              sessionId: args.voiceSessionId,
+              response: recoveryText,
+            });
+          }
+          return;
+        }
+      }
+
       console.error("[ai:replyInRoom] failed", operationalErrorData(error));
       const failText =
         "Sorry, I hit a snag reaching the comms array. Try me again in a sec.";

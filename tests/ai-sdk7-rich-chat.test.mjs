@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 
 import {
+  completedToolResultPart,
   safeRichValue,
   safeSourceUrl,
   sourcePartsFromToolResult,
@@ -63,6 +64,33 @@ test("rich tool payloads are bounded, redacted, and source URLs are safe", () =>
   assert.equal(sources[0].url, "https://example.com/a");
 });
 
+test("completed tool results replace streaming placeholders with rich output", () => {
+  assert.deepEqual(
+    completedToolResultPart({
+      toolCallId: "call-artifact",
+      toolName: "create_artifact",
+      toolInput: { title: "Launch report", token: "secret" },
+      toolOutput: {
+        artifactId: "artifact-123",
+        title: "Launch report",
+        kind: "component",
+      },
+    }),
+    {
+      type: "tool",
+      toolCallId: "call-artifact",
+      toolName: "create_artifact",
+      state: "output-available",
+      input: { title: "Launch report", token: "[redacted]" },
+      output: {
+        artifactId: "artifact-123",
+        title: "Launch report",
+        kind: "component",
+      },
+    },
+  );
+});
+
 test("room generation adapts the AI SDK 7 stream into durable rich parts", async () => {
   const [ai, rooms] = await Promise.all([
     read("convex/ai.ts"),
@@ -101,23 +129,16 @@ test("room generation adapts the AI SDK 7 stream into durable rich parts", async
 });
 
 test("every agent chat entry point uses the shared rich room message UI", async () => {
-  const [
-    agentChat,
-    roomMain,
-    agentDm,
-    thread,
-    floating,
-    voice,
-    roomMessage,
-  ] = await Promise.all([
-    read("components/agents/AgentChat.tsx"),
-    read("components/chat/RoomMainPane.tsx"),
-    read("components/dm/AgentDmTranscript.tsx"),
-    read("components/chat/ThreadPane.tsx"),
-    read("components/chat/FloatingChat.tsx"),
-    read("components/voice/VoiceChannelChat.tsx"),
-    read("components/chat/RoomMessage.tsx"),
-  ]);
+  const [agentChat, roomMain, agentDm, thread, floating, voice, roomMessage] =
+    await Promise.all([
+      read("components/agents/AgentChat.tsx"),
+      read("components/chat/RoomMainPane.tsx"),
+      read("components/dm/AgentDmTranscript.tsx"),
+      read("components/chat/ThreadPane.tsx"),
+      read("components/chat/FloatingChat.tsx"),
+      read("components/voice/VoiceChannelChat.tsx"),
+      read("components/chat/RoomMessage.tsx"),
+    ]);
 
   assert.match(agentChat, /AgentDmTranscript/);
   assert.match(agentChat, /api\.rooms\.ensureDmRoom/);

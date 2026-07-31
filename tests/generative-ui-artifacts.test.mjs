@@ -57,7 +57,11 @@ const dashboard = {
     {
       type: "actions",
       items: [
-        { label: "Open dashboard", href: "/company/example", variant: "primary" },
+        {
+          label: "Open dashboard",
+          href: "/company/example",
+          variant: "primary",
+        },
         { label: "Read docs", href: "https://symdash.com/docs" },
       ],
     },
@@ -119,19 +123,27 @@ test("only allows safe navigation targets in generated action blocks", () => {
   assert.equal(isSafeArtifactHref("data:text/html,boom"), false);
 });
 
-test("wires component artifacts through agent defaults and both render surfaces", async () => {
-  const [agentTools, aiRuntime, messageParts, panel] = await Promise.all([
-    readFile(new URL("../convex/agentTools.ts", import.meta.url), "utf8"),
-    readFile(new URL("../convex/ai.ts", import.meta.url), "utf8"),
-    readFile(
-      new URL("../components/chat/MessageParts.tsx", import.meta.url),
-      "utf8",
-    ),
-    readFile(
-      new URL("../components/artifacts/ArtifactsPanel.tsx", import.meta.url),
-      "utf8",
-    ),
-  ]);
+test("wires component artifacts through agent defaults and resilient render surfaces", async () => {
+  const [agentTools, aiRuntime, messageParts, panel, renderer] =
+    await Promise.all([
+      readFile(new URL("../convex/agentTools.ts", import.meta.url), "utf8"),
+      readFile(new URL("../convex/ai.ts", import.meta.url), "utf8"),
+      readFile(
+        new URL("../components/chat/MessageParts.tsx", import.meta.url),
+        "utf8",
+      ),
+      readFile(
+        new URL("../components/artifacts/ArtifactsPanel.tsx", import.meta.url),
+        "utf8",
+      ),
+      readFile(
+        new URL(
+          "../components/artifacts/GenerativeArtifact.tsx",
+          import.meta.url,
+        ),
+        "utf8",
+      ),
+    ]);
 
   assert.match(agentTools, /kind === "component"/);
   assert.match(agentTools, /generativeUiInputSchema/);
@@ -139,6 +151,14 @@ test("wires component artifacts through agent defaults and both render surfaces"
   assert.match(aiRuntime, /GENERATIVE_UI_AGENT_GUIDE/);
   assert.match(messageParts, /InlineGenerativeArtifact/);
   assert.match(panel, /GenerativeArtifact/);
+  assert.match(renderer, /@container\/artifact/);
+  assert.match(renderer, /@3xl\/artifact:grid-cols-4/);
+  assert.match(renderer, /ArtifactBlockBoundary/);
+  assert.match(renderer, /The rest of\s+the artifact is still available/);
+  assert.match(
+    renderer,
+    /<Markdown className="mt-0\.5 text-xs leading-relaxed text-foreground\/75">/,
+  );
   assert.equal(
     ROLE_TEMPLATES.every((template) =>
       template.defaultTools.includes("create_artifact"),

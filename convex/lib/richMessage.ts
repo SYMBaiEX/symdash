@@ -27,7 +27,11 @@ function isSecretKey(key: string): boolean {
 }
 
 export function safeRichValue(value: unknown, depth = 0): unknown {
-  if (value == null || typeof value === "boolean" || typeof value === "number") {
+  if (
+    value == null ||
+    typeof value === "boolean" ||
+    typeof value === "number"
+  ) {
     return value;
   }
   if (typeof value === "string") {
@@ -62,6 +66,41 @@ export function safeRichValue(value: unknown, depth = 0): unknown {
     return result;
   }
   return String(value);
+}
+
+/**
+ * Build the durable chat part for a completed AI SDK tool result.
+ *
+ * Both the live stream adapter and the post-stream recovery path use this
+ * helper so a successfully executed tool cannot be left behind as an
+ * `input-streaming` placeholder when the provider stream ends abruptly.
+ */
+export function completedToolResultPart(input: {
+  toolCallId: string;
+  toolName: string;
+  toolInput: unknown;
+  toolOutput: unknown;
+}): Record<string, unknown> {
+  const output = safeRichValue(input.toolOutput);
+  const resultRecord =
+    output && typeof output === "object"
+      ? (output as Record<string, unknown>)
+      : null;
+  const approvalRequested =
+    resultRecord?.approvalRequired === true ||
+    resultRecord?.status === "waiting_for_human";
+  const taskId =
+    resultRecord?.taskId != null ? String(resultRecord.taskId) : undefined;
+
+  return {
+    type: "tool",
+    toolCallId: input.toolCallId,
+    toolName: input.toolName,
+    state: approvalRequested ? "approval-requested" : "output-available",
+    input: safeRichValue(input.toolInput),
+    output,
+    ...(taskId ? { taskId } : {}),
+  };
 }
 
 export interface RichSourceUrl {
@@ -107,7 +146,11 @@ export function sourcePartsFromToolResult(
   const sources: RichSourceUrl[] = [];
   for (const [index, item] of results.slice(0, 8).entries()) {
     if (!item || typeof item !== "object") continue;
-    const candidate = item as { url?: unknown; title?: unknown; source?: unknown };
+    const candidate = item as {
+      url?: unknown;
+      title?: unknown;
+      source?: unknown;
+    };
     if (typeof candidate.url !== "string") continue;
     const title =
       typeof candidate.title === "string"
