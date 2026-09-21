@@ -32,7 +32,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@cloudflare/realtimekit": "^2.0.1",
+    "@cloudflare/realtimekit": "^2.0.2",
     "@cloudflare/realtimekit-virtual-background": "^0.0.2"
   },
   "devDependencies": {
