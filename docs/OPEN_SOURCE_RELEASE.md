@@ -26,9 +26,10 @@ checks again immediately before changing visibility.
 The complete root and desktop dependency audits currently report zero known
 advisories. Some direct SDKs still request vulnerable transitive versions, so
 the workspace files declare open security floors for affected versions of
-`brace-expansion`, `esbuild`, `postcss`, `sharp`, and `uuid`. These are not exact
-pins: they accept compatible patched releases and only replace vulnerable
-ranges. Remove each floor once the owning SDK updates its dependency.
+`brace-expansion`, `esbuild`, `nanoid`, `postcss`, `sharp`, and `uuid`. These
+are not exact pins: they accept compatible patched releases and only replace
+vulnerable ranges. Remove each floor once the owning SDK updates its
+dependency.
 The checked-in `minimatch` compatibility patches only bridge legacy consumers
 to `brace-expansion`'s named export; they do not alter matching behavior.
 
