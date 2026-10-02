@@ -17,7 +17,7 @@
     "dist:win:store": "electron-builder --config electron-builder.config.cjs --win appx --x64 --arm64 --publish never"
   },
   "devDependencies": {
-    "electron": "^43.2.0",
+    "electron": "^43.3.0",
     "electron-builder": "^26.15.3"
   },
   "dependencies": {
