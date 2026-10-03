@@ -30,6 +30,10 @@ type McpTool = {
 const emptySchema = { type: "object", properties: {}, additionalProperties: false };
 const serverIdSchema = z.string().min(8).max(128);
 const channelIdSchema = z.string().min(8).max(128);
+const optionalOAuth = (scope: string) => [
+  { type: "noauth" },
+  { type: "oauth2", scopes: [scope] },
+];
 
 function text(data: unknown) {
   const json = JSON.stringify(data);
@@ -101,8 +105,7 @@ function buildTools(): McpTool[] {
       additionalProperties: false,
     },
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
-    securitySchemes: [{ type: "oauth2", scopes: [MCP_READ_SCOPE] }],
-    _meta: { "openai/profile": true },
+    securitySchemes: optionalOAuth(MCP_READ_SCOPE),
   },
   {
     name: "search_members",
@@ -121,7 +124,7 @@ function buildTools(): McpTool[] {
       additionalProperties: false,
     },
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
-    securitySchemes: [{ type: "oauth2", scopes: [MCP_READ_SCOPE] }],
+    securitySchemes: optionalOAuth(MCP_READ_SCOPE),
   },
   {
     name: "list_servers",
@@ -135,7 +138,7 @@ function buildTools(): McpTool[] {
       additionalProperties: false,
     },
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
-    securitySchemes: [{ type: "oauth2", scopes: [MCP_READ_SCOPE] }],
+    securitySchemes: optionalOAuth(MCP_READ_SCOPE),
   },
   {
     name: "list_channels",
@@ -154,7 +157,7 @@ function buildTools(): McpTool[] {
       additionalProperties: false,
     },
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
-    securitySchemes: [{ type: "oauth2", scopes: [MCP_READ_SCOPE] }],
+    securitySchemes: optionalOAuth(MCP_READ_SCOPE),
   },
   {
     name: "read_channel",
@@ -176,7 +179,7 @@ function buildTools(): McpTool[] {
       additionalProperties: false,
     },
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
-    securitySchemes: [{ type: "oauth2", scopes: [MCP_READ_SCOPE] }],
+    securitySchemes: optionalOAuth(MCP_READ_SCOPE),
   },
   {
     name: "search_messages",
@@ -200,7 +203,7 @@ function buildTools(): McpTool[] {
       additionalProperties: false,
     },
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
-    securitySchemes: [{ type: "oauth2", scopes: [MCP_READ_SCOPE] }],
+    securitySchemes: optionalOAuth(MCP_READ_SCOPE),
   },
   {
     name: "post_message",
@@ -217,7 +220,7 @@ function buildTools(): McpTool[] {
     },
     outputSchema: { type: "object", properties: { sent: { type: "boolean" }, messageId: { type: ["string", "null"] } }, required: ["sent", "messageId"], additionalProperties: false },
     annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
-    securitySchemes: [{ type: "oauth2", scopes: [MCP_WRITE_SCOPE] }],
+    securitySchemes: optionalOAuth(MCP_WRITE_SCOPE),
   },
   ];
 }

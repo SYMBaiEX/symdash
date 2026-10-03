@@ -66,7 +66,9 @@ export function isAllowedChatGPTRedirectUri(raw: string): boolean {
     const url = new URL(raw);
     return (
       url.origin === "https://chatgpt.com" &&
-      url.pathname === "/connector_platform_oauth_redirect" &&
+      url.href === raw &&
+      (url.pathname === "/connector_platform_oauth_redirect" ||
+        /^\/connector\/oauth\/[A-Za-z0-9_-]{1,128}$/.test(url.pathname)) &&
       !url.search &&
       !url.hash &&
       !url.username &&
@@ -80,19 +82,45 @@ export function isAllowedChatGPTRedirectUri(raw: string): boolean {
 export function isAllowedChatGPTClientId(raw: string): boolean {
   try {
     const url = new URL(raw);
-    if (url.origin !== "https://chatgpt.com" || url.username || url.password) return false;
+    if (url.origin !== "https://chatgpt.com" || url.href !== raw || url.username || url.password) return false;
     if (url.search || url.hash) return false;
-    return url.pathname === "/oauth/client.json";
+    return (
+      url.pathname === "/oauth/client.json" ||
+      /^\/oauth\/[A-Za-z0-9_-]{1,128}\/client\.json$/.test(url.pathname)
+    );
   } catch {
     return false;
   }
+}
+
+/** Accept only ChatGPT's stable URI pair or a callback-ID-matched URI pair. */
+export function isAllowedChatGPTOAuthPair(
+  clientId: string,
+  redirectUri: string,
+): boolean {
+  if (!isAllowedChatGPTClientId(clientId) || !isAllowedChatGPTRedirectUri(redirectUri)) {
+    return false;
+  }
+
+  const clientPath = new URL(clientId).pathname;
+  const redirectPath = new URL(redirectUri).pathname;
+  if (
+    clientPath === "/oauth/client.json" &&
+    redirectPath === "/connector_platform_oauth_redirect"
+  ) {
+    return true;
+  }
+
+  const clientCallbackId = clientPath.match(/^\/oauth\/([A-Za-z0-9_-]{1,128})\/client\.json$/)?.[1];
+  const redirectCallbackId = redirectPath.match(/^\/connector\/oauth\/([A-Za-z0-9_-]{1,128})$/)?.[1];
+  return Boolean(clientCallbackId && redirectCallbackId && clientCallbackId === redirectCallbackId);
 }
 
 export async function validateChatGPTClient(
   clientId: string,
   redirectUri: string,
 ): Promise<boolean> {
-  if (!isAllowedChatGPTClientId(clientId) || !isAllowedChatGPTRedirectUri(redirectUri)) {
+  if (!isAllowedChatGPTOAuthPair(clientId, redirectUri)) {
     return false;
   }
   try {

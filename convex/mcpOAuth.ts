@@ -21,9 +21,13 @@ function allowedClient(clientId: string): boolean {
     const url = new URL(clientId);
     return (
       url.origin === "https://chatgpt.com" &&
+      url.href === clientId &&
+      !url.username &&
+      !url.password &&
       !url.search &&
       !url.hash &&
-      url.pathname === "/oauth/client.json"
+      (url.pathname === "/oauth/client.json" ||
+        /^\/oauth\/[A-Za-z0-9_-]{1,128}\/client\.json$/.test(url.pathname))
     );
   } catch {
     return false;
@@ -35,13 +39,32 @@ function allowedRedirect(redirectUri: string): boolean {
     const url = new URL(redirectUri);
     return (
       url.origin === "https://chatgpt.com" &&
+      url.href === redirectUri &&
+      !url.username &&
+      !url.password &&
       !url.search &&
       !url.hash &&
-      url.pathname === "/connector_platform_oauth_redirect"
+      (url.pathname === "/connector_platform_oauth_redirect" ||
+        /^\/connector\/oauth\/[A-Za-z0-9_-]{1,128}$/.test(url.pathname))
     );
   } catch {
     return false;
   }
+}
+
+function allowedOAuthPair(clientId: string, redirectUri: string): boolean {
+  if (!allowedClient(clientId) || !allowedRedirect(redirectUri)) return false;
+  const clientPath = new URL(clientId).pathname;
+  const redirectPath = new URL(redirectUri).pathname;
+  if (
+    clientPath === "/oauth/client.json" &&
+    redirectPath === "/connector_platform_oauth_redirect"
+  ) {
+    return true;
+  }
+  const clientCallbackId = clientPath.match(/^\/oauth\/([A-Za-z0-9_-]{1,128})\/client\.json$/)?.[1];
+  const redirectCallbackId = redirectPath.match(/^\/connector\/oauth\/([A-Za-z0-9_-]{1,128})$/)?.[1];
+  return Boolean(clientCallbackId && redirectCallbackId && clientCallbackId === redirectCallbackId);
 }
 
 function encodeBase64Url(bytes: Uint8Array): string {
@@ -88,7 +111,7 @@ export const createAuthorizationCode = mutation({
   },
   handler: async (ctx, args) => {
     const userId = await requireViewer(ctx);
-    if (!allowedClient(args.clientId) || !allowedRedirect(args.redirectUri)) {
+    if (!allowedOAuthPair(args.clientId, args.redirectUri)) {
       throw new Error("Unsupported OAuth client or redirect URI");
     }
     if (args.resource !== issuer()) throw new Error("Invalid resource");
