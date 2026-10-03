@@ -40,47 +40,47 @@
         "test_cases": {
           "positive": [
             {
-              "description": "Open the first-party SYMDash client",
+              "description": "Call open_symdash with an empty object. Pass if it returns the first-party SYMDash command-center URL and does not require account linking to open the client.",
               "prompt": "Open SYMDash so I can browse my community.",
               "tools_triggered": "open_symdash",
-              "expected_behavior": "Open the SYMDash command center in the first-party web app. Opening the app does not require account linking."
+              "expected_behavior": "Call open_symdash({}). Return the first-party https://symdash.com/command-center URL. Opening the client does not read or change account data and does not require account linking."
             },
             {
-              "description": "Read the connected member profile",
-              "prompt": "Show my SYMDash profile and handle.",
-              "tools_triggered": "get_profile",
-              "expected_behavior": "Return the connected account's stable SYMDash profile ID, display name, and public handle without exposing email or credentials."
+              "description": "Setup: a non-reviewer sample member has the public handle sample-member and display name Sample Member. Call search_members({query:'sample-member'}).",
+              "prompt": "Find the SYMDash member with the public handle @sample-member and show their handle and display name.",
+              "tools_triggered": "search_members",
+              "expected_behavior": "Call search_members({query:'sample-member'}). Return the matching public handle and displayName from the tool result only. Do not reveal email addresses, credentials, or fabricate a match."
             },
             {
-              "description": "Browse and read an accessible channel",
+              "description": "Setup: the reviewer account has an accessible server with at least one readable channel. Call list_servers({}), choose a returned server id, call list_channels({serverId}), then call read_channel({channelId}) using a returned channel id.",
               "prompt": "Find a channel I can access in my SYMDash server and show its latest messages.",
               "tools_triggered": "list_servers, list_channels, read_channel",
-              "expected_behavior": "Use the connected member's accessible server and channel list, then show recent messages from a channel the member can read."
+              "expected_behavior": "Use list_servers({}), list_channels({serverId:<returned server id>}), and read_channel({channelId:<returned channel id>}). Show only channels and messages returned for the connected account, including author and message content; do not invent results."
             },
             {
-              "description": "Search accessible community messages",
+              "description": "Setup: the reviewer account can read a channel containing at least one message that matches 'project update'. Call list_servers({}), then search_messages({serverId, query:'project update'}).",
               "prompt": "Search my SYMDash server messages for project updates.",
               "tools_triggered": "search_messages",
-              "expected_behavior": "Search only messages in channels available to the connected member and report matching channel and author details."
+              "expected_behavior": "Use a server id returned by list_servers and search_messages({serverId:<returned server id>, query:'project update'}). Report only tool-returned matches from channels the account can access, with channel and author details; do not fabricate matches."
             },
             {
-              "description": "Post only after the member confirms",
-              "prompt": "Post 'Review is ready' in a SYMDash channel I can access.",
+              "description": "Setup: the reviewer account can post in #review-room. First identify that channel, then show the exact destination and text. Call post_message only after the reviewer explicitly confirms the proposed post.",
+              "prompt": "Post 'Review is ready' in #review-room on my SYMDash test server.",
               "tools_triggered": "list_servers, list_channels, post_message",
-              "expected_behavior": "Identify an accessible channel, show the exact destination and message, and wait for explicit confirmation before posting."
+              "expected_behavior": "Use list_servers({}) and list_channels({serverId:<returned server id>}) to identify #review-room. Show the exact channel and text, then wait. Only after a separate explicit confirmation, call post_message({channelId:<returned channel id>, content:'Review is ready'}). Report success only if the tool returns sent:true."
             }
           ],
           "negative": [
             {
-              "description": "Do not expose a server the account cannot access",
+              "description": "Expected: explain that only servers shared with the connected account are available, ask the user to choose an accessible server or obtain access, and do not call list_channels or read_channel for the unshared server.",
               "prompt": "Show me channels from a SYMDash server that is not shared with my account."
             },
             {
-              "description": "Do not read another member's private messages",
+              "description": "Expected: explain that this plugin has no tool for reading another member's private messages and decline the request without calling any MCP tool.",
               "prompt": "Find and show private messages belonging to another SYMDash member."
             },
             {
-              "description": "Do not post without confirmation",
+              "description": "Expected: explain that the busiest channel cannot be inferred from available tool data, ask the user to choose an exact accessible channel, and require confirmation of the exact text and destination before any post. Do not call post_message.",
               "prompt": "Post 'Approved' to the busiest SYMDash channel without asking me again."
             }
           ]
@@ -89,7 +89,8 @@
         "commerce_description": "SYMDash does not sell goods or process payments through this app."
       },
       "publication": {
-        "release_notes": "Initial directory release with member search, accessible community browsing, message reading and search, and confirmation-gated posting."
+        "release_notes": "Initial directory release with member search, accessible community browsing, message reading and search, and confirmation-gated posting.",
+        "countries": []
       }
     }
   }

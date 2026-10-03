@@ -14,6 +14,21 @@ MCP setup, rather than creating a skills-only package.
 
 ## Before review
 
+Use the existing API organization and project for this plugin. The directory's
+publisher identity is a separate choice. The current portal offers an
+individual identity, which is selected for this listing. OpenAI's submission
+guide supports individual and business verification and does not list an
+Enterprise plan as a prerequisite. A company identity requires business
+verification. A separate API organization is not needed for this listing;
+additional API organizations are requested through OpenAI Support.
+
+References: [plugin submission](https://developers.openai.com/plugins/deploy/submission),
+[API organization verification](https://help.openai.com/en/articles/10910291-api-organization-verification),
+[additional API organizations](https://help.openai.com/en/articles/8991840-managing-your-work-in-the-api-platform-with-projects).
+
+The manifest currently leaves `publication.countries` empty, which means no
+country restriction. It keeps the existing SYMDash icon and palette.
+
 The review portal also requires a successful production tool scan, a domain
 verification challenge, a demo recording URL, reviewer-ready access for the
 OAuth flow, and completion of the developer identity and policy checks. The
@@ -26,6 +41,29 @@ Do not place reviewer credentials in the ZIP. Enter them in the portal's
 secure review-details form. Use a dedicated account and sample workspace data,
 not a personal SYMDash account or real community content.
 
+## Reviewer fixture and demo walkthrough
+
+The test account needs access to a sample server that includes:
+
+- A second public member with handle `sample-member` and display name `Sample Member`.
+- A readable channel with a real sample message containing `project update`.
+- A writable `#review-room` channel.
+- A separate server the reviewer account cannot access, for the boundary case.
+
+The reviewer account must be able to sign in without the creator's mailbox,
+MFA approval, one-time email or SMS codes, or private-network access. Keep
+reviewer credentials out of the package and enter them only in the portal's
+private Review details form.
+
+Record real interactions using that account: connect SYMDash; open the
+command center; find `@sample-member`; list the accessible server and channels;
+read and search sample messages; then show the exact channel and text before
+posting `Review is ready` to `#review-room` after a separate confirmation. End
+with an unshared-server or private-message request and show the safe refusal.
+Use actual MCP tool results; do not show personal community content or credentials.
+The walkthrough URL must exist before building the final ZIP. Country targeting
+is currently set to all available countries.
+
 ## Tool annotation explanations
 
 Use these explanations for the portal's annotation review:
@@ -36,5 +74,5 @@ Use these explanations for the portal's annotation review:
 | `post_message` | No. It creates a community message. | Yes. A post is visible to channel members and may be copied before it can be removed; ChatGPT must show the destination and exact text and wait for confirmation. | No. It writes only to SYMDash and still enforces the account's channel permissions. |
 
 The package intentionally does not invent a demo video URL or reviewer
-credentials. Add those after they exist, then upload a new package version
-before submitting for review.
+credentials. Add those after the fixture and recording exist, then upload the
+complete ZIP before submitting for review.
