@@ -62,13 +62,15 @@ function WorkOSAuthCompletionFlow() {
   const { signIn } = useAuthActions();
   const started = useRef(false);
   const [error, setError] = useState<string | null>(null);
+  const displayError =
+    error ??
+    (!isLoading && !workosLoading && !user
+      ? "The WorkOS session could not be found. Please start again."
+      : null);
 
   useEffect(() => {
     if (isLoading || workosLoading || started.current) return;
-    if (!user) {
-      setError("The WorkOS session could not be found. Please start again.");
-      return;
-    }
+    if (!user) return;
 
     started.current = true;
     void (async () => {
@@ -93,25 +95,19 @@ function WorkOSAuthCompletionFlow() {
 
   return (
     <CompletionCard
-      title={error ? "We couldn't finish sign-in" : "Connecting your account"}
+      title={displayError ? "We couldn't finish sign-in" : "Connecting your account"}
       description={
-        error ?? "Verifying your WorkOS session with SYMDash. This should only take a moment."
+        displayError ?? "Verifying your WorkOS session with SYMDash. This should only take a moment."
       }
-      error={Boolean(error)}
+      error={Boolean(displayError)}
     >
-      {error ? (
+      {displayError ? (
         <div className="mt-5 flex flex-col gap-2 sm:flex-row sm:justify-center">
           <Button asChild variant="outline" className="rounded-xl">
             <Link href="/signin">
               <ArrowLeft className="mr-2 size-4" />
               Back to sign in
             </Link>
-          </Button>
-          <Button
-            className="rounded-xl"
-            onClick={() => window.location.assign("/auth/workos/sign-in")}
-          >
-            Try WorkOS again
           </Button>
         </div>
       ) : (

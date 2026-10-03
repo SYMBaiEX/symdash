@@ -31,7 +31,11 @@ const isProtectedRoute = createRouteMatcher([
 const convexAuthProxy = convexAuthNextjsMiddleware(
   async (request, { convexAuth }) => {
     const authenticated = await convexAuth.isAuthenticated();
-    if (isAuthPage(request) && authenticated) {
+    if (
+      isAuthPage(request) &&
+      authenticated &&
+      !(request.nextUrl.pathname === "/reset-password" && request.nextUrl.searchParams.has("token"))
+    ) {
       return nextjsMiddlewareRedirect(request, "/command-center");
     }
     if (isProtectedRoute(request) && !authenticated) {

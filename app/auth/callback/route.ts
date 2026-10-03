@@ -1,14 +1,105 @@
-import { handleAuth } from "@workos-inc/authkit-nextjs";
+import { getWorkOS, saveSession } from "@workos-inc/authkit-nextjs";
 import { NextResponse, type NextRequest } from "next/server";
-import { isWorkOSAuthConfigured } from "@/lib/workos-config";
+import { isWorkOSOAuthConfigured } from "@/lib/workos-config";
 
-const handleWorkOSCallback = handleAuth({
-  returnPathname: "/auth/workos/complete",
-});
+export const runtime = "nodejs";
+
+const OAUTH_COOKIE = "symdash-workos-oauth";
+
+type OAuthState = {
+  state: string;
+  codeVerifier: string;
+};
+
+function readOAuthState(value: string | undefined): OAuthState | null {
+  if (!value || value.length > 4096) return null;
+  try {
+    const parsed: unknown = JSON.parse(Buffer.from(value, "base64url").toString());
+    if (
+      !parsed ||
+      typeof parsed !== "object" ||
+      !("state" in parsed) ||
+      !("codeVerifier" in parsed) ||
+      typeof parsed.state !== "string" ||
+      typeof parsed.codeVerifier !== "string" ||
+      parsed.state.length > 100 ||
+      parsed.codeVerifier.length > 200
+    ) {
+      return null;
+    }
+    return { state: parsed.state, codeVerifier: parsed.codeVerifier };
+  } catch {
+    return null;
+  }
+}
+
+function clearOAuthCookie(response: NextResponse, request: NextRequest) {
+  response.cookies.set(OAUTH_COOKIE, "", {
+    httpOnly: true,
+    secure: request.nextUrl.protocol === "https:",
+    sameSite: "lax",
+    path: "/auth/callback",
+    maxAge: 0,
+  });
+  return response;
+}
+
+function signInRedirect(request: NextRequest, reason: string) {
+  let origin = request.nextUrl.origin;
+  try {
+    origin = new URL(process.env.NEXT_PUBLIC_WORKOS_REDIRECT_URI ?? "").origin;
+  } catch {
+    // Fall back to the active request origin when OAuth has not been configured.
+  }
+  const response = NextResponse.redirect(
+    new URL(`/signin?authError=${encodeURIComponent(reason)}`, origin),
+  );
+  return clearOAuthCookie(response, request);
+}
 
 export async function GET(request: NextRequest) {
-  if (!isWorkOSAuthConfigured()) {
-    return NextResponse.redirect(new URL("/signin", request.url));
+  if (!isWorkOSOAuthConfigured()) {
+    return signInRedirect(request, "unavailable");
   }
-  return await handleWorkOSCallback(request);
+  const registeredCallback = new URL(process.env.NEXT_PUBLIC_WORKOS_REDIRECT_URI!);
+  if (
+    registeredCallback.origin !== request.nextUrl.origin ||
+    registeredCallback.pathname !== request.nextUrl.pathname
+  ) {
+    return signInRedirect(request, "unavailable");
+  }
+
+  const error = request.nextUrl.searchParams.get("error");
+  if (error) return signInRedirect(request, "cancelled");
+
+  const oauthState = readOAuthState(
+    request.cookies.get(OAUTH_COOKIE)?.value,
+  );
+  const returnedState = request.nextUrl.searchParams.get("state");
+  const code = request.nextUrl.searchParams.get("code");
+  if (
+    !oauthState ||
+    !returnedState ||
+    returnedState !== oauthState.state ||
+    !code ||
+    code.length > 4096
+  ) {
+    return signInRedirect(request, "google");
+  }
+
+  try {
+    const auth = await getWorkOS().userManagement.authenticateWithCode({
+      clientId: process.env.WORKOS_CLIENT_ID,
+      code,
+      codeVerifier: oauthState.codeVerifier,
+      userAgent: request.headers.get("user-agent") ?? undefined,
+    });
+    await saveSession(auth, request);
+    const response = NextResponse.redirect(
+      new URL("/auth/workos/complete", registeredCallback.origin),
+    );
+    return clearOAuthCookie(response, request);
+  } catch {
+    return signInRedirect(request, "google");
+  }
 }

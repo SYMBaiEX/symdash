@@ -45,6 +45,34 @@ function errorMessage(error: unknown): string {
   return message || "Authentication failed. Please try again.";
 }
 
+async function postWorkOSAction(
+  path: string,
+  body: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  const response = await fetch(path, {
+    method: "POST",
+    credentials: "same-origin",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  let result: unknown;
+  try {
+    result = await response.json();
+  } catch {
+    throw new Error("Authentication failed. Please try again.");
+  }
+  if (!result || typeof result !== "object" || Array.isArray(result)) {
+    throw new Error("Authentication failed. Please try again.");
+  }
+  if (!response.ok) {
+    const message = "error" in result && typeof result.error === "string"
+      ? result.error
+      : "Authentication failed. Please try again.";
+    throw new Error(message);
+  }
+  return result as Record<string, unknown>;
+}
+
 export type AuthMode = "signin" | "signup";
 type AuthView = AuthMode | "verify" | "forgot" | "reset";
 
@@ -80,22 +108,40 @@ export function AuthForm({
   const router = useRouter();
   const searchParams = useSearchParams();
   const redirectTo = safeRedirect(searchParams.get("redirectTo"));
-  const { signIn } = useAuthActions();
+  const resetToken = searchParams.get("token");
+  const { signIn, signOut } = useAuthActions();
   const { isAuthenticated, isLoading } = useConvexAuth();
   const signupStatus = useQuery(api.users.signupStatus);
 
   const [view, setView] = useState<AuthView>(
-    defaultView ?? (defaultMode === "signup" ? "signup" : "signin"),
+    defaultView === "forgot" && resetToken
+      ? "reset"
+      : (defaultView ?? (defaultMode === "signup" ? "signup" : "signin")),
   );
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
   const [code, setCode] = useState("");
+  const [pendingAuthenticationToken, setPendingAuthenticationToken] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(() => {
+    const authError = searchParams.get("authError");
+    if (authError === "google") {
+      return "Google sign-in could not be completed. Try again or use email and password.";
+    }
+    if (authError === "unavailable") {
+      return "Google sign-in is not configured for this deployment yet.";
+    }
+    if (authError === "cancelled") return "Google sign-in was cancelled.";
+    return null;
+  });
+  const [notice, setNotice] = useState<string | null>(() =>
+    searchParams.get("passwordReset") === "success"
+      ? "Your password was updated. Sign in with your new password."
+      : null,
+  );
   const isNativeShell = useSyncExternalStore(
     subscribeToNativeShell,
     getNativeShellSnapshot,
@@ -103,8 +149,11 @@ export function AuthForm({
   );
 
   useEffect(() => {
-    if (!isLoading && isAuthenticated) router.replace(redirectTo);
-  }, [isAuthenticated, isLoading, redirectTo, router]);
+    const completingPasswordReset = view === "reset" && Boolean(resetToken);
+    if (!isLoading && isAuthenticated && !completingPasswordReset) {
+      router.replace(redirectTo);
+    }
+  }, [isAuthenticated, isLoading, redirectTo, resetToken, router, view]);
 
   const signupsLocked = signupStatus?.signupsLocked ?? false;
   const isSignUp = view === "signup";
@@ -122,6 +171,29 @@ export function AuthForm({
     setError(null);
     setNotice(null);
     try {
+      if (!isNativeShell && workosEnabled) {
+        const result = await postWorkOSAction("/api/auth/workos/password", {
+          flow: isSignUp ? "sign-up" : "sign-in",
+          email,
+          password,
+          ...(isSignUp ? { firstName, lastName } : {}),
+        });
+        if (result.requiresVerification === true) {
+          if (typeof result.pendingAuthenticationToken !== "string") {
+            throw new Error("The verification step could not be started. Try again.");
+          }
+          setPendingAuthenticationToken(result.pendingAuthenticationToken);
+          setView("verify");
+          setNotice(`We sent a verification code to ${email}.`);
+          return;
+        }
+        sessionStorage.setItem("symdash.workos.returnTo", redirectTo);
+        window.location.assign(
+          new URL("/auth/workos/complete", window.location.origin),
+        );
+        return;
+      }
+
       const result = await signIn("password", {
         email,
         password,
@@ -152,6 +224,18 @@ export function AuthForm({
     setPending(true);
     setError(null);
     try {
+      if (!isNativeShell && workosEnabled) {
+        await postWorkOSAction("/api/auth/workos/verify", {
+          pendingAuthenticationToken,
+          code,
+        });
+        sessionStorage.setItem("symdash.workos.returnTo", redirectTo);
+        window.location.assign(
+          new URL("/auth/workos/complete", window.location.origin),
+        );
+        return;
+      }
+
       const result = await signIn("password", {
         email,
         code,
@@ -172,14 +256,27 @@ export function AuthForm({
     setError(null);
     setNotice(null);
     try {
+      if (!isNativeShell && workosEnabled) {
+        await postWorkOSAction("/api/auth/workos/password-reset/request", { email });
+        setView("reset");
+        setNotice(`If ${email} has a SYMDash password account, a reset link is on its way.`);
+        return;
+      }
+
       await signIn("password", { email, flow: "reset" });
       setView("reset");
       setNotice(`If ${email} has a password account, an 8-digit reset code is on its way.`);
-    } catch {
-      // Keep password reset account enumeration-resistant. The recovery screen
-      // explains the verified-email reclaim route for pre-migration accounts.
+    } catch (authError) {
+      // Keep password reset account enumeration-resistant.
       setView("reset");
-      setNotice(`If ${email} has a password account, an 8-digit reset code is on its way.`);
+      if (!isNativeShell && authError instanceof Error && /unavailable|try again/i.test(authError.message)) {
+        setError(authError.message);
+      }
+      setNotice(
+        isNativeShell
+          ? `If ${email} has a password account, an 8-digit reset code is on its way.`
+          : `If ${email} has a SYMDash password account, a reset link is on its way.`,
+      );
     } finally {
       setPending(false);
     }
@@ -190,6 +287,20 @@ export function AuthForm({
     setPending(true);
     setError(null);
     try {
+      if (!isNativeShell && workosEnabled) {
+        if (!resetToken) throw new Error("That reset link is invalid or expired.");
+        await postWorkOSAction("/api/auth/workos/password-reset/confirm", {
+          token: resetToken,
+          newPassword,
+        });
+        await signOut();
+        setNewPassword("");
+        setView("signin");
+        setNotice("Your password was updated. Sign in with your new password.");
+        router.replace("/signin?passwordReset=success");
+        return;
+      }
+
       const result = await signIn("password", {
         email,
         code,
@@ -212,6 +323,16 @@ export function AuthForm({
       const isNativeShell =
         window.symdashDesktop?.isDesktop === true ||
         window.symdashIOS?.isIOS === true;
+      if (!isNativeShell && workosEnabled) {
+        sessionStorage.setItem("symdash.workos.returnTo", redirectTo);
+        window.location.assign(
+          new URL(
+            `/auth/workos/google?redirectTo=${encodeURIComponent(redirectTo)}`,
+            window.location.origin,
+          ),
+        );
+        return;
+      }
       const googleRedirect = isNativeShell
         ? "symdash://auth/callback"
         : redirectTo;
@@ -226,13 +347,6 @@ export function AuthForm({
       setError(errorMessage(authError));
       setPending(false);
     }
-  }
-
-  function handleWorkOS() {
-    if (!workosEnabled || isNativeShell) return;
-    sessionStorage.setItem("symdash.workos.returnTo", redirectTo);
-    const mode = isSignUp && !signupsLocked ? "?mode=signup" : "";
-    window.location.assign(`/auth/workos/sign-in${mode}`);
   }
 
   const subtitle =
@@ -272,52 +386,10 @@ export function AuthForm({
             <div className="flex items-center justify-center py-8">
               <Loader2 className="size-6 animate-spin text-primary" />
             </div>
-          ) : !isNativeShell ? (
-            workosEnabled ? (
-              <div className="space-y-5">
-                {isSignUp && signupStatus === undefined ? (
-                  <div className="flex items-center justify-center py-8">
-                    <Loader2 className="size-6 animate-spin text-primary" />
-                  </div>
-                ) : isSignUp && signupsLocked ? (
-                  <InfoNote icon={Lock}>
-                    New accounts require an invite. If you already have a
-                    SYMDash account, sign in with its verified email.
-                  </InfoNote>
-                ) : (
-                  <>
-                    <p className="text-center text-sm leading-relaxed text-muted-foreground">
-                      Sign in or create your account through SYMDash’s secure
-                      account flow.
-                    </p>
-                    <Button
-                      type="button"
-                      className="w-full rounded-xl tactile"
-                      onClick={handleWorkOS}
-                      disabled={pending}
-                    >
-                      {isSignUp ? "Create your SYMDash account" : "Continue to SYMDash"}
-                    </Button>
-                  </>
-                )}
-
-                <p className="text-center text-xs text-muted-foreground">
-                  {isSignUp ? "Already have an account?" : "New to SYMDash?"}{" "}
-                  <button
-                    type="button"
-                    onClick={() => changeView(isSignUp ? "signin" : "signup")}
-                    className="font-medium text-primary hover:underline"
-                  >
-                    {isSignUp ? "Sign in" : "Create an account"}
-                  </button>
-                </p>
-              </div>
-            ) : (
-              <InfoNote icon={Lock}>
-                SYMDash sign-in is unavailable on this deployment. Please
-                contact support.
-              </InfoNote>
-            )
+          ) : !isNativeShell && !workosEnabled ? (
+            <InfoNote icon={Lock}>
+              SYMDash sign-in is unavailable on this deployment. Please contact support.
+            </InfoNote>
           ) : view === "verify" ? (
             <form onSubmit={handleVerification} className="space-y-4">
               <InfoNote icon={Mail}>
@@ -330,7 +402,7 @@ export function AuthForm({
                 onChange={setCode}
                 autoComplete="one-time-code"
                 inputMode="numeric"
-                placeholder="12345678"
+                placeholder="123456"
                 maxLength={8}
                 autoFocus
                 className="text-center text-lg tracking-[0.28em]"
@@ -338,8 +410,8 @@ export function AuthForm({
               />
               {error && <ErrorNote>{error}</ErrorNote>}
               <SubmitButton pending={pending}>Verify &amp; continue</SubmitButton>
-              <BackButton onClick={() => changeView("signup")}>
-                Back to account details
+              <BackButton onClick={() => changeView("signin")}>
+                Back to sign in
               </BackButton>
             </form>
           ) : view === "forgot" ? (
@@ -356,29 +428,45 @@ export function AuthForm({
                 disabled={pending}
               />
               {error && <ErrorNote>{error}</ErrorNote>}
-              <SubmitButton pending={pending}>Send reset code</SubmitButton>
+              <SubmitButton pending={pending}>
+                {isNativeShell ? "Send reset code" : "Send reset link"}
+              </SubmitButton>
               <BackButton onClick={() => changeView("signin")}>
                 Back to sign in
               </BackButton>
             </form>
+          ) : view === "reset" && !isNativeShell && !resetToken ? (
+            <div className="space-y-4">
+              <InfoNote icon={Mail}>
+                {notice ?? "If that address has a SYMDash password account, a reset link is on its way."}
+              </InfoNote>
+              {error && <ErrorNote>{error}</ErrorNote>}
+              <BackButton onClick={() => changeView("signin")}>
+                Back to sign in
+              </BackButton>
+            </div>
           ) : view === "reset" ? (
             <form onSubmit={handleResetVerification} className="space-y-4">
               <InfoNote icon={KeyRound}>
-                {notice ?? "Enter your reset code and choose a new password."}
+                {notice ?? (isNativeShell
+                  ? "Enter your reset code and choose a new password."
+                  : "Choose a new password for your SYMDash account.")}
               </InfoNote>
-              <Field
-                id="reset-code"
-                label="Reset code"
-                value={code}
-                onChange={setCode}
-                autoComplete="one-time-code"
-                inputMode="numeric"
-                placeholder="12345678"
-                maxLength={8}
-                autoFocus
-                className="text-center text-lg tracking-[0.28em]"
-                disabled={pending}
-              />
+              {isNativeShell && (
+                <Field
+                  id="reset-code"
+                  label="Reset code"
+                  value={code}
+                  onChange={setCode}
+                  autoComplete="one-time-code"
+                  inputMode="numeric"
+                  placeholder="123456"
+                  maxLength={8}
+                  autoFocus
+                  className="text-center text-lg tracking-[0.28em]"
+                  disabled={pending}
+                />
+              )}
               <Field
                 id="new-password"
                 label="New password"
@@ -392,16 +480,9 @@ export function AuthForm({
               />
               {error && <ErrorNote>{error}</ErrorNote>}
               <SubmitButton pending={pending}>Update password</SubmitButton>
-              <p className="text-xs leading-relaxed text-muted-foreground">
-                Had an account before this auth upgrade but no reset code arrived?{" "}
-                <button
-                  type="button"
-                  onClick={() => changeView("signup")}
-                  className="font-medium text-primary hover:underline"
-                >
-                  Create a password with the same verified email.
-                </button>
-              </p>
+              <BackButton onClick={() => changeView("signin")}>
+                Back to sign in
+              </BackButton>
             </form>
           ) : (
             <div className="space-y-4">
@@ -414,116 +495,108 @@ export function AuthForm({
                 </ModeButton>
               </div>
 
-              {isSignUp && signupsLocked && (
+              {!isNativeShell && isSignUp && signupStatus === undefined ? (
+                <div className="flex items-center justify-center py-6" role="status" aria-label="Checking account availability">
+                  <Loader2 className="size-5 animate-spin text-primary" />
+                </div>
+              ) : isSignUp && signupsLocked && (
                 <InfoNote icon={Lock}>
-                  New accounts require an invite. Existing SYMDash users can
-                  reclaim their account by using the same email and verifying it.
+                  New accounts are invite-only. Sign in if you already have a
+                  SYMDash account.
                 </InfoNote>
               )}
 
-              <form onSubmit={handlePassword} className="space-y-3.5">
-                {isSignUp && (
-                  <div className="grid grid-cols-2 gap-2.5">
-                    <Field
-                      id="first-name"
-                      label="First name"
-                      value={firstName}
-                      onChange={setFirstName}
-                      autoComplete="given-name"
-                      placeholder="Ada"
-                      disabled={pending}
-                    />
-                    <Field
-                      id="last-name"
-                      label="Last name"
-                      value={lastName}
-                      onChange={setLastName}
-                      autoComplete="family-name"
-                      placeholder="Lovelace"
-                      disabled={pending}
-                    />
-                  </div>
-                )}
-                <Field
-                  id="auth-email"
-                  label="Email"
-                  type="email"
-                  value={email}
-                  onChange={setEmail}
-                  autoComplete="email"
-                  placeholder="you@company.com"
-                  disabled={pending}
-                />
-                <div>
-                  <div className="flex items-center justify-between">
-                    <label htmlFor="auth-password" className={labelCls}>
-                      Password
-                    </label>
-                    {!isSignUp && (
-                      <button
-                        type="button"
-                        onClick={() => changeView("forgot")}
-                        className="mb-1.5 text-[11px] text-muted-foreground transition-colors hover:text-primary"
-                      >
-                        Forgot?
-                      </button>
-                    )}
-                  </div>
-                  <input
-                    id="auth-password"
-                    type="password"
-                    value={password}
-                    onChange={(event) => setPassword(event.target.value)}
-                    autoComplete={isSignUp ? "new-password" : "current-password"}
-                    required
-                    minLength={isSignUp ? 8 : undefined}
-                    placeholder={isSignUp ? "At least 8 characters" : "Password"}
+              {(isNativeShell || !isSignUp || (signupStatus !== undefined && !signupsLocked)) && (
+                <form onSubmit={handlePassword} className="space-y-3.5">
+                  {isSignUp && (
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <Field
+                        id="first-name"
+                        label="First name"
+                        value={firstName}
+                        onChange={setFirstName}
+                        autoComplete="given-name"
+                        placeholder="Ada"
+                        disabled={pending}
+                      />
+                      <Field
+                        id="last-name"
+                        label="Last name"
+                        value={lastName}
+                        onChange={setLastName}
+                        autoComplete="family-name"
+                        placeholder="Lovelace"
+                        disabled={pending}
+                      />
+                    </div>
+                  )}
+                  <Field
+                    id="auth-email"
+                    label="Email"
+                    type="email"
+                    value={email}
+                    onChange={setEmail}
+                    autoComplete="email"
+                    placeholder="you@company.com"
                     disabled={pending}
-                    className={inputCls}
                   />
-                </div>
-                {error && <ErrorNote>{error}</ErrorNote>}
-                <SubmitButton pending={pending}>
-                  <Rocket className="mr-2 size-4" />
-                  {isSignUp ? "Create account" : "Sign in"}
-                </SubmitButton>
-              </form>
-
-              <div className="flex items-center gap-3 py-0.5">
-                <span className="h-px flex-1 bg-white/10" />
-                <span className="text-[10px] uppercase tracking-wider text-muted-foreground/60">
-                  or
-                </span>
-                <span className="h-px flex-1 bg-white/10" />
-              </div>
-
-              {!isNativeShell && workosEnabled && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  className="w-full rounded-xl border-primary/25 bg-primary/[0.07] tactile"
-                  onClick={handleWorkOS}
-                  disabled={pending}
-                >
-                  <span aria-hidden className="mr-2 inline-flex size-4 items-center justify-center rounded-full bg-primary text-[9px] font-bold text-primary-foreground">
-                    W
-                  </span>
-                  {isSignUp && !signupsLocked
-                    ? "Create account with WorkOS"
-                    : "Continue with WorkOS"}
-                </Button>
+                  <div>
+                    <div className="flex items-center justify-between">
+                      <label htmlFor="auth-password" className={labelCls}>
+                        Password
+                      </label>
+                      {!isSignUp && (
+                        <button
+                          type="button"
+                          onClick={() => changeView("forgot")}
+                          className="mb-1.5 text-[11px] text-muted-foreground transition-colors hover:text-primary"
+                        >
+                          Forgot?
+                        </button>
+                      )}
+                    </div>
+                    <input
+                      id="auth-password"
+                      type="password"
+                      value={password}
+                      onChange={(event) => setPassword(event.target.value)}
+                      autoComplete={isSignUp ? "new-password" : "current-password"}
+                      required
+                      minLength={isSignUp ? 8 : undefined}
+                      placeholder={isSignUp ? "At least 8 characters" : "Password"}
+                      disabled={pending}
+                      className={inputCls}
+                    />
+                  </div>
+                  {error && <ErrorNote>{error}</ErrorNote>}
+                  <SubmitButton pending={pending}>
+                    <Rocket className="mr-2 size-4" />
+                    {isSignUp ? "Create account" : "Sign in"}
+                  </SubmitButton>
+                </form>
               )}
 
-              <Button
-                type="button"
-                variant="outline"
-                className="w-full rounded-xl border-white/12 bg-white/[0.03] tactile"
-                onClick={handleGoogle}
-                disabled={pending}
-              >
-                <GoogleGlyph />
-                Continue with Google
-              </Button>
+              {(!isSignUp || (signupStatus !== undefined && !signupsLocked)) && (
+                <>
+                  <div className="flex items-center gap-3 py-0.5">
+                    <span className="h-px flex-1 bg-white/10" />
+                    <span className="text-[10px] uppercase tracking-wider text-muted-foreground/60">
+                      or
+                    </span>
+                    <span className="h-px flex-1 bg-white/10" />
+                  </div>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="w-full rounded-xl border-white/12 bg-white/[0.03] tactile"
+                    onClick={handleGoogle}
+                    disabled={pending || (!isNativeShell && !workosEnabled)}
+                  >
+                    <GoogleGlyph />
+                    Continue with Google
+                  </Button>
+                </>
+              )}
             </div>
           )}
         </div>
