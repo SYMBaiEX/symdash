@@ -1,0 +1,96 @@
+# SYMDash in ChatGPT
+
+SYMDash exposes a stateless Streamable HTTP MCP server at `/api/mcp`. ChatGPT
+can open the existing first-party web client from its global app entrypoint and
+use member-scoped tools from a conversation. The web app keeps its existing
+`X-Frame-Options: SAMEORIGIN` protection; it is opened as a normal SYMDash page.
+
+## Status and external prerequisites
+
+The OAuth server, MCP tools, per-user Convex authorization bridge, and connected
+app revocation controls are implemented in this repository. A production
+connection still needs a deployed HTTPS origin, the environment below, and a
+ChatGPT developer-mode connection test.
+
+Sign in with ChatGPT identity and ChatGPT-plan inference are separate OpenAI
+approvals and are not enabled here. Symdash is a hosted private app and this
+repository has no open-source license, so request private-app access from
+OpenAI before adding either provider. Until that is approved and a user opts in,
+SYMDash continues to use its configured AI Gateway or server BYOK provider. This
+MCP connection does not read ChatGPT conversation history, does not infer a
+ChatGPT identity from email, and does not switch inference billing.
+
+Discord account linking is deferred. A later implementation must use Discord's
+bot installation flow for channel content; user OAuth alone cannot read server
+messages.
+
+## OAuth and permissions
+
+The authorization server publishes:
+
+- `/.well-known/oauth-protected-resource`
+- `/.well-known/oauth-authorization-server`
+- `/.well-known/jwks.json`
+
+It accepts ChatGPT's stable Client ID Metadata Document and stable callback
+only. The authorization request must use OAuth 2.1 authorization code with PKCE
+S256 and the exact site origin as `resource`. Authorization codes expire in ten
+minutes and are single-use. Access tokens expire after one hour. Refresh tokens
+rotate on use and expire after 30 days; reuse of a rotated refresh token revokes
+the connection. Token values are stored in Convex as SHA-256 hashes.
+
+| Scope | Tools | Effect |
+| --- | --- | --- |
+| `symdash:read` | `get_profile`, `search_members`, `list_servers`, `list_channels`, `read_channel`, `search_messages` | Find public handles and read only servers, channels, and messages available to the signed-in SYMDash member |
+| `symdash:write` | `post_message` | Post as that SYMDash member, subject to existing channel access, moderation, timeout, announcement, and slowmode checks |
+
+ChatGPT is told to confirm the exact channel and message before calling
+`post_message`, and the tool is marked destructive so the host can show its
+write confirmation. The underlying SYMDash mutation still performs all normal
+membership and channel checks. Users can revoke a connection from **Settings →
+Connected apps**.
+
+The MCP resource server never forwards the ChatGPT bearer token to Convex. It
+looks up the token in Convex, then mints a two-minute, audience-scoped RS256 JWT
+for the associated SYMDash user. Existing Convex functions continue to perform
+their normal per-user authorization checks for every tool call.
+
+## Deployment configuration
+
+Set `MCP_OAUTH_ISSUER` in Vercel to the same HTTPS origin as the existing
+Convex `SITE_URL`, for example `https://symdash.com`. It must be an origin
+without a path. The Convex JWT provider uses `SITE_URL` as its issuer.
+Configure `MCP_CONVEX_JWT_PRIVATE_JWK` as a server-only Vercel variable; do not
+put it in a `NEXT_PUBLIC_` variable or in Convex. Convex reads the public key
+from `/.well-known/jwks.json`.
+
+Generate an RSA JWK locally with the installed `jose` package, then store its
+single-line JSON securely in Vercel:
+
+```bash
+node --input-type=module -e 'import { generateKeyPair, exportJWK } from "jose"; import { randomUUID } from "node:crypto"; const { privateKey } = await generateKeyPair("RS256", { modulusLength: 2048 }); const jwk = await exportJWK(privateKey); jwk.kid = randomUUID(); jwk.alg = "RS256"; jwk.use = "sig"; console.log(JSON.stringify(jwk));'
+```
+
+Keep the private key out of shell history, source control, logs, and the Convex
+environment. Configure the issuer before deploying `convex/auth.config.ts` so
+Convex registers the MCP JWT issuer and its public JWKS URL.
+
+## Developer-mode verification
+
+1. Deploy the Next.js app and Convex functions with the same issuer.
+2. Check the three discovery URLs above and confirm the issuer and resource use
+   exactly the deployed origin.
+3. In ChatGPT developer mode, add `https://<origin>/api/mcp` as the MCP server.
+4. Sign in with an existing SYMDash account and grant read access. Verify the
+   sidebar entry opens the first-party SYMDash client, and test profile, handle
+   search, server, channel, message-read, and message-search tools. Verify that
+   duplicate display names remain distinguishable by unique handles.
+5. Connect again with write access, confirm ChatGPT's pre-send prompt, and post
+   only to a channel the linked member can access.
+6. Check a non-member server and role-gated channel; both must return no data.
+   Revoke the connection in SYMDash settings and confirm the old token fails.
+7. Test expired authorization codes, incorrect PKCE verifiers, expired/replayed
+   refresh tokens, and duplicate display names with distinct profile ids and
+   handles.
+8. Request OpenAI private-app review before enabling or advertising identity
+   sign-in or ChatGPT-plan inference.

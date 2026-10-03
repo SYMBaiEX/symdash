@@ -14,6 +14,7 @@ export type SettingsSectionKey =
   | "notifications"
   | "privacy"
   | "accessibility"
+  | "connections"
   | "account";
 
 export interface SettingsSectionMeta {
@@ -70,6 +71,13 @@ export const SETTINGS_SECTIONS: SettingsSectionMeta[] = [
     hint: "Motion & text size",
     blurb: "Reduce motion and scale the interface text.",
     icon: Lucide.Accessibility,
+  },
+  {
+    key: "connections",
+    label: "Connected apps",
+    hint: "External access",
+    blurb: "Review and revoke apps connected to your SYMDash account.",
+    icon: Lucide.PlugZap,
   },
   {
     key: "account",

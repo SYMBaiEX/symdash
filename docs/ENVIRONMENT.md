@@ -18,6 +18,7 @@ values for you.
 | `NEXT_PUBLIC_CONVEX_URL` | Browser-visible Convex client URL |
 | `NEXT_PUBLIC_CONVEX_SITE_URL` | Browser-visible Convex HTTP-actions URL |
 | `NEXT_PUBLIC_SITE_URL` | Canonical site origin for metadata and public links |
+| `MCP_OAUTH_ISSUER` | Optional explicit issuer origin for the ChatGPT MCP OAuth server |
 | `NEXT_PUBLIC_VAPID_PUBLIC_KEY` | Optional public Web Push key |
 
 Anything prefixed with `NEXT_PUBLIC_` is compiled into browser code and must
@@ -114,6 +115,8 @@ Changing it makes existing encrypted credentials unreadable.
 | `NEXT_PUBLIC_CONVEX_URL` | Production browser client URL |
 | `NEXT_PUBLIC_CONVEX_SITE_URL` | Production HTTP-actions URL |
 | `NEXT_PUBLIC_SITE_URL` | Production canonical origin |
+| `MCP_OAUTH_ISSUER` | Optional explicit canonical issuer origin for ChatGPT MCP OAuth; must equal Convex `SITE_URL` |
+| `MCP_CONVEX_JWT_PRIVATE_JWK` | ChatGPT MCP enabled | Server-only RSA private JWK used to mint short-lived Convex user tokens |
 | `NEXT_PUBLIC_VAPID_PUBLIC_KEY` | Optional browser-visible Web Push key |
 
 `VERCEL_DEPLOYMENT_ID`, `VERCEL_GIT_COMMIT_SHA`, and `VERCEL_OIDC_TOKEN` are
