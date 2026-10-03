@@ -43,9 +43,9 @@ not a personal SYMDash account or real community content.
 
 ## Reviewer fixture and demo walkthrough
 
-The test account needs access to a sample server that includes:
+The reviewer account needs access to a sample server that includes:
 
-- A second public member with handle `sample-member` and display name `Sample Member`.
+- The public SYMDash assistant profile `@jenni`, created during the account's first sign-in, for the member-search case.
 - A readable channel with a real sample message containing `project update`.
 - A writable `#review-room` channel.
 - A separate server the reviewer account cannot access, for the boundary case.
@@ -56,7 +56,7 @@ reviewer credentials out of the package and enter them only in the portal's
 private Review details form.
 
 Record real interactions using that account: connect SYMDash; open the
-command center; find `@sample-member`; list the accessible server and channels;
+command center; find `@jenni`; list the accessible server and channels;
 read and search sample messages; then show the exact channel and text before
 posting `Review is ready` to `#review-room` after a separate confirmation. End
 with an unshared-server or private-message request and show the safe refusal.

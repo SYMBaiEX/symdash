@@ -46,10 +46,10 @@
               "expected_behavior": "Call open_symdash({}). Return the first-party https://symdash.com/command-center URL. Opening the client does not read or change account data and does not require account linking."
             },
             {
-              "description": "Setup: a non-reviewer sample member has the public handle sample-member and display name Sample Member. Call search_members({query:'sample-member'}).",
-              "prompt": "Find the SYMDash member with the public handle @sample-member and show their handle and display name.",
+              "description": "After the reviewer account signs in, search for SYMDash's public assistant profile with search_members({query:'jenni'}).",
+              "prompt": "Find SYMDash's public assistant @jenni and show the handle and display name.",
               "tools_triggered": "search_members",
-              "expected_behavior": "Call search_members({query:'sample-member'}). Return the matching public handle and displayName from the tool result only. Do not reveal email addresses, credentials, or fabricate a match."
+              "expected_behavior": "Call search_members({query:'jenni'}). Return the matching public handle and displayName from the tool result only. Do not reveal email addresses, credentials, or fabricate a match."
             },
             {
               "description": "Setup: the reviewer account has an accessible server with at least one readable channel. Call list_servers({}), choose a returned server id, call list_channels({serverId}), then call read_channel({channelId}) using a returned channel id.",
