@@ -1,9 +1,15 @@
 # WorkOS AuthKit
 
-WorkOS is an optional web sign-in provider for SYMDash. AuthKit authenticates
-the browser session; SYMDash then verifies the WorkOS access token and creates
-a normal Convex Auth session. This preserves existing SYMDash user IDs and
-workspace data, along with password and Google sign-in and native app flows.
+WorkOS AuthKit is the single browser sign-in and account-creation flow for
+SYMDash. Its hosted UI handles the configured email, social, SSO, verification,
+and recovery methods. The browser does not offer a parallel Convex password
+form.
+
+After AuthKit verifies a user, SYMDash verifies the WorkOS access token and
+creates a normal Convex Auth session. That keeps the existing Convex user IDs,
+workspace data, and permission checks intact. Native desktop and iOS clients
+still use their existing Convex Auth flow; they share the same Convex user and
+authorization model while a native AuthKit flow is handled separately.
 
 ## WorkOS application settings
 
@@ -35,9 +41,9 @@ production WorkOS credentials in both the production Convex deployment and
 Vercel. Set `WORKOS_COOKIE_PASSWORD` and `NEXT_PUBLIC_WORKOS_REDIRECT_URI` in
 Vercel too. Never use a production Convex deployment for local credentials.
 
-The WorkOS button appears on the web sign-in and sign-up screens only when all
-four Next.js variables are present. Native desktop and iOS sign-in continue to
-use the existing Convex Auth providers.
+Browser sign-in fails closed if the required WorkOS variables are missing; it
+does not fall back to a second credential form. Native desktop and iOS sign-in
+continue to use the existing Convex Auth providers.
 
 ## Account linking and access
 
@@ -51,3 +57,11 @@ the WorkOS-to-SYMDash ID mapping; public profiles do not expose the WorkOS ID.
 WorkOS sign-out ends both the Convex Auth session and the AuthKit session. The
 WorkOS sign-out redirect URI must be registered for the dashboard redirect to
 complete.
+
+## Email delivery
+
+The legacy Convex password flow used by native clients sends verification and
+reset codes through `RESEND_API_KEY`. Resend's testing mode only delivers to a
+verified test address; production delivery requires a verified sending domain
+and a matching `INVITE_FROM_EMAIL`. Browser sign-up and recovery use AuthKit's
+hosted flow instead.

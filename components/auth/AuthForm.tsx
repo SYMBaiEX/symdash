@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   useAuthActions,
@@ -48,6 +48,22 @@ function errorMessage(error: unknown): string {
 export type AuthMode = "signin" | "signup";
 type AuthView = AuthMode | "verify" | "forgot" | "reset";
 
+function subscribeToNativeShell(_onStoreChange: () => void) {
+  return () => {};
+}
+
+function getNativeShellSnapshot() {
+  return (
+    typeof window !== "undefined" &&
+    (window.symdashDesktop?.isDesktop === true ||
+      window.symdashIOS?.isIOS === true)
+  );
+}
+
+function getNativeShellServerSnapshot() {
+  return false;
+}
+
 const inputCls =
   "w-full rounded-xl border border-white/10 bg-white/[0.04] px-3.5 py-2.5 text-sm text-foreground placeholder:text-muted-foreground/50 transition-colors focus-visible:border-primary/50 focus-visible:bg-white/[0.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 disabled:cursor-not-allowed disabled:opacity-60";
 const labelCls = "mb-1.5 block text-xs font-medium text-muted-foreground";
@@ -80,14 +96,11 @@ export function AuthForm({
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [isNativeShell, setIsNativeShell] = useState(false);
-
-  useEffect(() => {
-    setIsNativeShell(
-      window.symdashDesktop?.isDesktop === true ||
-        window.symdashIOS?.isIOS === true,
-    );
-  }, []);
+  const isNativeShell = useSyncExternalStore(
+    subscribeToNativeShell,
+    getNativeShellSnapshot,
+    getNativeShellServerSnapshot,
+  );
 
   useEffect(() => {
     if (!isLoading && isAuthenticated) router.replace(redirectTo);
@@ -259,6 +272,52 @@ export function AuthForm({
             <div className="flex items-center justify-center py-8">
               <Loader2 className="size-6 animate-spin text-primary" />
             </div>
+          ) : !isNativeShell ? (
+            workosEnabled ? (
+              <div className="space-y-5">
+                {isSignUp && signupStatus === undefined ? (
+                  <div className="flex items-center justify-center py-8">
+                    <Loader2 className="size-6 animate-spin text-primary" />
+                  </div>
+                ) : isSignUp && signupsLocked ? (
+                  <InfoNote icon={Lock}>
+                    New accounts require an invite. If you already have a
+                    SYMDash account, sign in with its verified email.
+                  </InfoNote>
+                ) : (
+                  <>
+                    <p className="text-center text-sm leading-relaxed text-muted-foreground">
+                      Sign in or create your account through SYMDash’s secure
+                      account flow.
+                    </p>
+                    <Button
+                      type="button"
+                      className="w-full rounded-xl tactile"
+                      onClick={handleWorkOS}
+                      disabled={pending}
+                    >
+                      {isSignUp ? "Create your SYMDash account" : "Continue to SYMDash"}
+                    </Button>
+                  </>
+                )}
+
+                <p className="text-center text-xs text-muted-foreground">
+                  {isSignUp ? "Already have an account?" : "New to SYMDash?"}{" "}
+                  <button
+                    type="button"
+                    onClick={() => changeView(isSignUp ? "signin" : "signup")}
+                    className="font-medium text-primary hover:underline"
+                  >
+                    {isSignUp ? "Sign in" : "Create an account"}
+                  </button>
+                </p>
+              </div>
+            ) : (
+              <InfoNote icon={Lock}>
+                SYMDash sign-in is unavailable on this deployment. Please
+                contact support.
+              </InfoNote>
+            )
           ) : view === "verify" ? (
             <form onSubmit={handleVerification} className="space-y-4">
               <InfoNote icon={Mail}>
@@ -470,7 +529,9 @@ export function AuthForm({
         </div>
 
         <p className="mt-6 text-center text-xs tracking-wide text-muted-foreground/40">
-          Secure sign-in with SYMDash and WorkOS
+          {isNativeShell
+            ? "Secure sign-in with SYMDash"
+            : "One secure SYMDash account"}
         </p>
       </motion.div>
     </main>
