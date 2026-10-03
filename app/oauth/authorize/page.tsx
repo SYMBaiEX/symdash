@@ -1,4 +1,4 @@
-import { MCP_READ_SCOPE, MCP_WRITE_SCOPE, getMcpIssuer, getMcpResource, isAllowedChatGPTClientId, isAllowedChatGPTRedirectUri, parseScopes, validateChatGPTClient } from "@/lib/mcp/oauth";
+import { MCP_READ_SCOPE, MCP_WRITE_SCOPE, getMcpIssuer, getMcpResource, isAllowedOpenAIClientId, isAllowedOpenAIRedirectUri, isAllowedOpenAIOAuthPair, parseScopes, validateOpenAIClient } from "@/lib/mcp/oauth";
 import { McpOAuthConsent } from "@/components/auth/McpOAuthConsent";
 
 export const metadata = {
@@ -29,8 +29,9 @@ export default async function OAuthAuthorizePage({
   };
   let scopes: string[] = [];
   let valid =
-    isAllowedChatGPTClientId(request.clientId) &&
-    isAllowedChatGPTRedirectUri(request.redirectUri) &&
+    isAllowedOpenAIClientId(request.clientId) &&
+    isAllowedOpenAIRedirectUri(request.redirectUri) &&
+    isAllowedOpenAIOAuthPair(request.clientId, request.redirectUri) &&
     request.resource === getMcpResource() &&
     request.state.length > 0 &&
     request.state.length <= 512 &&
@@ -41,7 +42,7 @@ export default async function OAuthAuthorizePage({
   } catch {
     valid = false;
   }
-  if (valid) valid = await validateChatGPTClient(request.clientId, request.redirectUri);
+  if (valid) valid = await validateOpenAIClient(request.clientId, request.redirectUri);
 
   if (!valid) {
     return (
@@ -49,7 +50,7 @@ export default async function OAuthAuthorizePage({
         <section className="w-full rounded-3xl border border-border/70 bg-card/80 p-7 shadow-2xl">
           <p className="text-xs font-semibold uppercase tracking-[0.18em] text-primary">SYMDash connection</p>
           <h1 className="mt-3 font-heading text-2xl font-semibold">This connection request can’t be verified</h1>
-          <p className="mt-3 text-sm leading-6 text-muted-foreground">Return to ChatGPT and start the connection again. SYMDash only accepts the published ChatGPT OAuth client and its registered callback.</p>
+          <p className="mt-3 text-sm leading-6 text-muted-foreground">Return to ChatGPT or Codex and start the connection again. SYMDash only accepts OpenAI-published OAuth clients and their registered callbacks.</p>
         </section>
       </main>
     );

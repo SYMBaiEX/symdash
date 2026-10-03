@@ -3,18 +3,21 @@ import assert from "node:assert/strict";
 import {
   authorizationErrorRedirect,
   getMcpIssuer,
-  isAllowedChatGPTClientId,
-  isAllowedChatGPTRedirectUri,
+  isAllowedOpenAIClientId,
+  isAllowedOpenAIRedirectUri,
+  isAllowedOpenAIOAuthPair,
   parseScopes,
   randomToken,
   sha256Base64Url,
-  validateChatGPTClient,
+  validateOpenAIClient,
   verifyPkce,
 } from "../lib/mcp/oauth";
 import { MCP_READ_SCOPE, MCP_WRITE_SCOPE } from "../lib/mcp/scopes";
 
 const CLIENT_ID = "https://chatgpt.com/oauth/client.json";
 const REDIRECT_URI = "https://chatgpt.com/connector_platform_oauth_redirect";
+const CODEX_CLIENT_ID = "https://chatgpt.com/oauth/codex/client.json";
+const CODEX_REDIRECT_URI = "http://127.0.0.1:49934/callback";
 
 describe("SYMDash MCP OAuth contract", () => {
   it("generates opaque tokens and validates PKCE S256", async () => {
@@ -57,13 +60,34 @@ describe("SYMDash MCP OAuth contract", () => {
     }
   });
 
-  it("allows only ChatGPT's stable client document and callback", () => {
-    assert.equal(isAllowedChatGPTClientId(CLIENT_ID), true);
-    assert.equal(isAllowedChatGPTClientId("https://chatgpt.com.evil.example/oauth/client.json"), false);
-    assert.equal(isAllowedChatGPTClientId("https://chatgpt.com/oauth/client.json?next=https://evil.example"), false);
-    assert.equal(isAllowedChatGPTRedirectUri(REDIRECT_URI), true);
-    assert.equal(isAllowedChatGPTRedirectUri("https://chatgpt.com.evil.example/connector_platform_oauth_redirect"), false);
-    assert.equal(isAllowedChatGPTRedirectUri(`${REDIRECT_URI}?next=https://evil.example`), false);
+  it("allows only published ChatGPT and Codex client documents with matching callback shapes", () => {
+    assert.equal(isAllowedOpenAIClientId(CLIENT_ID), true);
+    assert.equal(isAllowedOpenAIClientId(CODEX_CLIENT_ID), true);
+    assert.equal(isAllowedOpenAIClientId("https://chatgpt.com.evil.example/oauth/client.json"), false);
+    assert.equal(isAllowedOpenAIClientId("https://chatgpt.com/oauth/client.json?next=https://evil.example"), false);
+    assert.equal(isAllowedOpenAIRedirectUri(REDIRECT_URI), true);
+    assert.equal(isAllowedOpenAIRedirectUri(CODEX_REDIRECT_URI), true);
+    assert.equal(isAllowedOpenAIRedirectUri("https://chatgpt.com.evil.example/connector_platform_oauth_redirect"), false);
+    assert.equal(isAllowedOpenAIRedirectUri(`${REDIRECT_URI}?next=https://evil.example`), false);
+    assert.equal(isAllowedOpenAIRedirectUri("http://127.0.0.1:80/callback"), false);
+    assert.equal(isAllowedOpenAIRedirectUri("http://127.0.0.1:49934/callback?next=https://evil.example"), false);
+    assert.equal(isAllowedOpenAIOAuthPair(CODEX_CLIENT_ID, CODEX_REDIRECT_URI), true);
+    assert.equal(isAllowedOpenAIOAuthPair(CODEX_CLIENT_ID, "http://127.0.0.1:49934/callback/other"), false);
+    assert.equal(
+      isAllowedOpenAIOAuthPair(
+        "https://chatgpt.com/oauth/codex/abc123/client.json",
+        "http://127.0.0.1:49934/callback/abc123",
+      ),
+      true,
+    );
+    assert.equal(
+      isAllowedOpenAIOAuthPair(
+        "https://chatgpt.com/oauth/codex/abc123/client.json",
+        "http://127.0.0.1:49934/callback/def456",
+      ),
+      false,
+    );
+    assert.equal(isAllowedOpenAIOAuthPair(CLIENT_ID, CODEX_REDIRECT_URI), false);
   });
 
   it("validates the published client document against its registered callback", async () => {
@@ -76,10 +100,21 @@ describe("SYMDash MCP OAuth contract", () => {
         token_endpoint_auth_methods_supported: authMethods,
       });
     try {
-      assert.equal(await validateChatGPTClient(CLIENT_ID, REDIRECT_URI), true);
-      assert.equal(await validateChatGPTClient(CLIENT_ID, "https://attacker.example/callback"), false);
+      assert.equal(await validateOpenAIClient(CLIENT_ID, REDIRECT_URI), true);
+      assert.equal(await validateOpenAIClient(CLIENT_ID, "https://attacker.example/callback"), false);
       authMethods = ["private_key_jwt"];
-      assert.equal(await validateChatGPTClient(CLIENT_ID, REDIRECT_URI), false);
+      assert.equal(await validateOpenAIClient(CLIENT_ID, REDIRECT_URI), false);
+      globalThis.fetch = async () =>
+        Response.json({
+          client_id: CODEX_CLIENT_ID,
+          redirect_uris: ["http://127.0.0.1/callback"],
+          token_endpoint_auth_method: "none",
+        });
+      assert.equal(await validateOpenAIClient(CODEX_CLIENT_ID, CODEX_REDIRECT_URI), true);
+      assert.equal(
+        await validateOpenAIClient(CODEX_CLIENT_ID, "http://127.0.0.1:49934/callback/other"),
+        false,
+      );
     } finally {
       globalThis.fetch = originalFetch;
     }

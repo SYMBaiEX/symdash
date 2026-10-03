@@ -1,6 +1,6 @@
 import { ConvexHttpClient } from "convex/browser";
 import { api } from "@/convex/_generated/api";
-import { getMcpResource, isAllowedChatGPTClientId } from "@/lib/mcp/oauth";
+import { getMcpResource, isAllowedOpenAIClientId } from "@/lib/mcp/oauth";
 import { readOAuthForm } from "@/lib/mcp/http";
 
 export const dynamic = "force-dynamic";
@@ -34,7 +34,7 @@ export async function POST(request: Request) {
   const clientId = String(form.get("client_id") ?? "");
   const resource = String(form.get("resource") ?? "");
   if (form.has("client_secret") || form.has("client_assertion")) return oauthError("invalid_client", 401);
-  if (!isAllowedChatGPTClientId(clientId)) return oauthError("invalid_client", 401);
+  if (!isAllowedOpenAIClientId(clientId)) return oauthError("invalid_client", 401);
   if (resource !== getMcpResource()) return oauthError("invalid_target");
 
   try {

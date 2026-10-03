@@ -33,12 +33,16 @@ The authorization server publishes:
 - `/.well-known/jwks.json`
 
 It accepts ChatGPT's published stable Client ID Metadata Document and callback,
-as well as ChatGPT's callback-specific client and redirect URI pair. The server
-fetches the HTTPS client metadata from `chatgpt.com`, disallows redirects, and
-requires its published callback to match the request. Callback-specific IDs
-must match between the client and redirect URI. The authorization request uses
-OAuth 2.1 authorization code with PKCE S256 and the exact site origin as
-`resource`. Authorization codes expire in ten minutes and are single-use.
+as well as ChatGPT's callback-specific client and redirect URI pair. It also
+accepts Codex's stable and callback-specific client documents with loopback
+redirects. For Codex, it verifies the registered loopback host and callback
+path, binds callback IDs when present, and allows the ephemeral port selected
+by Codex when its published client document lists the same URI without a port.
+The server fetches the HTTPS client metadata from `chatgpt.com`, disallows
+redirects, and requires its published callback to match the request. The
+authorization request uses OAuth 2.1 authorization code with PKCE S256 and the
+exact site origin as `resource`. Authorization codes expire in ten minutes and
+are single-use.
 Access tokens expire after one hour. Refresh tokens rotate on use and expire
 after 30 days; reuse of a rotated refresh token revokes the connection. Token
 values are stored in Convex as SHA-256 hashes.

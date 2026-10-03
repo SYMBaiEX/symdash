@@ -2,10 +2,10 @@ import {
   authorizationErrorRedirect,
   getMcpIssuer,
   getMcpResource,
-  isAllowedChatGPTClientId,
-  isAllowedChatGPTRedirectUri,
+  isAllowedOpenAIClientId,
+  isAllowedOpenAIRedirectUri,
   parseScopes,
-  validateChatGPTClient,
+  validateOpenAIClient,
 } from "@/lib/mcp/oauth";
 
 export const dynamic = "force-dynamic";
@@ -23,9 +23,9 @@ export async function GET(request: Request) {
   const safeState = state && state.length <= 512 ? state : null;
 
   if (
-    !isAllowedChatGPTClientId(clientId) ||
-    !isAllowedChatGPTRedirectUri(redirectUri) ||
-    !(await validateChatGPTClient(clientId, redirectUri))
+    !isAllowedOpenAIClientId(clientId) ||
+    !isAllowedOpenAIRedirectUri(redirectUri) ||
+    !(await validateOpenAIClient(clientId, redirectUri))
   ) {
     return badRequest("Unsupported OAuth client or redirect URI.");
   }

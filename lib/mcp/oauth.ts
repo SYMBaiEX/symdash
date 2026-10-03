@@ -61,7 +61,7 @@ export function getMcpResource(): string {
   return getMcpIssuer();
 }
 
-export function isAllowedChatGPTRedirectUri(raw: string): boolean {
+function isAllowedChatGPTRedirectUri(raw: string): boolean {
   try {
     const url = new URL(raw);
     return (
@@ -79,7 +79,7 @@ export function isAllowedChatGPTRedirectUri(raw: string): boolean {
   }
 }
 
-export function isAllowedChatGPTClientId(raw: string): boolean {
+function isAllowedChatGPTClientId(raw: string): boolean {
   try {
     const url = new URL(raw);
     if (url.origin !== "https://chatgpt.com" || url.href !== raw || url.username || url.password) return false;
@@ -93,34 +93,120 @@ export function isAllowedChatGPTClientId(raw: string): boolean {
   }
 }
 
-/** Accept only ChatGPT's stable URI pair or a callback-ID-matched URI pair. */
-export function isAllowedChatGPTOAuthPair(
+function isAllowedCodexClientId(raw: string): boolean {
+  try {
+    const url = new URL(raw);
+    return (
+      url.origin === "https://chatgpt.com" &&
+      url.href === raw &&
+      !url.search &&
+      !url.hash &&
+      !url.username &&
+      !url.password &&
+      (url.pathname === "/oauth/codex/client.json" ||
+        /^\/oauth\/codex\/[A-Za-z0-9_-]{1,128}\/client\.json$/.test(url.pathname))
+    );
+  } catch {
+    return false;
+  }
+}
+
+export function isAllowedOpenAIClientId(raw: string): boolean {
+  return isAllowedChatGPTClientId(raw) || isAllowedCodexClientId(raw);
+}
+
+function isAllowedCodexLoopbackRedirect(raw: string): boolean {
+  try {
+    const url = new URL(raw);
+    const isLoopback = url.hostname === "127.0.0.1" || url.hostname === "localhost";
+    const hasAllowedPort = !url.port || (Number(url.port) >= 1024 && Number(url.port) <= 65535);
+    return (
+      url.protocol === "http:" &&
+      isLoopback &&
+      hasAllowedPort &&
+      url.href === raw &&
+      !url.search &&
+      !url.hash &&
+      !url.username &&
+      !url.password &&
+      /^\/callback(?:\/[A-Za-z0-9_-]{1,128})?$/.test(url.pathname)
+    );
+  } catch {
+    return false;
+  }
+}
+
+export function isAllowedOpenAIRedirectUri(raw: string): boolean {
+  return isAllowedChatGPTRedirectUri(raw) || isAllowedCodexLoopbackRedirect(raw);
+}
+
+/** Accept ChatGPT's stable/callback-specific pair or Codex's shared/ID-matched loopback pair. */
+export function isAllowedOpenAIOAuthPair(
   clientId: string,
   redirectUri: string,
 ): boolean {
-  if (!isAllowedChatGPTClientId(clientId) || !isAllowedChatGPTRedirectUri(redirectUri)) {
+  if (!isAllowedOpenAIClientId(clientId) || !isAllowedOpenAIRedirectUri(redirectUri)) {
     return false;
   }
 
   const clientPath = new URL(clientId).pathname;
   const redirectPath = new URL(redirectUri).pathname;
+
+  if (clientPath.startsWith("/oauth/codex/")) {
+    if (clientPath === "/oauth/codex/client.json") {
+      return redirectPath === "/callback";
+    }
+    const clientCallbackId = clientPath.match(/^\/oauth\/codex\/([A-Za-z0-9_-]{1,128})\/client\.json$/)?.[1];
+    const redirectCallbackId = redirectPath.match(/^\/callback\/([A-Za-z0-9_-]{1,128})$/)?.[1];
+    return Boolean(clientCallbackId && redirectCallbackId && clientCallbackId === redirectCallbackId);
+  }
+
+  if (redirectPath.startsWith("/callback")) return false;
   if (
     clientPath === "/oauth/client.json" &&
     redirectPath === "/connector_platform_oauth_redirect"
   ) {
     return true;
   }
-
   const clientCallbackId = clientPath.match(/^\/oauth\/([A-Za-z0-9_-]{1,128})\/client\.json$/)?.[1];
   const redirectCallbackId = redirectPath.match(/^\/connector\/oauth\/([A-Za-z0-9_-]{1,128})$/)?.[1];
   return Boolean(clientCallbackId && redirectCallbackId && clientCallbackId === redirectCallbackId);
 }
 
-export async function validateChatGPTClient(
+function codexRedirectMatchesRegisteredUri(requestedRaw: string, registeredRaw: string): boolean {
+  try {
+    const requested = new URL(requestedRaw);
+    const registered = new URL(registeredRaw);
+    if (
+      requested.protocol !== "http:" ||
+      registered.protocol !== "http:" ||
+      !["127.0.0.1", "localhost"].includes(requested.hostname) ||
+      requested.hostname !== registered.hostname ||
+      requested.pathname !== registered.pathname ||
+      requested.search || requested.hash || requested.username || requested.password ||
+      registered.search || registered.hash || registered.username || registered.password
+    ) {
+      return false;
+    }
+    // Native loopback clients bind an ephemeral port at login; CIMD documents the same URI without it.
+    return !registered.port || requested.port === registered.port;
+  } catch {
+    return false;
+  }
+}
+
+function registeredRedirectMatches(clientId: string, requested: string, registered: string): boolean {
+  if (clientId.includes("/oauth/codex/")) {
+    return codexRedirectMatchesRegisteredUri(requested, registered);
+  }
+  return requested === registered;
+}
+
+export async function validateOpenAIClient(
   clientId: string,
   redirectUri: string,
 ): Promise<boolean> {
-  if (!isAllowedChatGPTOAuthPair(clientId, redirectUri)) {
+  if (!isAllowedOpenAIOAuthPair(clientId, redirectUri)) {
     return false;
   }
   try {
@@ -141,9 +227,14 @@ export async function validateChatGPTClient(
     return (
       doc.client_id === clientId &&
       Array.isArray(doc.redirect_uris) &&
-      doc.redirect_uris.includes(redirectUri) &&
-      Array.isArray(doc.token_endpoint_auth_methods_supported) &&
-      doc.token_endpoint_auth_methods_supported.includes("none")
+      doc.redirect_uris.some(
+        (registered) =>
+          typeof registered === "string" &&
+          registeredRedirectMatches(clientId, redirectUri, registered),
+      ) &&
+      (Array.isArray(doc.token_endpoint_auth_methods_supported)
+        ? doc.token_endpoint_auth_methods_supported.includes("none")
+        : doc.token_endpoint_auth_method === "none")
     );
   } catch {
     return false;

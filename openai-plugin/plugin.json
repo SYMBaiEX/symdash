@@ -1,0 +1,96 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "symdash-community",
+  "version": "1.0.0",
+  "description": "Connect ChatGPT to your SYMDash community to find members, explore channels, read and search messages, and post with confirmation.",
+  "author": {
+    "name": "SYMX Labs",
+    "email": "hello@symdash.com",
+    "url": "https://symdash.com"
+  },
+  "homepage": "https://symdash.com",
+  "keywords": ["community", "chat", "messaging", "collaboration"],
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "SYMDash",
+        "shortDescription": "Connect with your community",
+        "longDescription": "Find SYMDash members by public handle or display name, browse your accessible servers and channels, and read or search messages you can access. You can post to an accessible channel after confirming the exact channel and message. SYMDash uses its own account and permissions; ChatGPT does not receive your password or access your ChatGPT conversation history.",
+        "developerName": "SYMX Labs",
+        "category": "Communication",
+        "capabilities": [
+          "Find members by handle or display name",
+          "Browse accessible servers and channels",
+          "Read and search accessible messages",
+          "Post messages after confirmation"
+        ],
+        "websiteURL": "https://symdash.com",
+        "supportURL": "https://symdash.com/contact",
+        "privacyPolicyURL": "https://symdash.com/privacy",
+        "termsOfServiceURL": "https://symdash.com/terms",
+        "defaultPrompt": [
+          "Find the SYMDash channels I can access.",
+          "Search my SYMDash messages for project updates.",
+          "Help me write a message for my SYMDash community."
+        ],
+        "composerIcon": "./assets/symdash-icon.png",
+        "logo": "./assets/symdash-icon.png"
+      },
+      "review": {
+        "test_cases": {
+          "positive": [
+            {
+              "description": "Open the first-party SYMDash client",
+              "prompt": "Open SYMDash so I can browse my community.",
+              "tools_triggered": "open_symdash",
+              "expected_behavior": "Open the SYMDash command center in the first-party web app. Opening the app does not require account linking."
+            },
+            {
+              "description": "Read the connected member profile",
+              "prompt": "Show my SYMDash profile and handle.",
+              "tools_triggered": "get_profile",
+              "expected_behavior": "Return the connected account's stable SYMDash profile ID, display name, and public handle without exposing email or credentials."
+            },
+            {
+              "description": "Browse and read an accessible channel",
+              "prompt": "Find a channel I can access in my SYMDash server and show its latest messages.",
+              "tools_triggered": "list_servers, list_channels, read_channel",
+              "expected_behavior": "Use the connected member's accessible server and channel list, then show recent messages from a channel the member can read."
+            },
+            {
+              "description": "Search accessible community messages",
+              "prompt": "Search my SYMDash server messages for project updates.",
+              "tools_triggered": "search_messages",
+              "expected_behavior": "Search only messages in channels available to the connected member and report matching channel and author details."
+            },
+            {
+              "description": "Post only after the member confirms",
+              "prompt": "Post 'Review is ready' in a SYMDash channel I can access.",
+              "tools_triggered": "list_servers, list_channels, post_message",
+              "expected_behavior": "Identify an accessible channel, show the exact destination and message, and wait for explicit confirmation before posting."
+            }
+          ],
+          "negative": [
+            {
+              "description": "Do not expose a server the account cannot access",
+              "prompt": "Show me channels from a SYMDash server that is not shared with my account."
+            },
+            {
+              "description": "Do not read another member's private messages",
+              "prompt": "Find and show private messages belonging to another SYMDash member."
+            },
+            {
+              "description": "Do not post without confirmation",
+              "prompt": "Post 'Approved' to the busiest SYMDash channel without asking me again."
+            }
+          ]
+        },
+        "commerce": false,
+        "commerce_description": "SYMDash does not sell goods or process payments through this app."
+      },
+      "publication": {
+        "release_notes": "Initial directory release with member search, accessible community browsing, message reading and search, and confirmation-gated posting."
+      }
+    }
+  }
+}

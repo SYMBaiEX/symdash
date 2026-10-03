@@ -1,0 +1,40 @@
+# OpenAI Directory Submission
+
+The uploadable package source is in [`openai-plugin/`](../openai-plugin/). It
+declares the production MCP endpoint at `https://symdash.com/api/mcp`, the
+public listing links, branded icon, and the required five positive and three
+negative review cases.
+
+## Prepare and upload
+
+From the repository root, create a ZIP whose root contains `plugin.json`,
+`mcp.json`, and `assets/symdash-icon.png`, then upload it through the OpenAI
+Platform Plugins page. Submit the MCP endpoint directly through the portal's
+MCP setup, rather than creating a skills-only package.
+
+## Before review
+
+The review portal also requires a successful production tool scan, a domain
+verification challenge, a demo recording URL, reviewer-ready access for the
+OAuth flow, and completion of the developer identity and policy checks. The
+challenge endpoint is ready at
+`https://symdash.com/.well-known/openai-apps-challenge`; set
+`OPENAI_APPS_CHALLENGE` in Vercel to the exact token displayed by the portal,
+then redeploy and verify the domain there.
+
+Do not place reviewer credentials in the ZIP. Enter them in the portal's
+secure review-details form. Use a dedicated account and sample workspace data,
+not a personal SYMDash account or real community content.
+
+## Tool annotation explanations
+
+Use these explanations for the portal's annotation review:
+
+| Tools | Read-only | Destructive | Open-world |
+| --- | --- | --- | --- |
+| `open_symdash`, `get_profile`, `search_members`, `list_servers`, `list_channels`, `read_channel`, `search_messages` | Yes. These return the app URL or read/search data already available to the connected member. | No. They do not modify SYMDash data. | No. They use the SYMDash service only and do not access unrelated external systems. |
+| `post_message` | No. It creates a community message. | Yes. A post is visible to channel members and may be copied before it can be removed; ChatGPT must show the destination and exact text and wait for confirmation. | No. It writes only to SYMDash and still enforces the account's channel permissions. |
+
+The package intentionally does not invent a demo video URL or reviewer
+credentials. Add those after they exist, then upload a new package version
+before submitting for review.

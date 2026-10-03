@@ -27,7 +27,9 @@ function allowedClient(clientId: string): boolean {
       !url.search &&
       !url.hash &&
       (url.pathname === "/oauth/client.json" ||
-        /^\/oauth\/[A-Za-z0-9_-]{1,128}\/client\.json$/.test(url.pathname))
+        /^\/oauth\/[A-Za-z0-9_-]{1,128}\/client\.json$/.test(url.pathname) ||
+        url.pathname === "/oauth/codex/client.json" ||
+        /^\/oauth\/codex\/[A-Za-z0-9_-]{1,128}\/client\.json$/.test(url.pathname))
     );
   } catch {
     return false;
@@ -37,7 +39,7 @@ function allowedClient(clientId: string): boolean {
 function allowedRedirect(redirectUri: string): boolean {
   try {
     const url = new URL(redirectUri);
-    return (
+    const isChatGPTRedirect =
       url.origin === "https://chatgpt.com" &&
       url.href === redirectUri &&
       !url.username &&
@@ -45,8 +47,18 @@ function allowedRedirect(redirectUri: string): boolean {
       !url.search &&
       !url.hash &&
       (url.pathname === "/connector_platform_oauth_redirect" ||
-        /^\/connector\/oauth\/[A-Za-z0-9_-]{1,128}$/.test(url.pathname))
-    );
+        /^\/connector\/oauth\/[A-Za-z0-9_-]{1,128}$/.test(url.pathname));
+    const isCodexLoopback =
+      url.protocol === "http:" &&
+      ["127.0.0.1", "localhost"].includes(url.hostname) &&
+      (!url.port || (Number(url.port) >= 1024 && Number(url.port) <= 65535)) &&
+      url.href === redirectUri &&
+      !url.username &&
+      !url.password &&
+      !url.search &&
+      !url.hash &&
+      /^\/callback(?:\/[A-Za-z0-9_-]{1,128})?$/.test(url.pathname);
+    return isChatGPTRedirect || isCodexLoopback;
   } catch {
     return false;
   }
@@ -56,6 +68,14 @@ function allowedOAuthPair(clientId: string, redirectUri: string): boolean {
   if (!allowedClient(clientId) || !allowedRedirect(redirectUri)) return false;
   const clientPath = new URL(clientId).pathname;
   const redirectPath = new URL(redirectUri).pathname;
+  if (clientPath.startsWith("/oauth/codex/")) {
+    if (new URL(redirectUri).protocol !== "http:") return false;
+    if (clientPath === "/oauth/codex/client.json") return redirectPath === "/callback";
+    const clientCallbackId = clientPath.match(/^\/oauth\/codex\/([A-Za-z0-9_-]{1,128})\/client\.json$/)?.[1];
+    const redirectCallbackId = redirectPath.match(/^\/callback\/([A-Za-z0-9_-]{1,128})$/)?.[1];
+    return Boolean(clientCallbackId && redirectCallbackId && clientCallbackId === redirectCallbackId);
+  }
+  if (redirectPath.startsWith("/callback")) return false;
   if (
     clientPath === "/oauth/client.json" &&
     redirectPath === "/connector_platform_oauth_redirect"
