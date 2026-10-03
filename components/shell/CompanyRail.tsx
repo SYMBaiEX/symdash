@@ -4,7 +4,7 @@ import { useTransition } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useQuery } from "convex/react";
-import { useAuthActions } from "@convex-dev/auth/react";
+import { useSymdashSignOut } from "@/components/auth/useSymdashSignOut";
 import { api } from "@/convex/_generated/api";
 import * as Lucide from "lucide-react";
 
@@ -165,7 +165,7 @@ function RailItem({
 }
 
 export function CompanyRail() {
-  const { signOut } = useAuthActions();
+  const signOut = useSymdashSignOut();
   const pathname = usePathname() ?? "";
   const router = useRouter();
   const [_isPending, startTransition] = useTransition();

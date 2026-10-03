@@ -7,6 +7,7 @@ import { ThemeProvider } from "next-themes";
 import { MotionConfig } from "motion/react";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { Toaster } from "@/components/ui/sonner";
+import { WorkOSProvider } from "@/components/auth/WorkOSProvider";
 import { ServiceWorkerRegistrar } from "@/components/pwa/ServiceWorkerRegistrar";
 import { AccessibilityApplier } from "@/components/AccessibilityApplier";
 import { InstallPrompt } from "@/components/pwa/InstallPrompt";
@@ -18,9 +19,16 @@ import { SPRING_SETTLE } from "@/lib/motion";
 
 const convex = new ConvexReactClient(process.env.NEXT_PUBLIC_CONVEX_URL!);
 
-export function Providers({ children }: { children: React.ReactNode }) {
+export function Providers({
+  children,
+  workosEnabled,
+}: {
+  children: React.ReactNode;
+  workosEnabled: boolean;
+}) {
   return (
     <ConvexAuthNextjsProvider client={convex}>
+      <WorkOSProvider enabled={workosEnabled}>
       {/* Theme: dark-first STARLIGHT; the Appearance setting (System/Dark/Light)
           drives next-themes, which swaps the `dark` class on <html>. */}
       <ThemeProvider
@@ -62,6 +70,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
         <InstallPrompt />
       </MotionConfig>
       </ThemeProvider>
+      </WorkOSProvider>
     </ConvexAuthNextjsProvider>
   );
 }

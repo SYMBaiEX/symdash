@@ -1,9 +1,13 @@
 import { convexAuth } from "@convex-dev/auth/server";
 import { Password } from "@convex-dev/auth/providers/Password";
 import { Anonymous } from "@convex-dev/auth/providers/Anonymous";
+import { ConvexCredentials } from "@convex-dev/auth/providers/ConvexCredentials";
 import Google from "@auth/core/providers/google";
+import { createRemoteJWKSet, jwtVerify } from "jose";
+import type { GenericActionCtxWithAuthConfig } from "@convex-dev/auth/server";
 import type { GenericDatabaseReader } from "convex/server";
 import type { DataModel } from "./_generated/dataModel";
+import { internal } from "./_generated/api";
 import { APP_CONFIG_KEY, SEED_ADMIN_EMAIL } from "./lib/access";
 import {
   SYMDashPasswordResetCode,
@@ -14,6 +18,109 @@ const googleConfigured = Boolean(
   process.env.AUTH_GOOGLE_ID && process.env.AUTH_GOOGLE_SECRET,
 );
 const guestEnabled = process.env.ENABLE_GUEST_AUTH === "true";
+
+async function resolveWorkOSUser(
+  accessToken: string,
+  ctx: GenericActionCtxWithAuthConfig<DataModel>,
+) {
+  const clientId = process.env.WORKOS_CLIENT_ID;
+  const apiKey = process.env.WORKOS_API_KEY;
+  if (!clientId || !apiKey) {
+    throw new Error("WorkOS sign-in is not configured on the Convex deployment");
+  }
+
+  const jwks = createRemoteJWKSet(
+    new URL(`https://api.workos.com/sso/jwks/${encodeURIComponent(clientId)}`),
+  );
+  let payload;
+  try {
+    ({ payload } = await jwtVerify(accessToken, jwks));
+  } catch {
+    throw new Error("WorkOS session could not be verified");
+  }
+
+  const userId = payload.sub;
+  const issuer = payload.iss;
+  const audience = Array.isArray(payload.aud)
+    ? payload.aud
+    : typeof payload.aud === "string"
+      ? [payload.aud]
+      : [];
+  const clientIdClaim = payload.client_id;
+  const validIssuer =
+    issuer === "https://api.workos.com" ||
+    issuer === "https://api.workos.com/" ||
+    issuer === `https://api.workos.com/user_management/${clientId}`;
+
+  if (
+    typeof userId !== "string" ||
+    !userId.startsWith("user_") ||
+    !validIssuer ||
+    !audience.includes(clientId) ||
+    (typeof clientIdClaim === "string" && clientIdClaim !== clientId) ||
+    payload.act !== undefined
+  ) {
+    throw new Error("WorkOS session is not valid for this application");
+  }
+
+  let userResponse: Response;
+  try {
+    userResponse = await fetch(
+      `https://api.workos.com/user_management/users/${encodeURIComponent(userId)}`,
+      {
+        headers: { Authorization: `Bearer ${apiKey}` },
+        redirect: "error",
+      },
+    );
+  } catch {
+    throw new Error("WorkOS could not confirm this account");
+  }
+  if (!userResponse.ok) {
+    throw new Error("WorkOS could not confirm this account");
+  }
+
+  const responseBody: unknown = await userResponse.json();
+  if (!responseBody || typeof responseBody !== "object") {
+    throw new Error("WorkOS returned an invalid account profile");
+  }
+  const profile = responseBody as Record<string, unknown>;
+  const email = profile.email;
+  if (
+    profile.id !== userId ||
+    profile.email_verified !== true ||
+    typeof email !== "string" ||
+    !email.includes("@")
+  ) {
+    throw new Error("Verify your WorkOS email before signing in to SYMDash");
+  }
+
+  const firstName =
+    typeof profile.first_name === "string" ? profile.first_name.trim() : "";
+  const lastName =
+    typeof profile.last_name === "string" ? profile.last_name.trim() : "";
+  const name =
+    (typeof profile.name === "string" && profile.name.trim()) ||
+    [firstName, lastName].filter(Boolean).join(" ") ||
+    undefined;
+
+  return await ctx.runMutation(internal.workosAuth.resolveUser, {
+    workosUserId: userId,
+    email,
+    ...(name ? { name } : {}),
+  });
+}
+
+const workOSProvider = ConvexCredentials<DataModel>({
+  id: "workos",
+  authorize: async (credentials, ctx) => {
+    const accessToken = credentials.accessToken;
+    if (typeof accessToken !== "string" || accessToken.length > 16_384) {
+      throw new Error("A valid WorkOS session is required");
+    }
+    const userId = await resolveWorkOSUser(accessToken, ctx);
+    return { userId };
+  },
+});
 
 function normalizedEmail(value: unknown): string {
   if (typeof value !== "string") throw new Error("A valid email is required");
@@ -59,6 +166,7 @@ async function allowedRedirect(redirectTo: string): Promise<string> {
 
 export const { auth, signIn, signOut, store, isAuthenticated } = convexAuth({
   providers: [
+    workOSProvider,
     Password({
       verify: SYMDashVerificationCode,
       reset: SYMDashPasswordResetCode,

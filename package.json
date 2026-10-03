@@ -46,6 +46,8 @@
     "@modelcontextprotocol/sdk": "^1.32.0",
     "@openai/mcp-extensions": "^0.1.0",
     "@symdash/realtime": "workspace:*",
+    "@workos-inc/authkit-nextjs": "^4.4.0",
+    "@workos-inc/node": "^10.14.0",
     "@xyflow/react": "^12.11.6",
     "ai": "^7.0.127",
     "class-variance-authority": "^0.7.1",

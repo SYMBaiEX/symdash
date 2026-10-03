@@ -95,6 +95,7 @@ import type * as voice from "../voice.js";
 import type * as voiceAgents from "../voiceAgents.js";
 import type * as voiceData from "../voiceData.js";
 import type * as workflows from "../workflows.js";
+import type * as workosAuth from "../workosAuth.js";
 import type * as workspaces from "../workspaces.js";
 import type * as world from "../world.js";
 
@@ -192,6 +193,7 @@ declare const fullApi: ApiFromModules<{
   voiceAgents: typeof voiceAgents;
   voiceData: typeof voiceData;
   workflows: typeof workflows;
+  workosAuth: typeof workosAuth;
   workspaces: typeof workspaces;
   world: typeof world;
 }>;

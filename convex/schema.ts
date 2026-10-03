@@ -197,6 +197,19 @@ export default defineSchema({
     // instead of a .take(400) full scan. See friends.searchUsers.
     .searchIndex("search_displayName", { searchField: "displayName" }),
 
+  /**
+   * WorkOS identities are kept separate from public profiles. AuthKit access
+   * tokens are exchanged for Convex Auth sessions, and this table links the
+   * verified WorkOS user id to the existing stable SYMDash user id.
+   */
+  workosIdentities: defineTable({
+    userId: v.id("users"),
+    workosUserId: v.string(),
+    linkedAt: v.number(),
+  })
+    .index("by_workos_user_id", ["workosUserId"])
+    .index("by_user", ["userId"]),
+
   // -------------------------------------------------------------------------
   // Platform administration (global config + admin invites)
   // -------------------------------------------------------------------------

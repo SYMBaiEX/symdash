@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useMutation } from "convex/react";
-import { useAuthActions } from "@convex-dev/auth/react";
+import { useSymdashSignOut } from "@/components/auth/useSymdashSignOut";
 import { api } from "@/convex/_generated/api";
 import { motion } from "motion/react";
 import * as Lucide from "lucide-react";
@@ -67,7 +67,7 @@ export function BootstrapGate({ children }: { children: React.ReactNode }) {
   const bootstrapped = useRef(false);
   const bootstrap = useMutation(api.users.bootstrap);
   const viewer = useQuery(api.users.viewer);
-  const { signOut } = useAuthActions();
+  const signOut = useSymdashSignOut();
   const [bootstrapDone, setBootstrapDone] = useState(false);
   const [bootstrapError, setBootstrapError] = useState(false);
 

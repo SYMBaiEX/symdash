@@ -55,9 +55,11 @@ const labelCls = "mb-1.5 block text-xs font-medium text-muted-foreground";
 export function AuthForm({
   defaultMode = "signin",
   defaultView,
+  workosEnabled = false,
 }: {
   defaultMode?: AuthMode;
   defaultView?: AuthView;
+  workosEnabled?: boolean;
 } = {}) {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -78,6 +80,14 @@ export function AuthForm({
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [isNativeShell, setIsNativeShell] = useState(false);
+
+  useEffect(() => {
+    setIsNativeShell(
+      window.symdashDesktop?.isDesktop === true ||
+        window.symdashIOS?.isIOS === true,
+    );
+  }, []);
 
   useEffect(() => {
     if (!isLoading && isAuthenticated) router.replace(redirectTo);
@@ -203,6 +213,13 @@ export function AuthForm({
       setError(errorMessage(authError));
       setPending(false);
     }
+  }
+
+  function handleWorkOS() {
+    if (!workosEnabled || isNativeShell) return;
+    sessionStorage.setItem("symdash.workos.returnTo", redirectTo);
+    const mode = isSignUp && !signupsLocked ? "?mode=signup" : "";
+    window.location.assign(`/auth/workos/sign-in${mode}`);
   }
 
   const subtitle =
@@ -421,6 +438,23 @@ export function AuthForm({
                 <span className="h-px flex-1 bg-white/10" />
               </div>
 
+              {!isNativeShell && workosEnabled && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="w-full rounded-xl border-primary/25 bg-primary/[0.07] tactile"
+                  onClick={handleWorkOS}
+                  disabled={pending}
+                >
+                  <span aria-hidden className="mr-2 inline-flex size-4 items-center justify-center rounded-full bg-primary text-[9px] font-bold text-primary-foreground">
+                    W
+                  </span>
+                  {isSignUp && !signupsLocked
+                    ? "Create account with WorkOS"
+                    : "Continue with WorkOS"}
+                </Button>
+              )}
+
               <Button
                 type="button"
                 variant="outline"
@@ -436,7 +470,7 @@ export function AuthForm({
         </div>
 
         <p className="mt-6 text-center text-xs tracking-wide text-muted-foreground/40">
-          Secure authentication powered by your SYMDash backend
+          Secure sign-in with SYMDash and WorkOS
         </p>
       </motion.div>
     </main>

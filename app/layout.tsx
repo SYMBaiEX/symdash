@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono, Space_Grotesk } from "next/font/google";
 import { ConvexAuthNextjsServerProvider } from "@convex-dev/auth/nextjs/server";
 import { Providers } from "@/components/providers";
+import { isWorkOSAuthConfigured } from "@/lib/workos-config";
 import "./globals.css";
 
 const geistSans = Geist({ variable: "--font-sans", subsets: ["latin"] });
@@ -79,6 +80,7 @@ export const viewport: Viewport = {
 export default function RootLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
+  const workosEnabled = isWorkOSAuthConfigured();
   return (
     <ConvexAuthNextjsServerProvider>
       <html
@@ -87,7 +89,7 @@ export default function RootLayout({
         suppressHydrationWarning
       >
         <body className="bg-background text-foreground min-h-full">
-          <Providers>{children}</Providers>
+          <Providers workosEnabled={workosEnabled}>{children}</Providers>
         </body>
       </html>
     </ConvexAuthNextjsServerProvider>

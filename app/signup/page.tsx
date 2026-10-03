@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
 import { AuthForm } from "@/components/auth/AuthForm";
+import { isWorkOSAuthConfigured } from "@/lib/workos-config";
 
 export const metadata: Metadata = {
   title: "Sign up",
@@ -16,7 +17,10 @@ export default function SignUpPage() {
   // new sign-ups are locked; the backend remains the authoritative gate.
   return (
     <Suspense fallback={<div className="min-h-screen bg-starfield" />}>
-      <AuthForm defaultMode="signup" />
+      <AuthForm
+        defaultMode="signup"
+        workosEnabled={isWorkOSAuthConfigured()}
+      />
     </Suspense>
   );
 }

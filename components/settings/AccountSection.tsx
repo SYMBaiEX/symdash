@@ -8,7 +8,7 @@
 
 import { useTransition } from "react";
 import { useQuery } from "convex/react";
-import { useAuthActions } from "@convex-dev/auth/react";
+import { useSymdashSignOut } from "@/components/auth/useSymdashSignOut";
 import { api } from "@/convex/_generated/api";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
@@ -25,7 +25,7 @@ import {
 
 export function AccountSection() {
   const viewer = useQuery(api.users.viewer);
-  const { signOut } = useAuthActions();
+  const signOut = useSymdashSignOut();
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
 
@@ -92,8 +92,8 @@ export function AccountSection() {
                   Password &amp; sign-in providers
                 </p>
                 <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                  Credentials and sessions are managed by the SYMDash
-                  backend. Use the sign-in screen to reset your password.
+                  Use the sign-in providers enabled for this deployment.
+                  Password reset remains available from the sign-in screen.
                 </p>
               </div>
             </div>

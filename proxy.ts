@@ -3,6 +3,13 @@ import {
   createRouteMatcher,
   nextjsMiddlewareRedirect,
 } from "@convex-dev/auth/nextjs/server";
+import {
+  applyResponseHeaders,
+  authkit,
+  partitionAuthkitHeaders,
+} from "@workos-inc/authkit-nextjs";
+import { NextResponse, type NextFetchEvent, type NextRequest } from "next/server";
+import { isWorkOSAuthConfigured } from "@/lib/workos-config";
 
 const isAuthPage = createRouteMatcher(["/signin", "/signup", "/reset-password"]);
 const isProtectedRoute = createRouteMatcher([
@@ -21,7 +28,7 @@ const isProtectedRoute = createRouteMatcher([
   "/workflows(.*)",
 ]);
 
-export default convexAuthNextjsMiddleware(
+const convexAuthProxy = convexAuthNextjsMiddleware(
   async (request, { convexAuth }) => {
     const authenticated = await convexAuth.isAuthenticated();
     if (isAuthPage(request) && authenticated) {
@@ -42,6 +49,37 @@ export default convexAuthNextjsMiddleware(
     cookieConfig: { maxAge: 60 * 60 * 24 * 30 },
   },
 );
+
+export default async function proxy(
+  request: NextRequest,
+  event: NextFetchEvent,
+) {
+  if (!isWorkOSAuthConfigured()) {
+    return await convexAuthProxy(request, event);
+  }
+
+  const { headers } = await authkit(request);
+  const { requestHeaders, responseHeaders } = partitionAuthkitHeaders(
+    request,
+    headers,
+  );
+  for (const [name, value] of requestHeaders) {
+    request.headers.set(name, value);
+  }
+
+  const result = await convexAuthProxy(request, event);
+  const response =
+    result instanceof NextResponse
+      ? result
+      : result
+        ? new NextResponse(result.body, {
+            status: result.status,
+            statusText: result.statusText,
+            headers: result.headers,
+          })
+        : NextResponse.next({ request: { headers: requestHeaders } });
+  return applyResponseHeaders(response, responseHeaders);
+}
 
 export const config = {
   matcher: ["/((?!.*\\..*|_next).*)", "/", "/(api|trpc)(.*)"],
