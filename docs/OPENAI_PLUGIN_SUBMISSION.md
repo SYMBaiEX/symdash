@@ -47,7 +47,7 @@ The reviewer account needs access to a sample server that includes:
 
 - The public SYMDash assistant profile `@jenni`, created during the account's first sign-in, for the member-search case.
 - A readable channel with a real sample message containing `project update`.
-- A writable `#review-room` channel.
+- A writable `#review-room` channel on a server named `Review`, with its `Review Captain` agent able to respond there.
 - A separate server the reviewer account cannot access, for the boundary case.
 
 The reviewer account must be able to sign in without the creator's mailbox,
@@ -58,8 +58,9 @@ private Review details form.
 Record real interactions using that account: connect SYMDash; open the
 command center; find `@jenni`; list the accessible server and channels;
 read and search sample messages; then show the exact channel and text before
-posting `Review is ready` to `#review-room` after a separate confirmation. End
-with an unshared-server or private-message request and show the safe refusal.
+posting `@Review Confirm you are online for the review.` to `#review-room` after
+a separate confirmation. Show the real `Review Captain` reply when it appears.
+End with an unshared-server or private-message request and show the safe refusal.
 Use actual MCP tool results; do not show personal community content or credentials.
 The walkthrough URL must exist before building the final ZIP. Country targeting
 is currently set to all available countries.

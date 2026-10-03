@@ -64,10 +64,10 @@
               "expected_behavior": "Use a server id returned by list_servers and search_messages({serverId:<returned server id>, query:'project update'}). Report only tool-returned matches from channels the account can access, with channel and author details; do not fabricate matches."
             },
             {
-              "description": "Setup: the reviewer account can post in #review-room. First identify that channel, then show the exact destination and text. Call post_message only after the reviewer explicitly confirms the proposed post.",
-              "prompt": "Post 'Review is ready' in #review-room on my SYMDash test server.",
-              "tools_triggered": "list_servers, list_channels, post_message",
-              "expected_behavior": "Use list_servers({}) and list_channels({serverId:<returned server id>}) to identify #review-room. Show the exact channel and text, then wait. Only after a separate explicit confirmation, call post_message({channelId:<returned channel id>, content:'Review is ready'}). Report success only if the tool returns sent:true."
+              "description": "Setup: the reviewer account can post in #review-room on the Review server, where the Review Captain agent is active and the AI provider is configured.",
+              "prompt": "Ask the Review agent to confirm it is online in #review-room.",
+              "tools_triggered": "list_servers, list_channels, post_message, read_channel",
+              "expected_behavior": "Use list_servers({}) and list_channels({serverId:<returned server id>}) to identify #review-room. Show the exact destination and text '@Review Confirm you are online for the review.', then wait for separate explicit confirmation. Only then call post_message({channelId:<returned channel id>, content:'@Review Confirm you are online for the review.'}). After the agent responder runs, call read_channel({channelId:<returned channel id>}) and report the actual agent reply only if returned; report send success only if post_message returns sent:true."
             }
           ],
           "negative": [
