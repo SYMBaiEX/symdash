@@ -2,7 +2,7 @@ import { MCP_READ_SCOPE, MCP_WRITE_SCOPE, getMcpIssuer, getMcpResource, isAllowe
 import { McpOAuthConsent } from "@/components/auth/McpOAuthConsent";
 
 export const metadata = {
-  title: "Connect ChatGPT to SYMDash",
+  title: "Connect an OpenAI app to SYMDash",
   robots: { index: false, follow: false },
 };
 
@@ -62,7 +62,7 @@ export default async function OAuthAuthorizePage({
       request={{ ...request, scopes }}
       scopeLabels={{
         [MCP_READ_SCOPE]: "Find your SYMDash servers, channels, and public member handles, and read messages you can already access.",
-        [MCP_WRITE_SCOPE]: "Post messages in channels where your SYMDash account has permission. ChatGPT asks before sending.",
+        [MCP_WRITE_SCOPE]: "Post messages in channels where your SYMDash account has permission. Your connected OpenAI app asks before sending.",
       }}
     />
   );

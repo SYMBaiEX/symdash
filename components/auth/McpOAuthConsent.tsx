@@ -28,6 +28,7 @@ export function McpOAuthConsent({
   request: OAuthRequest;
   scopeLabels: Record<string, string>;
 }) {
+  const clientName = request.clientId.includes("/oauth/codex/") ? "Codex" : "ChatGPT";
   const { isAuthenticated, isLoading } = useConvexAuth();
   const viewer = useQuery(api.users.viewer, isAuthenticated ? {} : "skip");
   const createCode = useMutation(api.mcpOAuth.createAuthorizationCode);
@@ -85,8 +86,8 @@ export function McpOAuthConsent({
     <main className="mx-auto flex min-h-screen w-full max-w-xl items-center px-5 py-12">
       <section className="w-full rounded-3xl border border-border/70 bg-card/80 p-6 shadow-2xl backdrop-blur-xl sm:p-8">
         <p className="text-xs font-semibold uppercase tracking-[0.18em] text-primary">SYMDash connection</p>
-        <h1 className="mt-3 font-heading text-2xl font-semibold">Connect ChatGPT to SYMDash</h1>
-        <p className="mt-2 text-sm leading-6 text-muted-foreground">ChatGPT will use your existing SYMDash account. It won’t get access to servers or channels your account can’t access.</p>
+        <h1 className="mt-3 font-heading text-2xl font-semibold">Connect {clientName} to SYMDash</h1>
+        <p className="mt-2 text-sm leading-6 text-muted-foreground">{clientName} will use your existing SYMDash account. It won’t get access to servers or channels your account can’t access.</p>
 
         {isAuthenticated ? (
           <div className="mt-6 rounded-2xl border border-border/70 bg-background/60 px-4 py-3">
@@ -107,7 +108,7 @@ export function McpOAuthConsent({
             ))}
           </ul>
           {request.scopes.includes(MCP_WRITE_SCOPE) ? (
-            <p className="rounded-xl border border-amber-500/20 bg-amber-500/5 px-3 py-2.5 text-xs leading-5 text-muted-foreground">Messages are sent as your SYMDash account and still follow each channel’s membership, role, moderation, and slowmode rules. ChatGPT asks you before sending a message.</p>
+            <p className="rounded-xl border border-amber-500/20 bg-amber-500/5 px-3 py-2.5 text-xs leading-5 text-muted-foreground">Messages are sent as your SYMDash account and still follow each channel’s membership, role, moderation, and slowmode rules. {clientName} asks you before sending a message.</p>
           ) : null}
         </div>
 

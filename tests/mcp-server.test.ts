@@ -56,7 +56,11 @@ test("stateless MCP server publishes OpenAI entrypoints and tool-level OAuth req
     ].entrypoints.map((item) => item.type),
     ["global", "thread"],
   );
-  assert.deepEqual(writeTool.securitySchemes, [{ type: "oauth2", scopes: ["symdash:write"] }]);
+  assert.deepEqual(openTool.securitySchemes, [{ type: "noauth" }]);
+  assert.deepEqual(writeTool.securitySchemes, [
+    { type: "noauth" },
+    { type: "oauth2", scopes: ["symdash:write"] },
+  ]);
   assert.equal((writeTool.annotations as { destructiveHint: boolean }).destructiveHint, true);
 
   const unauthenticated = await send({

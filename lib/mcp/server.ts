@@ -258,8 +258,8 @@ export function createMcpServer(identity: McpIdentity) {
     const requiredScope = name === "post_message" ? MCP_WRITE_SCOPE : MCP_READ_SCOPE;
     if (!hasScope(identity, requiredScope)) {
       const message = identity
-        ? `This action requires ${requiredScope}. Reconnect SYMDash in ChatGPT and approve that permission.`
-        : "Connect your SYMDash account to ChatGPT to use this tool.";
+        ? `This action requires ${requiredScope}. Reconnect SYMDash in your OpenAI app and approve that permission.`
+        : "Connect your SYMDash account to your OpenAI app to use this tool.";
       return error(message, requiredScope, identity ? "insufficient_scope" : "invalid_token");
     }
 
