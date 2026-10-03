@@ -175,6 +175,8 @@ export default defineSchema({
     pronouns: v.optional(v.string()),
     /** True for internal system bots (e.g. "Jenni") — not a real human account. */
     isBot: v.optional(v.boolean()),
+    /** Stable, opaque id returned only to the linked user's MCP profile tool. */
+    mcpProfileId: v.optional(v.string()),
     /**
      * Per-type web-push opt-outs (Settings → Notifications). Only PUSH delivery
      * is filtered — in-app notification rows always insert. A missing object
@@ -1089,6 +1091,49 @@ export default defineSchema({
       searchField: "content",
       filterFields: ["companyId", "roomId"],
     }),
+
+  // OAuth authorization codes are short-lived, hashed and single-use.
+  mcpOAuthCodes: defineTable({
+    codeHash: v.string(),
+    userId: v.id("users"),
+    clientId: v.string(),
+    redirectUri: v.string(),
+    resource: v.string(),
+    scopes: v.array(v.string()),
+    codeChallenge: v.string(),
+    createdAt: v.number(),
+    expiresAt: v.number(),
+  })
+    .index("by_code_hash", ["codeHash"])
+    .index("by_expires_at", ["expiresAt"]),
+
+  // Access and refresh tokens are never stored in plaintext. Refresh rotation
+  // updates the hashes atomically; revoked rows remain to invalidate old tokens.
+  mcpOAuthSessions: defineTable({
+    userId: v.id("users"),
+    clientId: v.string(),
+    redirectUri: v.string(),
+    resource: v.string(),
+    scopes: v.array(v.string()),
+    accessTokenHash: v.string(),
+    accessExpiresAt: v.number(),
+    refreshExpiresAt: v.number(),
+    createdAt: v.number(),
+    revokedAt: v.optional(v.number()),
+  })
+    .index("by_access_hash", ["accessTokenHash"])
+    .index("by_refresh_expiry", ["refreshExpiresAt"])
+    .index("by_user", ["userId"]),
+
+  mcpOAuthRefreshTokens: defineTable({
+    sessionId: v.id("mcpOAuthSessions"),
+    tokenHash: v.string(),
+    state: v.union(v.literal("active"), v.literal("rotated")),
+    createdAt: v.number(),
+  })
+    .index("by_token_hash", ["tokenHash"])
+    .index("by_session", ["sessionId"])
+    .index("by_created_at", ["createdAt"]),
 
   /**
    * Forum posts (kind === "forum" channels). Each post is a top-level topic with

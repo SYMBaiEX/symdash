@@ -63,4 +63,12 @@ crons.interval(
   {},
 );
 
+/** Expire single-use MCP grants and remove refresh-token history for closed sessions. */
+crons.interval(
+  "cleanup MCP OAuth grants",
+  { hours: 24 },
+  internal.mcpOAuth.cleanupExpired,
+  {},
+);
+
 export default crons;
