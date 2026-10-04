@@ -3,6 +3,7 @@ import {
   authErrorResponse,
   errorCode,
   errorStatus,
+  logWorkOSFailure,
   normalizeEmail,
   requiredCredential,
   readAuthJson,
@@ -50,8 +51,15 @@ export async function POST(request: NextRequest) {
           emailVerified: false,
         });
       } catch (error) {
+        logWorkOSFailure("user.create", error);
         if (errorStatus(error) === 429) {
           return authErrorResponse(error, "Too many attempts. Wait a moment and try again.");
+        }
+        if (errorStatus(error) === 409) {
+          return Response.json(
+            { error: "An account may already exist. Sign in or reset your password." },
+            { status: 409 },
+          );
         }
         if (errorStatus(error) === 422) {
           const detail = error instanceof Error ? error.message : "";
@@ -81,6 +89,10 @@ export async function POST(request: NextRequest) {
       await saveWorkOSSession(auth, request);
       return NextResponse.json({ authenticated: true });
     } catch (error) {
+      const status = errorStatus(error);
+      if (flow === "sign-up" || (status !== undefined && status >= 500)) {
+        logWorkOSFailure("password.authenticate", error);
+      }
       if (
         errorCode(error) === "email_verification_required" &&
         error &&
@@ -93,10 +105,10 @@ export async function POST(request: NextRequest) {
           pendingAuthenticationToken: error.pendingAuthenticationToken,
         });
       }
-      if (errorStatus(error) === 429) {
+      if (status === 429) {
         return authErrorResponse(error, "Too many attempts. Wait a moment and try again.");
       }
-      if (flow === "sign-up" && errorStatus(error) === 422) {
+      if (flow === "sign-up" && status === 422) {
         return Response.json(
           { error: "Choose a stronger password and try again." },
           { status: 422 },

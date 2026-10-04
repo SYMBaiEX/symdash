@@ -92,6 +92,37 @@ export function errorStatus(error: unknown): number | undefined {
   return typeof error.status === "number" ? error.status : undefined;
 }
 
+export function logWorkOSFailure(operation: string, error: unknown) {
+  if (!error || typeof error !== "object") {
+    console.error("[workos] auth operation failed", { operation, name: "UnknownError" });
+    return;
+  }
+
+  const details = error as Record<string, unknown>;
+  const safeString = (value: unknown) =>
+    typeof value === "string" && /^[A-Za-z0-9_-]{1,120}$/.test(value)
+      ? value
+      : undefined;
+  const validationErrors = Array.isArray(details.errors)
+    ? details.errors.flatMap((entry) => {
+        if (!entry || typeof entry !== "object") return [];
+        const issue = entry as Record<string, unknown>;
+        const field = safeString(issue.field);
+        const code = safeString(issue.code);
+        return field && code ? [{ field, code }] : [];
+      })
+    : undefined;
+
+  console.error("[workos] auth operation failed", {
+    operation,
+    name: safeString(details.name),
+    status: typeof details.status === "number" ? details.status : undefined,
+    code: safeString(details.code),
+    requestID: safeString(details.requestID),
+    validationErrors: validationErrors?.length ? validationErrors : undefined,
+  });
+}
+
 export function authErrorResponse(error: unknown, fallback: string) {
   if (error instanceof AuthRequestError) {
     return Response.json({ error: error.message }, { status: error.status });
