@@ -62,7 +62,7 @@ test("stateless MCP server publishes OpenAI entrypoints and tool-level OAuth req
   );
   assert.equal(
     (openTool._meta as { ui: { resourceUri: string } }).ui.resourceUri,
-    "ui://symdash/workspace-v1",
+    "ui://symdash/workspace-v2",
   );
   assert.match(JSON.stringify(openTool.icons), /symdash-app\.svg/);
   assert.deepEqual(openTool.securitySchemes, [{ type: "noauth" }]);
@@ -90,7 +90,7 @@ test("stateless MCP server publishes OpenAI entrypoints and tool-level OAuth req
     result: { resources: Array<{ uri: string; mimeType: string }> };
   };
   assert.deepEqual(resourcesBody.result.resources, [{
-    uri: "ui://symdash/workspace-v1",
+    uri: "ui://symdash/workspace-v2",
     name: "SYMDash Workspace",
     description: "The full SYMDash community client embedded in ChatGPT.",
     mimeType: "text/html;profile=mcp-app",
@@ -100,7 +100,7 @@ test("stateless MCP server publishes OpenAI entrypoints and tool-level OAuth req
     jsonrpc: "2.0",
     id: 4,
     method: "resources/read",
-    params: { uri: "ui://symdash/workspace-v1" },
+    params: { uri: "ui://symdash/workspace-v2" },
   });
   const resourceBody = await readResource.json() as {
     result: { contents: Array<{ mimeType: string; text: string; _meta: Record<string, unknown> }> };
@@ -110,8 +110,13 @@ test("stateless MCP server publishes OpenAI entrypoints and tool-level OAuth req
   assert.match(appResource.text, /SYMDash Workspace/);
   assert.match(appResource.text, /workspace-frame/);
   assert.doesNotMatch(appResource.text, /Open full SYMDash/);
-  assert.match(appResource.text, /appInfo:\s*\{\s*name:\s*"SYMDash Workspace",\s*version:\s*"1\.0\.0"\s*\}/);
+  assert.match(appResource.text, /appInfo:\s*\{\s*name:\s*"SYMDash Workspace",\s*version:\s*"1\.0\.1"\s*\}/);
   assert.match(appResource.text, /protocolVersion:\s*"2026-01-26"/);
+  assert.match(appResource.text, /transport\.request\("ui\/initialize"/);
+  assert.match(appResource.text, /transport\.notify\("ui\/notifications\/initialized"/);
+  assert.match(appResource.text, /45000/);
+  assert.match(appResource.text, /SYMDash did not finish opening inside ChatGPT/);
+  assert.match(appResource.text, /ui\/resource-teardown/);
   const appMeta = appResource._meta.ui as {
     csp: { frameDomains: string[] };
     permissions: { microphone?: Record<string, never>; clipboardWrite?: Record<string, never> };

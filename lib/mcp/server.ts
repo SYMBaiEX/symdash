@@ -37,7 +37,7 @@ type McpTool = {
 };
 
 const emptySchema = { type: "object", properties: {}, additionalProperties: false };
-const SIDEBAR_RESOURCE_URI = "ui://symdash/workspace-v1";
+const SIDEBAR_RESOURCE_URI = "ui://symdash/workspace-v2";
 const MCP_APP_HTML_MIME_TYPE = "text/html;profile=mcp-app";
 const serverIdSchema = z.string().min(8).max(128);
 const channelIdSchema = z.string().min(8).max(128);
