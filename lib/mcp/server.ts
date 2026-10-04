@@ -1,5 +1,12 @@
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
-import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
+import {
+  CallToolRequestSchema,
+  ErrorCode,
+  ListResourcesRequestSchema,
+  ListToolsRequestSchema,
+  McpError,
+  ReadResourceRequestSchema,
+} from "@modelcontextprotocol/sdk/types.js";
 import {
   OpenAIUiToolMetadataSchema,
   type OpenAIUiToolMetadata,
@@ -22,12 +29,15 @@ type McpTool = {
   description: string;
   inputSchema: Record<string, unknown>;
   outputSchema?: Record<string, unknown>;
+  icons?: Array<Record<string, unknown>>;
   annotations: Record<string, unknown>;
   securitySchemes: Array<Record<string, unknown>>;
   _meta?: Record<string, unknown>;
 };
 
 const emptySchema = { type: "object", properties: {}, additionalProperties: false };
+const SIDEBAR_RESOURCE_URI = "ui://symdash/community";
+const MCP_APP_HTML_MIME_TYPE = "text/html;profile=mcp-app";
 const serverIdSchema = z.string().min(8).max(128);
 const channelIdSchema = z.string().min(8).max(128);
 const optionalOAuth = (scope: string) => [
@@ -46,6 +56,79 @@ function text(data: unknown) {
     content: [{ type: "text" as const, text: json }],
     structuredContent,
   };
+}
+
+function symdashIcon() {
+  return {
+    src: `${getMcpIssuer()}/symdash-app.svg`,
+    mimeType: "image/svg+xml",
+    sizes: ["any"],
+  };
+}
+
+function escapeAttribute(value: string) {
+  return value
+    .replaceAll("&", "&amp;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;");
+}
+
+function sidebarAppHtml(identity: McpIdentity) {
+  const appUrl = escapeAttribute(new URL("/command-center", getMcpIssuer()).toString());
+  const connectionMessage = identity
+    ? "Your SYMDash account is connected to ChatGPT."
+    : "Connect your SYMDash account in ChatGPT app settings to use member tools.";
+
+  return `<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>SYMDash Community</title>
+    <style>
+      :root { color-scheme: dark; font-family: Inter, ui-sans-serif, system-ui, sans-serif; background: #080b10; color: #edf3f8; }
+      * { box-sizing: border-box; }
+      body { margin: 0; min-height: 100vh; padding: clamp(24px, 6vw, 64px); background: radial-gradient(ellipse at 15% 0%, #15314a 0, #080b10 55%); }
+      main { width: min(100%, 780px); margin: 0 auto; }
+      .eyebrow { display: flex; align-items: center; gap: 10px; color: #91d8f4; font-size: 12px; font-weight: 700; letter-spacing: .16em; text-transform: uppercase; }
+      .eyebrow svg { width: 24px; height: 24px; }
+      h1 { margin: 34px 0 12px; max-width: 620px; font-size: clamp(36px, 7vw, 64px); line-height: .98; letter-spacing: -.055em; }
+      .intro { max-width: 590px; color: #aab9c6; font-size: 17px; line-height: 1.65; }
+      .status { display: flex; align-items: center; gap: 10px; margin: 30px 0; color: #c9d8e4; font-size: 14px; }
+      .dot { width: 8px; height: 8px; border-radius: 50%; background: #7ed9ad; box-shadow: 0 0 14px #7ed9ad88; }
+      .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; margin: 32px 0 48px; }
+      .primary { display: inline-flex; align-items: center; justify-content: center; min-height: 48px; padding: 0 20px; border-radius: 12px; background: #8ed7f5; color: #07111a; font-size: 14px; font-weight: 750; text-decoration: none; }
+      .primary:hover { background: #b0e8fb; }
+      .secondary { color: #b2c4d2; font-size: 14px; text-decoration: none; }
+      .secondary:hover { color: #fff; }
+      .grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+      .card { min-height: 118px; padding: 18px; border: 1px solid #263746; border-radius: 14px; background: #101720cc; }
+      .card b { display: block; margin-bottom: 8px; font-size: 14px; }
+      .card span { color: #91a3b2; font-size: 12px; line-height: 1.5; }
+      footer { margin-top: 24px; color: #708291; font-size: 12px; }
+      @media (max-width: 620px) { .grid { grid-template-columns: 1fr; } .card { min-height: auto; } }
+    </style>
+  </head>
+  <body>
+    <main>
+      <div class="eyebrow"><svg viewBox="0 0 20 20" aria-hidden="true"><ellipse cx="10" cy="10" rx="8.1" ry="3.4" fill="none" stroke="currentColor" stroke-width="1.1" transform="rotate(-28 10 10)" opacity=".8"/><path d="M10 1.9 11.3 8.7 18.1 10l-6.8 1.3L10 18.1l-1.3-6.8L1.9 10l6.8-1.3L10 1.9Z" fill="currentColor"/></svg> SYMDash Community</div>
+      <h1>Your community,<br />ready to move.</h1>
+      <p class="intro">Open your SYMDash workspace, or ask ChatGPT to find members, browse your servers and channels, and read recent conversations.</p>
+      <div class="status"><span class="dot" aria-hidden="true"></span>${connectionMessage}</div>
+      <div class="actions">
+        <a class="primary" href="${appUrl}" target="_blank" rel="noopener noreferrer">Open full SYMDash</a>
+        <a class="secondary" href="${escapeAttribute(`${getMcpIssuer()}/settings`)}" target="_blank" rel="noopener noreferrer">Manage SYMDash settings</a>
+      </div>
+      <section class="grid" aria-label="Available ChatGPT tools">
+        <div class="card"><b>Find people</b><span>Search public handles and member names.</span></div>
+        <div class="card"><b>Explore channels</b><span>Browse servers and read channels your account can access.</span></div>
+        <div class="card"><b>Join the conversation</b><span>Ask ChatGPT to draft a message; confirm the channel and text before posting.</span></div>
+      </section>
+      <footer>Private channel access follows your SYMDash account permissions.</footer>
+    </main>
+  </body>
+</html>`;
 }
 
 function error(message: string, scope: string, reason = "invalid_token") {
@@ -68,7 +151,7 @@ function buildTools(): McpTool[] {
         type: "global",
         quickAction: {
           title: "Open SYMDash",
-          icons: [{ src: `${getMcpIssuer()}/favicon.ico` }],
+          icons: [symdashIcon()],
           target: { type: "tool", name: "open_symdash", arguments: {} },
         },
       },
@@ -79,12 +162,14 @@ function buildTools(): McpTool[] {
   {
     name: "open_symdash",
     title: "Open SYMDash",
-    description: "Open the full SYMDash community client in a browser.",
+    description: "Open the SYMDash sidebar app and launch the first-party community client.",
     inputSchema: emptySchema,
     outputSchema: { type: "object", properties: { url: { type: "string" } }, required: ["url"], additionalProperties: false },
+    icons: [symdashIcon()],
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
     securitySchemes: [{ type: "noauth" }],
     _meta: {
+      ui: { resourceUri: SIDEBAR_RESOURCE_URI, visibility: ["app"] },
       "openai/ui": openAiUiMetadata,
     },
   },
@@ -236,22 +321,54 @@ function hasScope(identity: McpIdentity, scope: string): identity is NonNullable
 export function createMcpServer(identity: McpIdentity) {
   const tools = buildTools();
   const server = new Server(
-    { name: "symdash-community", version: "1.0.0" },
     {
-      capabilities: { tools: { listChanged: false } },
+      name: "symdash-community",
+      title: "SYMDash Community",
+      version: "1.0.0",
+      websiteUrl: getMcpIssuer(),
+      icons: [symdashIcon()],
+    },
+    {
+      capabilities: { tools: { listChanged: false }, resources: { listChanged: false } },
       instructions: "Use SYMDash only within the signed-in user's membership and channel permissions. Ask for user confirmation before post_message.",
     },
   );
 
   server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools } as never));
+  server.setRequestHandler(ListResourcesRequestSchema, async () => ({
+    resources: [{
+      uri: SIDEBAR_RESOURCE_URI,
+      name: "SYMDash Community",
+      description: "The SYMDash sidebar app for opening the full community client and using member-scoped tools.",
+      mimeType: MCP_APP_HTML_MIME_TYPE,
+    }],
+  }));
+  server.setRequestHandler(ReadResourceRequestSchema, async ({ params }) => {
+    if (params.uri !== SIDEBAR_RESOURCE_URI) {
+      throw new McpError(ErrorCode.InvalidParams, "Unknown SYMDash app resource");
+    }
+    return {
+      contents: [{
+        uri: SIDEBAR_RESOURCE_URI,
+        mimeType: MCP_APP_HTML_MIME_TYPE,
+        text: sidebarAppHtml(identity),
+        _meta: {
+          "openai/ui": {
+            preferredDisplayMode: "fullscreen",
+            availableDisplayModes: ["fullscreen"],
+          },
+        },
+      }],
+    };
+  });
 
   server.setRequestHandler(CallToolRequestSchema, async (request) => {
     const { name, arguments: args } = request.params;
     if (name === "open_symdash") {
       const url = `${getMcpIssuer()}/command-center`;
       return {
-        content: [{ type: "text", text: `Open [SYMDash](${url}) to use the full community client.` }],
-        structuredContent: { url },
+        content: [{ type: "text", text: `SYMDash Community is ready. Open [SYMDash](${url}) to use the full community client.` }],
+        structuredContent: { url, connected: Boolean(identity) },
       };
     }
 

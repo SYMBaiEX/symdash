@@ -56,6 +56,11 @@ test("stateless MCP server publishes OpenAI entrypoints and tool-level OAuth req
     ].entrypoints.map((item) => item.type),
     ["global", "thread"],
   );
+  assert.equal(
+    (openTool._meta as { ui: { resourceUri: string } }).ui.resourceUri,
+    "ui://symdash/community",
+  );
+  assert.match(JSON.stringify(openTool.icons), /symdash-app\.svg/);
   assert.deepEqual(openTool.securitySchemes, [{ type: "noauth" }]);
   assert.deepEqual(writeTool.securitySchemes, [
     { type: "noauth" },
@@ -63,9 +68,38 @@ test("stateless MCP server publishes OpenAI entrypoints and tool-level OAuth req
   ]);
   assert.equal((writeTool.annotations as { destructiveHint: boolean }).destructiveHint, true);
 
+  const listedResources = await send({ jsonrpc: "2.0", id: 3, method: "resources/list" });
+  const resourcesBody = await listedResources.json() as {
+    result: { resources: Array<{ uri: string; mimeType: string }> };
+  };
+  assert.deepEqual(resourcesBody.result.resources, [{
+    uri: "ui://symdash/community",
+    name: "SYMDash Community",
+    description: "The SYMDash sidebar app for opening the full community client and using member-scoped tools.",
+    mimeType: "text/html;profile=mcp-app",
+  }]);
+
+  const readResource = await send({
+    jsonrpc: "2.0",
+    id: 4,
+    method: "resources/read",
+    params: { uri: "ui://symdash/community" },
+  });
+  const resourceBody = await readResource.json() as {
+    result: { contents: Array<{ mimeType: string; text: string; _meta: Record<string, unknown> }> };
+  };
+  const appResource = resourceBody.result.contents[0];
+  assert.equal(appResource.mimeType, "text/html;profile=mcp-app");
+  assert.match(appResource.text, /SYMDash Community/);
+  assert.match(appResource.text, /Open full SYMDash/);
+  assert.equal(
+    (appResource._meta["openai/ui"] as { preferredDisplayMode: string }).preferredDisplayMode,
+    "fullscreen",
+  );
+
   const unauthenticated = await send({
     jsonrpc: "2.0",
-    id: 3,
+    id: 5,
     method: "tools/call",
     params: { name: "get_profile", arguments: {} },
   });

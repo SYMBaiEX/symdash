@@ -1,9 +1,10 @@
 # SYMDash in ChatGPT
 
 SYMDash exposes a stateless Streamable HTTP MCP server at `/api/mcp`. ChatGPT
-can open the existing first-party web client from its global app entrypoint and
-use member-scoped tools from a conversation. The web app keeps its existing
-`X-Frame-Options: SAMEORIGIN` protection; it is opened as a normal SYMDash page.
+can open the branded SYMDash sidebar app, launch the existing first-party web
+client from it, and use member-scoped tools from a conversation. The web app
+keeps its existing `X-Frame-Options: SAMEORIGIN` protection; it opens as a
+normal SYMDash page outside the embedded sidebar surface.
 
 ## Status and external prerequisites
 
