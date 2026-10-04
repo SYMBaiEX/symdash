@@ -110,6 +110,8 @@ test("stateless MCP server publishes OpenAI entrypoints and tool-level OAuth req
   assert.match(appResource.text, /SYMDash Workspace/);
   assert.match(appResource.text, /workspace-frame/);
   assert.doesNotMatch(appResource.text, /Open full SYMDash/);
+  assert.match(appResource.text, /appInfo:\s*\{\s*name:\s*"SYMDash Workspace",\s*version:\s*"1\.0\.0"\s*\}/);
+  assert.match(appResource.text, /protocolVersion:\s*"2026-01-26"/);
   const appMeta = appResource._meta.ui as {
     csp: { frameDomains: string[] };
     permissions: { microphone?: Record<string, never>; clipboardWrite?: Record<string, never> };

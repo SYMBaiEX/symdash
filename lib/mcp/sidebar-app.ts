@@ -209,7 +209,9 @@ export function sidebarAppHtml(issuer: string) {
         });
 
         request("ui/initialize", {
+          appInfo: { name: "SYMDash Workspace", version: "1.0.0" },
           appCapabilities: { availableDisplayModes: ["fullscreen"] },
+          protocolVersion: "2026-01-26",
         }).then(() => {
           notify("ui/notifications/initialized", {});
           void openWorkspace();
