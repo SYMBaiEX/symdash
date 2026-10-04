@@ -96,7 +96,8 @@ function sidebarAppHtml(identity: McpIdentity) {
       h1 { margin: 34px 0 12px; max-width: 620px; font-size: clamp(36px, 7vw, 64px); line-height: .98; letter-spacing: -.055em; }
       .intro { max-width: 590px; color: #aab9c6; font-size: 17px; line-height: 1.65; }
       .status { display: flex; align-items: center; gap: 10px; margin: 30px 0; color: #c9d8e4; font-size: 14px; }
-      .dot { width: 8px; height: 8px; border-radius: 50%; background: #7ed9ad; box-shadow: 0 0 14px #7ed9ad88; }
+      .dot { width: 8px; height: 8px; border-radius: 50%; background: #7b8a96; }
+      .dot.connected { background: #7ed9ad; box-shadow: 0 0 14px #7ed9ad88; }
       .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; margin: 32px 0 48px; }
       .primary { display: inline-flex; align-items: center; justify-content: center; min-height: 48px; padding: 0 20px; border-radius: 12px; background: #8ed7f5; color: #07111a; font-size: 14px; font-weight: 750; text-decoration: none; }
       .primary:hover { background: #b0e8fb; }
@@ -115,7 +116,7 @@ function sidebarAppHtml(identity: McpIdentity) {
       <div class="eyebrow"><svg viewBox="0 0 20 20" aria-hidden="true"><ellipse cx="10" cy="10" rx="8.1" ry="3.4" fill="none" stroke="currentColor" stroke-width="1.1" transform="rotate(-28 10 10)" opacity=".8"/><path d="M10 1.9 11.3 8.7 18.1 10l-6.8 1.3L10 18.1l-1.3-6.8L1.9 10l6.8-1.3L10 1.9Z" fill="currentColor"/></svg> SYMDash Community</div>
       <h1>Your community,<br />ready to move.</h1>
       <p class="intro">Open your SYMDash workspace, or ask ChatGPT to find members, browse your servers and channels, and read recent conversations.</p>
-      <div class="status"><span class="dot" aria-hidden="true"></span>${connectionMessage}</div>
+      <div class="status"><span class="dot${identity ? " connected" : ""}" aria-hidden="true"></span>${connectionMessage}</div>
       <div class="actions">
         <a class="primary" href="${appUrl}" target="_blank" rel="noopener noreferrer">Open full SYMDash</a>
         <a class="secondary" href="${escapeAttribute(`${getMcpIssuer()}/settings`)}" target="_blank" rel="noopener noreferrer">Manage SYMDash settings</a>
