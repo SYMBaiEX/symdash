@@ -79,14 +79,11 @@ function McpEmbedConvexProvider({ children }: { children: React.ReactNode }) {
   const [token, setToken] = React.useState<string | null>(null);
   const [isLoading, setIsLoading] = React.useState(true);
   const [hasError, setHasError] = React.useState(false);
-  const tokenRef = React.useRef<string | null>(null);
   const pendingRenewal = React.useRef<{
     promise: Promise<string | null>;
     resolve: (token: string | null) => void;
     timeout: number;
   } | null>(null);
-
-  tokenRef.current = token;
 
   const redeem = React.useCallback(async (code: string) => {
     if (!/^[A-Za-z0-9_-]{43}$/.test(code)) throw new Error("Invalid session handoff");
@@ -133,7 +130,6 @@ function McpEmbedConvexProvider({ children }: { children: React.ReactNode }) {
     const setError = () => {
       if (!active) return;
       setToken(null);
-      tokenRef.current = null;
       setHasError(true);
       setIsLoading(false);
       completeRenewal(null);
@@ -145,7 +141,6 @@ function McpEmbedConvexProvider({ children }: { children: React.ReactNode }) {
         const freshToken = await redeem(code);
         if (!active) return;
         setToken(freshToken);
-        tokenRef.current = freshToken;
         setHasError(false);
         setIsLoading(false);
         completeRenewal(freshToken);
@@ -196,14 +191,14 @@ function McpEmbedConvexProvider({ children }: { children: React.ReactNode }) {
 
   const fetchAccessToken = React.useCallback(
     async ({ forceRefreshToken }: { forceRefreshToken: boolean }) => {
-      const current = tokenRef.current;
+      const current = token;
       if (!current) return null;
       if (forceRefreshToken && jwtExpiresAt(current) <= Math.floor(Date.now() / 1000) + 60) {
         return await requestRenewal();
       }
       return current;
     },
-    [requestRenewal],
+    [requestRenewal, token],
   );
   const useEmbedAuth = React.useCallback(
     () => ({ isLoading, isAuthenticated: Boolean(token), fetchAccessToken }),

@@ -154,8 +154,11 @@ const badgeVariants = cva(
 );
 
 /** Distinct dot shape per status family (shape-coded, not just color §6). */
-function StatusDot({ shape }: { shape: DotShape }) {
-  const base = "inline-block size-1.5 bg-current";
+function StatusDot({ shape, pulse }: { shape: DotShape; pulse: boolean }) {
+  const base = cn(
+    "inline-block size-1.5 bg-current",
+    pulse && "status-dot-pulse",
+  );
   switch (shape) {
     case "circle":
       return <span aria-hidden className={cn(base, "rounded-full")} />;
@@ -213,7 +216,7 @@ export const StatusBadge = React.forwardRef<HTMLSpanElement, StatusBadgeProps>(
         className={cn(badgeVariants({ size }), spec.className, className)}
         {...props}
       >
-        <StatusDot shape={spec.shape} />
+        <StatusDot shape={spec.shape} pulse={spec.pulse === true} />
         {!hideIcon ? (
           <Icon
             aria-hidden

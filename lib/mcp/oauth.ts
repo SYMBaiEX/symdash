@@ -1,4 +1,4 @@
-import { MCP_APP_SCOPE, MCP_READ_SCOPE, MCP_SCOPES, type McpScope } from "./scopes";
+import { MCP_READ_SCOPE, MCP_SCOPES, type McpScope } from "./scopes";
 
 export { MCP_APP_SCOPE, MCP_READ_SCOPE, MCP_SCOPES, MCP_WRITE_SCOPE } from "./scopes";
 

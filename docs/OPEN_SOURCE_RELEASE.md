@@ -34,14 +34,18 @@ The checked-in `minimatch` compatibility patches only bridge legacy consumers
 to `brace-expansion`'s named export; they do not alter matching behavior.
 
 The application is validated with TypeScript 7's native `tsc`, ESLint 10, and
-the Node.js 26 type definitions. Production and CI continue to run on Node.js
-24 LTS, so the new type definitions do not change the deployed runtime
-contract. TypeScript 7.0 does not expose a programmatic compiler API, so the
+Node.js 24 type definitions matching the Node.js 24 runtime used by production
+and CI. TypeScript 7.0 does not expose a programmatic compiler API, so the
 workspace follows TypeScript's official side-by-side setup: `@typescript/native`
 provides the TypeScript 7 CLI, while the `typescript` package name resolves to
 `@typescript/typescript6` for tools such as `typescript-eslint` that still need
 the TypeScript 6 API. The independently published realtime kit uses TypeScript
 7 directly for both checks and declaration emission.
+
+Dependency upgrades stay within supported runtime and host versions. The
+WorkOS Node SDK remains on v10 until `@workos-inc/authkit-nextjs` supports v11.
+The Electron shell stays on the latest v43 patch because Electron v44 requires
+macOS 13 or later; moving to v44 needs an explicit minimum-macOS decision.
 
 Some plugins used by `eslint-config-next` have not yet expanded their peer
 metadata for ESLint 10. The workspace records only the exact
@@ -96,6 +100,8 @@ pnpm audit --prod --audit-level high
 pnpm typecheck
 pnpm lint
 pnpm test:permissions
+pnpm --dir realtime-voice-agent audit --prod --audit-level high
+bun test tests/mcp-oauth.test.ts tests/mcp-server.test.ts
 pnpm realtime:test
 pnpm realtime:typecheck
 NEXT_PUBLIC_CONVEX_URL=https://public-ci.convex.cloud \

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useRouter } from "next/navigation";
 import { AlertTriangle, RotateCw } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -11,13 +11,12 @@ import { Button } from "@/components/ui/button";
  * instead of a white screen. The shell (rail/sidebar) stays mounted.
  */
 export default function AppError({
-  error,
   reset,
 }: {
   error: Error & { digest?: string };
   reset: () => void;
 }) {
-  useEffect(() => {}, [error]);
+  const router = useRouter();
 
   return (
     <div className="flex min-h-0 w-full flex-1 items-center justify-center bg-background p-6">
@@ -38,9 +37,7 @@ export default function AppError({
           </Button>
           <Button
             variant="outline"
-            onClick={() => {
-              window.location.href = "/command-center";
-            }}
+            onClick={() => router.replace("/command-center")}
           >
             Command Center
           </Button>

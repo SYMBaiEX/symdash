@@ -41,6 +41,13 @@ jobs:
       - name: Permission and backend tests
         run: pnpm test:permissions
 
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.2
+
+      - name: MCP OAuth and protocol tests
+        run: bun test tests/mcp-oauth.test.ts tests/mcp-server.test.ts
+
       - name: Production build
         env:
           NEXT_PUBLIC_CONVEX_URL: https://public-ci.convex.cloud
@@ -86,6 +93,9 @@ jobs:
 
       - name: Audit dependencies
         run: pnpm audit --prod --audit-level high
+
+      - name: Audit speech-worker dependencies
+        run: pnpm --dir realtime-voice-agent audit --prod --audit-level high
 
       - name: Build and test package
         run: pnpm realtime:test

@@ -86,6 +86,9 @@ function AgentTokenImpl({
   const running = isRunningStatus(runStatus);
   const waiting = isWaitingStatus(runStatus);
   const failed = isFailedStatus(runStatus);
+  const blocked = agent.state === "blocked" || agent.state === "failed" || failed;
+  const busy =
+    running || agent.state === "working" || agent.state === "collaborating";
   // Indicator hue: running/waiting glow in --primary/--glow; failed in --destructive.
   const indicatorColor = failed
     ? "var(--destructive, #ef4444)"
@@ -125,6 +128,19 @@ function AgentTokenImpl({
   // ── Travel animation: drive offset-distance along the edge path. ──────────
   const animateTravel =
     traveling && !reduceMotion && travelPath != null && travelPath.length > 0;
+
+  // Stable phase offsets keep a group of resting tokens from bobbing in sync.
+  const phasePeriodMs = blocked ? 300 : busy ? 2200 : 3500;
+  let phaseHash = 0;
+  for (let index = 0; index < agent.id.length; index += 1) {
+    phaseHash = (Math.imul(phaseHash, 31) + agent.id.charCodeAt(index)) >>> 0;
+  }
+  const ambientDelay = `-${(phaseHash % phasePeriodMs) / 1000}s`;
+  const ambientClass = blocked
+    ? "agent-token-ambient agent-token-ambient-blocked"
+    : busy
+      ? "agent-token-ambient agent-token-ambient-busy"
+      : "agent-token-ambient";
 
   // Pulsing workflow ring should animate only for an actively-running run and
   // never under reduced motion (failed/waiting hold a steady lit ring).
@@ -278,7 +294,12 @@ function AgentTokenImpl({
       whileFocus={{ scale: 1.15 }}
       style={{ transformBox: "fill-box", transformOrigin: "center" }}
     >
-      {Disc}
+      <g
+        className={ambientClass}
+        style={{ "--ambient-delay": ambientDelay } as React.CSSProperties}
+      >
+        {Disc}
+      </g>
     </motion.g>
   );
 }

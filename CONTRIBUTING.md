@@ -11,8 +11,9 @@ blocker is resolved.
 
 Requirements:
 
-- Node.js 22 or newer
-- pnpm 10.30.0
+- Node.js 24.x
+- pnpm 10.34.6
+- Bun 1.4.2 for MCP OAuth and protocol regression tests
 - A Convex development deployment
 
 ```bash

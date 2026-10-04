@@ -2,7 +2,7 @@
 
 /**
  * <SegmentedMeter> — a resource/runway meter rendered as discrete segments
- * (brass-dial feel, DESIGN_BIBLE §4.4, §9, §7). Fill animates per-segment via
+ * (machined-dial feel, DESIGN_BIBLE §4.4, §9, §7). Fill animates per-segment via
  * SPRING_DIAL, white-flashes when it crosses a new segment threshold, and turns
  * destructive + `status-pulse` below 25%. `role="meter"` for AT.
  */
@@ -102,7 +102,10 @@ export const SegmentedMeter = React.forwardRef<HTMLDivElement, SegmentedMeterPro
                 className="relative flex-1 overflow-hidden rounded-[2px] glass-inset"
               >
                 <motion.span
-                  className="absolute inset-y-0 left-0 origin-left rounded-[2px]"
+                  className={cn(
+                    "absolute inset-y-0 left-0 origin-left rounded-[2px]",
+                    ratio > 0.8 && !prefersReducedMotion && "resource-breathe",
+                  )}
                   style={{
                     width: "100%",
                     backgroundColor: isLow ? "var(--destructive)" : fill,

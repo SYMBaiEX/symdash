@@ -277,13 +277,13 @@ export const TWEEN_EXIT    = { type:'tween', duration:0.15, ease:[0.4,0,1,1] } a
 | **Number beat** | on Convex change `animate(el,{scale:[1,1.1,1]},{duration:0.18,ease:[0.2,0.7,0.2,1.3]})` |
 | **KPI roll** | rolling-digit drum via `useSpring(value,{stiffness:200,damping:25})` + `useTransform`, `tabular-nums`, `aria-live="polite"` |
 
-### 4.5 Ambient / idle motion (the world must breathe — §11 #1 unfinished tell)
+### 4.5 Ambient / idle motion (the world must breathe)
 
-- OfficeWorld agents: phase-offset sine float ±2px, 3.5s (busy 2.2s, blocked: ±1px horizontal jitter 0.3s). Drive with `useAnimationFrame` + spring-smoothed value.
+- CommandGraph agent tokens: phase-offset idle float ±2px, 3.5s (busy 2.2s, blocked: ±1px horizontal jitter 0.3s).
 - Resource meters >80%: opacity 0.7→1.0 breathe, 2.5s.
-- Brushed panels: 8s specular shimmer sweep (2px highlight line `translateX -100%→100%`).
+- Brushed panels: 8s specular sweep across the panel (2px highlight line).
 - Corner brackets: `bracket-breathe` opacity 0.40→0.62, 3s (0.33Hz resting breath).
-- Scanline drift: `background-position 0→-10px`, 55s linear (imperceptible, prevents static look).
+- Scanline drift: seamless transform by one 3px repeat (`translateY 0→-9px`), 55s linear (imperceptible, prevents static look).
 - Status-dot pulse: scale 1→2.5, opacity 0.6→0, 2s linear infinite + delayed pseudo at 1s.
 
 ### 4.6 Global config & reduced motion
@@ -428,7 +428,7 @@ Three rules: (1) every changeable number animates (rolling-digit/`AnimateNumber`
 - [ ] **Two accent colors competing in one panel.** → one accent per region; never two accents competing (starlight `--primary` is the single accent; chart spectrum only inside data-viz).
 - [ ] **Color-only status.** → color + shape + icon/label, always.
 - [ ] **Static numbers / static resource bars.** → animate every changeable number; bars get drain/flash/beat.
-- [ ] **Dead, motionless world.** → ambient idle float/breathe/shimmer. 0 idle motion = #1 unfinished tell.
+- [x] **Dead, motionless world.** → ambient idle float/breathe/shimmer. CommandGraph tokens, healthy resource meters, brushed ledger headers, HUD brackets, scanlines, and active status dots have reduced-motion-aware ambient motion.
 - [ ] **Glass everywhere.** → glass is surgical (overlays only); rows/tables/toasts are solid.
 - [ ] **Glass nested in glass.** → muddy gray; separate with opaque layer; ≤4 blur layers.
 - [ ] **Inconsistent easing.** → only the 4 `--ease-*` curves + tactile; nothing ad-hoc.

@@ -411,7 +411,7 @@ export function CompanyLedger({ companyId }: { companyId: Id<"companies"> }) {
         aria-label="Revenue versus costs over time"
       >
         <HudPanel size="md" className="p-0">
-          <header className="hud-sheen brushed relative z-10 flex items-center justify-between gap-3 border-b border-white/[0.06] px-5 py-3">
+          <header className="hud-sheen brushed brushed-sweep relative z-10 flex items-center justify-between gap-3 border-b border-white/[0.06] px-5 py-3">
             <div className="flex items-center gap-2.5">
               <span className="glass-inset flex size-7 items-center justify-center rounded-[var(--radius-hud)] text-primary">
                 <AreaChartIcon aria-hidden className="size-3.5 text-glow" />
@@ -516,7 +516,7 @@ export function CompanyLedger({ companyId }: { companyId: Id<"companies"> }) {
         aria-label="Recent transactions"
       >
         <HudPanel size="md" className="p-0">
-          <header className="hud-sheen brushed relative z-10 flex items-center justify-between gap-3 border-b border-white/[0.06] px-5 py-3">
+          <header className="hud-sheen brushed brushed-sweep relative z-10 flex items-center justify-between gap-3 border-b border-white/[0.06] px-5 py-3">
             <div className="flex items-center gap-2.5">
               <span className="glass-inset flex size-7 items-center justify-center rounded-[var(--radius-hud)] text-primary">
                 <ScrollText aria-hidden className="size-3.5 text-glow" />

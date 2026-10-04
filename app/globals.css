@@ -294,7 +294,7 @@
       0 1px 0 0 oklch(0 0 0 / 0.5),
       0 26px 72px -26px oklch(0 0 0 / 0.72),
       0 3px 10px -3px oklch(0 0 0 / 0.42),
-      /* warm lamplight bloom */
+      /* starlight bloom */
       0 0 90px -34px color-mix(in oklch, var(--glow) 22%, transparent);
   }
 
@@ -442,6 +442,14 @@
 
   /* Faint scanline texture for HUD panels. */
   .scanlines {
+    overflow: hidden;
+    background-image: none;
+  }
+  .scanlines::before {
+    content: "";
+    position: absolute;
+    inset: -9px 0;
+    pointer-events: none;
     background-image: repeating-linear-gradient(
       0deg,
       oklch(1 0 0 / 0.022) 0px,
@@ -528,9 +536,125 @@
   0% { transform: scale(1); opacity: 0.55; }
   100% { transform: scale(2.4); opacity: 0; }
 }
+@keyframes scanline-drift {
+  to { transform: translateY(-9px); }
+}
+@keyframes brushed-shimmer {
+  0% { opacity: 0; transform: translateX(-50%); }
+  10% { opacity: 0.18; }
+  90% { opacity: 0.18; }
+  100% { opacity: 0; transform: translateX(50%); }
+}
+@keyframes resource-breathe {
+  0%, 100% { opacity: 0.7; }
+  50% { opacity: 1; }
+}
+@keyframes agent-token-float {
+  0%, 100% { transform: translateY(0); }
+  25% { transform: translateY(-2px); }
+  50% { transform: translateY(0); }
+  75% { transform: translateY(2px); }
+}
+@keyframes agent-token-jitter {
+  0%, 100% { transform: translateX(-1px); }
+  50% { transform: translateX(1px); }
+}
 @keyframes skeleton-shimmer {
   0% { background-position: -200% 0; }
   100% { background-position: 200% 0; }
+}
+
+/* Ambient instrument motion is limited to the command graph and key ledger
+   headers. Keep it compositor-friendly and still when motion is reduced. */
+.brushed-sweep {
+  position: relative;
+  isolation: isolate;
+}
+.brushed-sweep::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  opacity: 0;
+  mix-blend-mode: screen;
+  background: linear-gradient(
+    90deg,
+    transparent calc(50% - 1px),
+    color-mix(in oklch, var(--glow) 34%, transparent) 50%,
+    transparent calc(50% + 1px)
+  );
+  transform: translateX(-50%);
+}
+.status-dot-pulse {
+  position: relative;
+  isolation: isolate;
+}
+.status-dot-pulse::before,
+.status-dot-pulse::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: currentColor;
+  opacity: 0;
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .hud-corners::before,
+  .hud-corners::after {
+    animation: bracket-breathe 3s ease-in-out infinite;
+  }
+  .brushed-sweep::after {
+    animation: brushed-shimmer 8s linear infinite;
+  }
+  .scanlines::before {
+    animation: scanline-drift 55s linear infinite;
+  }
+  .status-dot-pulse::before,
+  .status-dot-pulse::after {
+    animation: status-pulse 2s linear infinite;
+  }
+  .status-dot-pulse::after {
+    animation-delay: 1s;
+  }
+  .resource-breathe {
+    animation: resource-breathe 2.5s ease-in-out infinite;
+  }
+  .agent-token-ambient {
+    animation: agent-token-float 3.5s ease-in-out infinite;
+    animation-delay: var(--ambient-delay, 0s);
+  }
+  .agent-token-ambient-busy {
+    animation-duration: 2.2s;
+  }
+  .agent-token-ambient-blocked {
+    animation-name: agent-token-jitter;
+    animation-duration: 0.3s;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .brushed-sweep::after { opacity: 0; }
+}
+
+html[data-reduce-motion="true"] .hud-corners::before,
+html[data-reduce-motion="true"] .hud-corners::after,
+html[data-reduce-motion="true"] .scanlines::before,
+html[data-reduce-motion="true"] .resource-breathe,
+html[data-reduce-motion="true"] .agent-token-ambient {
+  animation: none !important;
+}
+html[data-reduce-motion="true"] .brushed-sweep::after {
+  animation: none !important;
+  opacity: 0 !important;
+}
+html[data-reduce-motion="true"] .status-dot-pulse::before,
+html[data-reduce-motion="true"] .status-dot-pulse::after {
+  animation: none !important;
+  opacity: 0 !important;
 }
 
 /* Accessibility: manual "Reduce motion" (Settings → Accessibility). Neutralizes
