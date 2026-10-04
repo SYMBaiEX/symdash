@@ -52,6 +52,12 @@ export async function POST(request: NextRequest) {
         });
       } catch (error) {
         logWorkOSFailure("user.create", error);
+        if (errorCode(error) === "password_strength_error") {
+          return Response.json(
+            { error: "Choose a stronger, less predictable password and try again." },
+            { status: 422 },
+          );
+        }
         if (errorStatus(error) === 429) {
           return authErrorResponse(error, "Too many attempts. Wait a moment and try again.");
         }
