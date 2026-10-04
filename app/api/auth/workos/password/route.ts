@@ -55,6 +55,12 @@ export async function POST(request: NextRequest) {
         if (errorStatus(error) === 429) {
           return authErrorResponse(error, "Too many attempts. Wait a moment and try again.");
         }
+        if (errorStatus(error) === 401) {
+          return Response.json(
+            { error: "Account creation is temporarily unavailable. Please try again later." },
+            { status: 503 },
+          );
+        }
         if (errorStatus(error) === 409) {
           return Response.json(
             { error: "An account may already exist. Sign in or reset your password." },
