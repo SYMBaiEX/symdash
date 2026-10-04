@@ -41,11 +41,6 @@ async function resolveWorkOSUser(
 
   const userId = payload.sub;
   const issuer = payload.iss;
-  const audience = Array.isArray(payload.aud)
-    ? payload.aud
-    : typeof payload.aud === "string"
-      ? [payload.aud]
-      : [];
   const clientIdClaim = payload.client_id;
   const validIssuer =
     issuer === "https://api.workos.com" ||
@@ -56,8 +51,8 @@ async function resolveWorkOSUser(
     typeof userId !== "string" ||
     !userId.startsWith("user_") ||
     !validIssuer ||
-    !audience.includes(clientId) ||
-    (typeof clientIdClaim === "string" && clientIdClaim !== clientId) ||
+    typeof clientIdClaim !== "string" ||
+    clientIdClaim !== clientId ||
     payload.act !== undefined
   ) {
     throw new Error("WorkOS session is not valid for this application");
