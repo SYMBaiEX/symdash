@@ -28,6 +28,14 @@ const isProtectedRoute = createRouteMatcher([
   "/workflows(.*)",
 ]);
 
+function isMcpEmbedRequest(request: NextRequest) {
+  return (
+    request.cookies.get("symdash_mcp_embed")?.value === "1" ||
+    (request.nextUrl.pathname === "/command-center" &&
+      request.nextUrl.searchParams.get("mcp_embed") === "1")
+  );
+}
+
 const convexAuthProxy = convexAuthNextjsMiddleware(
   async (request, { convexAuth }) => {
     const authenticated = await convexAuth.isAuthenticated();
@@ -38,7 +46,7 @@ const convexAuthProxy = convexAuthNextjsMiddleware(
     ) {
       return nextjsMiddlewareRedirect(request, "/command-center");
     }
-    if (isProtectedRoute(request) && !authenticated) {
+    if (isProtectedRoute(request) && !authenticated && !isMcpEmbedRequest(request)) {
       const destination =
         request.nextUrl.pathname + request.nextUrl.search;
       return nextjsMiddlewareRedirect(

@@ -1,6 +1,6 @@
-import { MCP_READ_SCOPE, MCP_SCOPES, type McpScope } from "./scopes";
+import { MCP_APP_SCOPE, MCP_READ_SCOPE, MCP_SCOPES, type McpScope } from "./scopes";
 
-export { MCP_READ_SCOPE, MCP_SCOPES, MCP_WRITE_SCOPE } from "./scopes";
+export { MCP_APP_SCOPE, MCP_READ_SCOPE, MCP_SCOPES, MCP_WRITE_SCOPE } from "./scopes";
 
 export const MCP_ACCESS_TOKEN_TTL_SECONDS = 60 * 60;
 export const MCP_REFRESH_TOKEN_TTL_SECONDS = 60 * 60 * 24 * 30;

@@ -31,6 +31,33 @@ const nextConfig: NextConfig = {
         ],
       },
       {
+        // Only an app session created by the ChatGPT MCP handoff may frame the
+        // first-party workspace. The partitioned marker cookie keeps the
+        // exception scoped to the ChatGPT top-level site.
+        source: "/(.*)",
+        has: [{ type: "cookie", key: "symdash_mcp_embed", value: "1" }],
+        headers: [
+          { key: "X-Frame-Options", value: "" },
+          {
+            key: "Content-Security-Policy",
+            value: "frame-ancestors 'self' https://chatgpt.com https://*.chatgpt.com https://chat.openai.com https://*.openai.com https://*.oaiusercontent.com",
+          },
+        ],
+      },
+      {
+        // The initial token is carried in the URL fragment, so this one route
+        // can start before the partitioned cookie has been set.
+        source: "/command-center",
+        has: [{ type: "query", key: "mcp_embed", value: "1" }],
+        headers: [
+          { key: "X-Frame-Options", value: "" },
+          {
+            key: "Content-Security-Policy",
+            value: "frame-ancestors 'self' https://chatgpt.com https://*.chatgpt.com https://chat.openai.com https://*.openai.com https://*.oaiusercontent.com",
+          },
+        ],
+      },
+      {
         // The service worker must always be fetched fresh so clients pick up
         // new versions immediately, and must scope to the whole origin.
         source: "/sw.js",

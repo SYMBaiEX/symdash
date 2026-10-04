@@ -1,4 +1,4 @@
-import { MCP_READ_SCOPE, MCP_WRITE_SCOPE, getMcpIssuer, getMcpResource, isAllowedOpenAIClientId, isAllowedOpenAIRedirectUri, isAllowedOpenAIOAuthPair, parseScopes, validateOpenAIClient } from "@/lib/mcp/oauth";
+import { MCP_APP_SCOPE, MCP_READ_SCOPE, MCP_WRITE_SCOPE, getMcpIssuer, getMcpResource, isAllowedOpenAIClientId, isAllowedOpenAIRedirectUri, isAllowedOpenAIOAuthPair, parseScopes, validateOpenAIClient } from "@/lib/mcp/oauth";
 import { McpOAuthConsent } from "@/components/auth/McpOAuthConsent";
 
 export const metadata = {
@@ -63,6 +63,7 @@ export default async function OAuthAuthorizePage({
       scopeLabels={{
         [MCP_READ_SCOPE]: "Find your SYMDash servers, channels, and public member handles, and read messages you can already access.",
         [MCP_WRITE_SCOPE]: "Post messages in channels where your SYMDash account has permission. Your connected OpenAI app asks before sending.",
+        [MCP_APP_SCOPE]: "Open the full SYMDash workspace inside ChatGPT, using your account permissions. This allows the embedded client to use the same features available to you on SYMDash.",
       }}
     />
   );

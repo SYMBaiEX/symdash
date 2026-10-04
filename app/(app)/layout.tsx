@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import { Authenticated, AuthLoading, Unauthenticated, useQuery } from "convex/react";
 import { BootstrapGate } from "@/components/shell/BootstrapGate";
@@ -27,6 +27,7 @@ import { currentGlobalDestination } from "@/components/shell/PrimaryNav";
 import { announce } from "@/lib/announce";
 import { cn } from "@/lib/utils";
 import { useUIStore } from "@/lib/store";
+import { useMcpEmbedMode } from "@/components/providers";
 
 // ---------------------------------------------------------------------------
 // Full-screen auth loading skeleton
@@ -79,20 +80,35 @@ function AuthSkeleton() {
  * authed shell) so a friend can preview the server + sign in to join; every
  * other (app) route bounces to the landing.
  */
-function UnauthGate({ children }: { children: React.ReactNode }) {
+function UnauthGate({
+  children,
+  allowEmbedded,
+}: {
+  children: React.ReactNode;
+  allowEmbedded: boolean;
+}) {
   const pathname = usePathname();
   const isInvite = pathname?.startsWith("/invite/") ?? false;
+  const [sessionEmbed, setSessionEmbed] = useState(false);
 
   // Bounce signed-out visitors to the landing — as a post-render side effect, never
   // during render. Invite links are public and skip the redirect.
   useEffect(() => {
-    if (!isInvite) window.location.replace("/");
-  }, [isInvite]);
+    const embedSession =
+      allowEmbedded ||
+      window.sessionStorage.getItem("symdash:mcp-embed") === "1";
+    if (embedSession) setSessionEmbed(true);
+    if (!isInvite && !embedSession) window.location.replace("/");
+  }, [allowEmbedded, isInvite]);
 
   if (isInvite) {
     return (
       <div className="relative h-dvh w-full overflow-y-auto bg-background">{children}</div>
     );
+  }
+
+  if (allowEmbedded || sessionEmbed) {
+    return <AuthSkeleton />;
   }
 
   // Minimal blank shell while the redirect lands — no flash of app chrome.
@@ -163,6 +179,9 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   // The rail can be widened to its labelled "slim open" state; the content
   // column shifts its left offset to match so nothing is hidden behind it.
   const railExpanded = useUIStore((s) => s.railExpanded);
+  const searchParams = useSearchParams();
+  const allowEmbedded =
+    useMcpEmbedMode() || searchParams.get("mcp_embed") === "1";
   return (
     <>
       <AuthLoading>
@@ -170,7 +189,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
       </AuthLoading>
 
       <Unauthenticated>
-        <UnauthGate>{children}</UnauthGate>
+        <UnauthGate allowEmbedded={allowEmbedded}>{children}</UnauthGate>
       </Unauthenticated>
 
       <Authenticated>
@@ -178,7 +197,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
           <VoiceProvider>
             {/* Presence heartbeat — keeps the viewer marked online (renders null). */}
             <PresenceHeartbeat />
-            <DesktopNotificationBridge />
+            {!allowEmbedded ? <DesktopNotificationBridge /> : null}
             <ShellRouteAnnouncer />
             <MobileViewportBridge />
             {/*

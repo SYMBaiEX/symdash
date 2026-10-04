@@ -47,8 +47,12 @@ test("stateless MCP server publishes OpenAI entrypoints and tool-level OAuth req
   const listBody = await listed.json() as { result: { tools: Array<Record<string, unknown>> } };
   const tools = listBody.result.tools;
   const openTool = tools.find((tool) => tool.name === "open_symdash");
+  const embedTool = tools.find((tool) => tool.name === "create_embed_session");
+  const profileTool = tools.find((tool) => tool.name === "get_profile");
   const writeTool = tools.find((tool) => tool.name === "post_message");
   assert.ok(openTool);
+  assert.ok(embedTool);
+  assert.ok(profileTool);
   assert.ok(writeTool);
   assert.deepEqual(
     (openTool._meta as { "openai/ui": { entrypoints: Array<{ type: string }> } })[
@@ -58,10 +62,23 @@ test("stateless MCP server publishes OpenAI entrypoints and tool-level OAuth req
   );
   assert.equal(
     (openTool._meta as { ui: { resourceUri: string } }).ui.resourceUri,
-    "ui://symdash/community",
+    "ui://symdash/workspace-v1",
   );
   assert.match(JSON.stringify(openTool.icons), /symdash-app\.svg/);
   assert.deepEqual(openTool.securitySchemes, [{ type: "noauth" }]);
+  assert.deepEqual(embedTool.securitySchemes, [
+    { type: "noauth" },
+    { type: "oauth2", scopes: ["symdash:app"] },
+  ]);
+  assert.deepEqual(
+    (embedTool._meta as { securitySchemes: unknown[] }).securitySchemes,
+    embedTool.securitySchemes,
+  );
+  assert.deepEqual(
+    (embedTool._meta as { ui: { visibility: string[] } }).ui.visibility,
+    ["app"],
+  );
+  assert.equal((profileTool._meta as { "openai/profile": boolean })["openai/profile"], true);
   assert.deepEqual(writeTool.securitySchemes, [
     { type: "noauth" },
     { type: "oauth2", scopes: ["symdash:write"] },
@@ -73,9 +90,9 @@ test("stateless MCP server publishes OpenAI entrypoints and tool-level OAuth req
     result: { resources: Array<{ uri: string; mimeType: string }> };
   };
   assert.deepEqual(resourcesBody.result.resources, [{
-    uri: "ui://symdash/community",
-    name: "SYMDash Community",
-    description: "The SYMDash sidebar app for opening the full community client and using member-scoped tools.",
+    uri: "ui://symdash/workspace-v1",
+    name: "SYMDash Workspace",
+    description: "The full SYMDash community client embedded in ChatGPT.",
     mimeType: "text/html;profile=mcp-app",
   }]);
 
@@ -83,23 +100,41 @@ test("stateless MCP server publishes OpenAI entrypoints and tool-level OAuth req
     jsonrpc: "2.0",
     id: 4,
     method: "resources/read",
-    params: { uri: "ui://symdash/community" },
+    params: { uri: "ui://symdash/workspace-v1" },
   });
   const resourceBody = await readResource.json() as {
     result: { contents: Array<{ mimeType: string; text: string; _meta: Record<string, unknown> }> };
   };
   const appResource = resourceBody.result.contents[0];
   assert.equal(appResource.mimeType, "text/html;profile=mcp-app");
-  assert.match(appResource.text, /SYMDash Community/);
-  assert.match(appResource.text, /Open full SYMDash/);
+  assert.match(appResource.text, /SYMDash Workspace/);
+  assert.match(appResource.text, /workspace-frame/);
+  assert.doesNotMatch(appResource.text, /Open full SYMDash/);
+  const appMeta = appResource._meta.ui as {
+    csp: { frameDomains: string[] };
+    permissions: { microphone?: Record<string, never>; clipboardWrite?: Record<string, never> };
+  };
+  assert.deepEqual(appMeta.csp.frameDomains, ["https://symdash.com"]);
+  assert.ok(appMeta.permissions?.microphone);
+  assert.ok(appMeta.permissions?.clipboardWrite);
   assert.equal(
     (appResource._meta["openai/ui"] as { preferredDisplayMode: string }).preferredDisplayMode,
     "fullscreen",
   );
 
-  const unauthenticated = await send({
+  const openResult = await send({
     jsonrpc: "2.0",
     id: 5,
+    method: "tools/call",
+    params: { name: "open_symdash", arguments: {} },
+  });
+  const openBody = await openResult.json() as { result: { content: Array<{ text: string }>; structuredContent: { opened: boolean } } };
+  assert.match(openBody.result.content[0].text, /inside ChatGPT/);
+  assert.deepEqual(openBody.result.structuredContent, { opened: true });
+
+  const unauthenticated = await send({
+    jsonrpc: "2.0",
+    id: 6,
     method: "tools/call",
     params: { name: "get_profile", arguments: {} },
   });

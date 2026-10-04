@@ -7,8 +7,10 @@ import { getViewerId, requireViewer } from "./lib/access";
 const ACCESS_TTL = 60 * 60 * 1000;
 const REFRESH_TTL = 30 * 24 * 60 * 60 * 1000;
 const CODE_TTL = 10 * 60 * 1000;
+const EMBED_CODE_TTL = 60 * 1000;
 const READ_SCOPE = "symdash:read";
 const WRITE_SCOPE = "symdash:write";
+const APP_SCOPE = "symdash:app";
 
 function issuer(): string {
   const value = process.env.MCP_OAUTH_ISSUER ?? process.env.SITE_URL;
@@ -126,7 +128,7 @@ export const createAuthorizationCode = mutation({
     clientId: v.string(),
     redirectUri: v.string(),
     resource: v.string(),
-    scopes: v.array(v.union(v.literal(READ_SCOPE), v.literal(WRITE_SCOPE))),
+    scopes: v.array(v.union(v.literal(READ_SCOPE), v.literal(WRITE_SCOPE), v.literal(APP_SCOPE))),
     codeChallenge: v.string(),
   },
   handler: async (ctx, args) => {
@@ -159,6 +161,49 @@ export const createAuthorizationCode = mutation({
       await ctx.db.insert("profiles", { userId, mcpProfileId: crypto.randomUUID() });
     }
     return code;
+  },
+});
+
+/** Create a one-time, short-lived handoff for the authenticated app frame. */
+export const createEmbedCode = mutation({
+  args: {},
+  returns: v.string(),
+  handler: async (ctx) => {
+    const userId = await requireViewer(ctx);
+    const code = randomToken();
+    const timestamp = Date.now();
+    await ctx.db.insert("mcpEmbedCodes", {
+      codeHash: await hash(code),
+      userId,
+      createdAt: timestamp,
+      expiresAt: timestamp + EMBED_CODE_TTL,
+    });
+    return code;
+  },
+});
+
+/** Atomically consume an embedded-client handoff code. */
+export const consumeEmbedCode = mutation({
+  args: { code: v.string() },
+  returns: v.union(v.id("users"), v.null()),
+  handler: async (ctx, args) => {
+    if (!/^[A-Za-z0-9_-]{43}$/.test(args.code)) return null;
+    const codeHash = await hash(args.code);
+    const grant = await ctx.db
+      .query("mcpEmbedCodes")
+      .withIndex("by_code_hash", (q) => q.eq("codeHash", codeHash))
+      .unique();
+    if (!grant || grant.expiresAt <= Date.now()) {
+      if (grant) await ctx.db.delete(grant._id);
+      return null;
+    }
+    await ctx.db.delete(grant._id);
+    const profile = await ctx.db
+      .query("profiles")
+      .withIndex("by_user", (q) => q.eq("userId", grant.userId))
+      .unique();
+    if (!profile || profile.bannedAt) return null;
+    return grant.userId;
   },
 });
 
@@ -373,6 +418,12 @@ export const cleanupExpired = internalMutation({
   args: {},
   handler: async (ctx) => {
     const timestamp = Date.now();
+    const expiredEmbedCodes = await ctx.db
+      .query("mcpEmbedCodes")
+      .withIndex("by_expires_at", (q) => q.lte("expiresAt", timestamp))
+      .take(100);
+    for (const code of expiredEmbedCodes) await ctx.db.delete(code._id);
+
     const expiredCodes = await ctx.db
       .query("mcpOAuthCodes")
       .withIndex("by_expires_at", (q) => q.lte("expiresAt", timestamp))

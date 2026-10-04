@@ -1,10 +1,13 @@
 # SYMDash in ChatGPT
 
-SYMDash exposes a stateless Streamable HTTP MCP server at `/api/mcp`. ChatGPT
-can open the branded SYMDash sidebar app, launch the existing first-party web
-client from it, and use member-scoped tools from a conversation. The web app
-keeps its existing `X-Frame-Options: SAMEORIGIN` protection; it opens as a
-normal SYMDash page outside the embedded sidebar surface.
+SYMDash exposes a stateless Streamable HTTP MCP server at `/api/mcp`. ChatGPT's
+global and thread entrypoints load the existing SYMDash client inside the
+sidebar app, so members can navigate and use the workspace without leaving
+ChatGPT. The embedded frame gets a one-use handoff code and a 15-minute,
+user-scoped Convex token; the MCP connection renews that token while the app is
+open. Normal SYMDash pages keep their existing `X-Frame-Options: SAMEORIGIN`
+protection. The iframe exception requires a partitioned ChatGPT cookie and a
+restricted `frame-ancestors` policy.
 
 ## Status and external prerequisites
 
@@ -48,20 +51,21 @@ Access tokens expire after one hour. Refresh tokens rotate on use and expire
 after 30 days; reuse of a rotated refresh token revokes the connection. Token
 values are stored in Convex as SHA-256 hashes.
 
-Adding the ChatGPT app does not require a SYMDash login. `open_symdash` works
-without account linking and opens the first-party SYMDash client, where users
-can sign in with WorkOS or another enabled provider. Member-scoped tools offer
-optional OAuth: ChatGPT can list and install the app anonymously, then ask the
-user to link SYMDash the first time a protected tool is used. The sign-in and
-consent page is hosted by SYMDash and reuses an existing browser session when
-available. ChatGPT's server-side MCP requests cannot use the web app's browser
-cookie, so private member data and write actions still need a one-time
-permission grant to the MCP connection.
+The sidebar shell can be discovered without a SYMDash login. The first
+`create_embed_session` app call requires the `symdash:app` scope, which links
+the current ChatGPT connection to the signed-in SYMDash account. The hosted
+consent page reuses an existing browser session when available. ChatGPT's
+server-side MCP requests cannot use the web app's browser cookie, so the
+embedded first-party client receives its own short-lived token through a
+single-use, 60-second code exchange. The short-lived Convex token stays in
+memory and renews through the connected app; the raw ChatGPT bearer token
+never enters the browser app.
 
 | Scope | Tools | Effect |
 | --- | --- | --- |
 | `symdash:read` | `get_profile`, `search_members`, `list_servers`, `list_channels`, `read_channel`, `search_messages` | Find public handles and read only servers, channels, and messages available to the signed-in SYMDash member |
 | `symdash:write` | `post_message` | Post as that SYMDash member, subject to existing channel access, moderation, timeout, announcement, and slowmode checks |
+| `symdash:app` | `create_embed_session` | Open the full first-party SYMDash app in ChatGPT. App actions run under the member's existing SYMDash permissions; the MCP read and post tools still require their own scopes. |
 
 ChatGPT is told to confirm the exact channel and message before calling
 `post_message`, and the tool is marked destructive so the host can show its
@@ -101,18 +105,23 @@ Convex registers the MCP JWT issuer and its public JWKS URL.
    exactly the deployed origin.
 3. In ChatGPT developer mode, add `https://<origin>/api/mcp` as the MCP server;
    no SYMDash sign-in is needed to create the connection.
-4. Open SYMDash from ChatGPT's global app entrypoint and sign in to SYMDash.
-   The first request to a member-scoped tool then opens SYMDash's OAuth consent
-   page and should recognize the signed-in account.
-5. Grant read access and test profile, handle search, server, channel,
+4. Grant `symdash:app` to open the embedded workspace, then grant read access
+   and test profile, handle search, server, channel,
    message-read, and message-search tools. Verify duplicate display names
    remain distinguishable by unique handles.
-6. Grant write access when prompted, confirm ChatGPT's pre-send prompt, and post
+5. Grant write access when prompted, confirm ChatGPT's pre-send prompt, and post
    only to a channel the linked member can access.
-7. Check a non-member server and role-gated channel; both must return no data.
-   Revoke the connection in SYMDash settings and confirm the old token fails.
+6. Navigate the embedded SYMDash client through the command center, a server,
+   chat, and settings. Check a non-member server and role-gated channel; both
+   must return no data.
+7. Revoke the connection in SYMDash settings and confirm the old MCP token
+   fails.
 8. Test expired authorization codes, incorrect PKCE verifiers, expired/replayed
    refresh tokens, and duplicate display names with distinct profile ids and
    handles.
 9. Request OpenAI private-app review before enabling or advertising identity
    sign-in or ChatGPT-plan inference.
+
+The sidebar UI embeds the SYMDash origin as a nested frame. OpenAI's UI
+submission review asks for a justification when an app frames its own existing
+product interface; include that explanation in the plugin review materials.

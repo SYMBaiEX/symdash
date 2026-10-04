@@ -1148,6 +1148,18 @@ export default defineSchema({
     .index("by_session", ["sessionId"])
     .index("by_created_at", ["createdAt"]),
 
+  // One-time grants used to start the full first-party client inside a
+  // sandboxed ChatGPT app frame. Only hashes are stored; each code expires
+  // quickly and is consumed once by the same-origin bootstrap route.
+  mcpEmbedCodes: defineTable({
+    codeHash: v.string(),
+    userId: v.id("users"),
+    createdAt: v.number(),
+    expiresAt: v.number(),
+  })
+    .index("by_code_hash", ["codeHash"])
+    .index("by_expires_at", ["expiresAt"]),
+
   /**
    * Forum posts (kind === "forum" channels). Each post is a top-level topic with
    * a title + body; replies live in forumReplies. Discord-style forum channel.

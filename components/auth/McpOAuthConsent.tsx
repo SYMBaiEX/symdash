@@ -6,7 +6,7 @@ import { useMutation, useQuery } from "convex/react";
 import { useConvexAuth } from "@convex-dev/auth/react";
 import { api } from "@/convex/_generated/api";
 import { Button } from "@/components/ui/button";
-import { MCP_READ_SCOPE, MCP_WRITE_SCOPE } from "@/lib/mcp/scopes";
+import { MCP_WRITE_SCOPE, type McpScope } from "@/lib/mcp/scopes";
 
 type OAuthRequest = {
   clientId: string;
@@ -64,7 +64,7 @@ export function McpOAuthConsent({
         clientId: request.clientId,
         redirectUri: request.redirectUri,
         resource: request.resource,
-        scopes: request.scopes as (typeof MCP_READ_SCOPE | typeof MCP_WRITE_SCOPE)[],
+        scopes: request.scopes as McpScope[],
         codeChallenge: request.codeChallenge,
       });
       redirectBack(undefined, code);
