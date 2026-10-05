@@ -9,7 +9,7 @@
  * worker by hand.
  *
  * This script rewrites the CACHE_VERSION line with the deploy's git SHA. It
- * runs ONLY in the Vercel build (see vercel.json / build:vercel)
+ * runs ONLY in the Vercel build (see vercel.ts / build:vercel)
  * so local dev never dirties the committed placeholder.
  */
 import { readFileSync, writeFileSync } from "node:fs";
