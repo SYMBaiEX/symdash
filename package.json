@@ -23,7 +23,7 @@
     "desktop:dist:win": "pnpm --dir desktop run dist:win",
     "desktop:dist:win:store": "pnpm --dir desktop run dist:win:store",
     "desktop:publish": "node scripts/publish-desktop-release.mjs",
-    "build:vercel": "node scripts/build-mcp-app.mjs && node scripts/stamp-sw.mjs && convex deploy --cmd 'next build'",
+    "build:vercel": "node scripts/build-mcp-app.mjs && node scripts/stamp-sw.mjs && if [ -n \"$CONVEX_DEPLOY_KEY\" ]; then pnpm exec convex deploy --cmd 'next build'; else pnpm exec next build; fi",
     "start": "next start",
     "lint": "eslint",
     "realtime:test": "pnpm --filter @symdash/realtime build && pnpm --filter @symdash/realtime test",

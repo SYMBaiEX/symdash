@@ -15,6 +15,9 @@ from `lib/mcp/app-client.ts` before dev and production builds. The resource
 allows that same-origin bundle and the existing first-party client through
 separate `resourceDomains` and `frameDomains` entries; the inner client remains
 the normal SYMDash product UI with its existing routes and Convex permissions.
+Vercel uses the source-controlled `buildCommand` in `vercel.json`, which runs
+`pnpm run build:vercel` so the app bundle, service-worker stamp, and conditional
+Convex deployment run together for each production build.
 
 ## Status and external prerequisites
 
@@ -107,11 +110,10 @@ Convex registers the MCP JWT issuer and its public JWKS URL.
 
 ## Developer-mode verification
 
-1. Deploy the Next.js app and Convex functions with the same issuer. If Vercel
-   uses a custom build command, run `node scripts/build-mcp-app.mjs` before
-   `next build`; direct `next build` skips the package prebuild hook that emits
-   `/symdash-mcp-app.js`. Keep any service-worker stamping and conditional
-   Convex deploy steps in that command.
+1. Deploy the Next.js app and Convex functions with the same issuer. The
+   checked-in `vercel.json` selects `pnpm run build:vercel`; it emits
+   `/symdash-mcp-app.js`, stamps the service worker, and deploys Convex when
+   `CONVEX_DEPLOY_KEY` is configured.
 2. Check the three discovery URLs above and confirm the issuer and resource use
    exactly the deployed origin.
 3. In ChatGPT developer mode, add `https://<origin>/api/mcp` as the MCP server;
