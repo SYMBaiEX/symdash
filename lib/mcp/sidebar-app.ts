@@ -1,9 +1,12 @@
-import { createAppTransport } from "@openai/mcp-extensions/app/transport";
+function escapeAttribute(value: string) {
+  return value
+    .replaceAll("&", "&amp;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;");
+}
 
 export function sidebarAppHtml(issuer: string) {
-  const serializedIssuer = JSON.stringify(issuer).replaceAll("<", "\\u003c");
-  const appTransportFactory = `(${createAppTransport.toString()})`;
-
   return `<!doctype html>
 <html lang="en">
   <head>
@@ -46,7 +49,7 @@ export function sidebarAppHtml(issuer: string) {
     </style>
   </head>
   <body>
-    <div class="app">
+    <div class="app" id="app" data-issuer="${escapeAttribute(issuer)}">
       <header class="bar">
         <div class="brand">
           <span class="mark" aria-hidden="true"><svg viewBox="0 0 20 20"><ellipse cx="10" cy="10" rx="8.1" ry="3.4" fill="none" stroke="currentColor" stroke-width="1.1" transform="rotate(-28 10 10)" opacity=".8"/><path d="M10 1.9 11.3 8.7 18.1 10l-6.8 1.3L10 18.1l-1.3-6.8L1.9 10l6.8-1.3L10 1.9Z" fill="currentColor"/></svg></span>
@@ -65,226 +68,12 @@ export function sidebarAppHtml(issuer: string) {
             <h1 id="veil-title">Opening SYMDash</h1>
             <p class="copy" id="veil-copy">Connecting your ChatGPT app to the SYMDash workspace you already use.</p>
             <button class="retry" id="retry" type="button" hidden>Reconnect SYMDash</button>
-            <p class="small" id="veil-foot">The existing SYMDash client is loading inside this panel.</p>
+            <p class="small" id="veil-foot">Creating a secure workspace session.</p>
           </div>
         </section>
       </main>
     </div>
-    <script>
-      (() => {
-        const issuer = ${serializedIssuer};
-        const transport = ${appTransportFactory}();
-        const frame = document.getElementById("workspace-frame");
-        const veil = document.getElementById("veil");
-        const title = document.getElementById("veil-title");
-        const copy = document.getElementById("veil-copy");
-        const foot = document.getElementById("veil-foot");
-        const retry = document.getElementById("retry");
-        const refresh = document.getElementById("refresh");
-        const statusText = document.getElementById("status-text");
-        const statusDot = document.getElementById("status-dot");
-        let renewTimer = 0;
-        let readyTimer = 0;
-        let activeAttempt = 0;
-        let renewing = false;
-        let hostInitialized = false;
-        let initializeInFlight = null;
-
-        function clearReadyTimer() {
-          if (readyTimer) window.clearTimeout(readyTimer);
-          readyTimer = 0;
-        }
-
-        function showError(
-          message,
-          footText = "In ChatGPT app settings, reconnect SYMDash and approve full workspace access.",
-          retryText = "Reconnect SYMDash",
-        ) {
-          clearReadyTimer();
-          activeAttempt = 0;
-          frame.hidden = true;
-          frame.src = "about:blank";
-          veil.hidden = false;
-          title.textContent = "Reconnect SYMDash";
-          copy.textContent = message;
-          foot.textContent = footText;
-          retry.textContent = retryText;
-          retry.hidden = false;
-          statusText.textContent = "Needs reconnection";
-          statusDot.classList.remove("connected");
-        }
-
-        function showWorkspace(attempt) {
-          if (attempt !== activeAttempt) return;
-          clearReadyTimer();
-          veil.hidden = true;
-          frame.hidden = false;
-          statusText.textContent = "Connected to your SYMDash account";
-          statusDot.classList.add("connected");
-        }
-
-        function failureMessage(result) {
-          const text = Array.isArray(result && result.content)
-            ? result.content.find((part) => part && typeof part.text === "string")?.text
-            : "";
-          if (typeof text === "string" && text.includes("symdash:app")) {
-            return "This connection needs full workspace access before SYMDash can open here.";
-          }
-          return "ChatGPT could not start the secure SYMDash workspace session.";
-        }
-
-        async function createCode() {
-          const result = await transport.request("tools/call", {
-            name: "create_embed_session",
-            arguments: {},
-          }, 15000);
-          if (result && result.isError) throw new Error(failureMessage(result));
-          const code = result && result._meta && result._meta.embedCode;
-          if (typeof code !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(code)) {
-            throw new Error("SYMDash returned an invalid session handoff.");
-          }
-          return code;
-        }
-
-        async function openWorkspace() {
-          const attempt = ++activeAttempt;
-          clearReadyTimer();
-          frame.src = "about:blank";
-          retry.hidden = true;
-          title.textContent = "Opening SYMDash";
-          copy.textContent = "Connecting your ChatGPT app to the SYMDash workspace you already use.";
-          foot.textContent = "Creating a secure workspace session.";
-          statusText.textContent = "Connecting securely…";
-          statusDot.classList.remove("connected");
-          veil.hidden = false;
-          frame.hidden = true;
-          try {
-            const code = await createCode();
-            if (attempt !== activeAttempt) return;
-            statusText.textContent = "Loading SYMDash…";
-            copy.textContent = "Your secure session is ready. SYMDash is opening inside this panel.";
-            foot.textContent = "Waiting for the workspace to finish starting.";
-            frame.src = issuer + "/command-center?mcp_embed=1#" + code;
-            readyTimer = window.setTimeout(() => {
-              if (attempt !== activeAttempt) return;
-              showError(
-                "SYMDash did not finish opening inside ChatGPT.",
-                "The secure session was created, but the workspace did not finish starting. Use Reload workspace to try again.",
-                "Retry opening SYMDash",
-              );
-            }, 45000);
-          } catch (error) {
-            if (attempt === activeAttempt) {
-              showError(error instanceof Error ? error.message : "ChatGPT could not start the SYMDash workspace.");
-            }
-          }
-        }
-
-        async function renewWorkspaceSession() {
-          if (renewing || !frame.contentWindow) return;
-          renewing = true;
-          try {
-            const code = await createCode();
-            frame.contentWindow.postMessage({ type: "symdash:embed-code", code }, issuer);
-          } catch (error) {
-            showError(error instanceof Error ? error.message : "The SYMDash connection needs to be refreshed.");
-          } finally {
-            renewing = false;
-          }
-        }
-
-        async function initializeHost() {
-          if (hostInitialized) return;
-          if (initializeInFlight) return initializeInFlight;
-          initializeInFlight = transport.request("ui/initialize", {
-            appInfo: { name: "SYMDash Workspace", version: "1.0.2" },
-            appCapabilities: { availableDisplayModes: ["fullscreen"] },
-            protocolVersion: "2026-01-26",
-          }, 30000).then(() => {
-            transport.notify("ui/notifications/initialized", {});
-            hostInitialized = true;
-          }).finally(() => {
-            initializeInFlight = null;
-          });
-          return initializeInFlight;
-        }
-
-        async function startWorkspace() {
-          try {
-            await initializeHost();
-            await openWorkspace();
-          } catch (error) {
-            const timedOut = error instanceof Error && /timed out/i.test(error.message);
-            showError(
-              timedOut
-                ? "ChatGPT did not respond to the SYMDash app initialization request within 30 seconds."
-                : "ChatGPT could not initialize the SYMDash app connection.",
-              "Retry the connection. If it still fails, reconnect SYMDash in ChatGPT settings, then reopen the app.",
-              "Retry connection",
-            );
-          }
-        }
-
-        frame.addEventListener("load", () => {
-          if (activeAttempt && frame.getAttribute("src")?.startsWith(issuer)) {
-            statusText.textContent = "Starting workspace…";
-            foot.textContent = "The workspace page loaded; finishing secure sign-in.";
-          }
-        });
-        frame.addEventListener("error", () => {
-          if (activeAttempt) {
-            showError(
-              "The SYMDash workspace could not be loaded inside ChatGPT.",
-              "Check your connection, then reload the workspace to try again.",
-              "Retry opening SYMDash",
-            );
-          }
-        });
-
-        window.addEventListener("message", (event) => {
-          const message = event.data;
-          if (event.source !== frame.contentWindow || event.origin !== issuer) return;
-          if (message?.type === "symdash:embed-ready") {
-            showWorkspace(activeAttempt);
-            if (renewTimer) window.clearInterval(renewTimer);
-            renewTimer = window.setInterval(renewWorkspaceSession, 8 * 60 * 1000);
-          } else if (message?.type === "symdash:embed-renew") {
-            void renewWorkspaceSession();
-          } else if (message?.type === "symdash:embed-error") {
-            void renewWorkspaceSession();
-          } else if (message?.type === "symdash:embed-signed-out") {
-            if (renewTimer) window.clearInterval(renewTimer);
-            frame.src = "about:blank";
-            showError(
-              "You signed out of the embedded SYMDash workspace.",
-              "Reconnect SYMDash when you are ready to open your workspace again.",
-            );
-          }
-        });
-
-        transport.handle("ui/resource-teardown", () => {
-          clearReadyTimer();
-          if (renewTimer) window.clearInterval(renewTimer);
-          return {};
-        });
-        window.addEventListener("pagehide", () => {
-          clearReadyTimer();
-          if (renewTimer) window.clearInterval(renewTimer);
-          transport.dispose();
-        }, { once: true });
-
-        retry.addEventListener("click", () => void startWorkspace());
-        refresh.addEventListener("click", () => {
-          if (frame.hidden) void startWorkspace();
-          else {
-            try { frame.contentWindow.location.reload(); }
-            catch { void openWorkspace(); }
-          }
-        });
-
-        void startWorkspace();
-      })();
-    </script>
+    <script src="${escapeAttribute(issuer)}/symdash-mcp-app.js" defer></script>
   </body>
 </html>`;
 }

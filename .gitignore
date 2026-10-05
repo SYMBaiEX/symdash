@@ -57,3 +57,6 @@ next-env.d.ts
 .wrangler
 .dev.vars*
 !.dev.vars.example
+
+# Generated from the MCP Apps SDK client before dev and production builds.
+/public/symdash-mcp-app.js

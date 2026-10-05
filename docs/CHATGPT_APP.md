@@ -9,6 +9,13 @@ open. Normal SYMDash pages keep their existing `X-Frame-Options: SAMEORIGIN`
 protection. The iframe exception requires a partitioned ChatGPT cookie and a
 restricted `frame-ancestors` policy.
 
+The MCP App shell uses `@modelcontextprotocol/ext-apps` for the standard
+`ui/initialize` lifecycle and server-tool calls. Its browser bundle is built
+from `lib/mcp/app-client.ts` before dev and production builds. The resource
+allows that same-origin bundle and the existing first-party client through
+separate `resourceDomains` and `frameDomains` entries; the inner client remains
+the normal SYMDash product UI with its existing routes and Convex permissions.
+
 ## Status and external prerequisites
 
 The OAuth server, MCP tools, per-user Convex authorization bridge, and connected

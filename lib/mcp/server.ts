@@ -311,7 +311,10 @@ export function createMcpServer(identity: McpIdentity) {
         text: sidebarAppHtml(getMcpIssuer()),
         _meta: {
           ui: {
-            csp: { frameDomains: [getMcpIssuer()] },
+            csp: {
+              frameDomains: [getMcpIssuer()],
+              resourceDomains: [getMcpIssuer()],
+            },
             permissions: { microphone: {}, clipboardWrite: {} },
           },
           "openai/ui": {

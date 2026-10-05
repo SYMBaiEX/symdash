@@ -109,19 +109,14 @@ test("stateless MCP server publishes OpenAI entrypoints and tool-level OAuth req
   assert.equal(appResource.mimeType, "text/html;profile=mcp-app");
   assert.match(appResource.text, /SYMDash Workspace/);
   assert.match(appResource.text, /workspace-frame/);
+  assert.match(appResource.text, /symdash-mcp-app\.js/);
   assert.doesNotMatch(appResource.text, /Open full SYMDash/);
-  assert.match(appResource.text, /appInfo:\s*\{\s*name:\s*"SYMDash Workspace",\s*version:\s*"1\.0\.1"\s*\}/);
-  assert.match(appResource.text, /protocolVersion:\s*"2026-01-26"/);
-  assert.match(appResource.text, /transport\.request\("ui\/initialize"/);
-  assert.match(appResource.text, /transport\.notify\("ui\/notifications\/initialized"/);
-  assert.match(appResource.text, /45000/);
-  assert.match(appResource.text, /SYMDash did not finish opening inside ChatGPT/);
-  assert.match(appResource.text, /ui\/resource-teardown/);
   const appMeta = appResource._meta.ui as {
-    csp: { frameDomains: string[] };
+    csp: { frameDomains: string[]; resourceDomains: string[] };
     permissions: { microphone?: Record<string, never>; clipboardWrite?: Record<string, never> };
   };
   assert.deepEqual(appMeta.csp.frameDomains, ["https://symdash.com"]);
+  assert.deepEqual(appMeta.csp.resourceDomains, ["https://symdash.com"]);
   assert.ok(appMeta.permissions?.microphone);
   assert.ok(appMeta.permissions?.clipboardWrite);
   assert.equal(
