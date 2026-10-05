@@ -107,7 +107,11 @@ Convex registers the MCP JWT issuer and its public JWKS URL.
 
 ## Developer-mode verification
 
-1. Deploy the Next.js app and Convex functions with the same issuer.
+1. Deploy the Next.js app and Convex functions with the same issuer. If Vercel
+   uses a custom build command, run `node scripts/build-mcp-app.mjs` before
+   `next build`; direct `next build` skips the package prebuild hook that emits
+   `/symdash-mcp-app.js`. Keep any service-worker stamping and conditional
+   Convex deploy steps in that command.
 2. Check the three discovery URLs above and confirm the issuer and resource use
    exactly the deployed origin.
 3. In ChatGPT developer mode, add `https://<origin>/api/mcp` as the MCP server;
