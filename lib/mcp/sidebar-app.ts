@@ -87,6 +87,8 @@ export function sidebarAppHtml(issuer: string) {
         let readyTimer = 0;
         let activeAttempt = 0;
         let renewing = false;
+        let hostInitialized = false;
+        let initializeInFlight = null;
 
         function clearReadyTimer() {
           if (readyTimer) window.clearTimeout(readyTimer);
@@ -191,6 +193,38 @@ export function sidebarAppHtml(issuer: string) {
           }
         }
 
+        async function initializeHost() {
+          if (hostInitialized) return;
+          if (initializeInFlight) return initializeInFlight;
+          initializeInFlight = transport.request("ui/initialize", {
+            appInfo: { name: "SYMDash Workspace", version: "1.0.2" },
+            appCapabilities: { availableDisplayModes: ["fullscreen"] },
+            protocolVersion: "2026-01-26",
+          }, 30000).then(() => {
+            transport.notify("ui/notifications/initialized", {});
+            hostInitialized = true;
+          }).finally(() => {
+            initializeInFlight = null;
+          });
+          return initializeInFlight;
+        }
+
+        async function startWorkspace() {
+          try {
+            await initializeHost();
+            await openWorkspace();
+          } catch (error) {
+            const timedOut = error instanceof Error && /timed out/i.test(error.message);
+            showError(
+              timedOut
+                ? "ChatGPT did not respond to the SYMDash app initialization request within 30 seconds."
+                : "ChatGPT could not initialize the SYMDash app connection.",
+              "Retry the connection. If it still fails, reconnect SYMDash in ChatGPT settings, then reopen the app.",
+              "Retry connection",
+            );
+          }
+        }
+
         frame.addEventListener("load", () => {
           if (activeAttempt && frame.getAttribute("src")?.startsWith(issuer)) {
             statusText.textContent = "Starting workspace…";
@@ -239,25 +273,16 @@ export function sidebarAppHtml(issuer: string) {
           transport.dispose();
         }, { once: true });
 
-        retry.addEventListener("click", () => void openWorkspace());
+        retry.addEventListener("click", () => void startWorkspace());
         refresh.addEventListener("click", () => {
-          if (frame.hidden) void openWorkspace();
+          if (frame.hidden) void startWorkspace();
           else {
             try { frame.contentWindow.location.reload(); }
             catch { void openWorkspace(); }
           }
         });
 
-        transport.request("ui/initialize", {
-          appInfo: { name: "SYMDash Workspace", version: "1.0.1" },
-          appCapabilities: { availableDisplayModes: ["fullscreen"] },
-          protocolVersion: "2026-01-26",
-        }, 15000).then(() => {
-          transport.notify("ui/notifications/initialized", {});
-          void openWorkspace();
-        }).catch(() => {
-          showError("Open SYMDash from ChatGPT’s connected app sidebar to start the workspace.");
-        });
+        void startWorkspace();
       })();
     </script>
   </body>
