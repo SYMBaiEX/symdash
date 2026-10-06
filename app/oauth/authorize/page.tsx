@@ -63,7 +63,7 @@ export default async function OAuthAuthorizePage({
       scopeLabels={{
         [MCP_READ_SCOPE]: "Find your SYMDash servers, channels, and public member handles, and read messages you can already access.",
         [MCP_WRITE_SCOPE]: "Post messages in channels where your SYMDash account has permission. Your connected OpenAI app asks before sending.",
-        [MCP_APP_SCOPE]: "Open the full SYMDash workspace inside ChatGPT, using your account permissions. This allows the embedded client to use the same features available to you on SYMDash.",
+        [MCP_APP_SCOPE]: "Create a short-lived handoff for older first-party web-client integrations. The native ChatGPT workspace uses MCP read and write tools directly.",
       }}
     />
   );

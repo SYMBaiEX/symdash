@@ -71,15 +71,16 @@ Use these explanations for the portal's annotation review:
 
 | Tools | Read-only | Destructive | Open-world |
 | --- | --- | --- | --- |
-| `open_symdash`, `get_profile`, `search_members`, `list_servers`, `list_channels`, `read_channel`, `search_messages` | Yes. These open the embedded client or return read/search data already available to the connected member. | No. They do not modify SYMDash data. | No. They use the SYMDash service only and do not access unrelated external systems. |
-| `create_embed_session` | Yes. It returns a short-lived, one-use session handoff to the app UI. | No. It creates no lasting data change. | No. It uses the SYMDash service only. The credential is returned only in component metadata, not model-visible tool content. |
+| `open_symdash`, `get_profile`, `search_members`, `list_servers`, `list_channels`, `read_channel`, `search_messages` | Yes. These open the native workspace or return read/search data already available to the connected member. | No. They do not modify SYMDash data. | No. They use the SYMDash service only and do not access unrelated external systems. |
+| `create_embed_session` (legacy) | Yes. It returns a short-lived, one-use session handoff for older first-party web-client integrations. The current native workspace does not call it. | No. It creates no lasting data change. | No. It uses the SYMDash service only. The credential is returned only in component metadata, not model-visible tool content. |
 | `post_message` | No. It creates a community message. | Yes. A post is visible to channel members and may be copied before it can be removed; ChatGPT must show the destination and exact text and wait for confirmation. | No. It writes only to SYMDash and still enforces the account's channel permissions. |
 
 The package intentionally does not invent a demo video URL or reviewer
 credentials. Add those after the fixture and recording exist, then upload the
 complete ZIP before submitting for review.
 
-The ChatGPT sidebar embeds the first-party SYMDash workspace in a nested
-iframe. Include the requested iframe-policy justification during review: the
-frame is the existing SYMDash product UI, scoped to the signed-in member and
-loaded only after explicit `symdash:app` consent.
+The ChatGPT sidebar renders a native SYMDash workspace directly in the MCP App
+frame. It uses the connected MCP server tools for reads and writes, with
+existing per-member authorization checks and an explicit review step before a
+message is posted. It does not create a nested frame or request the legacy
+`symdash:app` handoff scope.

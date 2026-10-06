@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { LATEST_PROTOCOL_VERSION } from "@modelcontextprotocol/sdk/types.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { createMcpServer } from "../lib/mcp/server";
+import { MCP_APP_ASSET_REVISION } from "../lib/mcp/app-revision.generated";
 
 test("stateless MCP server publishes OpenAI entrypoints and tool-level OAuth requirements", async () => {
   process.env.NEXT_PUBLIC_SITE_URL = "https://symdash.com";
@@ -62,7 +63,7 @@ test("stateless MCP server publishes OpenAI entrypoints and tool-level OAuth req
   );
   assert.equal(
     (openTool._meta as { ui: { resourceUri: string } }).ui.resourceUri,
-    "ui://symdash/workspace-v2",
+    `ui://symdash/workspace-${MCP_APP_ASSET_REVISION}`,
   );
   assert.match(JSON.stringify(openTool.icons), /symdash-app\.svg/);
   assert.deepEqual(openTool.securitySchemes, [{ type: "noauth" }]);
@@ -90,9 +91,9 @@ test("stateless MCP server publishes OpenAI entrypoints and tool-level OAuth req
     result: { resources: Array<{ uri: string; mimeType: string }> };
   };
   assert.deepEqual(resourcesBody.result.resources, [{
-    uri: "ui://symdash/workspace-v2",
+    uri: `ui://symdash/workspace-${MCP_APP_ASSET_REVISION}`,
     name: "SYMDash Workspace",
-    description: "The full SYMDash community client embedded in ChatGPT.",
+    description: "A native workspace for browsing SYMDash servers, channels, and conversations.",
     mimeType: "text/html;profile=mcp-app",
   }]);
 
@@ -100,25 +101,24 @@ test("stateless MCP server publishes OpenAI entrypoints and tool-level OAuth req
     jsonrpc: "2.0",
     id: 4,
     method: "resources/read",
-    params: { uri: "ui://symdash/workspace-v2" },
+    params: { uri: `ui://symdash/workspace-${MCP_APP_ASSET_REVISION}` },
   });
   const resourceBody = await readResource.json() as {
     result: { contents: Array<{ mimeType: string; text: string; _meta: Record<string, unknown> }> };
   };
   const appResource = resourceBody.result.contents[0];
   assert.equal(appResource.mimeType, "text/html;profile=mcp-app");
-  assert.match(appResource.text, /SYMDash Workspace/);
-  assert.match(appResource.text, /workspace-frame/);
-  assert.match(appResource.text, /symdash-mcp-app\.js/);
+  assert.match(appResource.text, /SYMDash Community/);
+  assert.match(appResource.text, /workspace-mount/);
+  assert.match(appResource.text, /api\/mcp\/assets\/current\/app\.js/);
+  assert.doesNotMatch(appResource.text, /<iframe\b/i);
   assert.doesNotMatch(appResource.text, /Open full SYMDash/);
   const appMeta = appResource._meta.ui as {
-    csp: { frameDomains: string[]; resourceDomains: string[] };
-    permissions: { microphone?: Record<string, never>; clipboardWrite?: Record<string, never> };
+    csp: { connectDomains: string[]; frameDomains: string[]; resourceDomains: string[] };
   };
-  assert.deepEqual(appMeta.csp.frameDomains, ["https://symdash.com"]);
+  assert.deepEqual(appMeta.csp.frameDomains, []);
+  assert.deepEqual(appMeta.csp.connectDomains, []);
   assert.deepEqual(appMeta.csp.resourceDomains, ["https://symdash.com"]);
-  assert.ok(appMeta.permissions?.microphone);
-  assert.ok(appMeta.permissions?.clipboardWrite);
   assert.equal(
     (appResource._meta["openai/ui"] as { preferredDisplayMode: string }).preferredDisplayMode,
     "fullscreen",

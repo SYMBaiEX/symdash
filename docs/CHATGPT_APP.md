@@ -1,21 +1,22 @@
 # SYMDash in ChatGPT
 
 SYMDash exposes a stateless Streamable HTTP MCP server at `/api/mcp`. ChatGPT's
-global and thread entrypoints load the existing SYMDash client inside the
-sidebar app, so members can navigate and use the workspace without leaving
-ChatGPT. The embedded frame gets a one-use handoff code and a 15-minute,
-user-scoped Convex token; the MCP connection renews that token while the app is
-open. Normal SYMDash pages keep their existing `X-Frame-Options: SAMEORIGIN`
-protection. The iframe exception requires a partitioned ChatGPT cookie and a
-restricted `frame-ancestors` policy.
+global and thread entrypoints open a native SYMDash workspace inside the MCP App
+frame. The UI lists the signed-in member's servers and channels, reads recent
+messages, searches conversations, and provides a review step before posting.
+Each data operation uses the existing per-user MCP tools and their read/write
+scopes; the UI does not embed the Next.js site or pass a Convex token through a
+browser session.
 
-The MCP App shell uses `@modelcontextprotocol/ext-apps` for the standard
-`ui/initialize` lifecycle and server-tool calls. Its browser bundle is built
-from `lib/mcp/app-client.ts` before dev and production builds. The resource
-allows that same-origin bundle and the existing first-party client through
-separate `resourceDomains` and `frameDomains` entries; the inner client remains
-the normal SYMDash product UI with its existing routes and Convex permissions.
-Vercel uses the source-controlled `buildCommand` in `vercel.ts`, which runs
+The workspace uses `@modelcontextprotocol/ext-apps` for the standard
+`ui/initialize` lifecycle and server-tool calls. The compact HTML resource keeps
+a visible startup fallback and loads the browser bundle built from
+`lib/mcp/app-client.ts` before dev, typecheck, and production builds. The build
+hashes the bundle into the `ui://` resource URI and serves the current script
+from `/api/mcp/assets/current/app.js` with `no-store`; the matching revisioned
+asset URL is immutable. Its CSP allows the same-origin bundle and declares no
+nested frames or direct network connections. Vercel uses the source-controlled
+`buildCommand` in `vercel.ts`, which runs
 `pnpm run build:vercel` so the app bundle, service-worker stamp, and conditional
 Convex deployment run together for each production build.
 
@@ -61,21 +62,18 @@ Access tokens expire after one hour. Refresh tokens rotate on use and expire
 after 30 days; reuse of a rotated refresh token revokes the connection. Token
 values are stored in Convex as SHA-256 hashes.
 
-The sidebar shell can be discovered without a SYMDash login. The first
-`create_embed_session` app call requires the `symdash:app` scope, which links
-the current ChatGPT connection to the signed-in SYMDash account. The hosted
-consent page reuses an existing browser session when available. ChatGPT's
-server-side MCP requests cannot use the web app's browser cookie, so the
-embedded first-party client receives its own short-lived token through a
-single-use, 60-second code exchange. The short-lived Convex token stays in
-memory and renews through the connected app; the raw ChatGPT bearer token
-never enters the browser app.
+The UI opens without a SYMDash login. Its first profile and workspace reads use
+the `symdash:read` scope. Posting uses `symdash:write`; the app displays the
+exact channel and message for confirmation before making that tool call. The
+older `create_embed_session` tool and `symdash:app` scope remain available for
+legacy first-party web-client handoffs, but the native workspace no longer
+uses them.
 
 | Scope | Tools | Effect |
 | --- | --- | --- |
 | `symdash:read` | `get_profile`, `search_members`, `list_servers`, `list_channels`, `read_channel`, `search_messages` | Find public handles and read only servers, channels, and messages available to the signed-in SYMDash member |
 | `symdash:write` | `post_message` | Post as that SYMDash member, subject to existing channel access, moderation, timeout, announcement, and slowmode checks |
-| `symdash:app` | `create_embed_session` | Open the full first-party SYMDash app in ChatGPT. App actions run under the member's existing SYMDash permissions; the MCP read and post tools still require their own scopes. |
+| `symdash:app` | `create_embed_session` (legacy) | Create a short-lived handoff for older first-party web-client integrations. The native workspace uses MCP tools directly. |
 
 ChatGPT is told to confirm the exact channel and message before calling
 `post_message`, and the tool is marked destructive so the host can show its
@@ -112,21 +110,20 @@ Convex registers the MCP JWT issuer and its public JWKS URL.
 
 1. Deploy the Next.js app and Convex functions with the same issuer. The
    checked-in `vercel.ts` selects `pnpm run build:vercel`; it emits
-   `/symdash-mcp-app.js`, stamps the service worker, and deploys Convex when
-   `CONVEX_DEPLOY_KEY` is configured.
+   the generated MCP App resources, stamps the service worker, and deploys
+   Convex when `CONVEX_DEPLOY_KEY` is configured.
 2. Check the three discovery URLs above and confirm the issuer and resource use
    exactly the deployed origin.
 3. In ChatGPT developer mode, add `https://<origin>/api/mcp` as the MCP server;
    no SYMDash sign-in is needed to create the connection.
-4. Grant `symdash:app` to open the embedded workspace, then grant read access
-   and test profile, handle search, server, channel,
+4. Grant read access and test profile, handle search, server, channel,
    message-read, and message-search tools. Verify duplicate display names
    remain distinguishable by unique handles.
 5. Grant write access when prompted, confirm ChatGPT's pre-send prompt, and post
    only to a channel the linked member can access.
-6. Navigate the embedded SYMDash client through the command center, a server,
-   chat, and settings. Check a non-member server and role-gated channel; both
-   must return no data.
+6. Navigate the native workspace through a server, channel, message search,
+   and the review-before-post flow. Check a non-member server and role-gated
+   channel; both must return no data.
 7. Revoke the connection in SYMDash settings and confirm the old MCP token
    fails.
 8. Test expired authorization codes, incorrect PKCE verifiers, expired/replayed
@@ -135,6 +132,6 @@ Convex registers the MCP JWT issuer and its public JWKS URL.
 9. Request OpenAI private-app review before enabling or advertising identity
    sign-in or ChatGPT-plan inference.
 
-The sidebar UI embeds the SYMDash origin as a nested frame. OpenAI's UI
-submission review asks for a justification when an app frames its own existing
-product interface; include that explanation in the plugin review materials.
+The native UI runs directly in the MCP App frame. Its data access stays on the
+MCP server connection and is checked against the member's existing SYMDash
+permissions for every call.

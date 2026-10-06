@@ -16,6 +16,8 @@ const eslintConfig = defineConfig([
     "build/**",
     "next-env.d.ts",
     "convex/_generated/**",
+    "lib/mcp/app-client.generated.ts",
+    "lib/mcp/app-revision.generated.ts",
     // Node tooling scripts (CommonJS, run directly outside the app build).
     "scripts/**",
     // Separate Cloudflare Worker package (own deploy, own toolchain/types).

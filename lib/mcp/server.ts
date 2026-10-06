@@ -18,6 +18,7 @@ import { MCP_APP_SCOPE, MCP_READ_SCOPE, MCP_WRITE_SCOPE } from "./scopes";
 import { getMcpIssuer } from "./oauth";
 import { convexClientAs } from "./convex";
 import { sidebarAppHtml } from "./sidebar-app";
+import { MCP_APP_ASSET_REVISION } from "./app-revision.generated";
 
 export type McpIdentity = {
   userId: Id<"users">;
@@ -37,7 +38,7 @@ type McpTool = {
 };
 
 const emptySchema = { type: "object", properties: {}, additionalProperties: false };
-const SIDEBAR_RESOURCE_URI = "ui://symdash/workspace-v2";
+const SIDEBAR_RESOURCE_URI = `ui://symdash/workspace-${MCP_APP_ASSET_REVISION}`;
 const MCP_APP_HTML_MIME_TYPE = "text/html;profile=mcp-app";
 const serverIdSchema = z.string().min(8).max(128);
 const channelIdSchema = z.string().min(8).max(128);
@@ -99,7 +100,7 @@ function buildTools(): McpTool[] {
   {
     name: "open_symdash",
     title: "Open SYMDash",
-    description: "Open the full SYMDash workspace inside ChatGPT.",
+    description: "Open a native SYMDash workspace in ChatGPT to browse servers, channels, and conversations.",
     inputSchema: emptySchema,
     outputSchema: { type: "object", properties: { opened: { type: "boolean" } }, required: ["opened"], additionalProperties: false },
     icons: [symdashIcon()],
@@ -113,7 +114,7 @@ function buildTools(): McpTool[] {
   {
     name: "create_embed_session",
     title: "Connect the SYMDash workspace",
-    description: "Create a one-use, short-lived handoff so the SYMDash app can open your full workspace inside ChatGPT.",
+    description: "Create a one-use, short-lived handoff for legacy first-party web-client integrations.",
     inputSchema: emptySchema,
     outputSchema: { type: "object", properties: { created: { type: "boolean" } }, required: ["created"], additionalProperties: false },
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
@@ -296,7 +297,7 @@ export function createMcpServer(identity: McpIdentity) {
     resources: [{
       uri: SIDEBAR_RESOURCE_URI,
       name: "SYMDash Workspace",
-      description: "The full SYMDash community client embedded in ChatGPT.",
+    description: "A native workspace for browsing SYMDash servers, channels, and conversations.",
       mimeType: MCP_APP_HTML_MIME_TYPE,
     }],
   }));
@@ -312,10 +313,10 @@ export function createMcpServer(identity: McpIdentity) {
         _meta: {
           ui: {
             csp: {
-              frameDomains: [getMcpIssuer()],
+              connectDomains: [],
+              frameDomains: [],
               resourceDomains: [getMcpIssuer()],
             },
-            permissions: { microphone: {}, clipboardWrite: {} },
           },
           "openai/ui": {
             preferredDisplayMode: "fullscreen",
@@ -330,7 +331,7 @@ export function createMcpServer(identity: McpIdentity) {
     const { name, arguments: args } = request.params;
     if (name === "open_symdash") {
       return {
-        content: [{ type: "text", text: "The full SYMDash workspace is opening inside ChatGPT." }],
+        content: [{ type: "text", text: "The native SYMDash workspace is opening inside ChatGPT." }],
         structuredContent: { opened: true },
       };
     }
