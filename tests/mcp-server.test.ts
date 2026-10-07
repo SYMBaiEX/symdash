@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import { LATEST_PROTOCOL_VERSION } from "@modelcontextprotocol/sdk/types.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { createMcpServer } from "../lib/mcp/server";
-import { MCP_APP_ASSET_REVISION } from "../lib/mcp/app-revision.generated";
 
 test("stateless MCP server publishes OpenAI entrypoints and tool-level OAuth requirements", async () => {
   process.env.NEXT_PUBLIC_SITE_URL = "https://symdash.com";
@@ -63,13 +62,13 @@ test("stateless MCP server publishes OpenAI entrypoints and tool-level OAuth req
   );
   assert.equal(
     (openTool._meta as { ui: { resourceUri: string } }).ui.resourceUri,
-    `ui://symdash/workspace-${MCP_APP_ASSET_REVISION}`,
+    "ui://symdash/workspace-v3",
   );
   assert.equal(
     (openTool._meta as { "openai/outputTemplate": string })[
       "openai/outputTemplate"
     ],
-    `ui://symdash/workspace-${MCP_APP_ASSET_REVISION}`,
+    "ui://symdash/workspace-v3",
   );
   assert.equal(
     ((openTool._meta as { ui: { visibility?: string[] } }).ui.visibility),
@@ -100,18 +99,20 @@ test("stateless MCP server publishes OpenAI entrypoints and tool-level OAuth req
   const resourcesBody = await listedResources.json() as {
     result: { resources: Array<{ uri: string; mimeType: string }> };
   };
-  assert.deepEqual(resourcesBody.result.resources, [{
-    uri: `ui://symdash/workspace-${MCP_APP_ASSET_REVISION}`,
-    name: "SYMDash Workspace",
-    description: "A native workspace for browsing SYMDash servers, channels, and conversations.",
-    mimeType: "text/html;profile=mcp-app",
-  }]);
+  assert.deepEqual(resourcesBody.result.resources, [
+    {
+      uri: "ui://symdash/workspace-v3",
+      name: "SYMDash Workspace",
+      description: "A native workspace for browsing SYMDash servers, channels, and conversations.",
+      mimeType: "text/html;profile=mcp-app",
+    },
+  ]);
 
   const readResource = await send({
     jsonrpc: "2.0",
     id: 4,
     method: "resources/read",
-    params: { uri: `ui://symdash/workspace-${MCP_APP_ASSET_REVISION}` },
+    params: { uri: "ui://symdash/workspace-v3" },
   });
   const resourceBody = await readResource.json() as {
     result: { contents: Array<{ mimeType: string; text: string; _meta: Record<string, unknown> }> };
@@ -133,6 +134,24 @@ test("stateless MCP server publishes OpenAI entrypoints and tool-level OAuth req
     (appResource._meta["openai/ui"] as { preferredDisplayMode: string }).preferredDisplayMode,
     "fullscreen",
   );
+
+  for (const legacyUri of [
+    "ui://symdash/workspace-v2",
+    "ui://symdash/workspace-6381dd48e7c9",
+  ]) {
+    const legacyResource = await send({
+      jsonrpc: "2.0",
+      id: 7,
+      method: "resources/read",
+      params: { uri: legacyUri },
+    });
+    const legacyBody = await legacyResource.json() as {
+      result: { contents: Array<{ uri: string; mimeType: string; text: string }> };
+    };
+    assert.equal(legacyBody.result.contents[0].uri, legacyUri);
+    assert.equal(legacyBody.result.contents[0].mimeType, "text/html;profile=mcp-app");
+    assert.match(legacyBody.result.contents[0].text, /api\/mcp\/assets\/current\/app\.js/);
+  }
 
   const openResult = await send({
     jsonrpc: "2.0",

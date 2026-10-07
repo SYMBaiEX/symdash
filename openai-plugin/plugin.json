@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "symdash-community",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Connect ChatGPT to your SYMDash community to find members, explore channels, read and search messages, and post with confirmation.",
   "author": {
     "name": "SYMX Labs",
@@ -89,7 +89,7 @@
         "commerce_description": "SYMDash does not sell goods or process payments through this app."
       },
       "publication": {
-        "release_notes": "Use the native SYMDash workspace from global sidebar and conversation entrypoints, with a UI-resource compatibility alias for ChatGPT.",
+        "release_notes": "Keep the native ChatGPT workspace resource stable across compatible bundle updates and preserve legacy resource links.",
         "countries": []
       }
     }

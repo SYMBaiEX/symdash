@@ -11,11 +11,16 @@ browser session.
 The workspace uses `@modelcontextprotocol/ext-apps` for the standard
 `ui/initialize` lifecycle and server-tool calls. The compact HTML resource keeps
 a visible startup fallback and loads the browser bundle built from
-`lib/mcp/app-client.ts` before dev, typecheck, and production builds. The build
-hashes the bundle into the `ui://` resource URI and serves the current script
-from `/api/mcp/assets/current/app.js` with `no-store`; the matching revisioned
-asset URL is immutable. Its CSP allows the same-origin bundle and declares no
-nested frames or direct network connections. Vercel uses the source-controlled
+`lib/mcp/app-client.ts` before dev, typecheck, and production builds. The MCP
+App resource uses the stable contract URI `ui://symdash/workspace-v3`; the
+bundle itself has an immutable revisioned asset URL and a `/current/` endpoint
+with `no-store`. This keeps compatible ChatGPT registrations from holding a
+stale resource pointer after a client bundle update. The server still serves
+the prior `workspace-v2` URI and old hash-shaped URIs as compatibility aliases.
+Bump the `workspace-vN` contract version for incompatible HTML or MCP Apps bridge
+changes, and retain aliases for existing registrations. Its CSP allows the
+same-origin bundle and declares no nested frames or direct network connections.
+Vercel uses the source-controlled
 `buildCommand` in `vercel.ts`, which runs
 `pnpm run build:vercel` so the app bundle, service-worker stamp, and conditional
 Convex deployment run together for each production build.

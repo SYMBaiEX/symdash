@@ -18,7 +18,6 @@ import { MCP_APP_SCOPE, MCP_READ_SCOPE, MCP_WRITE_SCOPE } from "./scopes";
 import { getMcpIssuer } from "./oauth";
 import { convexClientAs } from "./convex";
 import { sidebarAppHtml } from "./sidebar-app";
-import { MCP_APP_ASSET_REVISION } from "./app-revision.generated";
 
 export type McpIdentity = {
   userId: Id<"users">;
@@ -38,8 +37,18 @@ type McpTool = {
 };
 
 const emptySchema = { type: "object", properties: {}, additionalProperties: false };
-const SIDEBAR_RESOURCE_URI = `ui://symdash/workspace-${MCP_APP_ASSET_REVISION}`;
+// Keep the MCP App resource identity stable across compatible JS bundle
+// updates. The immutable asset path carries the bundle revision; bump this
+// resource version only when the HTML/bridge contract becomes incompatible.
+const SIDEBAR_RESOURCE_URI = "ui://symdash/workspace-v3";
+const LEGACY_SIDEBAR_RESOURCE_URIS = new Set([
+  "ui://symdash/workspace-v2",
+]);
 const MCP_APP_HTML_MIME_TYPE = "text/html;profile=mcp-app";
+const isSidebarResourceUri = (uri: string) =>
+  uri === SIDEBAR_RESOURCE_URI ||
+  LEGACY_SIDEBAR_RESOURCE_URIS.has(uri) ||
+  /^ui:\/\/symdash\/workspace-[a-f0-9]{12}$/.test(uri);
 const serverIdSchema = z.string().min(8).max(128);
 const channelIdSchema = z.string().min(8).max(128);
 const optionalOAuth = (scope: string) => [
@@ -264,7 +273,7 @@ export function createMcpServer(identity: McpIdentity) {
     {
       name: "symdash-community",
       title: "SYMDash Community",
-      version: "1.0.0",
+      version: "1.0.2",
       websiteUrl: getMcpIssuer(),
       icons: [symdashIcon()],
     },
@@ -288,17 +297,17 @@ export function createMcpServer(identity: McpIdentity) {
     resources: [{
       uri: SIDEBAR_RESOURCE_URI,
       name: "SYMDash Workspace",
-    description: "A native workspace for browsing SYMDash servers, channels, and conversations.",
+      description: "A native workspace for browsing SYMDash servers, channels, and conversations.",
       mimeType: MCP_APP_HTML_MIME_TYPE,
     }],
   }));
   server.setRequestHandler(ReadResourceRequestSchema, async ({ params }) => {
-    if (params.uri !== SIDEBAR_RESOURCE_URI) {
+    if (!isSidebarResourceUri(params.uri)) {
       throw new McpError(ErrorCode.InvalidParams, "Unknown SYMDash app resource");
     }
     return {
       contents: [{
-        uri: SIDEBAR_RESOURCE_URI,
+        uri: params.uri,
         mimeType: MCP_APP_HTML_MIME_TYPE,
         text: sidebarAppHtml(getMcpIssuer()),
         _meta: {
