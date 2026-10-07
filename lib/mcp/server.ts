@@ -274,7 +274,7 @@ export function createMcpServer(identity: McpIdentity) {
     {
       name: "symdash-community",
       title: "SYMDash Community",
-      version: "1.0.2",
+      version: "1.0.3",
       websiteUrl: getMcpIssuer(),
       icons: [symdashIcon()],
     },
