@@ -1,5 +1,7 @@
-import { getWorkOS, saveSession } from "@workos-inc/authkit-nextjs";
+import { getWorkOS } from "@workos-inc/authkit-nextjs";
 import { NextResponse, type NextRequest } from "next/server";
+import { isEmbeddedSiteRequest } from "@/lib/embedded-site";
+import { saveWorkOSSession } from "@/lib/workos-headless";
 import { isWorkOSOAuthConfigured } from "@/lib/workos-config";
 
 export const runtime = "nodejs";
@@ -34,12 +36,15 @@ function readOAuthState(value: string | undefined): OAuthState | null {
 }
 
 function clearOAuthCookie(response: NextResponse, request: NextRequest) {
+  const partitioned = isEmbeddedSiteRequest(request);
   response.cookies.set(OAUTH_COOKIE, "", {
     httpOnly: true,
     secure: request.nextUrl.protocol === "https:",
-    sameSite: "lax",
+    sameSite: partitioned ? "none" : "lax",
+    ...(partitioned ? { partitioned: true } : {}),
     path: "/auth/callback",
     maxAge: 0,
+    expires: new Date(0),
   });
   return response;
 }
@@ -94,7 +99,7 @@ export async function GET(request: NextRequest) {
       codeVerifier: oauthState.codeVerifier,
       userAgent: request.headers.get("user-agent") ?? undefined,
     });
-    await saveSession(auth, request);
+    await saveWorkOSSession(auth, request);
     const response = NextResponse.redirect(
       new URL("/auth/workos/complete", registeredCallback.origin),
     );

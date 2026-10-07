@@ -19,6 +19,7 @@ import {
 import { api } from "@/convex/_generated/api";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { useEmbeddedSiteMode } from "@/components/providers";
 
 function safeRedirect(raw: string | null): string {
   if (raw && raw.startsWith("/") && !raw.startsWith("//")) return raw;
@@ -111,6 +112,7 @@ export function AuthForm({
   const resetToken = searchParams.get("token");
   const { signIn, signOut } = useAuthActions();
   const { isAuthenticated, isLoading } = useConvexAuth();
+  const embeddedSite = useEmbeddedSiteMode();
   const signupStatus = useQuery(api.users.signupStatus);
 
   const [view, setView] = useState<AuthView>(
@@ -576,7 +578,7 @@ export function AuthForm({
                 </form>
               )}
 
-              {(!isSignUp || (signupStatus !== undefined && !signupsLocked)) && (
+              {(!embeddedSite && (!isSignUp || (signupStatus !== undefined && !signupsLocked))) && (
                 <>
                   <div className="flex items-center gap-3 py-0.5">
                     <span className="h-px flex-1 bg-white/10" />

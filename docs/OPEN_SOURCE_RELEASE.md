@@ -101,7 +101,7 @@ pnpm typecheck
 pnpm lint
 pnpm test:permissions
 pnpm --dir realtime-voice-agent audit --prod --audit-level high
-bun test tests/mcp-oauth.test.ts tests/mcp-server.test.ts
+bun test tests/mcp-server.test.ts
 pnpm realtime:test
 pnpm realtime:typecheck
 NEXT_PUBLIC_CONVEX_URL=https://public-ci.convex.cloud \

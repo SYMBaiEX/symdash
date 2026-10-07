@@ -31,11 +31,10 @@ const nextConfig: NextConfig = {
         ],
       },
       {
-        // Only an app session created by the ChatGPT MCP handoff may frame the
-        // first-party workspace. The partitioned marker cookie keeps the
-        // exception scoped to the ChatGPT top-level site.
+        // The marker is a partitioned browser-context hint, not an auth token.
+        // It permits this SYMDash page to remain framed after navigation.
         source: "/(.*)",
-        has: [{ type: "cookie", key: "symdash_mcp_embed", value: "1" }],
+        has: [{ type: "cookie", key: "symdash_embedded_site", value: "1" }],
         headers: [
           { key: "X-Frame-Options", value: "" },
           {
@@ -45,8 +44,8 @@ const nextConfig: NextConfig = {
         ],
       },
       {
-        // The initial token is carried in the URL fragment, so this one route
-        // can start before the partitioned cookie has been set.
+        // Allow the first embedded website request before its context marker
+        // cookie has been set.
         source: "/command-center",
         has: [{ type: "query", key: "mcp_embed", value: "1" }],
         headers: [

@@ -16,7 +16,6 @@ import { NotificationsSection } from "./NotificationsSection";
 import { PrivacySection } from "./PrivacySection";
 import { AccessibilitySection } from "./AccessibilitySection";
 import { AccountSection } from "./AccountSection";
-import { ConnectionsSection } from "./ConnectionsSection";
 
 export function SettingsContent({ active }: { active: SettingsSectionKey }) {
   const reduceMotion = useReducedMotion();
@@ -36,7 +35,6 @@ export function SettingsContent({ active }: { active: SettingsSectionKey }) {
         {active === "notifications" && <NotificationsSection />}
         {active === "privacy" && <PrivacySection />}
         {active === "accessibility" && <AccessibilitySection />}
-        {active === "connections" && <ConnectionsSection />}
         {active === "account" && <AccountSection />}
       </motion.div>
     </AnimatePresence>

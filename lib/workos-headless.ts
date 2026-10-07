@@ -1,10 +1,12 @@
 import "server-only";
 
 import { ConvexHttpClient } from "convex/browser";
+import { cookies } from "next/headers";
 import { getWorkOS, saveSession } from "@workos-inc/authkit-nextjs";
 import type { AuthenticationResponse } from "@workos-inc/node";
 import type { NextRequest } from "next/server";
 import { api } from "@/convex/_generated/api";
+import { isEmbeddedSiteRequest } from "@/lib/embedded-site";
 import { isWorkOSAuthConfigured } from "@/lib/workos-config";
 
 const MAX_AUTH_BODY_BYTES = 16_384;
@@ -61,6 +63,42 @@ export async function saveWorkOSSession(
   request: NextRequest,
 ) {
   await saveSession(response, request);
+  if (!isEmbeddedSiteRequest(request)) return;
+
+  const cookieName = process.env.WORKOS_COOKIE_NAME?.trim() || "wos-session";
+  const cookieStore = await cookies();
+  const sessionCookie = cookieStore.get(cookieName);
+  if (!sessionCookie) throw new Error("WorkOS did not store its session cookie");
+  const configuredMaxAge = Number(process.env.WORKOS_COOKIE_MAX_AGE);
+  cookieStore.set(cookieName, sessionCookie.value, {
+    httpOnly: true,
+    path: "/",
+    secure: true,
+    sameSite: "none",
+    partitioned: true,
+    maxAge:
+      Number.isFinite(configuredMaxAge) && configuredMaxAge > 0
+        ? configuredMaxAge
+        : 60 * 60 * 24 * 400,
+  });
+}
+
+export async function clearWorkOSSession(request: NextRequest) {
+  const cookieName = process.env.WORKOS_COOKIE_NAME?.trim() || "wos-session";
+  const cookieStore = await cookies();
+  if (isEmbeddedSiteRequest(request)) {
+    cookieStore.set(cookieName, "", {
+      httpOnly: true,
+      path: "/",
+      secure: true,
+      sameSite: "none",
+      partitioned: true,
+      maxAge: 0,
+      expires: new Date(0),
+    });
+    return;
+  }
+  cookieStore.delete(cookieName);
 }
 
 export async function signupsAreLocked(): Promise<boolean> {

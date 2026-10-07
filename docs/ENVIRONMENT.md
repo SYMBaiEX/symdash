@@ -19,7 +19,6 @@ values for you.
 | `NEXT_PUBLIC_CONVEX_SITE_URL` | Browser-visible Convex HTTP-actions URL |
 | `NEXT_PUBLIC_SITE_URL` | Canonical site origin for metadata and public links |
 | `NEXT_PUBLIC_WORKOS_REDIRECT_URI` | Optional WorkOS Google OAuth callback URL, such as `http://localhost:3000/auth/callback` |
-| `MCP_OAUTH_ISSUER` | Optional explicit issuer origin for the ChatGPT MCP OAuth server |
 | `OPENAI_APPS_CHALLENGE` | Exact OpenAI plugin-domain verification token; served as plain text at `/.well-known/openai-apps-challenge` |
 | `NEXT_PUBLIC_VAPID_PUBLIC_KEY` | Optional public Web Push key |
 
@@ -137,8 +136,6 @@ Changing it makes existing encrypted credentials unreadable.
 | `WORKOS_API_KEY` | Optional server-only WorkOS API key |
 | `WORKOS_COOKIE_PASSWORD` | Optional server-only AuthKit cookie encryption password, at least 32 characters |
 | `NEXT_PUBLIC_WORKOS_REDIRECT_URI` | Optional exact WorkOS Google OAuth callback URL, such as `https://symdash.com/auth/callback` |
-| `MCP_OAUTH_ISSUER` | Optional explicit canonical issuer origin for ChatGPT MCP OAuth; must equal Convex `SITE_URL` |
-| `MCP_CONVEX_JWT_PRIVATE_JWK` | ChatGPT MCP enabled | Server-only RSA private JWK used to mint short-lived Convex user tokens |
 | `OPENAI_APPS_CHALLENGE` | OpenAI plugin directory review | Exact domain-verification token shown in the OpenAI Platform plugin submission portal |
 | `NEXT_PUBLIC_VAPID_PUBLIC_KEY` | Optional browser-visible Web Push key |
 

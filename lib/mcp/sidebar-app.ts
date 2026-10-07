@@ -48,7 +48,7 @@ export function sidebarAppHtml(issuer: string) {
     "<div class='status-card'>",
     "<p class='eyebrow'>SYMDASH IN CHATGPT</p>",
     "<h1 id='status-title'>Opening SYMDash…</h1>",
-    "<p id='status-detail' class='detail'>Starting the live SYMDash website in a secure, temporary session.</p>",
+    "<p id='status-detail' class='detail'>Loading the live SYMDash website. Sign in on SYMDash to continue.</p>",
     "<div class='actions'>",
     "<button id='retry' type='button' hidden>Try again</button>",
     "<a class='browser-link' href='" + safeIssuer + "/command-center' target='_blank' rel='noopener noreferrer'>Open in browser</a>",

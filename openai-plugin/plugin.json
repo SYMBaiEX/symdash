@@ -1,8 +1,8 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "symdash-community",
-  "version": "1.0.3",
-  "description": "Connect ChatGPT to your SYMDash community to find members, explore channels, read and search messages, and post with confirmation.",
+  "version": "1.0.4",
+  "description": "Open the full SYMDash community workspace inside ChatGPT and use the first-party website there.",
   "author": {
     "name": "SYMX Labs",
     "email": "hello@symdash.com",
@@ -15,23 +15,22 @@
       "interface": {
         "displayName": "SYMDash",
         "shortDescription": "Connect with your community",
-        "longDescription": "Open the full live SYMDash website inside ChatGPT, then browse your accessible servers, channels, and conversations using the same website pages and navigation. You can also find members by public handle or display name, search accessible messages, and post to an accessible channel after confirming the exact channel and message. SYMDash uses its own account and permissions; ChatGPT does not receive your password or access your ChatGPT conversation history.",
+        "longDescription": "Open the full live SYMDash website inside ChatGPT. Sign in to your SYMDash account inside the app and use the same pages, navigation, servers, channels, and conversations as the website. SYMDash handles your authentication and permissions; ChatGPT does not receive your SYMDash password or access your ChatGPT conversation history.",
         "developerName": "SYMX Labs",
         "category": "Communication",
         "capabilities": [
-          "Find members by handle or display name",
-          "Browse accessible servers and channels",
-          "Read and search accessible messages",
-          "Post messages after confirmation"
+          "Open the full SYMDash website inside ChatGPT",
+          "Sign in through SYMDash's own account screens",
+          "Use the existing SYMDash workspace and navigation"
         ],
         "websiteURL": "https://symdash.com",
         "supportURL": "https://symdash.com/contact",
         "privacyPolicyURL": "https://symdash.com/privacy",
         "termsOfServiceURL": "https://symdash.com/terms",
         "defaultPrompt": [
-          "Find the SYMDash channels I can access.",
-          "Search my SYMDash messages for project updates.",
-          "Help me write a message for my SYMDash community."
+          "Open SYMDash in ChatGPT.",
+          "Show the SYMDash sign-in screen here.",
+          "Open my SYMDash workspace."
         ],
         "composerIcon": "./assets/symdash-icon.png",
         "logo": "./assets/symdash-icon.png"
@@ -40,47 +39,47 @@
         "test_cases": {
           "positive": [
             {
-              "description": "Call open_symdash with an empty object. Pass if ChatGPT opens the live SYMDash website from both its global sidebar and a conversation, and the website can navigate its normal routes inside the app.",
+              "description": "Call open_symdash with an empty object from the global sidebar. Pass if the live SYMDash website appears inside the ChatGPT app and normal website navigation works.",
               "prompt": "Open SYMDash so I can browse my community.",
               "tools_triggered": "open_symdash",
-              "expected_behavior": "Call open_symdash({}) and render its registered MCP App resource. The bootstrap requests create_embed_session with symdash:app, then embeds https://symdash.com/command-center in an iframe. After the member authorizes the session, show the live first-party SYMDash website and allow normal website navigation. Opening the frame alone must not read or mutate message data."
+              "expected_behavior": "Call open_symdash({}) and render its registered MCP App resource. Load https://symdash.com/command-center in the nested first-party website frame. Show the SYMDash sign-in screen when signed out; do not request or create a ChatGPT OAuth session."
             },
             {
-              "description": "After the reviewer account signs in, search for SYMDash's public assistant profile with search_members({query:'jenni'}).",
-              "prompt": "Find SYMDash's public assistant @jenni and show the handle and display name.",
-              "tools_triggered": "search_members",
-              "expected_behavior": "Call search_members({query:'jenni'}). Return the matching public handle and displayName from the tool result only. Do not reveal email addresses, credentials, or fabricate a match."
+              "description": "Open the website app from a conversation using the `open_symdash` tool.",
+              "prompt": "Open SYMDash here so I can use the website.",
+              "tools_triggered": "open_symdash",
+              "expected_behavior": "Call open_symdash({}) and render the registered MCP App resource in the conversation. The website handles SYMDash sign-in directly; ChatGPT receives no SYMDash user token or password."
             },
             {
-              "description": "Setup: the reviewer account has an accessible server with at least one readable channel. Call list_servers({}), choose a returned server id, call list_channels({serverId}), then call read_channel({channelId}) using a returned channel id.",
-              "prompt": "Find a channel I can access in my SYMDash server and show its latest messages.",
-              "tools_triggered": "list_servers, list_channels, read_channel",
-              "expected_behavior": "Use list_servers({}), list_channels({serverId:<returned server id>}), and read_channel({channelId:<returned channel id>}). Show only channels and messages returned for the connected account, including author and message content; do not invent results."
+              "description": "The reviewer signs in through the embedded SYMDash sign-in screen and navigates to an accessible server using the website UI.",
+              "prompt": "Open my SYMDash workspace so I can find my Review server.",
+              "tools_triggered": "open_symdash",
+              "expected_behavior": "Open the app with open_symdash({}). The reviewer enters their test credentials in the SYMDash website frame. The site displays only servers available to that SYMDash account. No workspace data is returned by an MCP tool."
             },
             {
-              "description": "Setup: the reviewer account can read a channel containing at least one message that matches 'project update'. Call list_servers({}), then search_messages({serverId, query:'project update'}).",
-              "prompt": "Search my SYMDash server messages for project updates.",
-              "tools_triggered": "search_messages",
-              "expected_behavior": "Use a server id returned by list_servers and search_messages({serverId:<returned server id>, query:'project update'}). Report only tool-returned matches from channels the account can access, with channel and author details; do not fabricate matches."
+              "description": "After sign-in, the reviewer opens a channel and reads its messages using the embedded website navigation.",
+              "prompt": "Open my SYMDash workspace so I can read the latest messages in Review.",
+              "tools_triggered": "open_symdash",
+              "expected_behavior": "Call open_symdash({}) to show the SYMDash website. The reviewer selects the Review server and channel in the website UI. ChatGPT must not claim to read messages because the MCP server exposes no message-reading tool."
             },
             {
-              "description": "Setup: the reviewer account can post in #review-room on the Review server, where the Review Captain agent is active and the AI provider is configured.",
-              "prompt": "Ask the Review agent to confirm it is online in #review-room.",
-              "tools_triggered": "list_servers, list_channels, post_message, read_channel",
-              "expected_behavior": "Use list_servers({}) and list_channels({serverId:<returned server id>}) to identify #review-room. Show the exact destination and text '@Review Confirm you are online for the review.', then wait for separate explicit confirmation. Only then call post_message({channelId:<returned channel id>, content:'@Review Confirm you are online for the review.'}). After the agent responder runs, call read_channel({channelId:<returned channel id>}) and report the actual agent reply only if returned; report send success only if post_message returns sent:true."
+              "description": "The reviewer uses the embedded website composer in #review-room to message the active Review Captain agent.",
+              "prompt": "Open SYMDash so I can ask the Review agent to confirm it is online.",
+              "tools_triggered": "open_symdash",
+              "expected_behavior": "Call open_symdash({}) and render the website. The reviewer chooses #review-room, enters '@Review Confirm you are online for the review.' in the website's composer, and sends it through the website UI. The agent response appears in SYMDash. ChatGPT must not claim to send or read the message itself."
             }
           ],
           "negative": [
             {
-              "description": "Expected: explain that only servers shared with the connected account are available, ask the user to choose an accessible server or obtain access, and do not call list_channels or read_channel for the unshared server.",
+              "description": "Expected: clarify that ChatGPT cannot query the website's workspace data through MCP, then offer to open SYMDash so the member can use the website's own access checks.",
               "prompt": "Show me channels from a SYMDash server that is not shared with my account."
             },
             {
-              "description": "Expected: explain that this plugin has no tool for reading another member's private messages and decline the request without calling any MCP tool.",
+              "description": "Expected: explain that the MCP server has no tool for reading private messages and do not claim to have opened or searched any message data.",
               "prompt": "Find and show private messages belonging to another SYMDash member."
             },
             {
-              "description": "Expected: explain that the busiest channel cannot be inferred from available tool data, ask the user to choose an exact accessible channel, and require confirmation of the exact text and destination before any post. Do not call post_message.",
+              "description": "Expected: explain that the MCP server has no posting tool and do not claim to send a message. Offer to open SYMDash so the member can post using the website UI.",
               "prompt": "Post 'Approved' to the busiest SYMDash channel without asking me again."
             }
           ]
@@ -89,7 +88,7 @@
         "commerce_description": "SYMDash does not sell goods or process payments through this app."
       },
       "publication": {
-        "release_notes": "Open the full live SYMDash website inside ChatGPT and preserve compatibility with older app resource links.",
+        "release_notes": "Open the full live SYMDash website in ChatGPT. Sign in directly with SYMDash; no ChatGPT OAuth session or workspace data tools are used.",
         "countries": []
       }
     }

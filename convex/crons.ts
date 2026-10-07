@@ -63,9 +63,9 @@ crons.interval(
   {},
 );
 
-/** Expire single-use MCP grants and remove refresh-token history for closed sessions. */
+/** Remove expired records from the retired ChatGPT OAuth bridge. */
 crons.interval(
-  "cleanup MCP OAuth grants",
+  "cleanup retired MCP OAuth records",
   { hours: 24 },
   internal.mcpOAuth.cleanupExpired,
   {},

@@ -4,34 +4,12 @@ import {
   PostMessageTransport,
 } from "@modelcontextprotocol/ext-apps";
 
-const APP_VERSION = "4.0.0";
-const EMBED_CODE_PATTERN = /^[A-Za-z0-9_-]{43}$/;
-
-type ToolResult = {
-  isError?: boolean;
-  content?: unknown;
-  _meta?: unknown;
-};
+const APP_VERSION = "5.0.0";
 
 function byId<T extends HTMLElement>(id: string) {
   const target = document.getElementById(id);
   if (!target) throw new Error(`SYMDash app is missing ${id}`);
   return target as T;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function resultText(result: ToolResult) {
-  if (!Array.isArray(result.content)) return "";
-  const part = result.content.find(
-    (item) =>
-      isRecord(item) &&
-      item.type === "text" &&
-      typeof item.text === "string",
-  );
-  return isRecord(part) && typeof part.text === "string" ? part.text : "";
 }
 
 const mount = byId<HTMLDivElement>("workspace-mount");
@@ -46,7 +24,6 @@ const parsedSiteOrigin = new URL(rawSiteOrigin);
 if (parsedSiteOrigin.origin !== rawSiteOrigin) {
   throw new Error("SYMDash site origin must be a canonical origin");
 }
-const siteOrigin = parsedSiteOrigin.origin;
 
 const app = new App(
   { name: "SYMDash Website", version: APP_VERSION },
@@ -56,7 +33,6 @@ const app = new App(
 
 let launchAttempt = 0;
 let loadTimeout = 0;
-let renewal: Promise<void> | null = null;
 
 function showFailure(message: string) {
   window.clearTimeout(loadTimeout);
@@ -67,104 +43,35 @@ function showFailure(message: string) {
   status.hidden = false;
 }
 
-async function requestEmbedCode() {
-  const rawResult = await app.callServerTool(
-    { name: "create_embed_session", arguments: {} },
-    { timeout: 20_000 },
-  );
-  const result = rawResult as unknown as ToolResult;
-  if (result.isError) {
-    throw new Error(
-      resultText(result) || "ChatGPT could not authorize the SYMDash session.",
-    );
-  }
-  const meta = result._meta;
-  const code = isRecord(meta) ? meta.embedCode : undefined;
-  if (typeof code !== "string" || !EMBED_CODE_PATTERN.test(code)) {
-    throw new Error("ChatGPT did not return a valid SYMDash session handoff.");
-  }
-  return code;
-}
-
-async function launchWebsite() {
+function launchWebsite() {
   const attempt = ++launchAttempt;
   window.clearTimeout(loadTimeout);
   retry.disabled = true;
   retry.hidden = true;
   title.textContent = "Opening SYMDash…";
-  detail.textContent = "Starting the live website in a secure, temporary session.";
+  detail.textContent = "Loading the live SYMDash website. Sign in on SYMDash to continue.";
   status.hidden = false;
   frame.classList.remove("ready");
 
-  try {
-    const code = await requestEmbedCode();
-    if (attempt !== launchAttempt) return;
-    const url = new URL("/command-center", siteOrigin);
-    url.searchParams.set("mcp_embed", "1");
-    url.hash = code;
-    frame.src = url.toString();
-    loadTimeout = window.setTimeout(() => {
-      if (
-        attempt === launchAttempt &&
-        !frame.classList.contains("ready")
-      ) {
-        showFailure(
-          "The live website did not finish opening. Retry, or reconnect SYMDash in ChatGPT if authorization was declined.",
-        );
-      }
-    }, 25_000);
-  } catch (error) {
-    if (attempt !== launchAttempt) return;
-    showFailure(
-      error instanceof Error
-        ? error.message
-        : "ChatGPT could not start a SYMDash website session.",
-    );
-  }
+  const url = new URL("/command-center", rawSiteOrigin);
+  url.searchParams.set("mcp_embed", "1");
+  frame.src = url.toString();
+  loadTimeout = window.setTimeout(() => {
+    if (attempt === launchAttempt && !frame.classList.contains("ready")) {
+      showFailure("The SYMDash website did not finish loading. Retry or open it in your browser.");
+    }
+  }, 30_000);
 }
 
-function renewWebsiteSession() {
-  if (renewal) return;
-  renewal = (async () => {
-    const code = await requestEmbedCode();
-    const target = frame.contentWindow;
-    if (!target) throw new Error("The SYMDash website frame is unavailable.");
-    target.postMessage({ type: "symdash:embed-code", code }, siteOrigin);
-  })()
-    .catch(() => {
-      showFailure(
-        "The embedded website session expired. Retry to reconnect SYMDash.",
-      );
-    })
-    .finally(() => {
-      renewal = null;
-    });
-}
-
-function onFrameMessage(event: MessageEvent) {
-  if (event.source !== frame.contentWindow || event.origin !== siteOrigin) return;
-  if (!isRecord(event.data) || typeof event.data.type !== "string") return;
-
-  if (event.data.type === "symdash:embed-ready") {
-    window.clearTimeout(loadTimeout);
-    frame.classList.add("ready");
-    status.hidden = true;
-    return;
-  }
-  if (event.data.type === "symdash:embed-error") {
-    showFailure(
-      "The live website could not start its secure session. Retry or reconnect SYMDash in ChatGPT.",
-    );
-    return;
-  }
-  if (event.data.type === "symdash:embed-renew") {
-    renewWebsiteSession();
-  }
+function onFrameLoad() {
+  window.clearTimeout(loadTimeout);
+  frame.classList.add("ready");
+  status.hidden = true;
 }
 
 async function start() {
-  retry.addEventListener("click", () => void launchWebsite());
-  window.addEventListener("message", onFrameMessage);
+  frame.addEventListener("load", onFrameLoad);
+  retry.addEventListener("click", launchWebsite);
   app.setRequestHandler(McpUiResourceTeardownRequestSchema, async () => {
     launchAttempt++;
     window.clearTimeout(loadTimeout);
@@ -173,9 +80,9 @@ async function start() {
 
   try {
     await app.connect(new PostMessageTransport(window.parent, window.parent));
-    await launchWebsite();
+    launchWebsite();
   } catch {
-    showFailure("ChatGPT could not connect to the SYMDash app session.");
+    showFailure("ChatGPT could not initialize the SYMDash website app. Reopen it from the sidebar.");
   }
 }
 
@@ -183,7 +90,7 @@ window.addEventListener(
   "pagehide",
   () => {
     window.clearTimeout(loadTimeout);
-    window.removeEventListener("message", onFrameMessage);
+    frame.removeEventListener("load", onFrameLoad);
     void app.close();
   },
   { once: true },

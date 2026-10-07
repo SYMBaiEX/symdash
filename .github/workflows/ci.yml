@@ -45,8 +45,8 @@ jobs:
         with:
           bun-version: 1.4.2
 
-      - name: MCP OAuth and protocol tests
-        run: bun test tests/mcp-oauth.test.ts tests/mcp-server.test.ts
+      - name: MCP App protocol tests
+        run: bun test tests/mcp-server.test.ts
 
       - name: Production build
         env:

@@ -9,6 +9,11 @@ import {
   partitionAuthkitHeaders,
 } from "@workos-inc/authkit-nextjs";
 import { NextResponse, type NextFetchEvent, type NextRequest } from "next/server";
+import {
+  EMBEDDED_SITE_COOKIE,
+  embeddedSiteCookieOptions,
+  isEmbeddedSiteRequest,
+} from "@/lib/embedded-site";
 import { isWorkOSAuthConfigured } from "@/lib/workos-config";
 
 const isAuthPage = createRouteMatcher(["/signin", "/signup", "/reset-password"]);
@@ -28,14 +33,6 @@ const isProtectedRoute = createRouteMatcher([
   "/workflows(.*)",
 ]);
 
-function isMcpEmbedRequest(request: NextRequest) {
-  return (
-    request.cookies.get("symdash_mcp_embed")?.value === "1" ||
-    (request.nextUrl.pathname === "/command-center" &&
-      request.nextUrl.searchParams.get("mcp_embed") === "1")
-  );
-}
-
 const convexAuthProxy = convexAuthNextjsMiddleware(
   async (request, { convexAuth }) => {
     const authenticated = await convexAuth.isAuthenticated();
@@ -46,7 +43,7 @@ const convexAuthProxy = convexAuthNextjsMiddleware(
     ) {
       return nextjsMiddlewareRedirect(request, "/command-center");
     }
-    if (isProtectedRoute(request) && !authenticated && !isMcpEmbedRequest(request)) {
+    if (isProtectedRoute(request) && !authenticated) {
       const destination =
         request.nextUrl.pathname + request.nextUrl.search;
       return nextjsMiddlewareRedirect(
@@ -66,17 +63,15 @@ export default async function proxy(
   request: NextRequest,
   event: NextFetchEvent,
 ) {
-  if (!isWorkOSAuthConfigured()) {
-    return await convexAuthProxy(request, event);
-  }
-
-  const { headers } = await authkit(request);
-  const { requestHeaders, responseHeaders } = partitionAuthkitHeaders(
-    request,
-    headers,
-  );
-  for (const [name, value] of requestHeaders) {
-    request.headers.set(name, value);
+  const workosEnabled = isWorkOSAuthConfigured();
+  let responseHeaders = new Headers();
+  if (workosEnabled) {
+    const { headers } = await authkit(request);
+    const partitioned = partitionAuthkitHeaders(request, headers);
+    responseHeaders = partitioned.responseHeaders;
+    for (const [name, value] of partitioned.requestHeaders) {
+      request.headers.set(name, value);
+    }
   }
 
   const result = await convexAuthProxy(request, event);
@@ -89,8 +84,31 @@ export default async function proxy(
             statusText: result.statusText,
             headers: result.headers,
           })
-        : NextResponse.next({ request: { headers: requestHeaders } });
-  return applyResponseHeaders(response, responseHeaders);
+        : NextResponse.next({ request: { headers: request.headers } });
+  applyResponseHeaders(response, responseHeaders);
+
+  if (isEmbeddedSiteRequest(request)) {
+    // The marker identifies this browser's embedded SYMDash context only; it
+    // carries no user identity. Partition both WorkOS and Convex Auth cookies
+    // so they work in the ChatGPT iframe without being shared with other sites.
+    if (request.nextUrl.searchParams.get("mcp_embed") === "1") {
+      response.cookies.set(EMBEDDED_SITE_COOKIE, "1", embeddedSiteCookieOptions);
+    }
+    const workosCookie = process.env.WORKOS_COOKIE_NAME?.trim() || "wos-session";
+    for (const cookie of response.cookies.getAll()) {
+      const isConvexAuthCookie = cookie.name.startsWith("__Host-__convexAuth");
+      const isWorkOSCookie =
+        cookie.name === workosCookie ||
+        cookie.name === "workos-access-token" ||
+        cookie.name.startsWith("wos-pkce-");
+      if (!isConvexAuthCookie && !isWorkOSCookie) continue;
+      const partitionedCookie = { ...cookie, secure: true, sameSite: "none" as const, partitioned: true };
+      delete partitionedCookie.domain;
+      response.cookies.set(partitionedCookie);
+    }
+  }
+
+  return response;
 }
 
 export const config = {

@@ -1,7 +1,7 @@
-import { cookies } from "next/headers";
 import { NextRequest } from "next/server";
 import {
   authErrorResponse,
+  clearWorkOSSession,
   errorStatus,
   readAuthJson,
   requireWorkOS,
@@ -23,8 +23,7 @@ export async function POST(request: NextRequest) {
       );
     }
     await requireWorkOS().userManagement.resetPassword({ token, newPassword });
-    const cookieStore = await cookies();
-    cookieStore.delete(process.env.WORKOS_COOKIE_NAME?.trim() || "wos-session");
+    await clearWorkOSSession(request);
     return Response.json({ updated: true });
   } catch (error) {
     if (errorStatus(error) === 422) {

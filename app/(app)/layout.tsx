@@ -27,7 +27,7 @@ import { currentGlobalDestination } from "@/components/shell/PrimaryNav";
 import { announce } from "@/lib/announce";
 import { cn } from "@/lib/utils";
 import { useUIStore } from "@/lib/store";
-import { useMcpEmbedMode } from "@/components/providers";
+import { useEmbeddedSiteMode } from "@/components/providers";
 
 // ---------------------------------------------------------------------------
 // Full-screen auth loading skeleton
@@ -96,9 +96,14 @@ function UnauthGate({
   useEffect(() => {
     const embedSession =
       allowEmbedded ||
-      window.sessionStorage.getItem("symdash:mcp-embed") === "1";
+      window.sessionStorage.getItem("symdash:embedded-site") === "1";
     if (embedSession) setSessionEmbed(true);
-    if (!isInvite && !embedSession) window.location.replace("/");
+    if (!isInvite && embedSession) {
+      const returnTo = "/command-center?mcp_embed=1";
+      window.location.replace(`/signin?redirectTo=${encodeURIComponent(returnTo)}`);
+    } else if (!isInvite) {
+      window.location.replace("/");
+    }
   }, [allowEmbedded, isInvite]);
 
   if (isInvite) {
@@ -181,7 +186,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   const railExpanded = useUIStore((s) => s.railExpanded);
   const searchParams = useSearchParams();
   const allowEmbedded =
-    useMcpEmbedMode() || searchParams.get("mcp_embed") === "1";
+    useEmbeddedSiteMode() || searchParams.get("mcp_embed") === "1";
   return (
     <>
       <AuthLoading>

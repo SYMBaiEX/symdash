@@ -1,5 +1,6 @@
 import { getWorkOS } from "@workos-inc/authkit-nextjs";
 import { NextResponse, type NextRequest } from "next/server";
+import { isEmbeddedSiteRequest } from "@/lib/embedded-site";
 import { isWorkOSOAuthConfigured } from "@/lib/workos-config";
 
 const OAUTH_COOKIE = "symdash-workos-oauth";
@@ -25,13 +26,15 @@ export async function GET(request: NextRequest) {
   });
 
   const response = NextResponse.redirect(authorizationUrl);
+  const partitioned = isEmbeddedSiteRequest(request);
   response.cookies.set(
     OAUTH_COOKIE,
     Buffer.from(JSON.stringify({ state, codeVerifier })).toString("base64url"),
     {
       httpOnly: true,
-      secure: request.nextUrl.protocol === "https:",
-      sameSite: "lax",
+      secure: partitioned || request.nextUrl.protocol === "https:",
+      sameSite: partitioned ? "none" : "lax",
+      ...(partitioned ? { partitioned: true } : {}),
       path: "/auth/callback",
       maxAge: 10 * 60,
     },
