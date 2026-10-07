@@ -1,44 +1,53 @@
 # SYMDash in ChatGPT
 
-SYMDash exposes a stateless Streamable HTTP MCP server at `/api/mcp`. ChatGPT's
-global and thread entrypoints open a native SYMDash workspace inside the MCP App
-frame. The UI lists the signed-in member's servers and channels, reads recent
-messages, searches conversations, and provides a review step before posting.
-Each data operation uses the existing per-user MCP tools and their read/write
-scopes; the UI does not embed the Next.js site or pass a Convex token through a
-browser session.
+SYMDash exposes a stateless Streamable HTTP MCP server at `/api/mcp`. Its
+ChatGPT global and thread entrypoints open the live SYMDash website. The MCP App
+is a small bootstrap frame; the full deployed
+`https://symdash.com/command-center` site runs inside a first-party iframe with
+its normal navigation, pages, components, and styles. Website deployments appear
+in the plugin automatically; there is no separate community UI to keep in sync.
 
-The workspace uses `@modelcontextprotocol/ext-apps` for the standard
-`ui/initialize` lifecycle and server-tool calls. The compact HTML resource keeps
-a visible startup fallback and loads the browser bundle built from
-`lib/mcp/app-client.ts` before dev, typecheck, and production builds. The MCP
-App resource uses the stable contract URI `ui://symdash/workspace-v3`; the
-bundle itself has an immutable revisioned asset URL and a `/current/` endpoint
-with `no-store`. This keeps compatible ChatGPT registrations from holding a
-stale resource pointer after a client bundle update. The server still serves
-the prior `workspace-v2` URI and old hash-shaped URIs as compatibility aliases.
-Bump the `workspace-vN` contract version for incompatible HTML or MCP Apps bridge
-changes, and retain aliases for existing registrations. Its CSP allows the
-same-origin bundle and declares no nested frames or direct network connections.
-Vercel uses the source-controlled
-`buildCommand` in `vercel.ts`, which runs
-`pnpm run build:vercel` so the app bundle, service-worker stamp, and conditional
-Convex deployment run together for each production build.
+The bootstrap uses `@modelcontextprotocol/ext-apps` for the `ui/initialize`
+lifecycle and server-tool calls. It requests the app-only
+`create_embed_session` tool, receives a one-use handoff code in tool metadata,
+and opens the website with that code in the URL fragment. The website removes
+the fragment immediately, redeems the code through its same-origin API, and
+uses a short-lived user-scoped Convex token. The token is not sent to ChatGPT's
+model or placed in a query parameter. Renewal uses a source-checked
+`postMessage` handoff. A partitioned marker cookie and route-specific
+`frame-ancestors` headers allow the site to render inside ChatGPT while keeping
+ordinary pages protected from framing.
+
+The MCP App resource uses the stable contract URI
+`ui://symdash/workspace-v4`; its small bootstrap bundle has a revisioned asset
+URL and a `/current/` endpoint with `no-store`. The server also serves the older
+`workspace-v2`, `workspace-v3`, and hash-shaped resource URIs as compatibility
+aliases. Bump the `workspace-vN` contract version for incompatible bootstrap
+or bridge changes, and retain aliases for existing registrations. The resource
+CSP allows the deployed SYMDash origin as its only nested frame and script
+origin. OpenAI requires an iframe justification during plugin review; SYMDash
+and the MCP server share the same registrable domain. See the [OpenAI iframe
+policy](https://developers.openai.com/plugins/app-guidelines#iframes-and-embedded-pages).
+
+Vercel uses the source-controlled `buildCommand` in `vercel.ts`, which runs
+`pnpm run build:vercel` for each site deployment. The MCP bootstrap asset is
+rebuilt with the site; the website UI itself loads from the deployed SYMDash
+origin rather than from a copied plugin bundle.
 
 ## Status and external prerequisites
 
-The OAuth server, MCP tools, per-user Convex authorization bridge, and connected
-app revocation controls are implemented in this repository. A production
-connection still needs a deployed HTTPS origin, the environment below, and a
-ChatGPT developer-mode connection test.
+The OAuth server, MCP tools, per-user Convex authorization bridge, embed-session
+handoff, and connected-app revocation controls are implemented in this
+repository. A production connection still needs a deployed HTTPS origin, the
+environment below, and a ChatGPT developer-mode connection test.
 
 Sign in with ChatGPT identity and ChatGPT-plan inference are separate OpenAI
-approvals and are not enabled here. Symdash is a hosted private app and this
+approvals and are not enabled here. SYMDash is a hosted private app and this
 repository has no open-source license, so request private-app access from
 OpenAI before adding either provider. Until that is approved and a user opts in,
 SYMDash continues to use its configured AI Gateway or server BYOK provider. This
-MCP connection does not read ChatGPT conversation history, does not infer a
-ChatGPT identity from email, and does not switch inference billing.
+MCP connection does not read ChatGPT conversation history, infer a ChatGPT
+identity from email, or switch inference billing.
 
 Discord account linking is deferred. A later implementation must use Discord's
 bot installation flow for channel content; user OAuth alone cannot read server
@@ -62,23 +71,23 @@ The server fetches the HTTPS client metadata from `chatgpt.com`, disallows
 redirects, and requires its published callback to match the request. The
 authorization request uses OAuth 2.1 authorization code with PKCE S256 and the
 exact site origin as `resource`. Authorization codes expire in ten minutes and
-are single-use.
-Access tokens expire after one hour. Refresh tokens rotate on use and expire
-after 30 days; reuse of a rotated refresh token revokes the connection. Token
-values are stored in Convex as SHA-256 hashes.
+are single-use. Access tokens expire after one hour. Refresh tokens rotate on
+use and expire after 30 days; reuse of a rotated refresh token revokes the
+connection. Token values are stored in Convex as SHA-256 hashes.
 
-The UI opens without a SYMDash login. Its first profile and workspace reads use
-the `symdash:read` scope. Posting uses `symdash:write`; the app displays the
-exact channel and message for confirmation before making that tool call. The
-older `create_embed_session` tool and `symdash:app` scope remain available for
-legacy first-party web-client handoffs, but the native workspace no longer
-uses them.
+The website bootstrap requires `symdash:app` to create a one-use embed code.
+That code is redeemed by the first-party site and exchanged for a short-lived,
+user-scoped Convex token. This grants the embedded website the access already
+available to that signed-in member, subject to existing server-side Convex
+checks. The separate MCP tools use `symdash:read` for reading and
+`symdash:write` for posting; the posting tool displays its exact channel and
+message for confirmation.
 
 | Scope | Tools | Effect |
 | --- | --- | --- |
 | `symdash:read` | `get_profile`, `search_members`, `list_servers`, `list_channels`, `read_channel`, `search_messages` | Find public handles and read only servers, channels, and messages available to the signed-in SYMDash member |
 | `symdash:write` | `post_message` | Post as that SYMDash member, subject to existing channel access, moderation, timeout, announcement, and slowmode checks |
-| `symdash:app` | `create_embed_session` (legacy) | Create a short-lived handoff for older first-party web-client integrations. The native workspace uses MCP tools directly. |
+| `symdash:app` | `create_embed_session` | Create a one-use code to open the full first-party website inside the ChatGPT iframe; the code and Convex token are not returned to the model |
 
 ChatGPT is told to confirm the exact channel and message before calling
 `post_message`, and the tool is marked destructive so the host can show its
@@ -86,10 +95,11 @@ write confirmation. The underlying SYMDash mutation still performs all normal
 membership and channel checks. Users can revoke a connection from **Settings →
 Connected apps**.
 
-The MCP resource server never forwards the ChatGPT bearer token to Convex. It
-looks up the token in Convex, then mints a two-minute, audience-scoped RS256 JWT
-for the associated SYMDash user. Existing Convex functions continue to perform
-their normal per-user authorization checks for every tool call.
+For normal MCP tool calls, the resource server looks up the ChatGPT token in
+Convex and mints a two-minute, audience-scoped RS256 JWT for the associated
+SYMDash user. The ChatGPT bearer token is never forwarded to Convex. The
+embedded website uses its separate short-lived handoff token. Existing Convex
+functions continue to perform their normal per-user authorization checks.
 
 ## Deployment configuration
 
@@ -114,29 +124,28 @@ Convex registers the MCP JWT issuer and its public JWKS URL.
 ## Developer-mode verification
 
 1. Deploy the Next.js app and Convex functions with the same issuer. The
-   checked-in `vercel.ts` selects `pnpm run build:vercel`; it emits
-   the generated MCP App resources, stamps the service worker, and deploys
-   Convex when `CONVEX_DEPLOY_KEY` is configured.
-2. Check the three discovery URLs above and confirm the issuer and resource use
+   checked-in `vercel.ts` selects `pnpm run build:vercel` for each production
+   site deployment.
+2. Check the discovery URLs above and confirm the issuer and resource use
    exactly the deployed origin.
-3. In ChatGPT developer mode, add `https://<origin>/api/mcp` as the MCP server;
-   no SYMDash sign-in is needed to create the connection.
-4. Grant read access and test profile, handle search, server, channel,
-   message-read, and message-search tools. Verify duplicate display names
-   remain distinguishable by unique handles.
-5. Grant write access when prompted, confirm ChatGPT's pre-send prompt, and post
+3. In ChatGPT developer mode, add `https://<origin>/api/mcp` as the MCP server.
+4. Grant `symdash:app` when prompted and verify that the complete website opens
+   in the iframe, including its normal page navigation. Deploy a website change
+   and confirm the iframe shows it from the live site.
+5. Grant read access when prompted and test profile, handle search, server,
+   channel, message-read, and message-search tools. Verify duplicate display
+   names remain distinguishable by unique handles.
+6. Grant write access when prompted, confirm ChatGPT's pre-send prompt, and post
    only to a channel the linked member can access.
-6. Navigate the native workspace through a server, channel, message search,
-   and the review-before-post flow. Check a non-member server and role-gated
-   channel; both must return no data.
-7. Revoke the connection in SYMDash settings and confirm the old MCP token
+7. Check a non-member server and role-gated channel; both must return no data.
+8. Revoke the connection in SYMDash settings and confirm the old MCP token
    fails.
-8. Test expired authorization codes, incorrect PKCE verifiers, expired/replayed
+9. Test expired authorization codes, incorrect PKCE verifiers, expired/replayed
    refresh tokens, and duplicate display names with distinct profile ids and
    handles.
-9. Request OpenAI private-app review before enabling or advertising identity
-   sign-in or ChatGPT-plan inference.
+10. Request OpenAI private-app review before enabling or advertising identity
+    sign-in or ChatGPT-plan inference.
 
-The native UI runs directly in the MCP App frame. Its data access stays on the
-MCP server connection and is checked against the member's existing SYMDash
-permissions for every call.
+The complete SYMDash website runs in the nested iframe. The MCP bootstrap only
+handles the short-lived session handoff; website routes and UI come from the
+deployed SYMDash origin and retain normal server-side and Convex authorization.

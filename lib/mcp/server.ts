@@ -40,9 +40,10 @@ const emptySchema = { type: "object", properties: {}, additionalProperties: fals
 // Keep the MCP App resource identity stable across compatible JS bundle
 // updates. The immutable asset path carries the bundle revision; bump this
 // resource version only when the HTML/bridge contract becomes incompatible.
-const SIDEBAR_RESOURCE_URI = "ui://symdash/workspace-v3";
+const SIDEBAR_RESOURCE_URI = "ui://symdash/workspace-v4";
 const LEGACY_SIDEBAR_RESOURCE_URIS = new Set([
   "ui://symdash/workspace-v2",
+  "ui://symdash/workspace-v3",
 ]);
 const MCP_APP_HTML_MIME_TYPE = "text/html;profile=mcp-app";
 const isSidebarResourceUri = (uri: string) =>
@@ -99,7 +100,7 @@ function buildTools(): McpTool[] {
   {
     name: "open_symdash",
     title: "Open SYMDash",
-    description: "Open a native SYMDash workspace in ChatGPT to browse servers, channels, and conversations.",
+    description: "Open the live SYMDash website in ChatGPT, with the full workspace and website navigation.",
     inputSchema: emptySchema,
     outputSchema: { type: "object", properties: { opened: { type: "boolean" } }, required: ["opened"], additionalProperties: false },
     icons: [symdashIcon()],
@@ -113,8 +114,8 @@ function buildTools(): McpTool[] {
   },
   {
     name: "create_embed_session",
-    title: "Connect the SYMDash workspace",
-    description: "Create a one-use, short-lived handoff for legacy first-party web-client integrations.",
+    title: "Start the SYMDash website session",
+    description: "Create a one-use, short-lived handoff so the full first-party website can run inside the ChatGPT app.",
     inputSchema: emptySchema,
     outputSchema: { type: "object", properties: { created: { type: "boolean" } }, required: ["created"], additionalProperties: false },
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
@@ -296,8 +297,8 @@ export function createMcpServer(identity: McpIdentity) {
   server.setRequestHandler(ListResourcesRequestSchema, async () => ({
     resources: [{
       uri: SIDEBAR_RESOURCE_URI,
-      name: "SYMDash Workspace",
-      description: "A native workspace for browsing SYMDash servers, channels, and conversations.",
+      name: "SYMDash Website",
+      description: "The live SYMDash website, embedded with the signed-in member's workspace.",
       mimeType: MCP_APP_HTML_MIME_TYPE,
     }],
   }));
@@ -314,7 +315,7 @@ export function createMcpServer(identity: McpIdentity) {
           ui: {
             csp: {
               connectDomains: [],
-              frameDomains: [],
+              frameDomains: [getMcpIssuer()],
               resourceDomains: [getMcpIssuer()],
             },
           },
@@ -331,7 +332,7 @@ export function createMcpServer(identity: McpIdentity) {
     const { name, arguments: args } = request.params;
     if (name === "open_symdash") {
       return {
-        content: [{ type: "text", text: "The native SYMDash workspace is opening inside ChatGPT." }],
+        content: [{ type: "text", text: "The live SYMDash website is opening inside ChatGPT." }],
         structuredContent: { opened: true },
       };
     }
@@ -355,7 +356,7 @@ export function createMcpServer(identity: McpIdentity) {
         const client = await convexClientAs(identity.userId);
         const code = await client.mutation(api.mcpOAuth.createEmbedCode, {});
         return {
-          content: [{ type: "text", text: "SYMDash workspace session is ready." }],
+          content: [{ type: "text", text: "SYMDash website session is ready." }],
           structuredContent: { created: true },
           // The one-use credential is delivered to the app only and must never
           // be included in content or structured output shown to the model.

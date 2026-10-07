@@ -62,13 +62,13 @@ test("stateless MCP server publishes OpenAI entrypoints and tool-level OAuth req
   );
   assert.equal(
     (openTool._meta as { ui: { resourceUri: string } }).ui.resourceUri,
-    "ui://symdash/workspace-v3",
+    "ui://symdash/workspace-v4",
   );
   assert.equal(
     (openTool._meta as { "openai/outputTemplate": string })[
       "openai/outputTemplate"
     ],
-    "ui://symdash/workspace-v3",
+    "ui://symdash/workspace-v4",
   );
   assert.equal(
     ((openTool._meta as { ui: { visibility?: string[] } }).ui.visibility),
@@ -101,9 +101,9 @@ test("stateless MCP server publishes OpenAI entrypoints and tool-level OAuth req
   };
   assert.deepEqual(resourcesBody.result.resources, [
     {
-      uri: "ui://symdash/workspace-v3",
-      name: "SYMDash Workspace",
-      description: "A native workspace for browsing SYMDash servers, channels, and conversations.",
+      uri: "ui://symdash/workspace-v4",
+      name: "SYMDash Website",
+      description: "The live SYMDash website, embedded with the signed-in member's workspace.",
       mimeType: "text/html;profile=mcp-app",
     },
   ]);
@@ -112,22 +112,22 @@ test("stateless MCP server publishes OpenAI entrypoints and tool-level OAuth req
     jsonrpc: "2.0",
     id: 4,
     method: "resources/read",
-    params: { uri: "ui://symdash/workspace-v3" },
+    params: { uri: "ui://symdash/workspace-v4" },
   });
   const resourceBody = await readResource.json() as {
     result: { contents: Array<{ mimeType: string; text: string; _meta: Record<string, unknown> }> };
   };
   const appResource = resourceBody.result.contents[0];
   assert.equal(appResource.mimeType, "text/html;profile=mcp-app");
-  assert.match(appResource.text, /SYMDash Community/);
-  assert.match(appResource.text, /workspace-mount/);
+  assert.match(appResource.text, /SYMDASH IN CHATGPT/);
+  assert.match(appResource.text, /id='symdash-site-frame'/);
+  assert.match(appResource.text, /data-site-origin='https:\/\/symdash.com'/);
   assert.match(appResource.text, /api\/mcp\/assets\/current\/app\.js/);
-  assert.doesNotMatch(appResource.text, /<iframe\b/i);
-  assert.doesNotMatch(appResource.text, /Open full SYMDash/);
+  assert.match(appResource.text, /frame-src https:\/\/symdash.com/);
   const appMeta = appResource._meta.ui as {
     csp: { connectDomains: string[]; frameDomains: string[]; resourceDomains: string[] };
   };
-  assert.deepEqual(appMeta.csp.frameDomains, []);
+  assert.deepEqual(appMeta.csp.frameDomains, ["https://symdash.com"]);
   assert.deepEqual(appMeta.csp.connectDomains, []);
   assert.deepEqual(appMeta.csp.resourceDomains, ["https://symdash.com"]);
   assert.equal(
@@ -137,6 +137,7 @@ test("stateless MCP server publishes OpenAI entrypoints and tool-level OAuth req
 
   for (const legacyUri of [
     "ui://symdash/workspace-v2",
+    "ui://symdash/workspace-v3",
     "ui://symdash/workspace-6381dd48e7c9",
   ]) {
     const legacyResource = await send({
