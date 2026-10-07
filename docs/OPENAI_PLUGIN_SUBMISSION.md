@@ -55,8 +55,9 @@ MFA approval, one-time email or SMS codes, or private-network access. Keep
 reviewer credentials out of the package and enter them only in the portal's
 private Review details form.
 
-Record real interactions using that account: connect SYMDash; open the
-command center; find `@jenni`; list the accessible server and channels;
+Record real interactions using that account: connect SYMDash; open the native
+workspace from both the global sidebar and a conversation; find `@jenni`; list
+the accessible server and channels;
 read and search sample messages; then show the exact channel and text before
 posting `@Review Confirm you are online for the review.` to `#review-room` after
 a separate confirmation. Show the real `Review Captain` reply when it appears.

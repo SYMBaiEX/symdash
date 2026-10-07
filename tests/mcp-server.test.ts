@@ -65,6 +65,16 @@ test("stateless MCP server publishes OpenAI entrypoints and tool-level OAuth req
     (openTool._meta as { ui: { resourceUri: string } }).ui.resourceUri,
     `ui://symdash/workspace-${MCP_APP_ASSET_REVISION}`,
   );
+  assert.equal(
+    (openTool._meta as { "openai/outputTemplate": string })[
+      "openai/outputTemplate"
+    ],
+    `ui://symdash/workspace-${MCP_APP_ASSET_REVISION}`,
+  );
+  assert.equal(
+    ((openTool._meta as { ui: { visibility?: string[] } }).ui.visibility),
+    undefined,
+  );
   assert.match(JSON.stringify(openTool.icons), /symdash-app\.svg/);
   assert.deepEqual(openTool.securitySchemes, [{ type: "noauth" }]);
   assert.deepEqual(embedTool.securitySchemes, [

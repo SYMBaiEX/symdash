@@ -84,17 +84,7 @@ function error(message: string, scope: string, reason = "invalid_token") {
 
 function buildTools(): McpTool[] {
   const openAiUiMetadata = OpenAIUiToolMetadataSchema.parse({
-    entrypoints: [
-      {
-        type: "global",
-        quickAction: {
-          title: "Open SYMDash",
-          icons: [symdashIcon()],
-          target: { type: "tool", name: "open_symdash", arguments: {} },
-        },
-      },
-      { type: "thread" },
-    ],
+    entrypoints: [{ type: "global" }, { type: "thread" }],
   }) satisfies OpenAIUiToolMetadata;
   return [
   {
@@ -107,7 +97,8 @@ function buildTools(): McpTool[] {
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
     securitySchemes: [{ type: "noauth" }],
     _meta: {
-      ui: { resourceUri: SIDEBAR_RESOURCE_URI, visibility: ["app"] },
+      ui: { resourceUri: SIDEBAR_RESOURCE_URI },
+      "openai/outputTemplate": SIDEBAR_RESOURCE_URI,
       "openai/ui": openAiUiMetadata,
     },
   },

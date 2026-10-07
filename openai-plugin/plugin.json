@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "symdash-community",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Connect ChatGPT to your SYMDash community to find members, explore channels, read and search messages, and post with confirmation.",
   "author": {
     "name": "SYMX Labs",
@@ -40,10 +40,10 @@
         "test_cases": {
           "positive": [
             {
-              "description": "Call open_symdash with an empty object. Pass if it returns the first-party SYMDash command-center URL and does not require account linking to open the client.",
+              "description": "Call open_symdash with an empty object. Pass if ChatGPT opens the native SYMDash workspace from both its global sidebar and a conversation, with no account-data change from opening alone.",
               "prompt": "Open SYMDash so I can browse my community.",
               "tools_triggered": "open_symdash",
-              "expected_behavior": "Call open_symdash({}). Return the first-party https://symdash.com/command-center URL. Opening the client does not read or change account data and does not require account linking."
+              "expected_behavior": "Call open_symdash({}) and render its registered MCP App resource. Show the native SYMDash workspace in ChatGPT. Opening alone does not read or change account data; require the member's SYMDash authorization before using account-scoped tools."
             },
             {
               "description": "After the reviewer account signs in, search for SYMDash's public assistant profile with search_members({query:'jenni'}).",
@@ -89,7 +89,7 @@
         "commerce_description": "SYMDash does not sell goods or process payments through this app."
       },
       "publication": {
-        "release_notes": "Initial directory release with member search, accessible community browsing, message reading and search, and confirmation-gated posting.",
+        "release_notes": "Use the native SYMDash workspace from global sidebar and conversation entrypoints, with a UI-resource compatibility alias for ChatGPT.",
         "countries": []
       }
     }
