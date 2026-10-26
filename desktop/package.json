@@ -17,10 +17,10 @@
     "dist:win:store": "electron-builder --config electron-builder.config.cjs --win appx --x64 --arm64 --publish never"
   },
   "devDependencies": {
-    "electron": "^43.7.7",
-    "electron-builder": "^26.15.3"
+    "electron": "^45.0.0",
+    "electron-builder": "^26.18.0"
   },
   "dependencies": {
-    "electron-updater": "^6.8.9"
+    "electron-updater": "^6.8.11"
   }
 }
