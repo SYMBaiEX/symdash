@@ -8,12 +8,12 @@ import {
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
-import { isStepCount, ToolLoopAgent } from "ai";
 import { internal } from "./_generated/api";
 import { getViewerId, tryCompany, now, isReservedAgentName } from "./lib/access";
 import { chatModel, companyChatModel, resolveModelId } from "./lib/ai";
 import {
   AI_TIMEOUTS,
+  createHostedAgent,
   companyAiRuntimeOptions,
   gatewayProviderOptions,
   privateTelemetry,
@@ -21,10 +21,6 @@ import {
 import { voiceReplyTools } from "./lib/voiceReplyTools";
 import { buildAgentTools, type Teammate } from "./agentTools";
 import { JENNI_SLUG, JENNI_CONFIG_DEFAULTS } from "./jenni";
-import {
-  stableChatToolOrder,
-  synthesisReadOnlyTools,
-} from "@/lib/ai-models";
 import { scheduleSemanticEmbedding } from "./lib/semanticScheduling";
 import {
   estimateSpeechDurationMs,
@@ -873,11 +869,6 @@ export const runVoiceReply = internalAction({
             })
           : null;
         const fallbackModelId = resolveModelId(agent.model ?? undefined);
-        const availableToolNames = Object.keys(tools);
-        const toolOrder = stableChatToolOrder(availableToolNames);
-        const synthesisTools = company
-          ? synthesisReadOnlyTools(availableToolNames)
-          : availableToolNames;
         const runtimeScope = {
           functionId: "company_voice_reply",
           companyId: company?._id,
@@ -898,27 +889,11 @@ export const runVoiceReply = internalAction({
               telemetry: privateTelemetry(ctx, runtimeScope),
               timeout: AI_TIMEOUTS.voice,
             };
-        const voiceAgent = new ToolLoopAgent({
-          id: "symdash-company-voice",
+        const voiceAgent = createHostedAgent("voice", {
           model: resolvedModel?.model ?? chatModel(fallbackModelId),
           instructions: system,
           tools,
-          stopWhen: isStepCount(5),
-          maxRetries: 2,
-          toolOrder,
           ...runtime,
-          prepareStep: ({ stepNumber }) => {
-            if (stepNumber < 3) return undefined;
-            return {
-              activeTools: synthesisTools,
-              toolOrder,
-              instructions:
-                `${system}\n\nSPOKEN SYNTHESIS MODE: Do not take any new ` +
-                "mutating action. Use only the remaining read-only/status " +
-                "tools when essential; otherwise stop calling tools and give " +
-                "a concise, conversational 2–4 sentence answer aloud now.",
-            };
-          },
         });
         const result = await voiceAgent.generate({ messages });
         answer = result.text?.trim() || answer;

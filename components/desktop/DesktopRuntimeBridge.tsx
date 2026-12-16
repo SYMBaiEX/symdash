@@ -3,7 +3,7 @@
 import { useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { useAuthActions } from "@convex-dev/auth/react";
-import { useMutation, useQuery } from "convex/react";
+import { useConvexAuth, useMutation, useQuery } from "convex/react";
 import { toast } from "sonner";
 import { api } from "@/convex/_generated/api";
 
@@ -27,6 +27,14 @@ function restoreConvexAuthVerifier(verifier: string) {
 export function DesktopRuntimeBridge() {
   const router = useRouter();
   const { signIn } = useAuthActions();
+  const { isAuthenticated, isLoading } = useConvexAuth();
+  const wasSignedIn = useRef(false);
+
+  useEffect(() => {
+    if (isLoading) return;
+    if (wasSignedIn.current && !isAuthenticated) window.symdashDesktop?.endAgentCall?.();
+    wasSignedIn.current = isAuthenticated;
+  }, [isAuthenticated, isLoading]);
 
   useEffect(() => {
     const desktop = window.symdashDesktop;

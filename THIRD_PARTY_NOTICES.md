@@ -41,3 +41,10 @@ RealtimeKit SDK itself. Confirm the applicable
 
 This file is an engineering inventory, not legal advice or a substitute for a
 release-specific software-composition analysis.
+
+## Desktop agent calls
+
+[Frames.swift](desktop/native/Frames.swift) adapts OCR, image comparison and frame
+buffering from [OpenSkydive](https://github.com/nafisfaysal/OpenSkydive/blob/e64e3af7d1edcf76b59e4327fc7793f3ece6d37a/Sources/OpenSkydive/Screen.swift)
+by Nafis Faysal. The [MIT license](desktop/native/OpenSkydive-LICENSE.txt)
+ships with the desktop client.

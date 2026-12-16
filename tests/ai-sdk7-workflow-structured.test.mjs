@@ -1,13 +1,10 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { conversationPlan } from "../lib/ai-models.ts";
 
 const workflowsSource = readFileSync(
   new URL("../convex/workflows.ts", import.meta.url),
-  "utf8",
-);
-const jenniSource = readFileSync(
-  new URL("../convex/jenni.ts", import.meta.url),
   "utf8",
 );
 
@@ -48,10 +45,14 @@ test("structured failures are sanitized and have one bounded fallback", () => {
   );
 });
 
-test("Jenni switches to bounded spoken synthesis with actual read-only tools", () => {
-  assert.match(jenniSource, /JENNI_READ_ONLY_TOOL_NAMES\.filter/);
-  assert.match(jenniSource, /availableToolSet\.has\(toolName\)/);
-  assert.match(jenniSource, /activeTools:\s*synthesisTools/);
-  assert.match(jenniSource, /if \(stepNumber < 3\) return undefined/);
-  assert.match(jenniSource, /concise, conversational 2–4 sentence/);
+test("each hosted turn bounds writes and only offers available read tools at the end", () => {
+  for (const [kind, max, first] of [["room", 12, 8], ["dm", 12, 8], ["voice", 5, 3], ["jenni", 6, 3]]) {
+    const plan = conversationPlan(kind, ["create_task", "list_my_tasks", "web_search"]);
+    assert.equal(plan.maxSteps, max);
+    assert.equal(plan.readOnlyFrom, first);
+    assert.deepEqual(plan.readOnly, kind === "jenni" ? ["web_search", "list_my_tasks"] : ["web_search"]);
+    assert.deepEqual(conversationPlan(kind, []).readOnly, []);
+    const utilities = conversationPlan(kind, ["calculator", "get_current_time", "trigger_workflow"]);
+    assert.deepEqual(utilities.readOnly, first === 3 ? ["get_current_time", "calculator"] : []);
+  }
 });

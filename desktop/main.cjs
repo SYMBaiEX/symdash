@@ -40,6 +40,8 @@ const {
   voiceShortcut,
 } = require("./native-integrations.cjs");
 
+const { installCalls, openCallWindow, closeCallWindow } = require("./agent-call/window.cjs");
+
 const APP_NAME = "SYMDash";
 const APP_PROTOCOL = "symdash";
 const OFFLINE_PAGE_PATH = path.join(__dirname, "offline.html");
@@ -134,9 +136,15 @@ function showDesktopNotification(value) {
   return true;
 }
 
+let activeVoiceAccelerator = null;
+function clearVoiceShortcut() {
+  if (activeVoiceAccelerator) globalShortcut.unregister(activeVoiceAccelerator);
+  activeVoiceAccelerator = null;
+}
+
 function configureVoiceShortcut(value) {
   const accelerator = voiceShortcut(value);
-  globalShortcut.unregisterAll();
+  clearVoiceShortcut();
   if (!accelerator) {
     return { active: false, accelerator: null, reason: "invalid" };
   }
@@ -147,6 +155,7 @@ function configureVoiceShortcut(value) {
     if (!registered) {
       return { active: false, accelerator, reason: "unavailable" };
     }
+    activeVoiceAccelerator = accelerator;
     return { active: true, accelerator, reason: null };
   } catch {
     return { active: false, accelerator, reason: "unavailable" };
@@ -159,6 +168,7 @@ function buildTray() {
   tray.setToolTip(APP_NAME);
   tray.setContextMenu(
     Menu.buildFromTemplate([
+      { label: "New Agent Call…", click: () => openCallWindow() },
       { label: "Show SYMDash", click: focusMainWindow },
       {
         label: "Hide SYMDash",
@@ -418,6 +428,13 @@ function buildApplicationMenu() {
         ]
       : []),
     {
+      label: "Call",
+      submenu: [
+        { label: "New Agent Call…", accelerator: "CommandOrControl+Shift+J", click: () => openCallWindow() },
+        { label: "End Agent Call", click: closeCallWindow },
+      ],
+    },
+    {
       label: "Edit",
       submenu: [
         { role: "undo" },
@@ -565,7 +582,11 @@ function createMainWindow() {
   mainWindow.on("close", () => {
     writeWindowState(app.getPath("userData"), mainWindow);
   });
+  mainWindow.webContents.on("did-start-navigation", (details) => {
+    if (details.isMainFrame && !details.isSameDocument) closeCallWindow();
+  });
   mainWindow.on("closed", () => {
+    closeCallWindow();
     mainWindow = null;
   });
 
@@ -596,6 +617,7 @@ app.whenReady().then(() => {
     iconPath: path.join(__dirname, "resources", "icon.png"),
   });
 
+  installCalls();
   buildApplicationMenu();
   createMainWindow();
   buildTray();
@@ -640,6 +662,13 @@ ipcMain.on("symdash:open-in-browser", () => {
   openExternal(appUrl);
 });
 
+ipcMain.on("symdash:agent-call", (event, title) => {
+  if (!event.senderFrame || event.sender !== mainWindow?.webContents || event.senderFrame !== event.sender.mainFrame ||
+      !isInternalUrl(event.senderFrame.url, appUrl)) return;
+  if (title === null) closeCallWindow();
+  else if (mainWindow.isFocused()) openCallWindow(title);
+});
+
 ipcMain.handle("symdash:set-unread-badge", (_event, value) => setUnreadBadge(value));
 ipcMain.handle("symdash:show-notification", (_event, value) =>
   showDesktopNotification(value),
@@ -648,7 +677,7 @@ ipcMain.handle("symdash:configure-voice-shortcut", (_event, value) =>
   configureVoiceShortcut(value),
 );
 ipcMain.handle("symdash:clear-voice-shortcut", () => {
-  globalShortcut.unregisterAll();
+  clearVoiceShortcut();
   return true;
 });
 ipcMain.handle("symdash:set-voice-call-active", (_event, value) =>

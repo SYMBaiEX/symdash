@@ -3,6 +3,8 @@ interface SymDashDesktopBridge {
   readonly platform: "darwin" | "win32" | "linux";
   readonly appVersion: string;
   readonly electronVersion: string;
+  openAgentCall?(title: string): void;
+  endAgentCall?(): void;
   retry(): void;
   openInBrowser(): void;
   setUnreadBadge(count: number): Promise<number>;

@@ -1,0 +1,120 @@
+"use strict";
+
+const { app, BrowserWindow, dialog, globalShortcut, ipcMain, powerMonitor } = require("electron");
+const { existsSync } = require("node:fs");
+const { join } = require("node:path");
+const { pathToFileURL } = require("node:url");
+const { randomUUID } = require("node:crypto");
+const { choices, findBinary } = require("./adapters.cjs");
+const { CallHost } = require("./host.cjs");
+const { openPipe } = require("./rpc.cjs");
+
+const page = join(__dirname, "index.html");
+const emergency = "CommandOrControl+Shift+.";
+let active;
+
+function closeCallWindow() {
+  if (active) active.window.destroy();
+}
+
+function installCalls() {
+  for (const event of ["lock-screen", "suspend", "user-did-resign-active"]) {
+    powerMonitor.on(event, closeCallWindow);
+  }
+  app.on("before-quit", closeCallWindow);
+
+  ipcMain.handle("private-call", async (event, method, params = {}) => {
+    const state = active;
+    if (!state || !event.senderFrame || event.sender !== state.window.webContents ||
+        event.senderFrame !== event.sender.mainFrame ||
+        event.senderFrame.url !== pathToFileURL(page).href) return { error: "Unavailable" };
+    const { host, binaries, window } = state;
+    try {
+      if (method === "info") {
+        return { value: {
+          choices: choices.filter(c => state.mac || c.id !== "local").map(c => ({
+            id: c.id, name: c.name, model: c.model, acp: !!c.args, needsPath: !!(c.binary || c.args),
+            path: binaries.get(c.id),
+          })),
+          title: state.title, mac: state.mac, shortcut: state.shortcut,
+        } };
+      }
+      if (method === "end") {
+        host.end();
+        return { value: true };
+      }
+      if (!window.isFocused() && !["unshare", "dismiss", "mute", "stopVoice", "nextVoice", "stopWatch"].includes(method)) {
+        throw new Error("Return to the call window to continue.");
+      }
+      if (method === "choose") {
+        const option = choices.find(item => item.id === params.id);
+        if (host.call || !(option?.binary || option?.args)) throw new Error("Choose a harness first.");
+        const result = await dialog.showOpenDialog(window, {
+          title: "Select a trusted executable", properties: ["openFile", "showHiddenFiles"],
+        });
+        if (!result.canceled && active === state && !host.call) binaries.set(option.id, result.filePaths[0]);
+        return { value: binaries.get(option.id) };
+      }
+      if (method === "start") {
+        const value = await host.start(params.id, {
+          binary: binaries.get(params.id), key: params.key, model: params.model,
+        });
+        return { value };
+      }
+      return { value: await host.run(method, params) };
+    } catch (error) {
+      return { error: error.message || "Call interrupted." };
+    }
+  });
+}
+
+function openCallWindow(title = "") {
+  if (active) {
+    active.window.show();
+    active.window.focus();
+    return;
+  }
+  const helper = app.isPackaged ? join(process.resourcesPath, "CallBridge")
+    : join(__dirname, "..", "build", "CallBridge");
+  const mac = process.platform === "darwin" && parseInt(process.getSystemVersion(), 10) >= 14 && existsSync(helper);
+  const window = new BrowserWindow({
+    width: 600, height: 780, minWidth: 450, minHeight: 600,
+    backgroundColor: "#0b0c0e", title: "SYMDash · Agent call", show: false,
+    autoHideMenuBar: true,
+    webPreferences: {
+      preload: join(__dirname, "preload.cjs"), partition: "call-" + randomUUID(),
+      nodeIntegration: false, sandbox: true, contextIsolation: true, devTools: false,
+      webviewTag: false, spellcheck: false,
+    },
+  });
+  const contents = window.webContents;
+  window.setContentProtection(true);
+  contents.setWindowOpenHandler(() => ({ action: "deny" }));
+  contents.session.setPermissionRequestHandler((_sender, _permission, respond) => respond(false));
+  contents.session.setPermissionCheckHandler(() => false);
+  contents.on("will-navigate", event => event.preventDefault());
+  const host = new CallHost({
+    native: mac ? () => openPipe(helper, [], { native: true }) : null,
+    emit(event) { if (!contents.isDestroyed()) contents.send("private-call-event", event); },
+  });
+  const binaries = new Map(choices.filter(item => item.binary).map(c => [c.id, findBinary(c.binary)]));
+  let shortcut = false;
+  try { shortcut = globalShortcut.register(emergency, closeCallWindow); } catch { /* show local exit only */ }
+  active = {
+    window, host, shortcut, mac, binaries,
+    title: typeof title === "string" ? title.replace(/[\p{Cf}\p{Cc}]/gu, "").slice(0, 48) : "",
+  };
+  contents.on("did-start-navigation", () => host.end());
+  contents.on("render-process-gone", () => window.destroy());
+  window.on("unresponsive", () => window.destroy());
+  window.on("minimize", () => host.end("Call ended when minimized."));
+  window.on("closed", () => {
+    host.end();
+    if (shortcut) globalShortcut.unregister(emergency);
+    if (active?.window === window) active = null;
+  });
+  window.once("ready-to-show", () => window.show());
+  void window.loadFile(page).catch(() => window.destroy());
+}
+
+module.exports = { installCalls, openCallWindow, closeCallWindow };

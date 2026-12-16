@@ -43,6 +43,12 @@ contextBridge.exposeInMainWorld(
     platform: process.platform,
     appVersion,
     electronVersion: process.versions.electron,
+    openAgentCall: (title) => {
+      if (navigator.userActivation.isActive && typeof title === "string") {
+        ipcRenderer.send("symdash:agent-call", title.slice(0, 48));
+      }
+    },
+    endAgentCall: () => ipcRenderer.send("symdash:agent-call", null),
     retry: () => ipcRenderer.send("symdash:retry"),
     openInBrowser: () => ipcRenderer.send("symdash:open-in-browser"),
     setUnreadBadge: (count) =>

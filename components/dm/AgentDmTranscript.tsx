@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { useQuery, useMutation, usePaginatedQuery } from "convex/react";
-import { AtSign, Crown, MessageSquare, Hash, ChevronLeft, ChevronUp } from "lucide-react";
+import { AtSign, Crown, Phone, MessageSquare, Hash, ChevronLeft, ChevronUp } from "lucide-react";
 
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
@@ -74,6 +74,12 @@ export function AgentDmTranscript({
   const crew = useQuery(api.world.agentViews, { companyId }) as CrewView[] | undefined;
   const markRead = useMutation(api.rooms.markRead);
   const chat = useRoomChat();
+  const privateCalls = React.useSyncExternalStore(
+    () => () => {},
+    () => Boolean(window.symdashDesktop?.openAgentCall),
+    () => false,
+  );
+  const roomTarget = { scope: "room" as const, id: roomId, companyId };
 
   const mentionAgents: AgentMentionLite[] = React.useMemo(
     () =>
@@ -177,11 +183,22 @@ export function AgentDmTranscript({
             </span>
           </p>
         </div>
-        <DmCallControls target={{ scope: "room", id: roomId }} title={agentName} />
+        {privateCalls ? (
+          <button
+            type="button"
+            onClick={() => window.symdashDesktop?.openAgentCall?.(agentName)}
+            className="tactile inline-flex items-center gap-2 rounded-xl bg-primary/10 px-3 py-2 text-sm font-medium text-primary hover:bg-primary/20"
+          >
+            <Phone className="size-4" aria-hidden />
+            Private call
+          </button>
+        ) : (
+          <DmCallControls target={roomTarget} title={agentName} />
+        )}
       </header>
 
-      {/* Live call (hidden until someone starts/joins) */}
-      <DmCallPanel target={{ scope: "room", id: roomId }} title={agentName} />
+      {/* Desktop calls use their own local window and never join the company room. */}
+      {!privateCalls && <DmCallPanel target={roomTarget} title={agentName} />}
 
       <div ref={setScrollRef} className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-4 py-4">
         <div ref={setContentRef} className="flex min-h-full flex-col">

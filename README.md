@@ -102,6 +102,8 @@ voice-worker checks on every pull request.
 
 ## Desktop and iOS
 
+Try [private agent calls](docs/AGENT_CALLS.md) with ChatGPT, Claude or an installed ACP client.
+
 ```bash
 pnpm desktop:dev
 pnpm desktop:dist:mac
