@@ -69,8 +69,6 @@ label { display: block; margin: 10px 0 6px; font-weight: 550 }
 #voice:has(#reclaim:not([hidden])) { border-color: var(--star); background: var(--glow) }
 #grantStatus { margin-left: auto; color: var(--star) }
 #disclosure { margin-top: 5px; font-size: 13px }
-#handsFree { display: flex; align-items: center; gap: 8px; cursor: pointer; padding-block: 6px }
-#enableHands { width: 18px; height: 18px; min-height: 0; accent-color: var(--star); margin: 0 }
 #session:has(#voice:not([hidden])) #preview { max-height: 24vh }
 #session:has(#voice:not([hidden])) #voice { position: sticky; bottom: 0; z-index: 1; backdrop-filter: blur(25px) }
 #proposal, pre { max-height: 13vh; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere }
@@ -137,3 +135,37 @@ body.compact #detailsHeader, body.compact main, body.compact #status { display: 
   border-left: 1px solid var(--border); padding-left: 11px;
 }
 #barIdentity:has(+ #quickSend[hidden] + #barActivity[hidden]) { flex: 1 }
+
+#setupWindow { flex: 1; width: 0 !important; min-width: 0 }
+#refreshWindows { min-height: 48px; font-size: 19px; padding-inline: 14px }
+#setupShareStatus { font-size: 12px; margin-top: 6px; color: var(--muted) }
+#setupTalk { display: flex; align-items: center; gap: 8px; margin-top: 14px; font-weight: 500 }
+#setupTalk #autoVoice { width: 17px; height: 17px; min-height: 0; accent-color: var(--star); margin: 0 }
+
+body:not(.live) #detailsHeader { display: none }
+#setup .hero { margin: 9px auto 16px }
+#setup label { margin: 8px 0 4px; font-size: 13px }
+#connect input:not([type=checkbox]), #connect select, #start { min-height: 40px; padding-block: 7px }
+#refreshWindows { min-height: 40px; padding-block: 5px }
+#notice { font-size: 12px; margin: 12px 0 }
+#privacy { margin: 10px auto 0; max-width: 398px; font-size: 12px; text-align: left }
+
+body:not(.compact) #barConnect { display: none }
+
+#setupNavigation, #shareNavigation { font-size: 12px; margin-top: 6px }
+
+#connectionSettings { border-bottom: 1px solid var(--border); padding: 0 0 10px; margin-bottom: 12px }
+#connectionSummary { font-weight: 600; cursor: pointer; color: var(--muted); padding-block: 3px }
+#rememberRow { display: flex; align-items: center; gap: 8px }
+#rememberRow #remember { width: 17px; height: 17px; min-height: 0; accent-color: var(--star); margin: 0 }
+#forgetProfile { font-size: 12px; color: var(--stop); min-height: 32px; margin-top: 5px }
+
+#setup { overflow: hidden; padding: 0 18px }
+#connect { display: flex; flex-direction: column; height: 100%; min-height: 0; max-width: 480px }
+#setupFields { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 12px 4px 14px }
+#setupFooter { margin-top: auto; padding: 10px 4px 14px; border-top: 1px solid var(--border) }
+#setup .hero { margin: 3px 0 10px; max-width: none }
+#setup .hero h1 { font-size: 21px; margin: 0 }
+#connectionSettings { margin-bottom: 8px; padding-bottom: 7px }
+#notice { margin: 8px 0 2px }
+#privacy { margin: 6px 0 0; max-width: none; line-height: 1.35 }

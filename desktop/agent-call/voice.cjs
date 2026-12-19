@@ -124,7 +124,7 @@ class VoiceSession {
     const command = /^(?:please\s+)?take\s*over\b[,.!\s]*(?:and\s+)?(.*)$/i.exec(clean(text));
     if (command) {
       if (!this.armed || !this.call.shared) {
-        this.state("listening", "Share a window and enable hands-free navigation first.");
+        this.state("listening", "Share a window and start voice navigation first.");
         return;
       }
       if (!this.active) {

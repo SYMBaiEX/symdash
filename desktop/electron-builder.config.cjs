@@ -63,6 +63,7 @@ module.exports = {
     "agent-call/host.cjs",
     "agent-call/voice.cjs",
     "agent-call/window.cjs",
+    "agent-call/profile.cjs",
     "agent-call/preload.cjs",
     "agent-call/index.html",
     "agent-call/panel.css",

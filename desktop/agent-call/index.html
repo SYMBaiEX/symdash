@@ -20,7 +20,7 @@
     </form>
     <span id="barActivity" hidden></span>
     <div class="bar-actions">
-      <button id="barConnect" class="primary">Connect</button>
+      <button id="barConnect" class="primary">Start</button>
       <button id="barShare" class="icon" hidden aria-label="Share window" title="Share window"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8m-4-4v4"/></svg></button>
       <button id="barTalk" hidden aria-pressed="false" title="Start voice"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11v1a7 7 0 0 0 14 0v-1M12 19v3m-3 0h6"/></svg><span id="barTalkLabel">Talk</span></button>
       <button id="barInterrupt" class="danger" hidden>Stop</button>
@@ -35,12 +35,12 @@
     <button id="end" class="danger" hidden>End call</button>
   </header>
   <main id="setup">
-    <div class="hero">
-      <h1>Connect an agent</h1>
-      <p>Pick a harness to start a private conversation.</p>
-    </div>
     <form id="connect" autocomplete="off">
-      <label for="provider">Harness</label>
+      <div id="setupFields">
+      <div class="hero"><h1 id="setupTitle">Set up SYMDash</h1></div>
+      <details id="connectionSettings" open>
+      <summary id="connectionSummary">Connection settings</summary>
+      <label for="provider">Agent</label>
       <select id="provider"></select>
       <div id="binary" class="line">
         <span id="path"></span><button type="button" id="browse">Browse</button>
@@ -49,15 +49,33 @@
         <label id="modelLabel" for="model">Model</label><input id="model" maxlength="100" spellcheck="false">
         <select id="modelChoice" aria-labelledby="modelLabel" hidden></select>
         <label for="key">API key</label><input type="password" id="key" maxlength="512" autocomplete="off" placeholder="Used for this call only">
+        <label id="rememberRow" hidden><input id="remember" type="checkbox"> Remember connection on this Mac</label>
+        <button id="forgetProfile" type="button" hidden>Forget saved connection</button>
       </section>
+      <p id="notice"></p>
+      </details>
+      <section id="setupShare" hidden>
+        <label for="setupWindow">Share an app window</label>
+        <div class="line">
+          <select id="setupWindow" aria-label="Window to share"></select>
+          <button id="refreshWindows" type="button" title="Refresh eligible windows" aria-label="Refresh eligible windows">↻</button>
+        </div>
+        <p id="setupShareStatus"></p>
+      </section>
+      <label id="setupTalk" hidden>
+        <input id="autoVoice" type="checkbox" checked> Start voice when connected
+      </label>
+      <p id="setupNavigation" hidden>Say “take over” for up to 6 navigation presses in 60 seconds on this shared window. Say “stop” to reclaim control. Other edits use individual review.</p>
       <section id="handoff" hidden>
         <label for="note">Optional handoff note</label>
         <textarea id="note" rows="2" maxlength="4000" placeholder="Draft a message for the next agent. You choose when to send it."></textarea>
       </section>
-      <p id="notice"></p>
-      <button id="start" class="primary">Start call</button>
+      </div>
+      <div id="setupFooter">
+        <button id="start" class="primary">Start call</button>
+        <p id="privacy">Microphone and window sharing are off until you enable them.</p>
+      </div>
     </form>
-    <p id="privacy">Microphone and window sharing are off until you enable them.</p>
   </main>
   <main id="session" hidden>
     <div class="line toolbar">
@@ -76,6 +94,7 @@
       <select id="source" aria-label="Select one window"></select>
       <button id="confirm">Select</button><button id="back">Back</button>
     </div>
+    <p id="shareNavigation" hidden>Say “take over” for up to 6 navigation presses on the selected window. Say “stop” to reclaim control.</p>
     <section id="stage" hidden>
       <div class="line"><span id="windowName"></span><span id="view" class="meta"></span></div>
       <div id="image"><img id="preview" alt="Selected window preview"><span id="pin" hidden></span></div>
@@ -95,9 +114,6 @@
         <span id="grantStatus" class="meta"></span>
       </div>
       <p id="disclosure"></p>
-      <label id="handsFree" hidden>
-        <input id="enableHands" type="checkbox"> Enable “take over” for this window
-      </label>
       <div class="line">
         <button id="reclaim" class="primary" hidden>Take back</button>
         <button id="stopVoice">Stop voice</button>

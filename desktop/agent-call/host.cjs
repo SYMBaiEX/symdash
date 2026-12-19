@@ -24,9 +24,13 @@ class CallHost {
     this.connect = connect;
     this.clock = clock;
     this.call = null;
+    this.prepared = null;
+    this.previewVisible = true;
   }
 
   end(reason = "") {
+    this.prepared?.close();
+    this.prepared = null;
     const call = this.call;
     if (!call) return;
     this.call = null;
@@ -46,11 +50,31 @@ class CallHost {
     if (!call || this.call !== call) throw new Error("This call ended.");
   }
 
-  async start(id, options) {
-    this.end();
+  async prepareWindows() {
+    if (!this.native || this.call) throw new Error("Window selection unavailable.");
+    this.prepared?.close();
+    const pipe = this.prepared = this.native();
+    try {
+      const windows = await pipe.request("list", {});
+      if (this.prepared !== pipe) throw new Error("Window selection expired.");
+      return windows;
+    } catch (error) {
+      if (this.prepared === pipe) {
+        this.prepared = null;
+        pipe.close();
+      }
+      throw error;
+    }
+  }
+
+  async start(id, options = {}) {
     const choice = choices.find(item => item.id === id);
     if (!choice) throw new Error("Unknown harness.");
-    const call = { choice, scope: randomUUID(), abort: new AbortController(), history: [], busy: false };
+    const capture = options.windowId ? this.prepared : null;
+    if (options.windowId && (!capture || !choice.vision)) throw new Error("Choose a window again.");
+    if (capture) this.prepared = null;
+    this.end();
+    const call = { choice, scope: randomUUID(), abort: new AbortController(), history: [], busy: false, capture };
     this.call = call;
     try {
       const adapter = await this.connect(choice, options, call.abort.signal);
@@ -62,7 +86,9 @@ class CallHost {
       });
       this.check(call);
       call.vision = Boolean(this.native && (choice.vision || adapter.vision));
-      return { vision: call.vision, review: Boolean(this.native && choice.vision), acp: !!choice.args };
+      if (capture) await this.run("share", { id: options.windowId });
+      this.check(call);
+      return { vision: call.vision, review: Boolean(this.native && choice.vision), acp: !!choice.args, shared: Boolean(call.shared) };
     } catch (error) {
       if (this.call === call) this.end(error.message);
       throw error;
@@ -113,6 +139,7 @@ class CallHost {
           await call.capture.request("share", { id: params.id });
           this.check(call);
           call.shared = true;
+          if (params.voiceNavigation === true && call.voice) call.voice.arm(true);
           call.adapter.clear?.();
           call.scope = randomUUID();
           call.interval = setInterval(() => void this.preview(call), 650);
@@ -211,14 +238,23 @@ class CallHost {
     this.emit({ type: "cleared" });
   }
 
+  setPreviewVisible(visible) {
+    if (this.previewVisible === visible) return;
+    this.previewVisible = visible;
+    if (visible && this.call?.shared) {
+      this.call.seen = undefined;
+      void this.preview(this.call);
+    }
+  }
+
   async preview(call) {
-    if (call.previewing || this.call !== call || !call.shared) return;
+    if (call.previewing || this.call !== call || !call.shared || (!this.previewVisible && !call.watch)) return;
     const pipe = call.capture;
     call.previewing = true;
     try {
       const frame = await pipe.request("preview", { seen: call.watch ? undefined : call.seen }, 8000);
       if (this.call !== call || pipe !== call.capture || !frame || call.busy) return;
-      if (!call.frozen) {
+      if (this.previewVisible && !call.frozen) {
         call.seen = frame.version;
         this.emit({ type: "preview", jpeg: frame.jpeg });
       }

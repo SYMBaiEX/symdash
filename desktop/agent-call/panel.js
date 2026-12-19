@@ -19,6 +19,52 @@ let shareFromBar = false;
 let statusText = "";
 let statusError = false;
 let activity = "";
+let setupLoaded = false;
+let setupLoading = false;
+const textOnly = "__text_only__";
+
+function resetSetupWindows() {
+  setupLoaded = setupLoading = false;
+  el("setupWindow").replaceChildren(new Option("Choose a window…", ""), new Option("Chat only", textOnly));
+  el("setupShareStatus").textContent = "";
+}
+
+async function loadSetupWindows(refresh = false) {
+  if (!info?.mac || !choice?.vision || capabilities || setupLoading || (setupLoaded && !refresh)) return;
+  const version = generation;
+  setupLoading = true;
+  el("setupShareStatus").textContent = "Finding open windows…";
+  sync();
+  try {
+    const result = await window.call.run("setupWindows");
+    if (version !== generation) return;
+    if (result.error) throw new Error(result.error);
+    resetSetupWindows();
+    for (const item of result.value) el("setupWindow").add(new Option(item.name, item.id));
+    if (!result.value.length) el("setupWindow").value = textOnly;
+    el("setupShareStatus").textContent = result.value.length
+      ? "The selected window starts sharing when you connect."
+      : "No eligible windows. Open an app and refresh.";
+  } catch (error) {
+    if (version !== generation) return;
+    resetSetupWindows();
+    el("setupWindow").value = textOnly;
+    el("setupShareStatus").textContent = error.message;
+  } finally {
+    if (version === generation) {
+      setupLoaded = true;
+      setupLoading = false;
+      sync();
+    }
+  }
+}
+
+
+function requestLayout() {
+  const shortSetup = Boolean(expanded && !capabilities && info?.saved &&
+    !el("connectionSettings").open);
+  void window.call.run("layout", { expanded, shortSetup });
+}
 
 function setExpanded(value) {
   expanded = value;
@@ -26,7 +72,8 @@ function setExpanded(value) {
   el("expand").setAttribute("aria-expanded", String(expanded));
   el("expand").title = expanded ? "Close conversation" : "Open conversation";
   el("expand").setAttribute("aria-label", el("expand").title);
-  void window.call.run("layout", { expanded });
+  requestLayout();
+  if (expanded && !capabilities && !busy) void loadSetupWindows();
   if (expanded) requestAnimationFrame(() => {
     const history = el("history");
     history.scrollTop = history.scrollHeight;
@@ -42,7 +89,7 @@ function syncBar() {
     watching ? "Live guidance" : pending ? "Review needed" : capabilities ? "Ready" : "Ready to connect");
   const detail = state + (shared ? " · Window shared" : "");
   el("barState").textContent = detail;
-  el("barState").title = detail;
+  el("barState").title = shared ? detail + ": " + el("windowName").textContent : detail;
   el("barState").classList.toggle("error", statusError);
   el("barActivity").hidden = !voice || !activity;
   el("barActivity").textContent = activity;
@@ -51,13 +98,13 @@ function syncBar() {
   el("barShare").hidden = !canShare;
   el("barShare").disabled = !shared && (busy || (voice && voiceSession.phase !== "listening"));
   el("barShare").setAttribute("aria-pressed", String(shared));
-  el("barShare").title = shared ? "Stop sharing" : "Share window";
+  el("barShare").title = shared ? "Stop sharing " + el("windowName").textContent : "Share window";
   el("barShare").setAttribute("aria-label", el("barShare").title);
   el("barTalk").hidden = !canTalk;
   el("barTalk").disabled = !voice && (busy || Boolean(pending) || watching || !el("picker").hidden);
   el("barTalk").setAttribute("aria-pressed", String(Boolean(voice)));
   el("barTalkLabel").textContent = voice ? "Mute" : "Talk";
-  el("barTalk").title = voice ? "Stop voice and mute microphone" : "Start voice conversation";
+  el("barTalk").title = voice ? "Stop voice and mute microphone" : shared ? "Start voice; say take over for limited navigation" : "Start voice conversation";
   el("barTalk").setAttribute("aria-label", el("barTalk").title);
   el("barInterrupt").hidden = !voice || el("reclaim").hidden;
   el("barInterrupt").textContent = el("reclaim").textContent === "Take back" ? "Take back" : "Stop";
@@ -87,36 +134,59 @@ function add(text, type = "") {
 
 function select() {
   choice = info.choices.find(option => option.id === el("provider").value);
+  const saved = info.saved?.id === choice.id ? info.saved : null;
+  el("setupTitle").textContent = saved ? "Start a call" : "Set up SYMDash";
+  el("connectionSummary").textContent = saved ? choice.name + " · saved connection" : "Connection settings";
   el("api").hidden = !choice.model;
-  el("model").value = choice.model || "";
+  el("model").value = saved?.model || choice.model || "";
   el("model").hidden = Boolean(choice.models);
   el("modelChoice").hidden = !choice.models;
   el("modelChoice").replaceChildren(...(choice.models || []).map(model => new Option(model.name, model.id)));
-  if (choice.models) el("modelChoice").value = choice.model;
+  if (choice.models) el("modelChoice").value = choice.models.some(model => model.id === saved?.model) ? saved.model : choice.model;
   el("modelLabel").htmlFor = choice.models ? "modelChoice" : "model";
   el("key").value = "";
-  el("key").required = !!choice.model;
+  el("key").required = !!choice.model && !saved;
+  el("key").placeholder = saved ? "Saved key on this Mac" : "Used for this call only";
+  el("rememberRow").hidden = !info.mac || !choice.model;
+  el("remember").checked = !!saved;
+  el("forgetProfile").hidden = !saved;
   el("binary").hidden = !choice.needsPath;
   el("path").title = choice.path || "";
   el("path").textContent = choice.path?.length > 46
     ? "…" + choice.path.slice(-45)
     : choice.path || "Choose an installed executable";
+  const storageNote = info.mac ? " Remembering the connection uses Keychain encryption." : " The key stays in memory for this call.";
   el("notice").textContent = choice.id === "fireworks"
-    ? "Uses your Fireworks Nexus API key. Ultra-fast is a preview tier with separate pricing and availability. Your key stays in memory for this call."
+    ? "Ultra-fast has separate pricing and availability." + storageNote
     : choice.model
-    ? "Uses your " + (choice.id === "claude" ? "Anthropic" : "OpenAI") + " API account. API usage is billed separately. The key stays in memory for this call."
+    ? "Uses your " + (choice.id === "claude" ? "Anthropic" : "OpenAI") + " API account. API usage is billed separately." + storageNote
     : choice.id === "local" ? "Find a label or approve a button press using on-device recognition. No network or account needed."
     : choice.acp ? "Only run a trusted ACP client. It uses its own account, tools and permissions. SYMDash won’t grant it control of your Mac."
     : "Uses your ChatGPT sign-in through the installed Codex app server. Check the executable above before starting.";
-  el("privacy").textContent = info.mac ? "Start Talk to transcribe speech locally and send requests to your harness. Window sharing is optional. Replies play aloud." : "Text calls on this device. Window sharing requires macOS 14 or later.";
+  el("privacy").textContent = info.mac ? "Speech is transcribed locally. Requests include a fresh view of the shared window." : "Text calls on this device. Window sharing requires macOS 14 or later.";
   sync();
+  if (expanded) void loadSetupWindows();
 }
 
 function sync() {
   for (const id of ["provider", "model", "modelChoice", "key", "browse", "share", "confirm", "back", "allow", "reject"]) {
     el(id).disabled = busy;
   }
-  el("start").disabled = busy || (choice?.needsPath && !choice.path);
+  const setupShare = Boolean(info?.mac && choice?.vision);
+  const setupTalk = Boolean(setupShare && choice.id !== "local" && localVoice());
+  el("setupShare").hidden = !setupShare;
+  el("setupTalk").hidden = !setupTalk;
+  el("setupWindow").disabled = busy || setupLoading;
+  el("refreshWindows").disabled = busy || setupLoading;
+  const selected = setupShare && el("setupWindow").value;
+  const shareOnStart = selected && selected !== textOnly;
+  const talkOnStart = setupTalk && el("autoVoice").checked;
+  el("setupNavigation").hidden = !talkOnStart || !shareOnStart;
+  el("start").textContent = talkOnStart ? (shareOnStart ? "Connect, share & talk" : "Connect & talk") :
+    shareOnStart ? "Connect & share" : "Start call";
+  el("remember").disabled = busy;
+  el("forgetProfile").disabled = busy;
+  el("start").disabled = busy || (choice?.needsPath && !choice.path) || (setupShare && (setupLoading || !selected));
   el("end").hidden = !capabilities && !busy;
   el("switch").hidden = !capabilities;
   el("liveOption").hidden = choice?.id === "local";
@@ -132,8 +202,7 @@ function sync() {
   el("talk").disabled = busy || !!pending || !el("picker").hidden;
   el("speak").hidden = !!voiceSession || !localVoice();
   const talking = !!voiceSession;
-  el("handsFree").hidden = !talking || !shared;
-  el("enableHands").disabled = busy || (talking && voiceSession.phase !== "listening");
+  el("shareNavigation").hidden = !talking || el("picker").hidden;
   el("share").disabled = busy || (talking && voiceSession.phase !== "listening");
   el("composer").hidden = !!pending || watching || !!voiceSession;
   el("review").hidden = !pending;
@@ -189,7 +258,6 @@ function clearShare(keepVoice = false) {
   activity = "";
   if (!keepVoice) voiceSession = null;
   else if (voiceSession) voiceSession.playback = null;
-  el("enableHands").checked = false;
   watching = false;
   shared = false;
   stream = null;
@@ -207,6 +275,7 @@ function reset(reason) {
   generation++;
   clearInterval(timer);
   shareFromBar = false;
+  resetSetupWindows();
   capabilities = null;
   busy = listening = false;
   clearShare();
@@ -217,12 +286,27 @@ function reset(reason) {
   el("name").textContent = info.title ? "Private call · " + info.title : "Private call";
   el("speak").setAttribute("aria-pressed", "false");
   el("key").value = el("note").value = "";
+  if (info && choice) {
+    select();
+    el("connectionSettings").open = !info.saved || info.saved.id !== choice.id;
+  }
   el("handoff").hidden = true;
   status(reason || "");
+  if (expanded) void loadSetupWindows();
 }
 
-function start(result) {
+function start(result, windowName) {
   capabilities = result;
+  shared = result.shared;
+  if (result.saved !== undefined) info.saved = result.saved;
+  if (result.profileError) {
+    status(result.profileError, true);
+    add(result.profileError, "note");
+  }
+  if (shared) {
+    el("windowName").textContent = windowName;
+    el("view").textContent = "STARTING";
+  }
   el("message").value = el("note").value;
   if (!el("note").value) setExpanded(false);
   el("note").value = "";
@@ -330,7 +414,18 @@ window.call.events(event => {
   }
 });
 
+el("connectionSettings").ontoggle = () => { if (expanded && !capabilities) requestLayout(); };
 el("provider").onchange = select;
+el("forgetProfile").onclick = async () => {
+  const result = await window.call.run("forgetProfile");
+  if (result.error) return status(result.error, true);
+  info.saved = null;
+  el("connectionSettings").open = true;
+  select();
+};
+el("setupWindow").onchange = sync;
+el("autoVoice").onchange = sync;
+el("refreshWindows").onclick = () => loadSetupWindows(true);
 el("mode").onchange = sync;
 el("watchStop").onclick = () => run("stopWatch", {}, "Stopping…");
 el("switch").onclick = async () => {
@@ -338,6 +433,7 @@ el("switch").onclick = async () => {
   reset();
   setExpanded(true);
   el("handoff").hidden = false;
+  el("connectionSettings").open = true;
   el("provider").focus();
 };
 el("browse").onclick = () => run("choose", { id: choice.id }, "", file => {
@@ -346,10 +442,21 @@ el("browse").onclick = () => run("choose", { id: choice.id }, "", file => {
 });
 el("connect").onsubmit = event => {
   event.preventDefault();
-  if (busy) return;
+  if (busy || el("start").disabled) return;
   const options = { id: choice.id, model: choice.models ? el("modelChoice").value : el("model").value.trim(), key: el("key").value.trim() };
+  options.reuseKey = info.saved?.id === choice.id && !options.key;
+  options.remember = el("remember").checked;
+  const selected = el("setupWindow").value;
+  const shareOnStart = !el("setupShare").hidden && selected && selected !== textOnly;
+  const windowName = shareOnStart ? el("setupWindow").selectedOptions[0].text : "";
+  if (shareOnStart) options.windowId = selected;
+  const talkOnStart = !el("setupTalk").hidden && el("autoVoice").checked;
   el("key").value = "";
-  void run("start", options, "Connecting…", start);
+  void run("start", options, shareOnStart ? "Connecting and sharing…" : "Connecting…", result => start(result, windowName))
+    .then(() => {
+      if (capabilities && talkOnStart && !voiceSession) el("talk").click();
+      if (!capabilities) el("connectionSettings").open = true;
+    });
 };
 el("end").onclick = () => {
   void window.call.run("end");
@@ -379,7 +486,7 @@ el("back").onclick = () => {
 };
 el("confirm").onclick = () => {
   const source = el("source");
-  void run("share", { id: source.value }, "Starting preview…", () => {
+  void run("share", { id: source.value, voiceNavigation: Boolean(voiceSession) }, "Starting preview…", () => {
     shared = true;
     el("view").textContent = "STARTING";
     el("windowName").textContent = source.selectedOptions[0].text;
@@ -387,7 +494,7 @@ el("confirm").onclick = () => {
     el("picker").hidden = true;
     if (shareFromBar) setExpanded(false);
     shareFromBar = false;
-    if (voiceSession) el("disclosure").textContent = "Spoken requests now include a fresh view. Say “stop” to interrupt.";
+    if (voiceSession) el("disclosure").textContent = "Say “take over” for limited navigation. Say “stop” to interrupt.";
   });
 };
 el("stop").onclick = () => run("unshare", {}, "Stopping…");
@@ -447,6 +554,7 @@ void window.call.run("info").then(result => {
   if (!result.value) return status("Unable to open this call. Close the window and try again.", true);
   info = result.value;
   el("provider").replaceChildren(...info.choices.map(c => new Option(c.name, c.id)));
+  if (info.saved && info.choices.some(item => item.id === info.saved.id && item.model)) el("provider").value = info.saved.id;
   select();
   reset();
 });
@@ -454,7 +562,6 @@ function finishVoice(reason) {
   activity = "";
   voiceSession = null;
   speechSynthesis.cancel();
-  el("enableHands").checked = false;
   stream = null;
   release();
   if (reason) status(reason, true);
@@ -490,7 +597,6 @@ function renderVoice(event) {
   }[phase];
   el("reclaim").hidden = !controlling && phase === "listening";
   el("reclaim").textContent = controlling ? "Take back" : "Interrupt";
-  el("enableHands").checked = armed;
   voiceSession.deadline = controlling ? performance.now() + event.timeLeft : 0;
   voiceSession.remaining = remaining;
   if (controlling) updateGrantStatus();
@@ -566,23 +672,13 @@ el("talk").onclick = async () => {
   activity = "";
   const session = voiceSession = { phase: "starting" };
   el("mode").value = "guide";
-  el("enableHands").checked = false;
   el("reclaim").hidden = true;
   el("voiceState").textContent = "Starting microphone…";
   el("grantStatus").textContent = "";
   el("disclosure").textContent = "The mic stays on. Speech is transcribed locally and sent with a view of any shared window. Replies play aloud. Model usage applies.";
   sync();
-  const result = await window.call.run("voice", { enabled: false });
+  const result = await window.call.run("voice", { enabled: shared });
   if (voiceSession === session && result.error) finishVoice(result.error);
-};
-el("enableHands").onchange = async () => {
-  const enabled = el("enableHands").checked;
-  const result = await window.call.run("armVoice", { enabled });
-  if (result.error) {
-    el("enableHands").checked = !enabled;
-    return status(result.error, true);
-  }
-  if (enabled) el("disclosure").textContent = "Say “take over” for up to 6 navigation clicks in 60 seconds. Anyone nearby could trigger it. Say “stop” or press Esc to take back control.";
 };
 el("stopVoice").onclick = () => {
   if (voiceSession) void window.call.run("stopVoice");

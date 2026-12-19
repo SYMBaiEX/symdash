@@ -20,7 +20,7 @@ actions against a disposable practice app. The practice harness runs offline.*
   while the agent works or speaks.
 - **Share one window.** Get guidance from fresh snapshots of the selected
   window. Capture and text recognition run on the Mac.
-- **Hand over navigation.** Enable voice navigation for the shared window,
+- **Hand over navigation.** With voice active on a shared window,
   say “take over,” and request a sequence of verified navigation presses.
 - **Take back control.** Say “stop,” press Esc, or use the Take back button.
   The call stays connected. Stop sharing and End call are always available.
@@ -65,14 +65,17 @@ under `release/call-preview/`. This local development build does not require a
 Convex project or SYMDash account. Distribution builds use separate signing
 and notarization configuration.
 
-1. Open the compact bar at the top of your screen and select **Connect**.
+1. Open the compact bar at the top of your screen and select **Start**.
    Choose **Local commands** to start offline or select your agent of choice.
-2. Start a call. Use the window icon in the bar to share one app window.
-   macOS may request Screen Recording permission.
-3. Select **Talk** to begin a voice conversation, or type directly in the bar.
+   API connections can be remembered on this Mac using Keychain-backed
+   encryption, so later calls skip the connection fields.
+2. Choose the app window you want to share. The window list may prompt for
+   macOS Screen Recording permission. Choose **Chat only** to start without screen sharing.
+3. Select **Connect, share & talk** to begin sharing and voice in one step.
+   Clear **Start voice when connected** to begin in typing mode instead.
    Use the conversation icon to expand or collapse the panel at any time.
-4. For voice navigation, enable **“take over” for this window** in the
-   expanded panel. Say **Stop** or use **Take back** in the bar to reclaim
+4. With voice active on a shared window, say **Take over** to grant bounded
+   navigation. Say **Stop** or use **Take back** in the bar to reclaim
    control. Select **Mute** to stop voice. For other edits, use **Review each
    action** and approve individual proposals.
 
