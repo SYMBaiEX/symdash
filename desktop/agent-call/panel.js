@@ -78,13 +78,16 @@ function sync() {
   el("talk").hidden = !capabilities?.review || choice?.id === "local" || watching || !!voiceSession || !localVoice();
   el("talk").disabled = busy || !!pending || !el("picker").hidden;
   el("speak").disabled = !!voiceSession;
-  el("share").disabled = !!voiceSession || busy;
+  const talking = !!voiceSession;
+  el("handsFree").hidden = !talking || !shared;
+  el("enableHands").disabled = busy || (talking && !["confirm", "listening"].includes(voiceSession.phase));
+  el("share").disabled = busy || (talking && voiceSession.phase !== "listening");
   el("composer").hidden = !!pending || watching || !!voiceSession;
   el("review").hidden = !pending;
   el("stop").hidden = !shared;
   el("stage").hidden = !shared;
   el("share").hidden = !capabilities?.vision || shared || !el("picker").hidden;
-  el("mode").hidden = !shared || !capabilities?.review;
+  el("mode").hidden = talking || !shared || !capabilities?.review;
   el("mode").disabled = busy || !!pending || watching || !!voiceSession;
   el("hint").textContent = shared
     ? choice.id === "local" ? "Try “Point to Continue” or “Click Next”. Each press needs approval."
@@ -128,8 +131,9 @@ function release() {
   sync();
 }
 
-function clearShare() {
-  voiceSession = null;
+function clearShare(keepVoice = false) {
+  if (!keepVoice) voiceSession = null;
+  el("enableHands").checked = false;
   watching = false;
   shared = false;
   stream = null;
@@ -173,6 +177,7 @@ function start(result) {
   el("escape").textContent = info.shortcut ? (info.mac ? "⌘ ⇧ ." : "Ctrl Shift .") + " to end" : "Esc to end";
   const started = performance.now();
   const tick = () => {
+    updateGrantStatus();
     const seconds = Math.floor((performance.now() - started) / 1000);
     el("clock").textContent = [Math.floor(seconds / 60), seconds % 60].map(x => String(x).padStart(2, "0")).join(":");
   };
@@ -228,9 +233,14 @@ function receive(step) {
 window.call.events(event => {
   switch (event.type) {
     case "ended": reset(event.reason); break;
+    case "voiceState": renderVoice(event); break;
+    case "voiceAction": add(event.text, "note"); break;
+    case "voiceClosed": finishVoice(event.reason); break;
+    case "voiceText": voiceText(event, false); break;
+    case "voiceResult": voiceText(event, true); break;
     case "transcript":
+      stream = null;
       add(event.text, "you");
-      el("disclosure").textContent = "Waiting for a reply. Stopping now ends the call.";
       break;
     case "guidance":
       el("watchStatus").textContent = "Live guide · " + event.remaining + " views left. Stop live ends an in-flight call.";
@@ -242,10 +252,15 @@ window.call.events(event => {
       release();
       add("Live guidance stopped. New views stay on this Mac until you send.", "note");
       break;
-    case "cleared": clearShare(); add("Sharing stopped. Earlier messages cleared.", "note"); break;
+    case "cleared": clearShare(true); add("Sharing stopped. Earlier messages cleared.", "note"); break;
     case "resume": if (!pending) release(); break;
     case "expired": release(); add("Approval expired. Nothing changed.", "note"); break;
-    case "preview": if (shared && !pending && el("pin").hidden) showFrame(event.jpeg); break;
+    case "preview":
+      if (shared && !pending && el("pin").hidden) {
+        el("view").textContent = "LIVE";
+        showFrame(event.jpeg);
+      }
+      break;
     case "progress":
       if (stream) stream.textContent = event.message;
       else stream = add(event.message);
@@ -280,7 +295,8 @@ el("end").onclick = () => {
 };
 document.addEventListener("keydown", event => {
   if (event.key === "Escape") {
-    if (capabilities || busy) el("end").click();
+    if (voiceSession && voiceSession.phase !== "confirm") takeBack();
+    else if (capabilities || busy) el("end").click();
     else window.close();
   }
 });
@@ -298,10 +314,11 @@ el("confirm").onclick = () => {
   const source = el("source");
   void run("share", { id: source.value }, "Starting preview…", () => {
     shared = true;
-    el("view").textContent = "LIVE";
+    el("view").textContent = "STARTING";
     el("windowName").textContent = source.selectedOptions[0].text;
     source.replaceChildren();
     el("picker").hidden = true;
+    if (voiceSession) el("disclosure").textContent = "Spoken requests now include a fresh view. Say “stop” to interrupt.";
   });
 };
 el("stop").onclick = () => run("unshare", {}, "Stopping…");
@@ -326,56 +343,6 @@ function voices() {
   if (info) sync();
 }
 
-function stopVoice() {
-  if (!voiceSession) return;
-  voiceSession = null;
-  speechSynthesis.cancel();
-  void window.call.run("stopVoice");
-  sync();
-}
-
-async function voiceTurn(session, first) {
-  if (session !== voiceSession) return;
-  el("disclosure").textContent = "Listening on this Mac. Pause to send.";
-  stream = null;
-  release();
-  try {
-    const result = await window.call.run(first ? "voice" : "nextVoice");
-    if (session !== voiceSession) return;
-    if (result.error) throw new Error(result.error);
-    const { step, remaining } = result.value;
-    receive(step);
-    el("disclosure").textContent = remaining ? "Speaking · " + remaining + " more turns" : "Speaking · Last turn";
-    speak(step.text, completed => {
-      if (session !== voiceSession) return;
-      if (!completed || !remaining) stopVoice();
-      else setTimeout(() => void voiceTurn(session, false), 450);
-    });
-  } catch (error) {
-    if (session !== voiceSession) return;
-    stopVoice();
-    status(error.message, true);
-  }
-}
-
-el("talk").onclick = () => {
-  status();
-  voiceSession = {};
-  el("mode").value = "guide";
-  el("beginVoice").hidden = false;
-  el("stopVoice").textContent = "Cancel";
-  el("disclosure").textContent = "Your Mac listens after each reply and automatically sends up to five transcripts" +
-    (shared ? " with a fresh image of the selected window" : "") +
-    ". Replies play aloud. Guide only. Model charges may apply.";
-  sync();
-};
-el("beginVoice").onclick = () => {
-  speechSynthesis.cancel();
-  el("beginVoice").hidden = true;
-  el("stopVoice").textContent = "Stop voice";
-  void voiceTurn(voiceSession, true);
-};
-el("stopVoice").onclick = stopVoice;
 speechSynthesis.onvoiceschanged = voices;
 voices();
 el("speak").onclick = () => {
@@ -414,3 +381,132 @@ void window.call.run("info").then(result => {
   select();
   reset();
 });
+function finishVoice(reason) {
+  voiceSession = null;
+  speechSynthesis.cancel();
+  el("enableHands").checked = false;
+  stream = null;
+  release();
+  if (reason) status(reason, true);
+}
+
+function takeBack() {
+  speechSynthesis.cancel();
+  void window.call.run("takeBack");
+}
+
+function updateGrantStatus() {
+  if (!voiceSession?.deadline) return;
+  const left = Math.max(0, Math.ceil((voiceSession.deadline - performance.now()) / 1000));
+  el("grantStatus").textContent = voiceSession.remaining + " clicks · " + left + "s";
+}
+
+function renderVoice(event) {
+  if (!voiceSession) return;
+  const { phase, armed, controlling, remaining, note } = event;
+  voiceSession.phase = phase;
+  el("voiceState").textContent = {
+    listening: "Listening", thinking: "Working…", speaking: "Speaking", acting: "Navigating",
+  }[phase];
+  el("reclaim").hidden = !controlling && phase === "listening";
+  el("reclaim").textContent = controlling ? "Take back" : "Interrupt";
+  el("enableHands").checked = armed;
+  voiceSession.deadline = controlling ? performance.now() + event.timeLeft : 0;
+  voiceSession.remaining = remaining;
+  if (controlling) updateGrantStatus();
+  else el("grantStatus").textContent = "You control";
+  el("disclosure").textContent = note || (controlling
+    ? "Say “stop” or press Esc to take back control."
+    : armed ? "Say “take over” to start. Say “stop” or press Esc to interrupt."
+    : shared ? "Requests include a window image. Say “stop” to interrupt."
+    : "Pause to send your question. Say “stop” to interrupt.");
+  if (phase === "listening") {
+    voiceSession.playback = null;
+    speechSynthesis.cancel();
+    el("pin").hidden = true;
+    el("view").textContent = "LIVE";
+    stream = null;
+  }
+  sync();
+}
+
+// Queue complete sentences as Codex streams them. Ignore callbacks from
+// interrupted turns, including delayed onend events after cancel().
+function voiceText(event, final) {
+  const session = voiceSession;
+  if (!session || !["thinking", "speaking"].includes(session.phase)) return;
+  const playback = session.playback ??= { id: event.id, spoken: "", pending: 0, final: false };
+  if (playback.id !== event.id) return;
+  if (stream) stream.textContent = event.text;
+  else stream = add(event.text);
+  el("history").scrollTop = el("history").scrollHeight;
+  if (final && event.label) {
+    showFrame(event.jpeg);
+    el("view").textContent = "SNAPSHOT";
+    el("pin").hidden = false;
+    el("pin").style.left = event.label.x * 100 + "%";
+    el("pin").style.top = event.label.y * 100 + "%";
+  }
+  playback.final = final;
+  const next = () => {
+    if (voiceSession !== session || session.playback !== playback) return;
+    if (playback.final && playback.pending === 0) {
+      session.playback = null;
+      void window.call.run("playbackDone", { id: event.id });
+    }
+  };
+  const rest = event.text.startsWith(playback.spoken) ? event.text.slice(playback.spoken.length) : "";
+  const phrase = final ? rest : rest.match(/^[\s\S]*?[.!?](?=\s)/u)?.[0];
+  const voice = localVoice();
+  if (phrase?.trim() && voice) {
+    playback.spoken += phrase;
+    playback.pending++;
+    const utterance = new SpeechSynthesisUtterance(phrase.trim());
+    utterance.voice = voice;
+    utterance.onend = utterance.onerror = () => { playback.pending--; next(); };
+    speechSynthesis.speak(utterance);
+  }
+  next();
+}
+
+el("talk").onclick = () => {
+  status();
+  speechSynthesis.cancel();
+  voiceSession = { phase: "confirm" };
+  el("mode").value = "guide";
+  el("enableHands").checked = false;
+  el("beginVoice").hidden = false;
+  el("reclaim").hidden = true;
+  el("stopVoice").textContent = "Cancel";
+  el("voiceState").textContent = "Voice call";
+  el("grantStatus").textContent = "";
+  el("disclosure").textContent = "The mic stays on. Speech is transcribed locally and sent with a view of any shared window. Replies play aloud. Model usage applies.";
+  sync();
+};
+el("enableHands").onchange = async () => {
+  const enabled = el("enableHands").checked;
+  if (voiceSession?.phase !== "confirm") {
+    const result = await window.call.run("armVoice", { enabled });
+    if (result.error) {
+      el("enableHands").checked = !enabled;
+      return status(result.error, true);
+    }
+  }
+  if (enabled) el("disclosure").textContent = "Say “take over” for up to 6 navigation clicks in 60 seconds. Anyone nearby could trigger it. Say “stop” or press Esc to take back control.";
+};
+el("beginVoice").onclick = async () => {
+  if (voiceSession?.phase !== "confirm") return;
+  const session = voiceSession;
+  session.phase = "starting";
+  el("beginVoice").hidden = true;
+  el("stopVoice").textContent = "Stop voice";
+  el("voiceState").textContent = "Starting microphone…";
+  sync();
+  const result = await window.call.run("voice", { enabled: el("enableHands").checked });
+  if (voiceSession === session && result.error) finishVoice(result.error);
+};
+el("stopVoice").onclick = () => {
+  if (voiceSession?.phase !== "confirm") void window.call.run("stopVoice");
+  finishVoice();
+};
+el("reclaim").onclick = takeBack;

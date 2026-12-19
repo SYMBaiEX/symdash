@@ -157,22 +157,6 @@ test("manual stop and source loss stop subsequent live observations", async t =>
   assert.ok(state.captureClosed);
 });
 
-test("voice needs an explicit start, never grants edits, and stops at five turns", async t => {
-  const state = fixture(t);
-  const { host } = state;
-  await host.start("claude");
-  await state.share();
-  await assert.rejects(host.run("nextVoice"));
-  for (let i = 0; i < 5; i++) {
-    const result = await host.run(i ? "nextVoice" : "voice");
-    assert.equal(result.step.action, "point");
-    assert.equal(result.remaining, 4 - i);
-  }
-  await assert.rejects(host.run("nextVoice"));
-  assert.equal(state.inputs.length, 5);
-  assert.ok(state.inputs.every(input => !input.review && input.text === "Please help"));
-  assert.equal(state.actions.length, 0);
-});
 
 test("a disconnected harness loses its window and pending approval immediately", async t => {
   const state = fixture(t);

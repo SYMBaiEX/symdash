@@ -20,8 +20,20 @@ async function main() {
   let output = "";
   app.stdout.on("data", chunk => { output += chunk; });
   let preview = false;
+  let inject, pulse;
+  let useMic = false;
+  const mic = {
+    disconnected() {},
+    listen(fn) { inject = (text, kind = "final") => fn("speech", { kind, text }); },
+    async request(method) {
+      assert.equal(method, "streamSpeech");
+      pulse = setInterval(() => inject("", "pulse"), 350);
+      return true;
+    },
+    close() { clearInterval(pulse); },
+  };
   const host = new CallHost({
-    native: () => openPipe(join(root, "build/CallBridge"), [], { native: true }),
+    native: () => useMic ? mic : openPipe(join(root, "build/CallBridge"), [], { native: true }),
     emit(event) { if (event.type === "preview" && event.jpeg) preview = true; },
     connect: () => ({
       turn(input) {
@@ -35,7 +47,9 @@ async function main() {
   });
 
   try {
-    await host.start("local", {});
+    // Inject the recognizer and planner only. The selected window and
+    // accessibility interactions below use the compiled Mac helper.
+    await host.start("codex", {});
     let item;
     for (let i = 0; !item && i < 8; i++) {
       await wait(400);
@@ -55,7 +69,17 @@ async function main() {
     await assert.rejects(host.run("approve", { id: press.id }));
     await wait(300);
     assert.equal(output, "Pressed Checked\n");
-    console.log("Passed live window capture, guidance, field change, button press and replay rejection.");
+    useMic = true;
+    await host.run("voice", { enabled: true });
+    inject("Take over");
+    inject("Click Continue then click Continue");
+    for (let i = 0; i < 60 && (output.split("\n").length < 4 || host.call.voice.job); i++) await wait(100);
+    assert.equal(host.call.voice.phase, "speaking");
+    assert.equal(output, "Pressed Checked\n".repeat(3));
+    inject("Stop", "partial");
+    assert.equal(host.call.voice.active, null);
+    assert.ok(host.call.shared);
+    console.log("Passed live capture, reviewed field and button, replay rejection, two voice-directed presses and reclaim.");
   } finally {
     host.end();
     app.kill();

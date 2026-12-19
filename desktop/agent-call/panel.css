@@ -56,6 +56,7 @@ label { display: block; margin: 10px 0 6px; font-weight: 550 }
 #stage { text-align: center; border-block: 1px solid var(--border); padding: 8px 0; color: var(--muted); font-size: 12px }
 #image { display: inline-block; position: relative; max-width: 100%; margin-top: 6px; vertical-align: top }
 #preview { display: block; max-width: 100%; max-height: 32vh; border-radius: 6px }
+#preview:not([src]) { display: none }
 #pin { position: absolute; transform: translate(-50%, -50%); width: 25px; height: 25px;
   border-radius: 50%; border: 3px solid #0087fc; box-shadow: 0 0 0 2px white, 0 0 0 7px #0087fc44 }
 #history { flex: 1 0 80px; overflow-y: auto; overflow-wrap: anywhere; font-size: 15px; white-space: pre-wrap }
@@ -64,7 +65,14 @@ label { display: block; margin: 10px 0 6px; font-weight: 550 }
 #history .note { font-size: 13px; color: var(--muted) }
 #review { border-radius: 15px; padding: 12px; overflow-wrap: anywhere }
 #review .line, #voice .line { margin-top: 10px }
-#voice { background: var(--card); padding: 14px; border-radius: 16px }
+#voice { background: var(--card); padding: 14px; border-radius: 16px; border: 1px solid var(--border) }
+#voice:has(#reclaim:not([hidden])) { border-color: var(--star); background: var(--glow) }
+#grantStatus { margin-left: auto; color: var(--star) }
+#disclosure { margin-top: 5px; font-size: 13px }
+#handsFree { display: flex; align-items: center; gap: 8px; cursor: pointer; padding-block: 6px }
+#enableHands { width: 18px; height: 18px; min-height: 0; accent-color: var(--star); margin: 0 }
+#session:has(#voice:not([hidden])) #preview { max-height: 24vh }
+#session:has(#voice:not([hidden])) #voice { position: sticky; bottom: 0; z-index: 1; backdrop-filter: blur(25px) }
 #proposal, pre { max-height: 13vh; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere }
 pre { color: var(--ink); margin: 6px 0 }
 #hint, #escape { font-size: 12px; color: var(--muted) }

@@ -94,10 +94,11 @@ enum Pixels {
     }
 }
 
-/// frame instead of enqueuing a backlog or writing captures to disk.
+/// Keep only the latest complete frame. Skip encoding when the caller has it.
 final class FrameInbox: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sendable {
     private let lock = NSLock()
     private let context = CIContext(options: [.cacheIntermediates: false])
+    private var version = 0
     private var frame: CGImage?
     private var error: Error?
     func stream(_ stream: SCStream, didOutputSampleBuffer sample: CMSampleBuffer, of type: SCStreamOutputType) {
@@ -120,6 +121,7 @@ final class FrameInbox: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked S
         }
         lock.withLock {
             frame = cg
+            version += 1
         }
     }
     private func invalidateFrame() {
@@ -134,10 +136,11 @@ final class FrameInbox: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked S
             frame = nil
         }
     }
-    func read() throws -> CGImage? {
+    func read(after seen: Int?) throws -> (CGImage, Int)? {
         try lock.withLock {
             if error != nil { throw CallError("Window stream ended.") }
-            return frame
+            guard let frame, seen != version else { return nil }
+            return (frame, version)
         }
     }
 }

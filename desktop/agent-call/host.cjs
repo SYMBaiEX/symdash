@@ -1,5 +1,6 @@
 "use strict";
 
+const { VoiceSession } = require("./voice.cjs");
 const { randomUUID } = require("node:crypto");
 const { beginConnection, choices, parseAction, planInput } = require("./adapters.cjs");
 
@@ -33,6 +34,7 @@ class CallHost {
     clearTimeout(call.expiry);
     clearTimeout(call.annotation);
     clearTimeout(call.watch?.timer);
+    call.voice?.close();
     call.capture?.close();
     call.mic?.close();
     call.abort.abort();
@@ -48,7 +50,7 @@ class CallHost {
     this.end();
     const choice = choices.find(item => item.id === id);
     if (!choice) throw new Error("Unknown harness.");
-    const call = { choice, abort: new AbortController(), history: [], busy: false };
+    const call = { choice, scope: randomUUID(), abort: new AbortController(), history: [], busy: false };
     this.call = call;
     try {
       const adapter = await this.connect(choice, options, call.abort.signal);
@@ -72,7 +74,11 @@ class CallHost {
     this.check(call);
     if (method === "unshare") {
       if (call.busy || call.choice.args) return this.end();
-      this.clearShare(call);
+      if (call.voice) {
+        call.voice.armed = false;
+        call.voice.reclaim("Sharing stopped. You have control.");
+      }
+      if (call.shared) this.clearShare(call);
       return;
     }
     if (method === "stopWatch") {
@@ -80,13 +86,13 @@ class CallHost {
       this.finishWatch(call);
       return;
     }
-    if (method === "stopVoice") {
-      if (call.voice && call.busy && !call.mic) return this.end("Voice stopped. Call ended.");
-      call.voice = null;
-      call.mic?.close();
-      return;
+    if (method === "takeBack") return call.voice?.reclaim();
+    if (method === "stopVoice") return call.voice?.close();
+    if (method === "playbackDone") return call.voice?.playbackDone(params.id);
+    if (method === "armVoice") return call.voice?.arm(params.enabled);
+    if (call.voice && (!["windows", "share"].includes(method) || call.voice.phase !== "listening")) {
+      throw new Error("Voice is active.");
     }
-    if (call.voice && method !== "nextVoice") throw new Error("Stop voice before changing the call.");
     if (method === "mute") {
       call.mic?.close();
       return;
@@ -107,6 +113,8 @@ class CallHost {
           await call.capture.request("share", { id: params.id });
           this.check(call);
           call.shared = true;
+          call.adapter.clear?.();
+          call.scope = randomUUID();
           call.interval = setInterval(() => void this.preview(call), 650);
           call.interval.unref();
           void this.preview(call);
@@ -119,11 +127,8 @@ class CallHost {
           if (!this.native || call.choice.args || call.pending || call.choice.id === "local") {
             throw new Error("Voice conversation unavailable.");
           }
-          call.voice = { remaining: 5, deadline: this.clock() + 180_000 };
-          result = await this.voiceTurn(call);
-          break;
-        case "nextVoice":
-          result = await this.voiceTurn(call);
+          call.voice = new VoiceSession(this, call, params.enabled);
+          await call.voice.start();
           break;
         case "watch":
           if (!call.shared || !call.choice.vision || call.choice.id === "local" || call.pending ||
@@ -155,7 +160,6 @@ class CallHost {
       this.check(call);
       return result;
     } catch (error) {
-      if (method === "voice" || method === "nextVoice") call.voice = null;
       if (this.call === call && (["windows", "share"].includes(method) ||
           (method === "watch" && call.watch))) this.end(error.message);
       throw error;
@@ -168,24 +172,12 @@ class CallHost {
     finally { call.mic.close(); call.mic = null; }
   }
 
-  async voiceTurn(call) {
-    const voice = call.voice;
-    if (!voice?.remaining || this.clock() >= voice.deadline) throw new Error("Voice session ended.");
-    const text = await this.listen(call);
-    this.check(call);
-    if (call.voice !== voice || this.clock() >= voice.deadline) throw new Error("Voice session ended.");
-    voice.remaining--;
-    this.emit({ type: "transcript", text });
-    const step = await this.ask(call, { text, review: false });
-    if (!voice.remaining) call.voice = null;
-    return { step, remaining: voice.remaining };
-  }
-
   dismiss(call) {
     clearTimeout(call.expiry);
     clearTimeout(call.annotation);
     call.pending = null;
     call.frozen = false;
+    call.seen = undefined;
   }
 
   finishWatch(call) {
@@ -206,7 +198,9 @@ class CallHost {
   }
 
   clearShare(call) {
-    call.voice = null;
+    if (call.voice) call.voice.armed = false;
+    call.adapter?.clear?.();
+    call.scope = randomUUID();
     this.finishWatch(call);
     clearInterval(call.interval);
     this.dismiss(call);
@@ -222,9 +216,12 @@ class CallHost {
     const pipe = call.capture;
     call.previewing = true;
     try {
-      const frame = await pipe.request("preview", {}, 8000);
+      const frame = await pipe.request("preview", { seen: call.watch ? undefined : call.seen }, 8000);
       if (this.call !== call || pipe !== call.capture || !frame || call.busy) return;
-      if (!call.frozen) this.emit({ type: "preview", jpeg: frame.jpeg });
+      if (!call.frozen) {
+        call.seen = frame.version;
+        this.emit({ type: "preview", jpeg: frame.jpeg });
+      }
       const watch = call.watch;
       if (!watch || this.clock() < watch.next || this.clock() >= watch.deadline ||
           !changed(watch.signature, frame.signature)) return;
@@ -233,7 +230,11 @@ class CallHost {
       catch { if (this.call === call) this.end("Live guidance was interrupted."); }
       finally { call.busy = false; }
     } catch {
-      if (this.call === call && pipe === call.capture) this.end("Window unavailable. Sharing stopped.");
+      if (this.call !== call || pipe !== call.capture) return;
+      if (!call.voice) return this.end("Window unavailable. Sharing stopped.");
+      call.voice.armed = false;
+      call.voice.reclaim("Window changed. Sharing stopped. You have control.");
+      if (call.shared) this.clearShare(call);
     } finally { call.previewing = false; }
   }
 
@@ -252,7 +253,7 @@ class CallHost {
       watch.remaining--;
     }
     const input = {
-      text: text.trim(), frame, history: call.history,
+      text: text.trim(), frame, history: call.history, scope: call.scope,
       review: Boolean(frame && call.choice.vision && review === true),
       signal: call.abort.signal,
       progress: message => {
@@ -276,6 +277,7 @@ class CallHost {
       call.annotation = setTimeout(() => {
         if (this.call !== call || call.pending) return;
         call.frozen = false;
+        call.seen = undefined;
         this.emit({ type: "resume" });
       }, 6000);
       call.annotation.unref();

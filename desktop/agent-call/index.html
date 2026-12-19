@@ -74,9 +74,17 @@
       </div>
     </div>
     <section id="voice" hidden>
+      <div class="line">
+        <strong id="voiceState" role="status">Voice call</strong>
+        <span id="grantStatus" class="meta"></span>
+      </div>
       <p id="disclosure"></p>
+      <label id="handsFree" hidden>
+        <input id="enableHands" type="checkbox"> Enable “take over” for this window
+      </label>
       <div class="line">
         <button id="beginVoice" class="primary">Start voice</button>
+        <button id="reclaim" class="primary" hidden>Take back</button>
         <button id="stopVoice">Cancel</button>
       </div>
     </section>

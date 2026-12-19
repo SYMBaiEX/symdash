@@ -43,7 +43,7 @@ function installCalls() {
         host.end();
         return { value: true };
       }
-      if (!window.isFocused() && !["unshare", "dismiss", "mute", "stopVoice", "nextVoice", "stopWatch"].includes(method)) {
+      if (!window.isFocused() && !["unshare", "dismiss", "mute", "stopVoice", "playbackDone", "takeBack", "stopWatch"].includes(method)) {
         throw new Error("Return to the call window to continue.");
       }
       if (method === "choose") {
