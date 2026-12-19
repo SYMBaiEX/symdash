@@ -176,7 +176,7 @@ class VoiceSession {
         const input = {
           text: goal, frame, history: call.history, review: !!job.grant,
           signal: job.abort.signal, scope: call.scope,
-          speechOnly: !job.grant && call.choice.id === "codex",
+          speechOnly: !job.grant && call.choice.speechStream === true,
           onText: text => {
             if (this.job === job) host.emit({ type: "voiceText", id: job.id, text });
           },

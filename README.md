@@ -39,6 +39,7 @@ window snapshots, and model latency varies by provider.
 | --- | --- | --- |
 | ChatGPT via Codex | Existing Codex sign-in | Voice, sampled vision, navigation, reviewed actions |
 | Claude / OpenAI | Your API key | Voice, sampled vision, navigation, reviewed actions |
+| Fireworks Nexus | Your Fireworks API key, DeepSeek V4.1 Flash 1214 Ultra-fast or Standard | Streamed voice guidance and sampled vision, with existing window controls |
 | Antigravity, OpenCode, Devin | Installed ACP client | Conversation and optional image input when supported |
 | Other ACP clients | Trusted executable | Negotiated text and image input |
 | Local commands | Offline | Exact-label guidance and reviewed button presses |
