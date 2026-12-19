@@ -24,11 +24,28 @@ Use one private desktop window to call a harness, share one app window, ask for 
 | ChatGPT via Codex | Sign into a compatible local [Codex app server](https://developers.openai.com/codex/app-server/) with ChatGPT. Check the displayed executable. | Guidance, live guide, interruptible voice, bounded navigation, reviewed actions |
 | Claude | Enter an Anthropic API key and a vision model supporting [structured output](https://platform.claude.com/docs/en/build-with-claude/structured-outputs). API billing applies. | Same controls as Codex |
 | OpenAI API | Enter an OpenAI API key and a [Responses](https://developers.openai.com/api/reference/resources/responses/methods/create) model supporting images and JSON Schema. API billing applies. | Same controls as Codex |
+| Fireworks Nexus | Enter a Fireworks Nexus API key and select DeepSeek V4.1 Flash 1214 Ultra-fast (default) or Standard. | Streamed voice guidance, sampled vision and existing window controls |
 | Local commands | No account. Recognizes `Point to`, `Circle`, `Press` or `Click` followed by an exact label. | Local highlighting and reviewed button presses |
 | Antigravity, OpenCode, Devin | Sign into the installed client first. The launch commands are `agy acp --sandbox`, `opencode acp` and `devin acp`. | Optional image with a message if the client advertises support |
 | Other ACP agent | Browse to a trusted executable that speaks [Agent Client Protocol v1](https://agentclientprotocol.com/protocol/v1/prompt-turn) over standard input and output on startup. | Same negotiated capabilities as the named ACP clients |
 
 An ACP client can use its own permissions and tools. This app declines requests for client-provided tools and permission grants. It does not sandbox arbitrary installed software. Only select clients you trust. A successful handshake does not guarantee that the active model accepts images or that the account has available quota.
+
+### Fireworks Nexus
+
+Choose **Fireworks Nexus** in the native call window and select one of the
+two pinned DeepSeek V4.1 Flash 1214 models. Enter your key from
+[Nexus settings](https://nexus.fireworks.ai/) to start the call. The key is
+held in memory for this call only. SYMDash does not persist it. The model requests go directly to Fireworks' [documented
+Chat Completions API](https://docs.fireworks.ai/nexus/manual-setup).
+
+Ultra-fast is the default for latency-sensitive calls and has separate
+[preview-tier pricing and availability](https://docs.fireworks.ai/serverless/pricing).
+Standard is an explicit alternative if you prefer it or your account does
+not have Ultra-fast access. Model entitlement and quota errors are shown
+without retrying another paid route. Both routes support images. Ordinary
+voice guidance streams plain-text replies and structured replies are
+validated only after the provider finishes the entire response.
 
 ## What leaves the Mac
 
@@ -58,6 +75,14 @@ The updated path keeps the microphone open, uses shorter speech endpointing, str
 - Model-planned navigation still took approximately seven seconds for one action followed by confirmation from a second model turn.
 
 These are individual development measurements using live model inference and synthetic speech transcripts. Physical microphone timing, speech accuracy, and broader workload performance need further measurement. The local Codex process already communicates over a persistent bidirectional JSON-RPC pipe. The major remaining latency is model inference and repeated model turns. A dedicated realtime audio/vision provider using a supported WebSocket or WebRTC session would be a separate integration.
+
+The Fireworks adapter was also checked with a synthetic JPEG and short
+plain-text prompts. One Ultra-fast request returned a complete structured
+visual answer in 704 ms and one plain-text request reached the first text
+in 504 ms (505 ms total). The corresponding Standard requests took 848 ms
+and 862 ms (878 ms total). These individual API measurements exclude
+transcription, capture, speech playback and native verification. They do
+not establish sustained throughput or a latency guarantee.
 
 ## Development
 

@@ -43,6 +43,11 @@ function select() {
   choice = info.choices.find(option => option.id === el("provider").value);
   el("api").hidden = !choice.model;
   el("model").value = choice.model || "";
+  el("model").hidden = Boolean(choice.models);
+  el("modelChoice").hidden = !choice.models;
+  el("modelChoice").replaceChildren(...(choice.models || []).map(model => new Option(model.name, model.id)));
+  if (choice.models) el("modelChoice").value = choice.model;
+  el("modelLabel").htmlFor = choice.models ? "modelChoice" : "model";
   el("key").value = "";
   el("key").required = !!choice.model;
   el("binary").hidden = !choice.needsPath;
@@ -50,7 +55,9 @@ function select() {
   el("path").textContent = choice.path?.length > 46
     ? "…" + choice.path.slice(-45)
     : choice.path || "Choose an installed executable";
-  el("notice").textContent = choice.model
+  el("notice").textContent = choice.id === "fireworks"
+    ? "Uses your Fireworks Nexus API key. Ultra-fast is a preview tier with separate pricing and availability. Your key stays in memory for this call."
+    : choice.model
     ? "Uses your " + (choice.id === "claude" ? "Anthropic" : "OpenAI") + " API account. API usage is billed separately. The key stays in memory for this call."
     : choice.id === "local" ? "Find a label or approve a button press using on-device recognition. No network or account needed."
     : choice.acp ? "Only run a trusted ACP client. It uses its own account, tools and permissions. SYMDash won’t grant it control of your Mac."
@@ -60,7 +67,7 @@ function select() {
 }
 
 function sync() {
-  for (const id of ["provider", "model", "key", "browse", "share", "confirm", "back", "allow", "reject"]) {
+  for (const id of ["provider", "model", "modelChoice", "key", "browse", "share", "confirm", "back", "allow", "reject"]) {
     el(id).disabled = busy;
   }
   el("start").disabled = busy || (choice?.needsPath && !choice.path);
@@ -285,7 +292,7 @@ el("browse").onclick = () => run("choose", { id: choice.id }, "", file => {
 el("connect").onsubmit = event => {
   event.preventDefault();
   if (busy) return;
-  const options = { id: choice.id, model: el("model").value.trim(), key: el("key").value.trim() };
+  const options = { id: choice.id, model: choice.models ? el("modelChoice").value : el("model").value.trim(), key: el("key").value.trim() };
   el("key").value = "";
   void run("start", options, "Connecting…", start);
 };

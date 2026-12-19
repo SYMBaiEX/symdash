@@ -31,7 +31,8 @@
         <span id="path"></span><button type="button" id="browse">Browse</button>
       </div>
       <section id="api" hidden>
-        <label for="model">Model</label><input id="model" maxlength="100" spellcheck="false">
+        <label id="modelLabel" for="model">Model</label><input id="model" maxlength="100" spellcheck="false">
+        <select id="modelChoice" aria-labelledby="modelLabel" hidden></select>
         <label for="key">API key</label><input type="password" id="key" maxlength="512" autocomplete="off" placeholder="Used for this call only">
       </section>
       <section id="handoff" hidden>

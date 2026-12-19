@@ -4,11 +4,13 @@ const { accessSync, constants } = require("node:fs");
 const { homedir } = require("node:os");
 const { delimiter, isAbsolute, join } = require("node:path");
 const { connectACP, connectCodex, openPipe } = require("./rpc.cjs");
+const { fireworksModels, connectFireworks } = require("./fireworks.cjs");
 
 const choices = [
-  { id: "codex", name: "ChatGPT via Codex", binary: "codex", vision: true },
+  { id: "codex", name: "ChatGPT via Codex", binary: "codex", vision: true, speechStream: true },
   { id: "claude", name: "Claude", model: "claude-sonnet-5-5", vision: true },
   { id: "openai", name: "OpenAI API", model: "gpt-5.4-mini", vision: true },
+  { id: "fireworks", name: "Fireworks Nexus", model: fireworksModels[0].id, models: fireworksModels, vision: true, speechStream: true },
   { id: "local", name: "Local commands", vision: true },
   { id: "agy", name: "Antigravity", binary: "agy", args: ["acp", "--sandbox"] },
   { id: "opencode", name: "OpenCode", binary: "opencode", args: ["acp"] },
@@ -151,6 +153,7 @@ function apiAdapter(id, key, model) {
 }
 
 function beginConnection(choice, { key, model, binary }, signal) {
+  if (choice.id === "fireworks") return connectFireworks(key, model || choice.model);
   if (choice.model) return apiAdapter(choice.id, key, model || choice.model);
   if (choice.id === "local") return { turn: localTurn, close() {} };
   if (!binary || !isAbsolute(binary)) throw new Error("Choose an installed harness.");

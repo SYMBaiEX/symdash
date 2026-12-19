@@ -58,6 +58,7 @@ module.exports = {
     "LICENSE",
     "main.cjs",
     "agent-call/adapters.cjs",
+    "agent-call/fireworks.cjs",
     "agent-call/rpc.cjs",
     "agent-call/host.cjs",
     "agent-call/voice.cjs",

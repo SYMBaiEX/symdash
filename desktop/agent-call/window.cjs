@@ -33,7 +33,7 @@ function installCalls() {
       if (method === "info") {
         return { value: {
           choices: choices.filter(c => state.mac || c.id !== "local").map(c => ({
-            id: c.id, name: c.name, model: c.model, acp: !!c.args, needsPath: !!(c.binary || c.args),
+            id: c.id, name: c.name, model: c.model, models: c.models, acp: !!c.args, needsPath: !!(c.binary || c.args),
             path: binaries.get(c.id),
           })),
           title: state.title, mac: state.mac, shortcut: state.shortcut,
