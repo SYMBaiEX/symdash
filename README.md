@@ -1,134 +1,160 @@
 # SYMDash
 
-SYMDash is an AI-native community and collaboration platform. It combines the
-familiar server, channel, direct-message, role, notification, event, and voice
-patterns of a modern community app with first-class AI agents, approvals,
-workflows, integrations, artifacts, and bring-your-own-provider credentials.
+**Bring your own agent. Talk to it. Show it a window. Hand over control and take it back.**
 
-The web app, installable desktop clients, and native iOS shell share the same
-Convex backend and authorization model. Server members can talk with agents;
-server owners and delegated administrators control agent configuration,
-integrations, tasks, traces, and other privileged operations.
+SYMDash is a desktop-first agent harness and collaboration workspace inspired by
+Skydive. Connect your choice of agent, share a window on your Mac, and work
+together in a private voice call.
 
-## What is implemented
+[Get started](#quick-start-on-macos) · [Watch the demo](docs/demo/voice-handoff.mp4) · [Agent call guide](docs/AGENT_CALLS.md) · [Contributing](CONTRIBUTING.md)
 
-- Server communities with channels, threads, roles, invites, moderation, and
-  scoped owner/admin/member permissions
-- Direct and group messages, friends, presence, notifications, emoji, GIFs,
-  embeds, uploads, and scheduled events
-- Realtime voice rooms backed by Cloudflare RealtimeKit, including optional
-  spoken agent replies
-- AI SDK v7 chat with streamed text, reasoning, tools, approvals, citations,
-  files, usage metadata, and rich in-chat artifacts
-- Agent builder, provider/model selection, encrypted BYOK credentials, memory,
-  tools, guardrails, and evaluation telemetry
-- Visual workflow builder and integration catalog with approval gates
-- Installable Electron clients for macOS and Windows, plus a native SwiftUI iOS
-  wrapper
+![SYMDash demo showing a shared practice window, voice-directed navigation and control returning to the user](docs/demo/voice-handoff.gif)
 
-Some catalog integrations and workflow actions are intentionally scaffolded
-and fail explicitly until their provider executor is implemented. See
-[`docs/OPEN_SOURCE_RELEASE.md`](docs/OPEN_SOURCE_RELEASE.md) for the current
-release-readiness status and known caveats.
+*The demo uses scripted speech transcripts and real macOS accessibility
+actions against a disposable practice app. The practice harness runs offline.*
 
-## Stack
+## What you can do
 
-| Layer | Technology |
-| --- | --- |
-| Web | Next.js 16 App Router, React 19, TypeScript |
-| UI | Tailwind CSS v4, Radix primitives, Motion, Lucide |
-| Backend | Convex queries, mutations, actions, HTTP actions, crons |
-| Authentication | Convex Auth with password and optional Google OAuth |
-| AI | AI SDK v7, Vercel AI Gateway, and encrypted server-scoped BYOK |
-| Realtime voice | Cloudflare RealtimeKit |
-| Desktop | Electron and electron-builder |
-| iOS | SwiftUI with an authenticated production web experience |
+- **Call your agent.** Talk through an existing local Codex sign-in or connect
+  your own model API. On-device transcription keeps the microphone available
+  while the agent works or speaks.
+- **Share one window.** Get guidance from fresh snapshots of the selected
+  window. Capture and text recognition run on the Mac.
+- **Hand over navigation.** Enable voice navigation for the shared window,
+  say “take over,” and request a sequence of verified navigation presses.
+- **Take back control.** Say “stop,” press Esc, or use the Take back button.
+  The call stays connected. Stop sharing and End call are always available.
+- **Switch agents.** Move to another harness with an optional handoff note.
+  Window permissions reset between calls.
+- **Work with your team.** The wider SYMDash workspace includes messaging,
+  shared voice rooms, AI agents, workflows, approvals, and integrations.
 
-## Repository layout
+The Mac preview grants a bounded navigation session of six presses within
+60 seconds. Other edits use individual review. Vision is based on sampled
+window snapshots, and model latency varies by provider.
 
-```text
-app/                    Next.js routes and application shell
-components/             Product UI grouped by feature
-convex/                 Schema, authorization, realtime data, AI, and workflows
-lib/                    Shared models, provider catalogs, and utilities
-tests/                  Authorization and backend regression tests
-desktop/                Electron shell, installers, signing, and auto-updates
-ios/                    SwiftUI project and native bridge
-packages/realtime/      Open-source-ready SYMDash voice/video and AI speech kit
-realtime-voice-agent/   Private speech asset runtime used by the realtime kit
-scripts/                Build and desktop publishing utilities
+## Choose your agent
+
+| Harness | Connection | Current capabilities |
+| --- | --- | --- |
+| ChatGPT via Codex | Existing Codex sign-in | Voice, sampled vision, navigation, reviewed actions |
+| Claude / OpenAI | Your API key | Voice, sampled vision, navigation, reviewed actions |
+| Antigravity, OpenCode, Devin | Installed ACP client | Conversation and optional image input when supported |
+| Other ACP clients | Trusted executable | Negotiated text and image input |
+| Local commands | Offline | Exact-label guidance and reviewed button presses |
+
+The standalone call preview is available for macOS 14 and later. Installed
+ACP clients use their own accounts and permissions. See the
+[agent call guide](docs/AGENT_CALLS.md) for setup and capability limits.
+
+## Quick start on macOS
+
+Install [Node.js 24](https://nodejs.org/), pnpm 10.34.6, and Xcode command-line
+tools with a macOS 14 or newer SDK.
+
+```sh
+git clone --branch codex/private-agent-calls https://github.com/SYMBaiEX/symdash.git
+cd symdash
+pnpm --dir desktop install --frozen-lockfile
+pnpm --dir desktop pack:call:mac
 ```
 
-## Local development
+Open **SYMDash Calls Preview.app** from the generated architecture folder
+under `release/call-preview/`. This local development build does not require a
+Convex project or SYMDash account. Distribution builds use separate signing
+and notarization configuration.
 
-Requirements:
+1. Choose **Local commands** to start offline or select your agent of choice.
+2. Start a call and select one app window to share. macOS may request Screen
+   Recording permission.
+3. With your connected voice harness, select **Voice**, enable **Take over**
+   for that window, and begin speaking. For other edits, select **Review each
+   action** and approve individual proposals.
+4. Say **Stop** or press **Esc** during a voice call to reclaim control.
 
-- Node.js 24.x
-- pnpm 10.34.6
-- A Convex project for backend development
+Accessibility permission is needed for edits or navigation, and Microphone
+and Speech Recognition permissions are needed for voice. See the
+[desktop setup](desktop/README.md) for platform build instructions.
 
-```bash
+## Architecture
+
+```mermaid
+flowchart LR
+    UI["Private call UI"] --> Host["Local call host"]
+    Mic["On-device speech"] --> Host
+    Capture["ScreenCaptureKit + Vision"] --> Host
+    Host <--> Adapter["Agent adapter"]
+    Adapter <--> Codex["Codex / ACP / model API"]
+    Host --> Check["Local target verification"]
+    Check --> AX["Selected window accessibility"]
+```
+
+The desktop owns the microphone, capture, call session, and control
+permissions. The adapter handles identity and inference. On supported voice
+harnesses, the stop command is interpreted locally. The desktop keeps raw
+window capture and microphone audio out of shared rooms.
+
+For the development measurements and latency discussion, see
+[performance measurements](docs/AGENT_CALLS.md#performance-measurements).
+A directly requested practice-window press took approximately 300 ms after
+transcription in a small development test. Model-planned multi-step requests
+remain inference-bound.
+
+## Full workspace development
+
+The standalone desktop preview above can run independently. To develop the
+complete web, collaboration, and agent workspace, create a Convex project.
+
+```sh
 pnpm install --frozen-lockfile
 cp .env.example .env.local
 pnpm dev
 ```
 
-`pnpm dev` starts Next.js and `convex dev` together. Convex writes the local
-deployment URLs into `.env.local`; backend secrets belong in the Convex
-deployment environment, not in that file. The complete variable inventory is
-in [`docs/ENVIRONMENT.md`](docs/ENVIRONMENT.md).
+`pnpm dev` starts Next.js and Convex together. Convex writes the development
+deployment URLs into `.env.local`; backend credentials belong in its
+deployment environment. See [environment variables](docs/ENVIRONMENT.md).
+After the backend is running, `pnpm seed` seeds the reference catalog.
 
-Seed the reference catalog after the Convex deployment is running:
-
-```bash
-pnpm seed
-```
+| Directory | Purpose |
+| --- | --- |
+| `desktop/agent-call/` | Call UI, agent adapters, and session lifecycle |
+| `desktop/native/` | macOS capture, recognition, and verified actions |
+| `app/`, `components/` | Next.js collaboration UI |
+| `convex/` | Backend, authorization, agents, and workflows |
+| `packages/realtime/` | Voice, video, captions, and AI speech kit |
+| `realtime-voice-agent/` | Speech worker |
+| `ios/` | Native iOS shell |
 
 ## Verification
 
-```bash
+```sh
+pnpm desktop:test
+pnpm --dir desktop test:call:mac
 pnpm typecheck
 pnpm lint
 pnpm test:permissions
 pnpm realtime:test
-pnpm build
-pnpm desktop:test
-
 pnpm realtime:typecheck
+pnpm build
 ```
 
-GitHub Actions runs the web build, tests, dependency audit, desktop tests, and
-voice-worker checks on every pull request.
+The Mac integration test uses a disposable window and synthetic speech
+transcripts. It requires local Screen Recording and Accessibility permission
+and makes no model requests. The broader workspace CI also checks dependency
+audits and the speech worker.
 
-## Desktop and iOS
+Some catalog integrations and workflow actions remain scaffolded. The native
+call preview is experimental.
 
-Try [private agent calls](docs/AGENT_CALLS.md) with ChatGPT, Claude or an installed ACP client.
+## Contributing
 
-```bash
-pnpm desktop:dev
-pnpm desktop:dist:mac
-pnpm desktop:dist:win
-pnpm desktop:dist:win:store
-```
-
-See [`desktop/README.md`](desktop/README.md) for signing, notarization,
-Microsoft Store packaging, automatic updates, and tagged releases. See
-[`ios/README.md`](ios/README.md) for the native iOS project and release flow.
-
-## Deployment
-
-The checked-in [`vercel.ts`](vercel.ts) builds the Next.js app and deploys
-Convex when `CONVEX_DEPLOY_KEY` is available. Production secrets remain in
-Vercel, Convex, GitHub Actions, Cloudflare, and Apple—not in this repository.
-
-## Contributing and security
-
-Read [`CONTRIBUTING.md`](CONTRIBUTING.md) before opening a pull request. Report
-security issues privately using the process in [`SECURITY.md`](SECURITY.md).
+See [CONTRIBUTING.md](CONTRIBUTING.md) for development and pull requests,
+[SECURITY.md](SECURITY.md) for private vulnerability reporting, and
+[third-party notices](THIRD_PARTY_NOTICES.md) for dependency and attribution
+details.
 
 ## License status
 
-No open-source license has been selected yet. Until a root `LICENSE` file is
-added, copyright law reserves all rights and the repository should remain
-private. Selecting a license and aligning the desktop and worker package
-metadata is the final legal blocker before changing repository visibility.
+The source release is in preparation. A root license has not yet been selected.
+See the [public release checklist](docs/OPEN_SOURCE_RELEASE.md).

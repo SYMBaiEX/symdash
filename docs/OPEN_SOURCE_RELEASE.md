@@ -6,7 +6,29 @@ complete.
 
 ## Current status
 
-The repository remains private. The July 29, 2026 readiness pass found:
+The repository remains private. The agent-call branch is the current public-source
+candidate, with a [README](../README.md) and a [recorded demo](demo/voice-handoff.mp4).
+
+### Latest readiness pass
+
+- Gitleaks 8.30.1 scanned a full mirror of the remote repository including branch,
+  tag and pull request refs. It reported no secret findings. A separate scan of
+  captured issue, comment, review-comment and release metadata also found no secrets.
+- The current root and speech-worker production dependency audit gate passes
+  at high severity after targeted dependency updates. Both report three low
+  and thirteen moderate findings. The desktop audit reports one moderate finding
+  and zero high or critical findings.
+- All 53 desktop unit tests and the native disposable-window integration test
+  passed. Type checking, lint (two existing warnings), permission tests,
+  realtime tests and the production web build passed. The demo recorded two real accessibility presses using synthetic
+  speech transcripts, followed by control revocation.
+- A root license and owner authorization for public visibility remain pending.
+  The RealtimeKit distribution terms and historical release assets and Actions
+  logs still need a publication review.
+
+### Historical baseline
+
+The July 29, 2026 readiness pass found:
 
 - No secret findings in the tracked tree or complete Git history using
   Gitleaks 8.30.1
@@ -23,13 +45,15 @@ The repository remains private. The July 29, 2026 readiness pass found:
 The scan is evidence for this commit, not a permanent guarantee. Run the final
 checks again immediately before changing visibility.
 
-The complete root and desktop dependency audits currently report zero known
+At the July 29 baseline, the root and desktop dependency audits reported zero known
 advisories. Some direct SDKs still request vulnerable transitive versions, so
 the workspace files declare open security floors for affected versions of
 `brace-expansion`, `esbuild`, `nanoid`, `postcss`, `sharp`, and `uuid`. These
 are not exact pins: they accept compatible patched releases and only replace
 vulnerable ranges. Remove each floor once the owning SDK updates its
 dependency.
+The current dependency refresh also uses compatible security floors for
+Zod 4, body-parser 2, Undici 7, cross-spawn 7, ws 8, and convex-helpers 0.1.
 The checked-in `minimatch` compatibility patches only bridge legacy consumers
 to `brace-expansion`'s named export; they do not alter matching behavior.
 
