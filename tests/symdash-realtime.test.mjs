@@ -32,7 +32,12 @@ test("the app consumes one workspace-owned realtime contract", () => {
 
 test("the kit is public-package ready and uses current compatible SDK ranges", () => {
   assert.equal(kitPackage.private, undefined);
-  assert.equal(kitPackage.license, "Apache-2.0");
+  assert.equal(rootPackage.license, "MIT");
+  assert.equal(kitPackage.license, "MIT");
+  assert.equal(agentPackage.license, "MIT");
+  assert.equal(json("desktop/package.json").license, "MIT");
+  assert.equal(read("LICENSE"), read("packages/realtime/LICENSE"));
+  assert.equal(read("LICENSE"), read("desktop/LICENSE"));
   assert.equal(kitPackage.publishConfig.access, "public");
   assert.match(kitPackage.dependencies["@cloudflare/realtimekit"], /^\^2\./);
   assert.match(

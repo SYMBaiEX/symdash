@@ -10,6 +10,7 @@ module.exports = {
   directories: { ...base.directories, output: "../release/call-preview" },
   files: [
     ...base.files.filter(name => name.startsWith("agent-call/") || name.startsWith("native/")),
+    "LICENSE",
     "agent-call/preview.cjs",
     "package.json",
   ],

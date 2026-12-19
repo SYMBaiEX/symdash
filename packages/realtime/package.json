@@ -2,7 +2,7 @@
   "name": "@symdash/realtime",
   "version": "0.1.0",
   "description": "SYMDash's open realtime kit for voice, video, live captions, moderation, and synchronized AI speech.",
-  "license": "Apache-2.0",
+  "license": "MIT",
   "type": "module",
   "sideEffects": false,
   "files": [

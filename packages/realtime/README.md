@@ -54,4 +54,6 @@ pnpm --filter @symdash/realtime test
 pnpm --filter @symdash/realtime typecheck
 ```
 
-See `THIRD_PARTY_NOTICES.md` before redistributing a build.
+## License
+
+[MIT](LICENSE). See [third-party notices](THIRD_PARTY_NOTICES.md) before redistributing a build.

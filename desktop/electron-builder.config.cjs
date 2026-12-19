@@ -55,6 +55,7 @@ module.exports = {
     buildResources: "resources",
   },
   files: [
+    "LICENSE",
     "main.cjs",
     "agent-call/adapters.cjs",
     "agent-call/rpc.cjs",

@@ -154,7 +154,8 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for development and pull requests,
 [third-party notices](THIRD_PARTY_NOTICES.md) for dependency and attribution
 details.
 
-## License status
+## License
 
-The source release is in preparation. A root license has not yet been selected.
-See the [public release checklist](docs/OPEN_SOURCE_RELEASE.md).
+The SYMDash source and the realtime kit are licensed under the [MIT License](LICENSE).
+Third-party dependencies and assets retain their respective license terms.
+See [third-party notices](THIRD_PARTY_NOTICES.md).

@@ -6,7 +6,7 @@
   "packageManager": "pnpm@10.34.6",
   "description": "The installable SYMDash desktop client for macOS and Windows.",
   "author": "SYMX Labs",
-  "license": "UNLICENSED",
+  "license": "MIT",
   "main": "main.cjs",
   "scripts": {
     "dev": "node scripts/build-call-bridge.cjs --dev && electron .",

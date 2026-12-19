@@ -1,7 +1,7 @@
 # Third-party notices
 
 SYMDash depends on third-party packages and assets. Their licenses and terms
-apply independently of the license selected for SYMDash itself.
+apply independently of [SYMDash’s MIT license](LICENSE).
 
 ## Included visual assets
 

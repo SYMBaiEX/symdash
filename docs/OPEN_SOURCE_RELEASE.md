@@ -1,8 +1,6 @@
 # Public repository release checklist
 
-This checklist separates technical readiness from the legal decision to license
-the source. Do not change repository visibility until every blocking item is
-complete.
+This checklist tracks source licensing, technical readiness, and publication review.
 
 ## Current status
 
@@ -22,7 +20,7 @@ candidate, with a [README](../README.md) and a [recorded demo](demo/voice-handof
   passed. Type checking, lint (two existing warnings), permission tests,
   realtime tests and the production web build passed. The demo recorded two real accessibility presses using synthetic
   speech transcripts, followed by control revocation.
-- A root license and owner authorization for public visibility remain pending.
+- The root project and realtime kit now use MIT. Owner authorization for public visibility remains pending.
   The RealtimeKit distribution terms and historical release assets and Actions
   logs still need a publication review.
 
@@ -80,30 +78,16 @@ ESLint 10 support.
 
 ## Blocking decisions
 
-### 1. Select the source license
+### 1. Source license selected
 
-Choose a license that matches the product strategy and have counsel review it
-when appropriate:
+The owner selected MIT for SYMDash and the independently publishable realtime
+kit. The standard MIT text is present at the root and in both packaged projects.
+Root, desktop, realtime-kit, and speech-worker package metadata all declare MIT.
 
-- **Apache-2.0** for broad commercial adoption plus an explicit patent grant
-- **MIT** for the shortest, most permissive terms
-- **AGPL-3.0-only** when hosted modifications should also be offered as source
-
-After choosing:
-
-1. Add the complete standard license text as `LICENSE`.
-2. Replace `UNLICENSED` in `desktop/package.json`.
-3. Add matching `license` metadata to the root, desktop, and speech-worker
-   packages.
-4. Replace the README license-status warning with the selected license.
-5. Decide whether the SYMDash and SYMX Labs names and logos need a separate
-   trademark policy.
-
-Without a license, a public repository is source-visible but not open source.
-
-The independently publishable `packages/realtime` package is already licensed
-under Apache-2.0 with package-level notices. These steps govern publishing the
-entire application repository.
+Historical realtime-kit revisions offered under Apache-2.0 retain their
+original license grants. Dependency licenses and third-party notices remain
+applicable. The SYMDash and SYMX Labs names and logos may be addressed by a
+separate trademark policy.
 
 ### 2. Resolve the RealtimeKit license-metadata caveat
 
@@ -172,7 +156,7 @@ request template, a security policy, and read-only default CI permissions.
 
 ## Visibility change
 
-Only after the license and dependency caveat are resolved, review the target
+After completing the publication review, review the target
 one last time:
 
 ```bash
