@@ -3,9 +3,9 @@
 Thank you for helping improve SYMDash. Keep changes focused, preserve existing
 authorization boundaries, and include evidence that the behavior works.
 
-The repository is not open source until a root `LICENSE` is selected and
-committed. External contributions should not be accepted before that legal
-blocker is resolved.
+SYMDash is licensed under [MIT](LICENSE). By submitting a contribution, you
+agree to license your contribution under MIT and confirm you have the right to
+submit it under those terms.
 
 ## Development setup
 

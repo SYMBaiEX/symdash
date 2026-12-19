@@ -1,12 +1,32 @@
 # Public repository release checklist
 
-This checklist separates technical readiness from the legal decision to license
-the source. Do not change repository visibility until every blocking item is
-complete.
+This checklist tracks source licensing, technical readiness, and publication review.
 
 ## Current status
 
-The repository remains private. The July 29, 2026 readiness pass found:
+The repository remains private. The agent-call branch is the current public-source
+candidate, with a [README](../README.md) and a [recorded demo](demo/voice-handoff.mp4).
+
+### Latest readiness pass
+
+- Gitleaks 8.30.1 scanned a full mirror of the remote repository including branch,
+  tag and pull request refs. It reported no secret findings. A separate scan of
+  captured issue, comment, review-comment and release metadata also found no secrets.
+- The current root and speech-worker production dependency audit gate passes
+  at high severity after targeted dependency updates. Both report three low
+  and thirteen moderate findings. The desktop audit reports one moderate finding
+  and zero high or critical findings.
+- All 53 desktop unit tests and the native disposable-window integration test
+  passed. Type checking, lint (two existing warnings), permission tests,
+  realtime tests and the production web build passed. The demo recorded two real accessibility presses using synthetic
+  speech transcripts, followed by control revocation.
+- The root project and realtime kit now use MIT. Owner authorization for public visibility remains pending.
+  The RealtimeKit distribution terms and historical release assets and Actions
+  logs still need a publication review.
+
+### Historical baseline
+
+The July 29, 2026 readiness pass found:
 
 - No secret findings in the tracked tree or complete Git history using
   Gitleaks 8.30.1
@@ -23,13 +43,15 @@ The repository remains private. The July 29, 2026 readiness pass found:
 The scan is evidence for this commit, not a permanent guarantee. Run the final
 checks again immediately before changing visibility.
 
-The complete root and desktop dependency audits currently report zero known
+At the July 29 baseline, the root and desktop dependency audits reported zero known
 advisories. Some direct SDKs still request vulnerable transitive versions, so
 the workspace files declare open security floors for affected versions of
 `brace-expansion`, `esbuild`, `nanoid`, `postcss`, `sharp`, and `uuid`. These
 are not exact pins: they accept compatible patched releases and only replace
 vulnerable ranges. Remove each floor once the owning SDK updates its
 dependency.
+The current dependency refresh also uses compatible security floors for
+Zod 4, body-parser 2, Undici 7, cross-spawn 7, ws 8, and convex-helpers 0.1.
 The checked-in `minimatch` compatibility patches only bridge legacy consumers
 to `brace-expansion`'s named export; they do not alter matching behavior.
 
@@ -56,30 +78,16 @@ ESLint 10 support.
 
 ## Blocking decisions
 
-### 1. Select the source license
+### 1. Source license selected
 
-Choose a license that matches the product strategy and have counsel review it
-when appropriate:
+The owner selected MIT for SYMDash and the independently publishable realtime
+kit. The standard MIT text is present at the root and in both packaged projects.
+Root, desktop, realtime-kit, and speech-worker package metadata all declare MIT.
 
-- **Apache-2.0** for broad commercial adoption plus an explicit patent grant
-- **MIT** for the shortest, most permissive terms
-- **AGPL-3.0-only** when hosted modifications should also be offered as source
-
-After choosing:
-
-1. Add the complete standard license text as `LICENSE`.
-2. Replace `UNLICENSED` in `desktop/package.json`.
-3. Add matching `license` metadata to the root, desktop, and speech-worker
-   packages.
-4. Replace the README license-status warning with the selected license.
-5. Decide whether the SYMDash and SYMX Labs names and logos need a separate
-   trademark policy.
-
-Without a license, a public repository is source-visible but not open source.
-
-The independently publishable `packages/realtime` package is already licensed
-under Apache-2.0 with package-level notices. These steps govern publishing the
-entire application repository.
+Historical realtime-kit revisions offered under Apache-2.0 retain their
+original license grants. Dependency licenses and third-party notices remain
+applicable. The SYMDash and SYMX Labs names and logos may be addressed by a
+separate trademark policy.
 
 ### 2. Resolve the RealtimeKit license-metadata caveat
 
@@ -148,7 +156,7 @@ request template, a security policy, and read-only default CI permissions.
 
 ## Visibility change
 
-Only after the license and dependency caveat are resolved, review the target
+After completing the publication review, review the target
 one last time:
 
 ```bash

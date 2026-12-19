@@ -6,18 +6,17 @@ import {
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
-import { isStepCount, ToolLoopAgent } from "ai";
 import { internal } from "./_generated/api";
 import { now, isReservedAgentName } from "./lib/access";
 import { chatModel, resolveModelId } from "./lib/ai";
 import {
   AI_TIMEOUTS,
+  createHostedAgent,
   gatewayProviderOptions,
   privateTelemetry,
 } from "./lib/aiRuntime";
 import { buildJenniTools } from "./lib/jenniTools";
 import { pairKey } from "./friends";
-import { stableChatToolOrder } from "@/lib/ai-models";
 import { scheduleSemanticEmbedding } from "./lib/semanticScheduling";
 
 /**
@@ -48,15 +47,6 @@ const JENNI_DEFAULT_PROMPT =
   '("hey Jenni") in any channel to ask questions or get quick help. Be warm, ' +
   "concise, and genuinely useful. When you don't know something specific to " +
   "their workspace, say so plainly rather than guessing.";
-const JENNI_READ_ONLY_TOOL_NAMES = [
-  "get_weather",
-  "web_search",
-  "get_current_time",
-  "calculator",
-  "list_my_servers",
-  "list_my_tasks",
-  "my_calendar",
-] as const;
 
 /** One-time intro Jenni sends when her DM thread is first created. */
 const JENNI_WELCOME =
@@ -719,39 +709,17 @@ export const runVoiceReply = internalAction({
     try {
       const modelId = resolveModelId(config.model ?? undefined);
       const tools = buildJenniTools(ctx, args.userId);
-      const availableToolNames = Object.keys(tools);
-      const availableToolSet = new Set(availableToolNames);
-      const synthesisTools = JENNI_READ_ONLY_TOOL_NAMES.filter((toolName) =>
-        availableToolSet.has(toolName),
-      );
-      const toolOrder = stableChatToolOrder(availableToolNames);
       const runtimeScope = {
         functionId: "jenni_voice_reply",
         companyId: context?.companyId ?? undefined,
       };
-      const voiceAgent = new ToolLoopAgent({
-        id: "symdash-jenni-voice",
+      const voiceAgent = createHostedAgent("jenni", {
         model: chatModel(modelId),
         instructions: system,
         tools,
-        stopWhen: isStepCount(6),
-        maxRetries: 2,
-        toolOrder,
         providerOptions: gatewayProviderOptions(modelId, runtimeScope),
         telemetry: privateTelemetry(ctx, runtimeScope),
         timeout: AI_TIMEOUTS.voice,
-        prepareStep: ({ stepNumber }) => {
-          if (stepNumber < 3) return undefined;
-          return {
-            activeTools: synthesisTools,
-            toolOrder,
-            instructions:
-              `${system}\n\nSPOKEN SYNTHESIS MODE: Only keep using tools if ` +
-              "you truly need one more read-only lookup. Otherwise stop " +
-              "calling tools and give a concise, conversational 2–4 sentence " +
-              "answer aloud now.",
-          };
-        },
       });
       const result = await voiceAgent.generate({ messages });
       answer = result.text?.trim() || answer;

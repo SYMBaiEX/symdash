@@ -55,7 +55,18 @@ module.exports = {
     buildResources: "resources",
   },
   files: [
+    "LICENSE",
     "main.cjs",
+    "agent-call/adapters.cjs",
+    "agent-call/rpc.cjs",
+    "agent-call/host.cjs",
+    "agent-call/voice.cjs",
+    "agent-call/window.cjs",
+    "agent-call/preload.cjs",
+    "agent-call/index.html",
+    "agent-call/panel.css",
+    "agent-call/panel.js",
+    "native/OpenSkydive-LICENSE.txt",
     "preload.cjs",
     "updater.cjs",
     "config.cjs",
@@ -77,6 +88,7 @@ module.exports = {
   ],
   artifactName: "symdash-${version}-${os}-${arch}.${ext}",
   mac: {
+    extraResources: [{ from: "build/CallBridge", to: "CallBridge" }],
     category: "public.app-category.productivity",
     icon: "resources/icon.icns",
     target: [
@@ -94,12 +106,14 @@ module.exports = {
     entitlements: "resources/entitlements.mac.plist",
     entitlementsInherit: "resources/entitlements.mac.plist",
     extendInfo: {
+      NSSpeechRecognitionUsageDescription:
+        "SYMDash turns speech into an editable message on this Mac.",
       NSMicrophoneUsageDescription:
         "SYMDash uses your microphone when you join a voice call.",
       NSCameraUsageDescription:
         "SYMDash uses your camera when you enable video in a call.",
       NSScreenCaptureUsageDescription:
-        "SYMDash lets you share a screen or window with people in a call.",
+        "SYMDash lets you share a window with an agent or a screen with people in a call.",
       NSAudioCaptureUsageDescription:
         "SYMDash can include system audio when you share your screen.",
       NSBluetoothAlwaysUsageDescription:

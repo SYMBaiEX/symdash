@@ -11,6 +11,12 @@ The packaged client currently targets the verified live origin:
 `config.cjs` only when a replacement canonical domain is live. Google OAuth
 opens in the system browser and returns through `symdash://auth/callback`.
 
+## Private agent calls
+
+Open **Call → New Agent Call** or choose **Private call** in an agent DM.
+See the [harness setup and data flow](../docs/AGENT_CALLS.md) for supported
+clients, on-device commands, model usage, handoff and the standalone Mac preview.
+
 ## Local development
 
 Open the live application:

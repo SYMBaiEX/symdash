@@ -243,6 +243,35 @@ export function synthesisReadOnlyTools(
   return intersectToolOrder(availableTools, SYNTHESIS_READ_ONLY_TOOL_ORDER);
 }
 
+const JENNI_READ_ONLY_TOOL_NAMES = [
+  "get_weather",
+  "web_search",
+  "get_current_time",
+  "calculator",
+  "list_my_servers",
+  "list_my_tasks",
+  "my_calendar",
+] as const;
+
+export type ConversationKind = "dm" | "room" | "voice" | "jenni";
+
+export function conversationPlan(kind: ConversationKind, available: string[]) {
+  const spoken = kind === "voice" || kind === "jenni";
+  return {
+    maxSteps: spoken ? (kind === "jenni" ? 6 : 5) : 12,
+    readOnlyFrom: spoken ? 3 : 8,
+    toolOrder: stableChatToolOrder(available),
+    readOnly: kind === "jenni"
+      ? intersectToolOrder(available, JENNI_READ_ONLY_TOOL_NAMES)
+      : kind === "voice"
+        ? intersectToolOrder(available, [...SYNTHESIS_READ_ONLY_TOOL_ORDER, "get_current_time", "calculator"])
+        : synthesisReadOnlyTools(available),
+    finish: spoken
+      ? "Give a concise, conversational 2–4 sentence answer aloud now."
+      : "Deliver a concise final answer now.",
+  };
+}
+
 export interface OperationalErrorData {
   errorClass: string;
   message:

@@ -2,6 +2,7 @@
   "name": "@symdash/realtime-speech-worker",
   "version": "0.4.0",
   "private": true,
+  "license": "MIT",
   "description": "Private speech asset runtime for @symdash/realtime.",
   "scripts": {
     "dev": "wrangler dev",

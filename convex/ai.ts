@@ -5,9 +5,7 @@ import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import {
   generateText,
-  isStepCount,
   Output,
-  ToolLoopAgent,
   type FilePart,
   type ModelMessage,
   type UserContent,
@@ -16,6 +14,7 @@ import { z } from "zod";
 import { chatModel, companyChatModel, resolveModelId } from "./lib/ai";
 import {
   AI_TIMEOUTS,
+  createHostedAgent,
   companyAiRuntimeOptions,
   gatewayProviderOptions,
   privateTelemetry,
@@ -24,11 +23,7 @@ import { buildAgentTools, type Teammate } from "./agentTools";
 import { buildFallbackPlan, ALL_ROLE_KEYS } from "./lib/planFallback";
 import { computeRewardScore, rewardToEconomy } from "./lib/scoring";
 import { buildSystemPrompt, estimateCostCents } from "./lib/agentContext";
-import {
-  operationalErrorData,
-  stableChatToolOrder,
-  synthesisReadOnlyTools,
-} from "@/lib/ai-models";
+import { operationalErrorData } from "@/lib/ai-models";
 import {
   completedToolResultPart,
   safeRichValue,
@@ -992,35 +987,16 @@ export const replyToChat = internalAction({
         provider: agent.aiProvider,
         model: agent.model ?? undefined,
       });
-      const availableToolNames = Object.keys(tools);
-      const toolOrder = stableChatToolOrder(availableToolNames);
-      const synthesisTools = synthesisReadOnlyTools(availableToolNames);
       const runtime = companyAiRuntimeOptions(ctx, resolvedModel, {
         functionId: "reply_to_chat",
         companyId: company._id,
         agentId: agent._id,
       });
-      const loopAgent = new ToolLoopAgent({
-        id: "symdash-company-dm",
+      const loopAgent = createHostedAgent("dm", {
         model: resolvedModel.model,
         instructions: system,
         tools,
-        stopWhen: isStepCount(12),
-        maxRetries: 2,
-        toolOrder,
         ...runtime,
-        prepareStep: ({ stepNumber }) => {
-          if (stepNumber < 8) return undefined;
-          return {
-            activeTools: synthesisTools,
-            toolOrder,
-            instructions:
-              `${system}\n\nSYNTHESIS MODE: You have completed eight tool-loop ` +
-              "steps. Do not take any new mutating action. You may only use the " +
-              "remaining read-only/status tools when essential; otherwise stop " +
-              "calling tools and deliver a concise final answer now.",
-          };
-        },
         onStepEnd: async ({ toolCalls, toolResults, content }) => {
           const toolErrors = content.filter(
             (part) => part.type === "tool-error",
@@ -1412,9 +1388,6 @@ export const replyInRoom = internalAction({
         model: agent.model ?? undefined,
       });
       resolvedModelId = resolvedModel.modelId;
-      const availableToolNames = Object.keys(tools);
-      const toolOrder = stableChatToolOrder(availableToolNames);
-      const synthesisTools = synthesisReadOnlyTools(availableToolNames);
       const runtime = companyAiRuntimeOptions(ctx, resolvedModel, {
         functionId: "reply_in_room",
         companyId: company._id,
@@ -1429,31 +1402,11 @@ export const replyInRoom = internalAction({
           modelId: resolvedModel.modelId,
         },
       });
-      const loopAgent = new ToolLoopAgent({
-        id: "symdash-company-room",
+      const loopAgent = createHostedAgent("room", {
         model: resolvedModel.model,
         instructions: system,
         tools,
-        // 12 steps gives the advertised tool menu room to chain (search →
-        // create_task → check status → answer) without runaway loops. If the
-        // budget runs out mid-loop, result.text is still finalized below so the
-        // operator always gets a closing line.
-        stopWhen: isStepCount(12),
-        maxRetries: 2,
-        toolOrder,
         ...runtime,
-        prepareStep: ({ stepNumber }) => {
-          if (stepNumber < 8) return undefined;
-          return {
-            activeTools: synthesisTools,
-            toolOrder,
-            instructions:
-              `${system}\n\nSYNTHESIS MODE: You have completed eight tool-loop ` +
-              "steps. Do not take any new mutating action. You may only use the " +
-              "remaining read-only/status tools when essential; otherwise stop " +
-              "calling tools and deliver a concise final answer now.",
-          };
-        },
         onStepEnd: async ({
           toolCalls,
           toolResults,

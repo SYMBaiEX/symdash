@@ -1,3 +1,5 @@
+import { isStepCount, ToolLoopAgent, type ToolLoopAgentSettings, type ToolSet } from "ai";
+import { conversationPlan, type ConversationKind } from "@/lib/ai-models";
 import type { GatewayProviderOptions } from "@ai-sdk/gateway";
 import type {
   JSONObject,
@@ -244,4 +246,34 @@ export function companyAiRuntimeOptions(
     telemetry: privateTelemetry(ctx, scope),
     timeout: AI_TIMEOUTS[options.timeout ?? "agent"],
   };
+}
+
+type HostedTurn = Pick<
+  ToolLoopAgentSettings<never, ToolSet>,
+  "model" | "onStepEnd" | "providerOptions" | "telemetry" | "timeout"
+> & {
+  tools: ToolSet;
+  instructions: string;
+};
+
+// Callers supply the already-authorized tools and own their persistence callbacks.
+export function createHostedAgent(kind: ConversationKind, turn: HostedTurn) {
+  const plan = conversationPlan(kind, Object.keys(turn.tools));
+  return new ToolLoopAgent<never, ToolSet>({
+    ...turn,
+    id: kind === "jenni" ? "symdash-jenni-voice" : `symdash-company-${kind}`,
+    stopWhen: isStepCount(plan.maxSteps),
+    maxRetries: 2,
+    toolOrder: plan.toolOrder,
+    prepareStep: ({ stepNumber }) => {
+      if (stepNumber < plan.readOnlyFrom) return undefined;
+      return {
+        activeTools: plan.readOnly,
+        toolOrder: plan.toolOrder,
+        instructions:
+          `${turn.instructions}\n\nDo not take any new mutating action. ` +
+          "Use only essential read-only lookups. " + plan.finish,
+      };
+    },
+  });
 }
