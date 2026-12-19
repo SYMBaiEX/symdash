@@ -1,6 +1,6 @@
 "use strict";
 
-const { app, BrowserWindow, dialog, globalShortcut, ipcMain, powerMonitor } = require("electron");
+const { app, BrowserWindow, dialog, globalShortcut, ipcMain, powerMonitor, screen } = require("electron");
 const { existsSync } = require("node:fs");
 const { join } = require("node:path");
 const { pathToFileURL } = require("node:url");
@@ -11,6 +11,17 @@ const { openPipe } = require("./rpc.cjs");
 
 const page = join(__dirname, "index.html");
 const emergency = "CommandOrControl+Shift+.";
+const compactHeight = 66;
+
+function callBounds(workArea, expanded) {
+  const width = Math.min(620, workArea.width);
+  const height = Math.min(expanded ? 700 : compactHeight, workArea.height - 12);
+  return {
+    x: Math.round(workArea.x + (workArea.width - width) / 2),
+    y: workArea.y + 6,
+    width, height,
+  };
+}
 let active;
 
 function closeCallWindow() {
@@ -38,6 +49,12 @@ function installCalls() {
           })),
           title: state.title, mac: state.mac, shortcut: state.shortcut,
         } };
+      }
+      if (method === "layout") {
+        if (typeof params.expanded !== "boolean") throw new Error("Invalid layout.");
+        state.expanded = params.expanded;
+        state.reposition();
+        return { value: true };
       }
       if (method === "end") {
         host.end();
@@ -77,8 +94,11 @@ function openCallWindow(title = "") {
   const helper = app.isPackaged ? join(process.resourcesPath, "CallBridge")
     : join(__dirname, "..", "build", "CallBridge");
   const mac = process.platform === "darwin" && parseInt(process.getSystemVersion(), 10) >= 14 && existsSync(helper);
+  const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
   const window = new BrowserWindow({
-    width: 600, height: 780, minWidth: 450, minHeight: 600,
+    ...callBounds(display.workArea, false),
+    frame: false, resizable: false, alwaysOnTop: true,
+    maximizable: false, fullscreenable: false, movable: false,
     backgroundColor: "#0b0c0e", title: "SYMDash · Agent call", show: false,
     autoHideMenuBar: true,
     webPreferences: {
@@ -101,14 +121,23 @@ function openCallWindow(title = "") {
   let shortcut = false;
   try { shortcut = globalShortcut.register(emergency, closeCallWindow); } catch { /* show local exit only */ }
   active = {
-    window, host, shortcut, mac, binaries,
+    window, host, shortcut, mac, binaries, expanded: false,
+    reposition() {
+      const current = screen.getDisplayMatching(window.getBounds());
+      window.setBounds(callBounds(current.workArea, active.expanded));
+    },
     title: typeof title === "string" ? title.replace(/[\p{Cf}\p{Cc}]/gu, "").slice(0, 48) : "",
   };
+  const reposition = () => active?.window === window && active.reposition();
+  screen.on("display-metrics-changed", reposition);
+  screen.on("display-removed", reposition);
   contents.on("did-start-navigation", () => host.end());
   contents.on("render-process-gone", () => window.destroy());
   window.on("unresponsive", () => window.destroy());
   window.on("minimize", () => host.end("Call ended when minimized."));
   window.on("closed", () => {
+    screen.removeListener("display-metrics-changed", reposition);
+    screen.removeListener("display-removed", reposition);
     host.end();
     if (shortcut) globalShortcut.unregister(emergency);
     if (active?.window === window) active = null;

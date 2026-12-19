@@ -6,11 +6,11 @@ SYMDash is a desktop-first agent harness and collaboration workspace inspired by
 Skydive. Connect your choice of agent, share a window on your Mac, and work
 together in a private voice call.
 
-[Get started](#quick-start-on-macos) · [Watch the demo](docs/demo/voice-handoff.mp4) · [Agent call guide](docs/AGENT_CALLS.md) · [Contributing](CONTRIBUTING.md)
+[Get started](#quick-start-on-macos) · [Voice navigation demo](docs/demo/voice-handoff.mp4) · [Agent call guide](docs/AGENT_CALLS.md) · [Contributing](CONTRIBUTING.md)
 
-![SYMDash demo showing a shared practice window, voice-directed navigation and control returning to the user](docs/demo/voice-handoff.gif)
+![Compact SYMDash call bar showing an active voice session](docs/demo/compact-call.png)
 
-*The demo uses scripted speech transcripts and real macOS accessibility
+*The voice navigation demo shows the original call layout and uses scripted speech transcripts and real macOS accessibility
 actions against a disposable practice app. The practice harness runs offline.*
 
 ## What you can do
@@ -65,13 +65,16 @@ under `release/call-preview/`. This local development build does not require a
 Convex project or SYMDash account. Distribution builds use separate signing
 and notarization configuration.
 
-1. Choose **Local commands** to start offline or select your agent of choice.
-2. Start a call and select one app window to share. macOS may request Screen
-   Recording permission.
-3. With your connected voice harness, select **Voice**, enable **Take over**
-   for that window, and begin speaking. For other edits, select **Review each
+1. Open the compact bar at the top of your screen and select **Connect**.
+   Choose **Local commands** to start offline or select your agent of choice.
+2. Start a call. Use the window icon in the bar to share one app window.
+   macOS may request Screen Recording permission.
+3. Select **Talk** to begin a voice conversation, or type directly in the bar.
+   Use the conversation icon to expand or collapse the panel at any time.
+4. For voice navigation, enable **“take over” for this window** in the
+   expanded panel. Say **Stop** or use **Take back** in the bar to reclaim
+   control. Select **Mute** to stop voice. For other edits, use **Review each
    action** and approve individual proposals.
-4. Say **Stop** or press **Esc** during a voice call to reclaim control.
 
 Accessibility permission is needed for edits or navigation, and Microphone
 and Speech Recognition permissions are needed for voice. See the

@@ -14,18 +14,64 @@ let stream;
 let watching = false;
 let voiceSession = null;
 
-for (let i = -24; i <= 24; i++) {
-  const bar = document.createElementNS("http://www.w3.org/2000/svg", "path");
-  const height = 1 + 48 * Math.exp(-((i / 10) ** 2)) * (0.3 + 0.7 * Math.cos(i * 0.47) ** 2);
-  bar.setAttribute("d", "M" + (180 + 6 * i) + " " + (53 - height) + "v" + height * 2);
-  bar.setAttribute("opacity", String(1 - Math.abs(i / 28)));
-  el("waves").append(bar);
+let expanded = false;
+let shareFromBar = false;
+let statusText = "";
+let statusError = false;
+let activity = "";
+
+function setExpanded(value) {
+  expanded = value;
+  document.body.classList.toggle("compact", !expanded);
+  el("expand").setAttribute("aria-expanded", String(expanded));
+  el("expand").title = expanded ? "Close conversation" : "Open conversation";
+  el("expand").setAttribute("aria-label", el("expand").title);
+  void window.call.run("layout", { expanded });
+  if (expanded) requestAnimationFrame(() => {
+    const history = el("history");
+    history.scrollTop = history.scrollHeight;
+  });
+}
+
+function syncBar() {
+  const voice = Boolean(voiceSession);
+  const canTalk = Boolean(capabilities?.review && choice?.id !== "local" && localVoice());
+  const canShare = Boolean(capabilities?.vision);
+  el("barName").textContent = capabilities ? choice.name : "SYMDash";
+  const state = statusText || (voice ? el("voiceState").textContent :
+    watching ? "Live guidance" : pending ? "Review needed" : capabilities ? "Ready" : "Ready to connect");
+  const detail = state + (shared ? " · Window shared" : "");
+  el("barState").textContent = detail;
+  el("barState").title = detail;
+  el("barState").classList.toggle("error", statusError);
+  el("barActivity").hidden = !voice || !activity;
+  el("barActivity").textContent = activity;
+  el("barActivity").title = activity;
+  el("barConnect").hidden = Boolean(capabilities) || busy;
+  el("barShare").hidden = !canShare;
+  el("barShare").disabled = !shared && (busy || (voice && voiceSession.phase !== "listening"));
+  el("barShare").setAttribute("aria-pressed", String(shared));
+  el("barShare").title = shared ? "Stop sharing" : "Share window";
+  el("barShare").setAttribute("aria-label", el("barShare").title);
+  el("barTalk").hidden = !canTalk;
+  el("barTalk").disabled = !voice && (busy || Boolean(pending) || watching || !el("picker").hidden);
+  el("barTalk").setAttribute("aria-pressed", String(Boolean(voice)));
+  el("barTalkLabel").textContent = voice ? "Mute" : "Talk";
+  el("barTalk").title = voice ? "Stop voice and mute microphone" : "Start voice conversation";
+  el("barTalk").setAttribute("aria-label", el("barTalk").title);
+  el("barInterrupt").hidden = !voice || el("reclaim").hidden;
+  el("barInterrupt").textContent = el("reclaim").textContent === "Take back" ? "Take back" : "Stop";
+  el("quickSend").hidden = !capabilities || !!voiceSession || watching || !!pending || (choice?.id === "local" && !shared);
+  el("quickMessage").disabled = el("quickSubmit").disabled = busy;
 }
 
 function status(text = "", error = false) {
+  statusText = text;
+  statusError = error;
   el("status").textContent = text;
   el("status").hidden = !text;
   el("status").classList.toggle("error", error);
+  syncBar();
 }
 
 function add(text, type = "") {
@@ -62,7 +108,7 @@ function select() {
     : choice.id === "local" ? "Find a label or approve a button press using on-device recognition. No network or account needed."
     : choice.acp ? "Only run a trusted ACP client. It uses its own account, tools and permissions. SYMDash won’t grant it control of your Mac."
     : "Uses your ChatGPT sign-in through the installed Codex app server. Check the executable above before starting.";
-  el("privacy").textContent = info.mac ? "Window sharing and dictation start off." : "Text calls on this device. Window sharing requires macOS 14 or later.";
+  el("privacy").textContent = info.mac ? "Start Talk to transcribe speech locally and send requests to your harness. Window sharing is optional. Replies play aloud." : "Text calls on this device. Window sharing requires macOS 14 or later.";
   sync();
 }
 
@@ -84,10 +130,10 @@ function sync() {
   el("voice").hidden = !voiceSession;
   el("talk").hidden = !capabilities?.review || choice?.id === "local" || watching || !!voiceSession || !localVoice();
   el("talk").disabled = busy || !!pending || !el("picker").hidden;
-  el("speak").disabled = !!voiceSession;
+  el("speak").hidden = !!voiceSession || !localVoice();
   const talking = !!voiceSession;
   el("handsFree").hidden = !talking || !shared;
-  el("enableHands").disabled = busy || (talking && !["confirm", "listening"].includes(voiceSession.phase));
+  el("enableHands").disabled = busy || (talking && voiceSession.phase !== "listening");
   el("share").disabled = busy || (talking && voiceSession.phase !== "listening");
   el("composer").hidden = !!pending || watching || !!voiceSession;
   el("review").hidden = !pending;
@@ -102,6 +148,7 @@ function sync() {
     : choice.id === "local" ? "Choose one window to begin." : "Only your messages go to the harness.";
   if (wantLive) el("hint").textContent = "Start live sends this view and changed views for up to one minute. Up to 6 model requests may be billed. Guidance only.";
   if (choice.id === "local" && !shared) el("submit").disabled = true;
+  syncBar();
 }
 
 async function run(method, params, label, done) {
@@ -125,7 +172,7 @@ async function run(method, params, label, done) {
     if (version === generation) {
       busy = listening = false;
       sync();
-      if (capabilities && !pending && el("picker").hidden) el("message").focus();
+      if (expanded && capabilities && !voiceSession && !pending && el("picker").hidden) el("message").focus();
     }
   }
 }
@@ -139,7 +186,9 @@ function release() {
 }
 
 function clearShare(keepVoice = false) {
+  activity = "";
   if (!keepVoice) voiceSession = null;
+  else if (voiceSession) voiceSession.playback = null;
   el("enableHands").checked = false;
   watching = false;
   shared = false;
@@ -147,7 +196,7 @@ function clearShare(keepVoice = false) {
   el("mode").value = "guide";
   el("source").replaceChildren();
   el("picker").hidden = true;
-  el("windowName").textContent = el("message").value = "";
+  el("windowName").textContent = el("message").value = el("quickMessage").value = "";
   el("preview").removeAttribute("src");
   el("history").replaceChildren();
   speechSynthesis.cancel();
@@ -157,6 +206,7 @@ function clearShare(keepVoice = false) {
 function reset(reason) {
   generation++;
   clearInterval(timer);
+  shareFromBar = false;
   capabilities = null;
   busy = listening = false;
   clearShare();
@@ -174,8 +224,9 @@ function reset(reason) {
 function start(result) {
   capabilities = result;
   el("message").value = el("note").value;
+  if (!el("note").value) setExpanded(false);
   el("note").value = "";
-  el("name").textContent = choice.name;
+  el("name").textContent = "Conversation";
   document.body.classList.add("live");
   el("setup").hidden = true;
   el("session").hidden = false;
@@ -231,6 +282,7 @@ function receive(step) {
   }
   if (step.id) {
     pending = step.id;
+    setExpanded(true);
     el("proposal").textContent = (edit ? "Replace all text in “" : "Press “") + step.label.text + "”? Approval expires in 30 seconds.";
     el("replacement").hidden = !edit;
     el("replacement").textContent = edit ? step.text : "";
@@ -241,11 +293,13 @@ window.call.events(event => {
   switch (event.type) {
     case "ended": reset(event.reason); break;
     case "voiceState": renderVoice(event); break;
-    case "voiceAction": add(event.text, "note"); break;
+    case "voiceAction": activity = event.text; add(event.text, "note"); syncBar(); break;
     case "voiceClosed": finishVoice(event.reason); break;
     case "voiceText": voiceText(event, false); break;
     case "voiceResult": voiceText(event, true); break;
     case "transcript":
+      activity = event.text;
+      syncBar();
       stream = null;
       add(event.text, "you");
       break;
@@ -282,6 +336,7 @@ el("watchStop").onclick = () => run("stopWatch", {}, "Stopping…");
 el("switch").onclick = async () => {
   await window.call.run("end");
   reset();
+  setExpanded(true);
   el("handoff").hidden = false;
   el("provider").focus();
 };
@@ -302,8 +357,12 @@ el("end").onclick = () => {
 };
 document.addEventListener("keydown", event => {
   if (event.key === "Escape") {
-    if (voiceSession && voiceSession.phase !== "confirm") takeBack();
-    else if (capabilities || busy) el("end").click();
+    if (voiceSession?.phase === "starting") el("stopVoice").click();
+    else if (voiceSession) takeBack();
+    else if (pending) el("reject").click();
+    else if (busy || watching) el("end").click();
+    else if (expanded) setExpanded(false);
+    else if (capabilities) el("end").click();
     else window.close();
   }
 });
@@ -315,6 +374,7 @@ el("share").onclick = () => run("windows", {}, "Looking for windows…", items =
 el("back").onclick = () => {
   el("picker").hidden = true;
   el("source").replaceChildren();
+  shareFromBar = false;
   sync();
 };
 el("confirm").onclick = () => {
@@ -325,6 +385,8 @@ el("confirm").onclick = () => {
     el("windowName").textContent = source.selectedOptions[0].text;
     source.replaceChildren();
     el("picker").hidden = true;
+    if (shareFromBar) setExpanded(false);
+    shareFromBar = false;
     if (voiceSession) el("disclosure").textContent = "Spoken requests now include a fresh view. Say “stop” to interrupt.";
   });
 };
@@ -389,17 +451,27 @@ void window.call.run("info").then(result => {
   reset();
 });
 function finishVoice(reason) {
+  activity = "";
   voiceSession = null;
   speechSynthesis.cancel();
   el("enableHands").checked = false;
   stream = null;
   release();
   if (reason) status(reason, true);
+  else syncBar();
 }
 
 function takeBack() {
+  if (voiceSession) {
+    voiceSession.playback = null;
+    voiceSession.phase = "interrupting";
+    el("voiceState").textContent = "Stopping…";
+    sync();
+  }
   speechSynthesis.cancel();
-  void window.call.run("takeBack");
+  void window.call.run("takeBack").then(result => {
+    if (result.error && voiceSession?.phase === "interrupting") finishVoice(result.error);
+  });
 }
 
 function updateGrantStatus() {
@@ -411,6 +483,7 @@ function updateGrantStatus() {
 function renderVoice(event) {
   if (!voiceSession) return;
   const { phase, armed, controlling, remaining, note } = event;
+  if (note) activity = note;
   voiceSession.phase = phase;
   el("voiceState").textContent = {
     listening: "Listening", thinking: "Working…", speaking: "Speaking", acting: "Navigating",
@@ -444,6 +517,8 @@ function voiceText(event, final) {
   if (!session || !["thinking", "speaking"].includes(session.phase)) return;
   const playback = session.playback ??= { id: event.id, spoken: "", pending: 0, final: false };
   if (playback.id !== event.id) return;
+  activity = event.text;
+  syncBar();
   if (stream) stream.textContent = event.text;
   else stream = add(event.text);
   el("history").scrollTop = el("history").scrollHeight;
@@ -470,50 +545,78 @@ function voiceText(event, final) {
     playback.pending++;
     const utterance = new SpeechSynthesisUtterance(phrase.trim());
     utterance.voice = voice;
-    utterance.onend = utterance.onerror = () => { playback.pending--; next(); };
-    speechSynthesis.speak(utterance);
+    utterance.onend = utterance.onerror = () => {
+      utterance.onend = utterance.onerror = null;
+      playback.pending--;
+      next();
+    };
+    try {
+      speechSynthesis.speak(utterance);
+    } catch {
+      utterance.onerror?.();
+    }
   }
   next();
 }
 
-el("talk").onclick = () => {
+el("talk").onclick = async () => {
+  if (voiceSession) return;
   status();
   speechSynthesis.cancel();
-  voiceSession = { phase: "confirm" };
+  activity = "";
+  const session = voiceSession = { phase: "starting" };
   el("mode").value = "guide";
   el("enableHands").checked = false;
-  el("beginVoice").hidden = false;
   el("reclaim").hidden = true;
-  el("stopVoice").textContent = "Cancel";
-  el("voiceState").textContent = "Voice call";
+  el("voiceState").textContent = "Starting microphone…";
   el("grantStatus").textContent = "";
   el("disclosure").textContent = "The mic stays on. Speech is transcribed locally and sent with a view of any shared window. Replies play aloud. Model usage applies.";
   sync();
+  const result = await window.call.run("voice", { enabled: false });
+  if (voiceSession === session && result.error) finishVoice(result.error);
 };
 el("enableHands").onchange = async () => {
   const enabled = el("enableHands").checked;
-  if (voiceSession?.phase !== "confirm") {
-    const result = await window.call.run("armVoice", { enabled });
-    if (result.error) {
-      el("enableHands").checked = !enabled;
-      return status(result.error, true);
-    }
+  const result = await window.call.run("armVoice", { enabled });
+  if (result.error) {
+    el("enableHands").checked = !enabled;
+    return status(result.error, true);
   }
   if (enabled) el("disclosure").textContent = "Say “take over” for up to 6 navigation clicks in 60 seconds. Anyone nearby could trigger it. Say “stop” or press Esc to take back control.";
 };
-el("beginVoice").onclick = async () => {
-  if (voiceSession?.phase !== "confirm") return;
-  const session = voiceSession;
-  session.phase = "starting";
-  el("beginVoice").hidden = true;
-  el("stopVoice").textContent = "Stop voice";
-  el("voiceState").textContent = "Starting microphone…";
-  sync();
-  const result = await window.call.run("voice", { enabled: el("enableHands").checked });
-  if (voiceSession === session && result.error) finishVoice(result.error);
-};
 el("stopVoice").onclick = () => {
-  if (voiceSession?.phase !== "confirm") void window.call.run("stopVoice");
+  if (voiceSession) void window.call.run("stopVoice");
   finishVoice();
 };
 el("reclaim").onclick = takeBack;
+
+el("barConnect").onclick = () => setExpanded(true);
+el("expand").onclick = () => setExpanded(!expanded);
+el("barClose").onclick = () => window.close();
+el("barShare").onclick = () => {
+  if (shared) return el("stop").click();
+  shareFromBar = !expanded;
+  setExpanded(true);
+  el("share").click();
+};
+el("barTalk").onclick = () => {
+  if (voiceSession) el("stopVoice").click();
+  else el("talk").click();
+};
+el("barInterrupt").onclick = takeBack;
+el("quickSend").onsubmit = event => {
+  event.preventDefault();
+  const text = el("quickMessage").value.trim();
+  if (!text || busy || voiceSession || pending || !capabilities) return;
+  el("message").value = [el("message").value.trim(), text].filter(Boolean).join("\n").slice(0, 4000);
+  el("quickMessage").value = "";
+  setExpanded(true);
+  sync();
+  el("send").requestSubmit();
+};
+document.addEventListener("keydown", event => {
+  if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "d" && !el("barTalk").hidden) {
+    event.preventDefault();
+    el("barTalk").click();
+  }
+});
