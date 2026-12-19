@@ -5,17 +5,25 @@ Use one private desktop window to call a harness, share one app window, ask for 
 ## First call on Mac
 
 1. Open **SYMDash Calls Preview**. In a full desktop build, use **Call → New Agent Call** or **⌘⇧J**. A new web build also offers **Private call** from an agent DM. The DM name is a local label. The harness you choose answers the call. No company history, agent instructions, account tokens or room membership transfer into it.
-2. Choose **Local commands** for an offline test. Open a disposable document with a labeled control. Select **Start call → Share window**, choose that document and select **Select**. macOS may ask for Screen Recording. Relaunch if prompted.
+2. Select **Start** in the compact bar. Choose **Local commands** for an offline test. Open a disposable document with a labeled control. Choose that document under **Share an app window** and select **Connect & share**. For a supported voice harness, **Connect, share & talk** starts both sharing and voice automatically. macOS may ask for Screen Recording. Relaunch if prompted.
 3. Type `Point to Continue`, substituting a unique visible label. **Guide only** marks a snapshot in the call. To try one press, choose **Review each action** and type `Click Continue`. Inspect the proposed target. **Allow once** expires after 30 seconds. Accessibility permission is needed to change a control. If the Mac cannot verify a match, finish the step yourself.
 4. **Switch** closes the previous connection and clears the window, transcript, key and pending action. An optional handoff note becomes an editable draft for the next harness. It only goes out when you send it.
 5. Use **End call** to leave. **Esc** returns control while a voice call is active. When shown, **⌘⇧.** closes the window from anywhere. Closing, minimizing, locking the screen or sleeping ends the call. A completed edit or previously submitted request cannot be undone by ending a call.
 
 ## Voice navigation
 
-1. Share a practice window, choose **Voice**, and enable **“take over” for this window** before starting voice. You can also enable it after starting voice and selecting a window.
-2. Say **“Take over”**, then a navigation instruction. The permission covers up to six verified navigation button presses in 60 seconds within that window. Clear, uniquely labeled navigation commands can run locally.
+1. Connect with a shared practice window and voice enabled. The compact bar stays visible. Say “take over” when ready to grant navigation for that window.
+2. Give a navigation instruction after saying **“Take over”**. The permission covers up to six verified navigation button presses in 60 seconds within that window. Clear, uniquely labeled navigation commands can run locally.
 3. Say **“Stop”**, press **Esc**, or choose **Take back** to revoke control and interrupt the current response while keeping the voice call open. If a native action is already running, sharing also ends. **Stop voice** turns off the microphone.
 4. The usual reviewed-action mode remains available for other edits. Permission expiry, a disconnected microphone, or a changed window also returns control. Voice recognition can miss a command, so the buttons and global shortcut remain available.
+
+## Remember a connection
+
+On macOS, select **Remember connection on this Mac** when setting up an API
+harness. The key is encrypted using the operating system and stored locally
+for this app. The call window only receives the saved provider and model
+names. Open **Connection settings** to replace the key or forget the saved
+connection. A window is selected for each new call.
 
 ## Choose a harness
 
@@ -49,11 +57,11 @@ validated only after the provider finishes the entire response.
 
 ## What leaves the Mac
 
-- **Start call** opens the selected client or configures its API adapter. **Share window** starts a local preview. Under normal guidance, **Send** includes one fresh JPEG of the entire selected window. The structured adapters also receive numbered recognized labels and up to four recent exchanges. The local adapter sends nothing. Avoid private documents, passwords and payment details.
+- **Connect, share & talk** opens the selected client or configures its API adapter, starts the chosen window share and starts local voice on supported harnesses. Choose **Chat only** to start without a window, or clear the voice option to start without the microphone. Under normal guidance, **Send** includes one fresh JPEG of the entire selected window. The structured adapters also receive numbered recognized labels and up to four recent exchanges. The local adapter sends nothing. Avoid private documents, passwords and payment details.
 - **Live guide** requires a goal and **Start live**. It sends the first view and then changed views for up to one minute, with at most six requests total. It compares grayscale thumbnails locally, waits at least 3.5 seconds after each reply and skips intermediate frames. It can miss small changes. This is sampled guidance, independent of OpenAI's [Skydive](https://openai.com/index/meet-skydive/). There is no raw video upload or latency guarantee.
-- **Dictate** uses on-device speech recognition and returns a draft. **Read aloud** uses an available local voice. **Voice → Start voice** keeps the microphone active during inference and playback. A pause of about 500 ms after the recognized text stops changing sends a transcript automatically, including a fresh window image if sharing. The on-device recognizer handles take-back commands locally. Speech Recognition and Microphone permissions and local language support are required. Use the reviewed-action mode for edits outside voice navigation.
+- **Dictate** uses on-device speech recognition and returns a draft. **Read aloud** uses an available local voice. **Talk** keeps the microphone active during inference and playback. A pause of about 500 ms after the recognized text stops changing sends a transcript automatically, including a fresh window image if sharing. The on-device recognizer handles take-back commands locally. Speech Recognition and Microphone permissions and local language support are required. Use the reviewed-action mode for edits outside voice navigation.
 - **Stop sharing** clears screen state and private history. Stopping an in-flight operation or stopping a share with a stateful ACP client ends the call. A model provider or external client may keep its own records or continue work already submitted. Check the provider's settings before sharing.
-- SYMDash keeps call keys, recent context, approvals and frames in memory. The call never publishes them to a chat room, shared media track or Convex. It opens a local, isolated Electron page with an ephemeral browser partition. The hosted renderer can ask to open or close the window. It cannot select a harness, read a frame or approve input.
+- SYMDash keeps active call keys, recent context, approvals and frames in memory. Remembered API keys are optional and encrypted in the local app profile. The call never publishes them to a chat room, shared media track or Convex. It opens a local, isolated Electron page with an ephemeral browser partition. The hosted renderer can ask to open or close the window. It cannot select a harness, read a frame or approve input.
 
 ## How an edit works
 

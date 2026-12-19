@@ -69,6 +69,42 @@ test("a call starts blind, guide cannot commit, unsharing clears visual history"
   assert.equal(state.actions.length, 0);
 });
 
+test("window setup transfers the listed capture into the call or closes it on cancel", async t => {
+  const state = fixture(t, () => answer);
+  const { host } = state;
+  const [window] = await host.prepareWindows();
+  assert.equal(host.call, null);
+  const prepared = host.prepared;
+  const capabilities = await host.start("codex", { windowId: window.id });
+  assert.equal(capabilities.shared, true);
+  assert.equal(host.call.capture, prepared);
+  assert.equal(host.prepared, null);
+  await host.run("ask", { text: "Help" });
+  assert.ok(state.inputs[0].frame);
+  host.end();
+  state.captureClosed = false;
+  await host.prepareWindows();
+  host.end();
+  assert.ok(state.captureClosed);
+  assert.equal(host.prepared, null);
+  await assert.rejects(host.start("codex", { windowId: window.id }), /Choose a window again/);
+});
+
+test("collapsed conversations skip preview work while still observing explicit requests", async t => {
+  const state = fixture(t, () => answer);
+  const { host } = state;
+  host.setPreviewVisible(false);
+  await host.start("codex");
+  await state.share();
+  await host.preview(host.call);
+  assert.equal(state.events.some(event => event.type === "preview"), false);
+  await host.run("ask", { text: "Help" });
+  assert.ok(state.inputs[0].frame);
+  host.setPreviewVisible(true);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.ok(state.events.some(event => event.type === "preview"));
+});
+
 test("one approval binds the native token, target and operation despite conflicting renderer data", async t => {
   const { host, share, actions } = fixture(t);
   await host.start("claude");
