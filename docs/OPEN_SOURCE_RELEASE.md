@@ -4,25 +4,38 @@ This checklist tracks source licensing, technical readiness, and publication rev
 
 ## Current status
 
-The repository remains private. The agent-call branch is the current public-source
-candidate, with a [README](../README.md) and a [recorded demo](demo/voice-handoff.mp4).
+The MIT source release is on `main`, with a [README](../README.md) and a
+[recorded demo](demo/voice-handoff.mp4). The owner approved public visibility.
 
 ### Latest readiness pass
 
-- Gitleaks 8.30.1 scanned a full mirror of the remote repository including branch,
-  tag and pull request refs. It reported no secret findings. A separate scan of
-  captured issue, comment, review-comment and release metadata also found no secrets.
-- The current root and speech-worker production dependency audit gate passes
-  at high severity after targeted dependency updates. Both report three low
-  and thirteen moderate findings. The desktop audit reports one moderate finding
-  and zero high or critical findings.
-- All 53 desktop unit tests and the native disposable-window integration test
-  passed. Type checking, lint (two existing warnings), permission tests,
-  realtime tests and the production web build passed. The demo recorded two real accessibility presses using synthetic
-  speech transcripts, followed by control revocation.
-- The root project and realtime kit now use MIT. Owner authorization for public visibility remains pending.
-  The RealtimeKit distribution terms and historical release assets and Actions
-  logs still need a publication review.
+The merged agent-call code passed the local release checks:
+
+- Frozen-lockfile installs, type checks, lint (two existing warnings), 70
+  permission tests, the MCP protocol test, three realtime tests, and the
+  production web build passed. The speech worker also passed its dry-run build.
+- All 53 desktop unit tests, synthetic frame recognition, and the real native
+  disposable-window integration test passed. The demo recorded two real
+  navigation presses using synthetic speech transcripts and control revocation.
+- Root, desktop, and speech-worker production dependency audits reported no
+  high or critical findings. Their lower-severity findings remain visible.
+- A full-history Gitleaks scan of branch, tag and pull request refs, a scan of
+  current repository metadata, and a scan of 129 available historical Actions
+  log archives reported no secret findings. Fourteen workflow runs had empty
+  archives, and 354 old archives were unavailable.
+- Historical installer and Release metadata were reviewed. Twenty-nine
+  versioned payloads matched the sizes at the existing public download
+  endpoints, and 24 small release assets matched their recorded digests.
+  All seven v0.2.0 installer digests matched, and the extracted application
+  archives reported no secret findings. The size checks do not establish
+  byte-for-byte equivalence for the later public mirrors.
+- The default branch CI jobs were blocked before execution by GitHub account
+  billing. The local checks above cover the release workflows' test and build
+  commands. Hosted CI should be rerun after public visibility is enabled.
+
+The repository includes the project's own MIT-licensed source and dependency
+references. Review the applicable Cloudflare SDK terms before distributing
+builds containing that SDK.
 
 ### Historical baseline
 
@@ -89,14 +102,14 @@ original license grants. Dependency licenses and third-party notices remain
 applicable. The SYMDash and SYMX Labs names and logos may be addressed by a
 separate trademark policy.
 
-### 2. Resolve the RealtimeKit license-metadata caveat
+### 2. RealtimeKit distribution terms
 
+The installed SDKs are dependencies, and the source release does not vendor their package files.
 The installed `@cloudflare/realtimekit` and
 `@cloudflare/realtimekit-virtual-background` packages do not declare a package
 license. Cloudflare publishes a third-party dependency notice, but that notice
-is not itself a license grant for the SDK. Confirm the governing Cloudflare
-terms before representing the entire dependency graph as cleared for
-redistribution. See [`../THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md).
+is not itself a license grant for the SDK. Review the governing Cloudflare
+terms before distributing bundles that contain the SDK. See [`../THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md).
 
 ## Final technical checks
 

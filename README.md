@@ -53,7 +53,7 @@ Install [Node.js 24](https://nodejs.org/), pnpm 10.34.6, and Xcode command-line
 tools with a macOS 14 or newer SDK.
 
 ```sh
-git clone --branch codex/private-agent-calls https://github.com/SYMBaiEX/symdash.git
+git clone https://github.com/SYMBaiEX/symdash.git
 cd symdash
 pnpm --dir desktop install --frozen-lockfile
 pnpm --dir desktop pack:call:mac
